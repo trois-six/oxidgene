@@ -4,7 +4,10 @@ use std::sync::Arc;
 
 pub(crate) mod locale;
 use locale::replace_custom_languages;
-pub use locale::{CustomLanguage, Language, is_valid_custom_language_code, parse_custom_language};
+pub use locale::{
+    CustomLanguage, Language, LoadError, is_valid_custom_language_code, load_date_words,
+    parse_custom_language,
+};
 
 use dioxus::prelude::*;
 use oxidgene_core::enums::{Calendar, DateDisplayFormat};
@@ -192,17 +195,31 @@ pub fn use_i18n() -> I18n {
     I18n(lang(), dates)
 }
 
+/// Whether the interface's language is settled: detected, and its
+/// translations at hand. The shell draws nothing translated before, so that
+/// a reader whose language is not English never sees English first.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct LanguageSettled(Signal<bool>);
+
+impl LanguageSettled {
+    /// Whether the language is settled.
+    pub fn get(self) -> bool {
+        (self.0)()
+    }
+}
+
 /// Hook: initialise the language context (call once in `AppShell`).
 ///
 /// On first use — no persisted choice yet — the language follows the
 /// languages configured in the browser or OS, which the webview reports
 /// most-preferred first. English is used when none of them is translated, and
 /// when detection yields nothing at all. Provides a `Signal<Language>` in the
-/// Dioxus context.
-pub fn use_init_language() -> Signal<Language> {
+/// Dioxus context, and a [`LanguageSettled`] telling when it is final.
+pub fn use_init_language() -> (Signal<Language>, LanguageSettled) {
     let loader = try_use_context::<CustomLanguageLoader>();
     let mut lang = use_context_provider(|| Signal::new(Language::english()));
     let mut catalog = use_context_provider(|| Signal::new(LanguageCatalog::default()));
+    let mut settled = use_signal(|| false);
 
     // On mount: read persisted language or detect browser/system language.
     use_effect(move || {
@@ -276,21 +293,43 @@ pub fn use_init_language() -> Signal<Language> {
                     }
                 } else {
                     replace_custom_languages(Vec::new());
-                    lang.set(Language::from_preferences(
-                        preferences.iter().map(String::as_str),
-                    ));
+                    let detected =
+                        Language::from_preferences(preferences.iter().map(String::as_str));
+                    // The web build fetches the language: until it has
+                    // arrived the interface is not drawn. One that cannot be
+                    // fetched leaves English, the language the interface
+                    // carries, and says so; the choice stored stays, to be
+                    // tried again at the next start.
+                    match detected.ensure_loaded().await {
+                        Ok(()) => lang.set(detected),
+                        Err(_) => crate::components::toast::error(
+                            I18n::new(Language::english()).t("app_settings.language_load_failed"),
+                        ),
+                    }
                 }
             }
+            settled.set(true);
         });
     });
 
-    lang
+    (lang, LanguageSettled(settled))
 }
 
-/// Persist the language choice to localStorage and update the signal.
+/// Switches the interface to `new_lang` and persists the choice in
+/// localStorage, once the language is at hand: the web build fetches it
+/// first, and a language that cannot be fetched changes nothing and says so.
 pub fn set_language(mut lang: Signal<Language>, new_lang: Language) {
-    lang.set(new_lang);
-    persist_language(new_lang);
+    spawn(async move {
+        match new_lang.ensure_loaded().await {
+            Ok(()) => {
+                lang.set(new_lang);
+                persist_language(new_lang);
+            }
+            Err(_) => crate::components::toast::error(
+                I18n::new(*lang.peek()).t("app_settings.language_load_failed"),
+            ),
+        }
+    });
 }
 
 fn persist_language(language: Language) {

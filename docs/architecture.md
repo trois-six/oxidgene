@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-11-28T12:02:12Z }
+generated: { by: human:maintainer, at: 2026-11-28T12:14:35Z }
 ---
 
 
@@ -557,6 +557,7 @@ request on these routes.
 | A user's avatar | `/api/v1/users/{user_id}/avatar?size=&v=` | The avatar's version | `private, max-age=31536000, immutable` |
 | The statistics base map | `/api/v1/reference/basemap?v=` | The first 16 hex digits of the SHA-256 of the embedded file | `public, max-age=31536000, immutable` |
 | The web bundle's WebAssembly and script | `/assets/{name}-dxh{hash}.{wasm,js}` | `dx`'s content hash | `public, max-age=31536000, immutable` (nginx) |
+| The web build's locale files and fonts | `/assets/{name}-dxh{hash}.{json,woff2}` | `dx`'s content hash | `public, max-age=31536000, immutable` (nginx) |
 | pdf.js | `/pdfjs/{release}/…` | The vendored `pdfjs-dist` release | `public, max-age=31536000, immutable` (nginx, the desktop's handler) |
 | The desktop's silhouettes | `/oxidgene-media/silhouette/{sex}?v=` | The FNV-1a hash of the picture compiled in | `private, max-age=31536000, immutable` |
 
@@ -626,9 +627,11 @@ inside compressed JSON weighs the same for a photograph and less only for
 the fixture's synthetic gradients.
 
 **Static assets.** The web bundle's WebAssembly and script carry `dx`'s
-content hash in their name; locales, themes, fonts, the logo, the
-silhouettes and the archive catalogue are compiled into the WebAssembly and
-change with its hash. pdf.js lives under a directory named after its
+content hash in their name, and so do the files it fetches: the locale
+files ([§7.1](#71-embedded-data)) and the font files, which the `asset!`
+macro bundles under `/assets/`. Themes, the logo, the silhouettes and the
+archive catalogue are compiled into the WebAssembly and change with its
+hash. pdf.js lives under a directory named after its
 release, `assets/public/pdfjs/{release}/`, which the desktop serves at the
 same path. Two files keep a stable name, because they name the others: the
 page (`index.html` and every client route), `no-cache`, and the deployment's
@@ -1145,8 +1148,26 @@ bytes and uses the existing pure-Rust decoder once when initializing the shared
 runtime catalogue; neither the compressor nor the original JSON strings are
 linked into the application.
 
-The web build keeps its embedded locale JSON uncompressed and adds no Brotli
-decoder to WASM; HTTP bundle compression remains separate. Themes, portraits,
+The web build embeds English only, and no Brotli decoder joins the WASM: HTTP
+compression of the files below is the bundle's own, nginx serving the
+Brotli precompressed beside each. `oxidgene-ui`'s build script splits every
+document of `assets/i18n/` into files under `crates/oxidgene-ui/assets/web/`
+(generated, ignored by Git, the one place the `asset!` macro reads from),
+which `dx` bundles under hashed names, so a reader downloads what they use:
+
+- `locale-{code}.json`, the document without its year words and reading
+    words, fetched before the first paint for the language the reader
+    chose (English, the default, the fallback of a key a language lacks and
+    what the interface says when a fetch fails, is embedded whole instead);
+    switching language fetches the new one before the interface changes;
+- `dates-{code}.json`, a language's `dates` whole — its 4,000 year words, its
+    days, month names and date templates — and `lexicon.json`, the reading
+    words and month names of every language, fetched together when the Tools
+    page opens its written-date tool, which writes a date in every language
+    and reads one in any.
+
+The native builds embed every document and keep all of it at hand; a
+language's year words are part of its document there. Themes, portraits,
 the logo, the archive catalogue (`assets/archives/<country>/*.json`,
 discovered by the build script of `oxidgene-archives`; see
 [Archive Portals §3.1](archives.md#31-catalogue)) and the citation

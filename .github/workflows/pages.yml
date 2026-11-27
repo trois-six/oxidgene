@@ -11,7 +11,6 @@ on:
       - "site/**"
       - "docs/**"
       - "assets/screenshots/**"
-      - "assets/fonts/**"
       - "assets/brand/**"
       - "crates/**"
       - "Cargo.lock"

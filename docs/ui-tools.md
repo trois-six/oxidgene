@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tools"
 description: "Tree tools page in tabs, one tool each: the anomalies of dates, filiations, unions, witnesses, records and places with their catalogue, the places the statistics cannot locate, the completeness of the ancestry from the SOSA root, the potential duplicates to merge or keep apart, a converter of dates between calendars, and dates written out in every language and in Latin and read back."
 tags: [oxidgene, specification, ui, tools]
-generated: { by: human:maintainer, at: 2026-11-21T10:30:00Z }
+generated: { by: human:maintainer, at: 2026-11-27T21:24:19Z }
 ---
 
 # Visual & Functional Specifications — Tools
@@ -431,6 +431,14 @@ language and in Latin, and the reverse: a written date read back into
 numbers. Everything is computed in the browser (`date_words.rs` of
 `oxidgene-ui`, pure Rust shared by the web and desktop builds); nothing is
 sent to the server, and nothing is stored.
+
+The words it writes and reads are not all in the browser's interface
+language: the dates of every language, year words included, and the reading
+vocabulary of all of them are files the web build fetches when this tab opens
+([Architecture §7.1](architecture.md#71-embedded-data)), and the tab shows the
+shared loading state until they have arrived, then the tool, or the shared
+error with its retry if they cannot be fetched. The desktop embeds them and
+shows the tool at once.
 
 ### 8.1 Writing
 

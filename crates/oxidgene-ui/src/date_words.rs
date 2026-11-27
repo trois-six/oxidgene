@@ -604,7 +604,9 @@ pub fn written(language: Language, date: Ymd, form: Form, style: Style<'_>) -> O
         Form::Short => &dates.short[index],
     };
     let year = match (form, style.double) {
-        (Form::Long, _) => dates.years[date.year as usize].clone(),
+        // The year words come with the Tools page on the web, and a language
+        // whose have not arrived writes nothing.
+        (Form::Long, _) => dates.years.get(date.year as usize)?.clone(),
         (Form::Short, Some(double)) => double.to_string(),
         (Form::Short, None) => date.year.to_string(),
     };
@@ -714,7 +716,11 @@ fn calendar_year_words(
     let thousands = words.thousands.get(year / 1000)?;
     Some(match year % 1000 {
         0 => thousands.clone(),
-        rest => format!("{thousands}{}{}", words.thousands_joiner, dates.years[rest]),
+        rest => format!(
+            "{thousands}{}{}",
+            words.thousands_joiner,
+            dates.years.get(rest)?
+        ),
     })
 }
 
@@ -729,8 +735,8 @@ impl Lexicon {
             pieces: HashMap::new(),
             months: HashMap::new(),
         };
-        for locale in crate::i18n::locale::available_locales() {
-            for (word, piece) in &locale.dates.reading {
+        crate::i18n::locale::for_each_reading_words(|reading, month_names| {
+            for (word, piece) in reading {
                 use crate::i18n::locale::ReadingPiece;
                 let piece = match piece {
                     ReadingPiece::Add { value } => Piece::Add(*value),
@@ -740,12 +746,12 @@ impl Lexicon {
                 };
                 lexicon.pieces.insert(fold_words(word), piece);
             }
-            for months in [&locale.dates.months, &locale.dates.months_with_day] {
+            for months in month_names {
                 for (index, name) in months.iter().enumerate() {
                     lexicon.months.insert(fold_words(name), index as u8 + 1);
                 }
             }
-        }
+        });
         for months in [&MONTHS_LA, &MONTHS_LA_GENITIVE, &MONTHS_GEDCOM] {
             for (index, name) in months.iter().enumerate() {
                 lexicon.months.insert(fold_words(name), index as u8 + 1);

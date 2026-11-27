@@ -1,5 +1,10 @@
+#[cfg(not(target_arch = "wasm32"))]
+use std::borrow::Cow;
+use std::collections::HashMap;
 use std::sync::{Arc, LazyLock, RwLock};
-use std::{borrow::Cow, collections::HashMap};
+
+#[cfg(target_arch = "wasm32")]
+mod web;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -120,12 +125,31 @@ impl Condition {
 
 struct Entry {
     code: &'static str,
+    /// The language's document: on the web a builtin language is only named
+    /// (its code, name and flag) until [`Language::ensure_loaded`] fetches
+    /// the rest.
     locale: Arc<CustomLanguage>,
     builtin: bool,
     available: bool,
+    /// Whether `locale` holds the translations and the dates.
+    loaded: bool,
+    /// Whether `locale.dates.years` holds the year words.
+    years_loaded: bool,
 }
 
 static REGISTRY: LazyLock<RwLock<Vec<Entry>>> = LazyLock::new(|| {
+    let entries = builtin_entries();
+    assert!(
+        entries.iter().any(|entry| entry.code == "en"),
+        "English fallback locale"
+    );
+    RwLock::new(entries)
+});
+
+/// The languages the application ships, all loaded: the native builds embed
+/// every document.
+#[cfg(not(target_arch = "wasm32"))]
+fn builtin_entries() -> Vec<Entry> {
     let mut entries = Vec::new();
     for source in embedded_documents() {
         let locale = parse_locale(&source).expect("valid embedded locale");
@@ -140,14 +164,18 @@ static REGISTRY: LazyLock<RwLock<Vec<Entry>>> = LazyLock::new(|| {
             locale: Arc::new(locale),
             builtin: true,
             available: true,
+            loaded: true,
+            years_loaded: true,
         });
     }
-    assert!(
-        entries.iter().any(|entry| entry.code == "en"),
-        "English fallback locale"
-    );
-    RwLock::new(entries)
-});
+    entries
+}
+
+/// The languages the application ships: English loaded, the others named.
+#[cfg(target_arch = "wasm32")]
+fn builtin_entries() -> Vec<Entry> {
+    web::entries()
+}
 
 #[cfg(all(feature = "compressed-locales", not(target_arch = "wasm32")))]
 fn embedded_documents() -> Vec<Cow<'static, str>> {
@@ -165,7 +193,7 @@ fn embedded_documents() -> Vec<Cow<'static, str>> {
         .collect()
 }
 
-#[cfg(not(all(feature = "compressed-locales", not(target_arch = "wasm32"))))]
+#[cfg(all(not(feature = "compressed-locales"), not(target_arch = "wasm32")))]
 fn embedded_documents() -> Vec<Cow<'static, str>> {
     let documents: &[&str] = include!(concat!(env!("OUT_DIR"), "/locales.rs"));
     documents
@@ -236,6 +264,18 @@ impl Language {
         } else {
             format!("custom:{}", entry.code)
         }
+    }
+
+    /// Makes the language's translations available. Instant where the
+    /// language is embedded, which is every language but the web's builtin
+    /// ones: those are fetched, from the versioned file the build bundled.
+    ///
+    /// # Errors
+    /// When the language's file cannot be fetched or is not valid.
+    pub async fn ensure_loaded(self) -> Result<(), LoadError> {
+        #[cfg(target_arch = "wasm32")]
+        web::load(self).await?;
+        Ok(())
     }
 
     pub fn label(self) -> String {
@@ -336,29 +376,17 @@ pub fn is_valid_custom_language_code(code: &str) -> bool {
 }
 
 fn parse_locale(source: &str) -> Result<CustomLanguage, String> {
+    parse_document(source, true)
+}
+
+/// A locale document. The browser build serves the year words apart from the
+/// rest (`years_included` false), so that its document carries none.
+fn parse_document(source: &str, years_included: bool) -> Result<CustomLanguage, String> {
     let locale: CustomLanguage = serde_json::from_str(source).map_err(|error| error.to_string())?;
     if !is_valid_custom_language_code(&locale.code) || locale.name.trim().is_empty() {
         return Err("invalid locale code or empty name".to_owned());
     }
-    if locale.dates.years.len() != 4000
-        || locale.dates.days.len() != 32
-        || locale.dates.years[1..]
-            .iter()
-            .chain(&locale.dates.days[1..])
-            .any(|word| word.trim().is_empty())
-        || locale
-            .dates
-            .months
-            .iter()
-            .chain(&locale.dates.months_with_day)
-            .any(|word| word.trim().is_empty())
-    {
-        return Err(
-            "dates require 12 month names, 32 day forms and 4000 year forms (index zero is unused)"
-                .to_owned(),
-        );
-    }
-    validate_date_templates(&locale.dates)?;
+    validate_dates(&locale.dates, years_included)?;
     for rule in &locale.plurals.rules {
         if rule.conditions.iter().any(|condition| {
             condition.modulo == Some(0)
@@ -380,6 +408,32 @@ fn parse_locale(source: &str) -> Result<CustomLanguage, String> {
         return Err("unknown plural category".to_owned());
     }
     Ok(locale)
+}
+
+/// A language's dates: the year words (when `years_included`; the browser
+/// build serves them with the rest of the dates, apart from the document),
+/// the days, the month names and the date templates.
+pub(crate) fn validate_dates(dates: &Dates, years_included: bool) -> Result<(), String> {
+    let years_valid = if years_included {
+        dates.years.len() == 4000 && dates.years[1..].iter().all(|word| !word.trim().is_empty())
+    } else {
+        dates.years.is_empty()
+    };
+    if !years_valid
+        || dates.days.len() != 32
+        || dates.days[1..].iter().any(|word| word.trim().is_empty())
+        || dates
+            .months
+            .iter()
+            .chain(&dates.months_with_day)
+            .any(|word| word.trim().is_empty())
+    {
+        return Err(
+            "dates require 12 month names, 32 day forms and 4000 year forms (index zero is unused)"
+                .to_owned(),
+        );
+    }
+    validate_date_templates(dates)
 }
 
 fn validate_date_templates(dates: &Dates) -> Result<(), String> {
@@ -498,6 +552,8 @@ pub(super) fn replace_custom_languages(locales: Vec<CustomLanguage>) -> Vec<Lang
                 locale: Arc::new(locale),
                 builtin: false,
                 available: true,
+                loaded: true,
+                years_loaded: true,
             });
             index
         };
@@ -522,15 +578,55 @@ fn placeholders(text: &str) -> std::collections::BTreeSet<String> {
     found
 }
 
-pub(crate) fn available_locales() -> Vec<Arc<CustomLanguage>> {
-    REGISTRY
+/// Hands `visit` the words the date reader recognises, language by language:
+/// the reading words and the month names (plain, then with a day).
+///
+/// On the web the builtin languages' words are not in their documents but in
+/// the lexicon [`load_date_words`] fetches; this visits what has arrived.
+pub(crate) fn for_each_reading_words(
+    mut visit: impl FnMut(&HashMap<String, ReadingPiece>, [&[String]; 2]),
+) {
+    let locales: Vec<Arc<CustomLanguage>> = REGISTRY
         .read()
         .unwrap_or_else(std::sync::PoisonError::into_inner)
         .iter()
         .filter(|entry| entry.available)
         .map(|entry| entry.locale.clone())
-        .collect()
+        .collect();
+    for locale in &locales {
+        visit(
+            &locale.dates.reading,
+            [&locale.dates.months, &locale.dates.months_with_day],
+        );
+    }
+    #[cfg(target_arch = "wasm32")]
+    web::for_each_lexicon_words(&mut visit);
 }
+
+/// Makes the year words and the reading words of every language available,
+/// for the written-date tool of the Tools page: the date it writes in each
+/// language and the date it reads in any of them. On the web they are
+/// fetched, once; elsewhere they are embedded with the documents.
+///
+/// # Errors
+/// When a file cannot be fetched or is not what the build wrote.
+pub async fn load_date_words() -> Result<(), LoadError> {
+    #[cfg(target_arch = "wasm32")]
+    web::load_date_words().await?;
+    Ok(())
+}
+
+/// Why a language's words could not be made available.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LoadError(pub String);
+
+impl std::fmt::Display for LoadError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for LoadError {}
 
 #[cfg(test)]
 mod tests {
@@ -561,6 +657,53 @@ mod tests {
             assert_eq!(decoded, source);
             assert!(compressed.len() < source.len(), "{}", file.display());
         }
+    }
+
+    /// What the build script writes for the browser, `assets/web/`, holds
+    /// every document whole: the translations of a language, its dates with
+    /// the year words, and the reading words and month names of all of them.
+    #[test]
+    fn the_files_the_browser_fetches_hold_every_document_whole() {
+        let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
+        let read = |file: std::path::PathBuf| -> serde_json::Value {
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap_or_else(|error| {
+                panic!("{}: {error}", file.display());
+            }))
+            .unwrap()
+        };
+        let lexicon = read(manifest.join("assets/web/lexicon.json"));
+        let mut checked = 0;
+        for entry in std::fs::read_dir(manifest.join("../../assets/i18n")).unwrap() {
+            let file = entry.unwrap().path();
+            let source = read(file);
+            let code = source["code"].as_str().unwrap().to_owned();
+            // English is embedded in the browser build, not served.
+            let mut split = read(if code == "en" {
+                std::path::Path::new(env!("OUT_DIR")).join("web_english.json")
+            } else {
+                manifest.join(format!("assets/web/locale-{code}.json"))
+            });
+            parse_document(&split.to_string(), false)
+                .unwrap_or_else(|error| panic!("{code}: {error}"));
+            let dates = read(manifest.join(format!("assets/web/dates-{code}.json")));
+            assert_eq!(dates["years"].as_array().unwrap().len(), 4000, "{code}");
+            serde_json::from_value::<Dates>(dates.clone()).unwrap();
+            split["dates"] = dates;
+            split["dates"]["reading"] = source["dates"]["reading"].clone();
+            assert_eq!(split, source, "{code}: the split documents lose nothing");
+            for (word, piece) in source["dates"]["reading"].as_object().unwrap() {
+                assert_eq!(&lexicon["reading"][word], piece, "{code}: {word}");
+            }
+            let months = lexicon["months"].as_array().unwrap();
+            for list in [
+                &source["dates"]["months"],
+                &source["dates"]["months_with_day"],
+            ] {
+                assert!(months.contains(list), "{code}: month names");
+            }
+            checked += 1;
+        }
+        assert_eq!(checked, Language::builtins().len());
     }
 
     #[test]

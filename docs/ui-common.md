@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Common UI"
 description: "Shared layout, navigation, design tokens, components, accessibility, and responsive behavior."
 tags: [oxidgene, specification, ui, ux, design-system]
-generated: { by: human:maintainer, at: 2026-11-27T21:39:25Z }
+generated: { by: human:maintainer, at: 2026-11-28T12:14:35Z }
 ---
 
 # Visual & Functional Specifications — Common UI
@@ -381,9 +381,15 @@ its own, and no rule reads a token no theme or stylesheet defines.
 | `--evw` | `275px`, then a ratio once resized | Tree events panel width |
 
 Cinzel and Lato ship with the application: their Latin and Latin Extended
-subsets live in `assets/fonts/` with their SIL Open Font License texts and are
-embedded as `@font-face` rules over `data:` URLs (`FONT_FACES` in
-`components/layout.rs`), so neither build requests a font from a third party.
+subsets live in `crates/oxidgene-ui/assets/fonts/` with their SIL Open Font
+License texts, and `FONT_FACES` in `components/layout.rs` writes their
+`@font-face` rules. The web build points them at the files, which `dx`
+bundles under a name carrying their content hash (`/assets/{name}-dxh{hash}.woff2`,
+kept a year, [Architecture §4.3](architecture.md#43-versioned-assets)), with
+`font-display: swap`: text shows in the fallback face and takes the font when
+it has arrived, and a page downloads a subset only when it uses a character in
+its range. The desktop inlines the files as `data:` URLs, having no server to
+ask. Neither build requests a font from a third party.
 
 The type scale has fourteen steps, `--text-65` to `--text-300`: badge text
 `--text-65`, small text `--text-70`, metadata `--text-80`, body `--text-85`,

@@ -69,7 +69,7 @@ pub fn use_init_textarea_resize_clamp() {
 /// the stylesheet is parsed once instead of on every navigation.
 #[component]
 pub fn AppShell() -> Element {
-    let lang_signal = i18n::use_init_language();
+    let (lang_signal, language) = i18n::use_init_language();
     // The document says which language it is written in, as assistive
     // technology and the engine's own hyphenation and spelling need.
     use_effect(move || {
@@ -117,8 +117,11 @@ pub fn AppShell() -> Element {
         style { {FONT_FACES.as_str()} }
         style { {LAYOUT_STYLES} }
         style { {SPINNER_STYLES} }
-        Router::<Route> {}
-        history_nav::HistoryListHost {}
+        // Nothing translated is drawn before the language is settled.
+        if language.get() {
+            Router::<Route> {}
+            history_nav::HistoryListHost {}
+        }
         toast::ToastOutlet {}
     }
 }
@@ -181,19 +184,51 @@ pub fn Layout() -> Element {
     }
 }
 
+/// The address a font file is loaded from: its bundled, hashed path on the
+/// web, `dx` having copied the file there.
+#[cfg(target_arch = "wasm32")]
+macro_rules! font_source {
+    ($file:literal) => {
+        asset!(concat!("/assets/", $file)).to_string()
+    };
+}
+
+/// The address a font file is loaded from: the file itself, inlined.
+#[cfg(not(target_arch = "wasm32"))]
+macro_rules! font_source {
+    ($file:literal) => {
+        font_data_url(include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/assets/",
+            $file
+        )))
+    };
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn font_data_url(woff2: &[u8]) -> String {
+    use base64::Engine as _;
+    format!(
+        "data:font/woff2;base64,{}",
+        base64::engine::general_purpose::STANDARD.encode(woff2)
+    )
+}
+
 /// The `@font-face` rules of the application's two typefaces, Cinzel and Lato.
 ///
 /// The fonts are bundled rather than fetched from a font service, so neither
-/// the web build nor the desktop makes a request to a third party when it
-/// opens. Each file is inlined as a `data:` URL: the stylesheet needs no
-/// address of its own on either build, and the browser downloads a subset
-/// only when a page uses a character in its range. Both typefaces are under
-/// the SIL Open Font License 1.1, whose text ships beside them in
-/// `assets/fonts/` at the repository root; the files are the Latin and Latin Extended subsets Google
-/// Fonts serves, which cover every interface language.
+/// build makes a request to a third party when it opens. Both typefaces are
+/// under the SIL Open Font License 1.1, whose text ships beside them in
+/// `crates/oxidgene-ui/assets/fonts/`; the files are the Latin and Latin
+/// Extended subsets Google Fonts serves, which cover every interface language.
+///
+/// The web build points each rule at its file, which `dx` bundles under a
+/// name carrying its content hash (`/assets/{name}-dxh{hash}.woff2`,
+/// docs/architecture.md §4.3): the browser downloads a subset only when a
+/// page uses a character in its range, and keeps it a year. The desktop has
+/// no server to ask and no network to spare, so it inlines each file as a
+/// `data:` URL.
 pub static FONT_FACES: LazyLock<String> = LazyLock::new(|| {
-    use base64::Engine as _;
-
     /// Code points of the Latin subset.
     const LATIN: &str = "U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, \
         U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, \
@@ -202,90 +237,66 @@ pub static FONT_FACES: LazyLock<String> = LazyLock::new(|| {
     const LATIN_EXT: &str = "U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, \
         U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, \
         U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF";
-    /// (family, weight, unicode range, WOFF2 file). Cinzel is a variable
-    /// font: one file per subset spans every weight the stylesheet uses.
-    const FACES: [(&str, &str, &str, &[u8]); 8] = [
+    // (family, weight, unicode range, address of the WOFF2 file). Cinzel is
+    // a variable font: one file per subset spans every weight the stylesheet
+    // uses.
+    let faces: [(&str, &str, &str, String); 8] = [
         (
             "Cinzel",
             "400 700",
             LATIN,
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../assets/fonts/cinzel-latin.woff2"
-            )),
+            font_source!("fonts/cinzel-latin.woff2"),
         ),
         (
             "Cinzel",
             "400 700",
             LATIN_EXT,
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../assets/fonts/cinzel-latin-ext.woff2"
-            )),
+            font_source!("fonts/cinzel-latin-ext.woff2"),
         ),
         (
             "Lato",
             "300",
             LATIN,
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../assets/fonts/lato-300-latin.woff2"
-            )),
+            font_source!("fonts/lato-300-latin.woff2"),
         ),
         (
             "Lato",
             "300",
             LATIN_EXT,
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../assets/fonts/lato-300-latin-ext.woff2"
-            )),
+            font_source!("fonts/lato-300-latin-ext.woff2"),
         ),
         (
             "Lato",
             "400",
             LATIN,
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../assets/fonts/lato-400-latin.woff2"
-            )),
+            font_source!("fonts/lato-400-latin.woff2"),
         ),
         (
             "Lato",
             "400",
             LATIN_EXT,
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../assets/fonts/lato-400-latin-ext.woff2"
-            )),
+            font_source!("fonts/lato-400-latin-ext.woff2"),
         ),
         (
             "Lato",
             "700",
             LATIN,
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../assets/fonts/lato-700-latin.woff2"
-            )),
+            font_source!("fonts/lato-700-latin.woff2"),
         ),
         (
             "Lato",
             "700",
             LATIN_EXT,
-            include_bytes!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../assets/fonts/lato-700-latin-ext.woff2"
-            )),
+            font_source!("fonts/lato-700-latin-ext.woff2"),
         ),
     ];
-    FACES
+    faces
         .iter()
-        .map(|(family, weight, range, woff2)| {
+        .map(|(family, weight, range, source)| {
             format!(
                 "@font-face{{font-family:'{family}';font-style:normal;font-weight:{weight};\
-                 font-display:swap;src:url(data:font/woff2;base64,{}) format('woff2');\
-                 unicode-range:{range};}}\n",
-                base64::engine::general_purpose::STANDARD.encode(woff2),
+                 font-display:swap;src:url({source}) format('woff2');\
+                 unicode-range:{range};}}\n"
             )
         })
         .collect()

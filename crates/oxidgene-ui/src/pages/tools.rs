@@ -1449,10 +1449,24 @@ fn latin_parts_table(
     }
 }
 
+/// The date tool of the Tools page once the words it writes and reads are
+/// at hand: the web build fetches the year words of every language and the
+/// reading words only here (`docs/architecture.md` §7.1).
+#[component]
+fn DateWords() -> Element {
+    let i18n = use_i18n();
+    let words = use_ui_resource("date_words", move || async move {
+        crate::i18n::load_date_words()
+            .await
+            .map_err(|_| i18n.t("tools.words.load_failed"))
+    });
+    TOOL.show(&i18n, words, |()| rsx! { DateWordsTool {} })
+}
+
 /// A date written out in every interface language and in Latin, and a
 /// written date read back into the date input (`docs/ui-tools.md` §8).
 #[component]
-fn DateWords() -> Element {
+fn DateWordsTool() -> Element {
     let i18n = use_i18n();
     let mut parts = use_signal(DateParts::default);
     let mut form = use_signal(|| Form::Long);

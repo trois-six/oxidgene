@@ -13,7 +13,10 @@ duplicates an alignment can remove.
 
 `binaries` reads the release binaries and the web bundle, which `just
 budgets` builds before running it, and counts the crates each one links; it
-fails when one grows past its budget plus the margin. `--update` writes the measured values
+fails when one grows past its budget plus the margin. The web bundle is
+also checked file by file (`web_files`: the WebAssembly, the script, a
+language's locale file, a language's year words, the lexicon, the fonts, pdf.js),
+so that the part that grew is named. `--update` writes the measured values
 as the new budgets, after a growth that was intended — say why in the commit.
 """
 
@@ -42,6 +45,21 @@ BINARIES = {
 # under target/: the server and the worker unwind on a panic (`server`), the
 # desktop aborts (`release`).
 PROFILES = {"desktop": "release", "server": "server", "worker": "server"}
+
+WEB_PUBLIC = ROOT / "target" / "dx" / "oxidgene-web" / "release" / "web" / "public"
+
+# The files of the web bundle, by what they are: the budget of a group is
+# the sum of its files (`total`) or the largest of them (`largest`: one file
+# per language, each of which a reader fetches alone).
+WEB_FILES = [
+    ("pdfjs", "total", lambda path: "pdfjs" in path.parts),
+    ("wasm", "total", lambda path: path.suffix == ".wasm"),
+    ("script", "total", lambda path: path.suffix == ".js"),
+    ("locale", "largest", lambda path: path.name.startswith("locale-")),
+    ("dates", "largest", lambda path: path.name.startswith("dates-")),
+    ("lexicon", "total", lambda path: path.name.startswith("lexicon-")),
+    ("fonts", "total", lambda path: path.suffix == ".woff2"),
+]
 
 
 def cargo(*args):
@@ -102,13 +120,32 @@ def crate_count(package, target):
     return len(lines)
 
 
+def web_bundle():
+    """The files of the web bundle, relative to its public directory."""
+    files = [p.relative_to(WEB_PUBLIC) for p in WEB_PUBLIC.rglob("*") if p.is_file()]
+    if not files:
+        raise SystemExit(f"no web bundle under {WEB_PUBLIC}: run `just budgets`, which builds it")
+    return files
+
+
+def web_files():
+    """Bytes of each group of the web bundle; a file no group names is `other`."""
+    groups = {name: 0 for name, _, _ in WEB_FILES}
+    groups["other"] = 0
+    for path in web_bundle():
+        size = (WEB_PUBLIC / path).stat().st_size
+        for name, how, matches in WEB_FILES:
+            if matches(path):
+                groups[name] = max(groups[name], size) if how == "largest" else groups[name] + size
+                break
+        else:
+            groups["other"] += size
+    return groups
+
+
 def size(name):
     if name == "web":
-        public = ROOT / "target" / "dx" / "oxidgene-web" / "release" / "web" / "public"
-        files = [p for p in public.rglob("*") if p.is_file()]
-        if not files:
-            raise SystemExit(f"no web bundle under {public}: run `just budgets`, which builds it")
-        return sum(p.stat().st_size for p in files)
+        return sum((WEB_PUBLIC / path).stat().st_size for path in web_bundle())
     binary = ROOT / "target" / PROFILES[name] / BINARIES[name][0]
     if not binary.exists():
         raise SystemExit(f"{binary} is missing: run `just budgets`, which builds it")
@@ -135,6 +172,14 @@ def check_binaries(budgets, update):
             f"| {name} | {now['bytes']:,}{' ⚠' if too_big else ''} | {budget['bytes']:,} | "
             f"{now['crates']}{' ⚠' if too_many else ''} | {budget['crates']} |"
         )
+    files = web_files()
+    file_budgets = budgets.get("web_files", {})
+    report += ["", "| web file | bytes | budget |", "|---|---|---|"]
+    for name, now in files.items():
+        budget = file_budgets.get(name, 0)
+        too_big = now > budget * (1 + SIZE_MARGIN)
+        failed |= too_big
+        report.append(f"| {name} | {now:,}{' ⚠' if too_big else ''} | {budget:,} |")
     print("\n".join(report))
     # A workflow run shows the table on its summary page.
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -143,6 +188,7 @@ def check_binaries(budgets, update):
             page.write("\n".join(["## Binary budgets", "", *report, ""]) + "\n")
     if update:
         budgets["binaries"] = measured
+        budgets["web_files"] = files
         BUDGETS.write_text(json.dumps(budgets, indent=2) + "\n")
         print(f"wrote {BUDGETS.relative_to(ROOT)}")
         return False

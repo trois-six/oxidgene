@@ -25,8 +25,18 @@
       "crates": 387
     },
     "web": {
-      "bytes": 14233300,
-      "crates": 200
+      "bytes": 15491603,
+      "crates": 195
     }
+  },
+  "web_files": {
+    "pdfjs": 2904811,
+    "wasm": 10143457,
+    "script": 70417,
+    "locale": 174122,
+    "dates": 173860,
+    "lexicon": 25492,
+    "fonts": 127284,
+    "other": 564
   }
 }

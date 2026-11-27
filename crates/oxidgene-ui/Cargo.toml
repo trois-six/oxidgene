@@ -20,6 +20,8 @@ brotli = { workspace = true, optional = true }
 # The base map's version, a digest of the file the backend embeds
 # (docs/architecture.md §4.3): computed at build time, never linked.
 sha2 = { workspace = true }
+# Splits the locale documents for the browser build (`build.rs`).
+serde_json = { workspace = true }
 
 [dependencies]
 oxidgene-core = { workspace = true }

@@ -118,12 +118,12 @@ tempfile = "3"
 
 # Logging & tracing
 tracing = "0.1"
-tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+tracing-subscriber = "0.3"
 tracing-opentelemetry = "0.34"
 opentelemetry = "0.33"
 opentelemetry-appender-tracing = "0.33"
 opentelemetry-otlp = { version = "0.33", default-features = false, features = ["grpc-tonic", "logs", "metrics", "trace"] }
-opentelemetry_sdk = { version = "0.33", features = ["rt-tokio"] }
+opentelemetry_sdk = "0.33"
 
 # GEDCOM, and the GeneWeb .gw reader that converts to the same oxidged model.
 oxidged = { version = "0.3.2", features = ["gedzip", "calendar"] }
@@ -185,7 +185,10 @@ ammonia = "4"
 config = { version = "0.15", default-features = false, features = ["toml"] }
 
 # Dioxus (frontend)
-dioxus = "0.7.10"
+# Without the default `logger`, which would bring dioxus-logger and its `env-filter`
+# (a regular-expression engine) into the browser bundle: the applications set up
+# their own tracing subscriber (`oxidgene-observability`, `oxidgene-web`).
+dioxus = { version = "0.7.10", default-features = false, features = ["launch", "devtools", "lib"] }
 
 # HTTP client. TLS stays: the download button on a remote medium fetches an
 # arbitrary https URL. `charset` and `http2` go: we read JSON and bytes, never a

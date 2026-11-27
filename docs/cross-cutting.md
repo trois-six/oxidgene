@@ -54,6 +54,10 @@ are never translated.
 - Desktop also discovers `<config directory>/languages/*.json` when the
   Language settings section is opened. Startup reads only the explicitly
   selected custom file, not the directory. The browser offers embedded locales.
+  It fetches the language it shows, as one hashed file, before it draws
+  anything translated, so a reader never sees English first
+  ([Architecture §7.1](architecture.md#71-embedded-data)); a language that
+  cannot be fetched leaves the interface as it is and says so.
 - An explicit stored choice wins.
 - On first use, the client walks `navigator.languages` in preference order and
   chooses the first supported locale, trying the complete normalized code
@@ -73,8 +77,9 @@ both properties.
 
 Source and personal locale documents remain readable JSON. Desktop compresses
 only embedded documents with Brotli at build time and decompresses them once
-when initializing the catalogue. Web keeps ordinary embedded JSON and no
-locale-compression decoder in WASM. See [Architecture §7.1](architecture.md#71-embedded-data).
+when initializing the catalogue. Web embeds English alone, as ordinary JSON,
+and fetches the other languages as files the server compresses; no
+locale-compression decoder is in WASM. See [Architecture §7.1](architecture.md#71-embedded-data).
 
 Dynamic values use named placeholders. Plural forms use `_one` and `_other`
 keys; `_one` covers 1, and 0 as well in French. Polish, whose plurals have
@@ -395,7 +400,8 @@ or a portal's answer ([Archive Portals §5.3](archives.md#53-api)).
   context before executing the job, so durable work remains in the originating
   trace after process and time boundaries.
 - `OXIDGENE_LOG_LEVEL` independently configures each process using
-  `EnvFilter` syntax. `OTEL_EXPORTER_OTLP_ENDPOINT` is likewise process-local,
+  `EnvFilter` syntax (a single level in the browser, which carries no
+  directive parser). `OTEL_EXPORTER_OTLP_ENDPOINT` is likewise process-local,
   so server, worker, and desktop may use different collectors or disable
   export independently. `RUST_LOG` is not part of the configuration contract.
 - HTTP spans use the Axum route template, method, status, and duration. They do

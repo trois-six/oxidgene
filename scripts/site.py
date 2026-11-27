@@ -325,7 +325,7 @@ def rest_reference(weight: int) -> None:
 def statics() -> None:
     for name, source in [
         ("screenshots", ROOT / "assets" / "screenshots"),
-        ("fonts", ROOT / "assets" / "fonts"),
+        ("fonts", ROOT / "crates" / "oxidgene-ui" / "assets" / "fonts"),
     ]:
         destination = STATIC / name
         shutil.rmtree(destination, ignore_errors=True)

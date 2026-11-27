@@ -82,7 +82,7 @@ COMPOSITE = "archive-register"
 LANGUAGES = ("en", "fr")
 # Its colours and typeface: the light theme's, in which the profile is taken.
 THEME = json.loads((ROOT / "assets" / "themes" / "light.json").read_text(encoding="utf-8"))["colors"]
-FONT = ROOT / "assets" / "fonts" / "lato-400-latin.woff2"
+FONT = ROOT / "crates" / "oxidgene-ui" / "assets" / "fonts" / "lato-400-latin.woff2"
 # The portal's window: its width once scaled down, the height of its title
 # bar, its corners, and its distance to the image's right and bottom edges.
 WINDOW_WIDTH = 820

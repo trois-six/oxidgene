@@ -74,6 +74,17 @@ function debugAllowances(policy) {
         .replace("font-src 'self'", "font-src 'self' https://fonts.gstatic.com");
 }
 
+/// What the web image's nginx answers (docker/nginx-web.conf, docs/architecture.md
+/// §4.3): the files whose names carry their version are kept a year, the
+/// deployment's configuration is never kept, and the page, which names the
+/// others, is revalidated on each load.
+function cacheControl(pathname) {
+    if (pathname.startsWith("/assets/") || pathname.startsWith("/pdfjs/")) {
+        return "public, max-age=31536000, immutable";
+    }
+    return pathname === "/runtime-config.js" ? "no-store" : "no-cache";
+}
+
 const security = deployedHeaders();
 security["content-security-policy"] = debugAllowances(security["content-security-policy"]);
 
@@ -93,10 +104,7 @@ createServer((request, response) => {
     response.writeHead(200, {
         ...security,
         "content-type": TYPES[extname(file)] ?? "application/octet-stream",
-        // Each test run starts from an empty browser cache, so the debug
-        // WebAssembly (tens of megabytes) can be kept for the run; the page
-        // itself is always fetched again.
-        "cache-control": extname(file) === ".html" ? "no-cache" : "max-age=3600",
+        "cache-control": cacheControl(pathname),
     });
     createReadStream(file).pipe(response);
 }).listen(port, "127.0.0.1");

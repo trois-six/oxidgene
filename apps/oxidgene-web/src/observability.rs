@@ -21,7 +21,10 @@ use tracing_subscriber::util::SubscriberInitExt as _;
 use wasm_bindgen::JsCast as _;
 
 pub fn init(log_level: &str, endpoint: Option<&str>) -> Result<(), Box<dyn std::error::Error>> {
-    let log_filter = tracing_subscriber::EnvFilter::try_new(log_level)?;
+    // A threshold, not a directive list: `EnvFilter` parses its directives with
+    // a regular-expression engine the browser bundle would carry for one
+    // global level.
+    let log_filter = log_level.parse::<LevelFilter>()?;
     let console = tracing_wasm::WASMLayer::new(tracing_wasm::WASMLayerConfigBuilder::new().build())
         .with_filter(log_filter.and(filter_fn(|metadata| metadata.is_event())));
 

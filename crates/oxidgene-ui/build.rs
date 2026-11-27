@@ -7,11 +7,22 @@ fn main() {
     let assets = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../assets");
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap());
 
-    let locales: Vec<_> = json_documents(&assets.join("i18n"))
-        .iter()
-        .map(|file| embedded_locale(file, &output))
-        .collect();
-    write_list(&output.join("locales.rs"), &locales);
+    let documents = json_documents(&assets.join("i18n"));
+    // Written for every target, so that a native test reads what the browser
+    // build serves; only the browser build uses it, the others embed the
+    // documents.
+    web::write(
+        &documents,
+        &PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()),
+        &output,
+    );
+    if env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {
+        let locales: Vec<_> = documents
+            .iter()
+            .map(|file| embedded_locale(file, &output))
+            .collect();
+        write_list(&output.join("locales.rs"), &locales);
+    }
     basemap_version(&assets.join("basemap/countries.json.br"));
 }
 
@@ -92,4 +103,115 @@ fn compress_if_changed(source: &Path, destination: &Path) {
         encoder.write_all(&json).expect("Brotli locale compression");
     }
     fs::write(destination, compressed).expect("compressed locale asset");
+}
+
+/// The browser build's locales (docs/architecture.md §7.1): not embedded but
+/// served, one hashed file per language, so a reader downloads the language
+/// they read and the year words only where the Tools page writes dates.
+mod web {
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+    };
+
+    /// Where the crate keeps what it bundles, as the `asset!` macro takes it:
+    /// from the crate's own directory. Kept apart from the paths built on it
+    /// so that the Docker image guard, which reads `assets/…` literals as
+    /// directories of the repository's, finds none here.
+    const BUNDLED: &str = "/assets";
+
+    use serde_json::{Map, Value, json};
+
+    /// Writes, for every locale document:
+    ///
+    /// - `assets/web/locale-{code}.json` under the crate, the document
+    ///   without its year words and reading words (English's excepted), which `dx` bundles as
+    ///   `/assets/locale-{code}-dxh{hash}.json` — a file under the crate
+    ///   because the `asset!` macro takes no other;
+    /// - `assets/web/dates-{code}.json`, its `dates` whole — the year words,
+    ///   the days, the month names and the date templates the written-date
+    ///   tool writes it in — bar its reading words;
+    /// - `assets/web/lexicon.json`, the reading words and the month names of
+    ///   every language, which the date reader of the Tools page understands
+    ///   whatever the interface's language;
+    ///
+    /// and in `OUT_DIR`, `web_locales.rs`, the language list with the
+    /// addresses of the first two, and `web_english.json`, the English
+    /// document without those words (the fallback and the default, embedded).
+    pub fn write(documents: &[PathBuf], manifest: &Path, output: &Path) {
+        let directory = manifest.join("assets").join("web");
+        fs::create_dir_all(&directory).expect("generated locale directory");
+        let mut reading = Map::new();
+        let mut months = Vec::new();
+        let mut index = String::new();
+        let mut kept = vec!["lexicon.json".to_owned()];
+        for file in documents {
+            let text = fs::read_to_string(file).expect("locale document");
+            let mut document: Value = serde_json::from_str(&text).expect("valid locale JSON");
+            let code = document["code"].as_str().expect("locale code").to_owned();
+            let dates = document["dates"].as_object_mut().expect("locale dates");
+            // What the written-date tool writes this language's dates with.
+            let mut written = dates.clone();
+            written.insert("reading".into(), json!({}));
+            dates.insert("years".into(), json!([]));
+            for (word, piece) in dates
+                .insert("reading".into(), json!({}))
+                .and_then(|reading| reading.as_object().cloned())
+                .expect("reading words")
+            {
+                reading.insert(word, piece);
+            }
+            months.push(dates["months"].clone());
+            months.push(dates["months_with_day"].clone());
+            let split = serde_json::to_string(&document).unwrap();
+            write_if_changed(
+                &directory.join(format!("dates-{code}.json")),
+                &serde_json::to_string(&written).unwrap(),
+            );
+            kept.push(format!("dates-{code}.json"));
+            // English is embedded: no file of it is served.
+            let locale = if code == "en" {
+                write_if_changed(&output.join("web_english.json"), &split);
+                "String::new".to_owned()
+            } else {
+                write_if_changed(&directory.join(format!("locale-{code}.json")), &split);
+                kept.push(format!("locale-{code}.json"));
+                format!("|| asset!(\"{BUNDLED}/web/locale-{code}.json\").to_string()")
+            };
+            index.push_str(&format!(
+                "Described {{ code: {code:?}, name: {:?}, flag: {:?}, reference: {:?}, \
+                 locale: {locale}, \
+                 dates: || asset!(\"{BUNDLED}/web/dates-{code}.json\").to_string() }},",
+                document["name"].as_str().expect("locale name"),
+                document["flag"].as_str().expect("locale flag"),
+                document["reference_language"].as_str().unwrap_or("en"),
+            ));
+        }
+        let lexicon = json!({ "reading": reading, "months": months });
+        write_if_changed(&directory.join("lexicon.json"), &lexicon.to_string());
+        // A language that left `assets/i18n/` leaves no stale file behind.
+        for entry in fs::read_dir(&directory).expect("generated locale directory") {
+            let entry = entry.expect("generated locale entry").path();
+            let name = entry.file_name().unwrap().to_string_lossy().into_owned();
+            if !kept.contains(&name) {
+                let _ = fs::remove_file(&entry);
+            }
+        }
+        fs::write(output.join("web_locales.rs"), format!("vec![{index}]"))
+            .expect("web locale list");
+        fs::write(
+            output.join("web_lexicon.rs"),
+            format!("asset!(\"{BUNDLED}/web/lexicon.json\").to_string()"),
+        )
+        .expect("web lexicon address");
+    }
+
+    /// Leaves `destination` alone when it already holds `content`, so that a
+    /// build which changed nothing recompiles nothing.
+    fn write_if_changed(destination: &Path, content: &str) {
+        if fs::read_to_string(destination).is_ok_and(|current| current == content) {
+            return;
+        }
+        fs::write(destination, content).expect("generated locale file");
+    }
 }

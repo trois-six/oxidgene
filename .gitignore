@@ -1,5 +1,7 @@
 # Build artifacts
 /target/
+# The locale files the UI build script derives from assets/i18n/
+/crates/oxidgene-ui/assets/web/
 **/*.rs.bk
 /charts/*/charts/
 

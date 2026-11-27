@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-11-21T17:45:40Z }
+generated: { by: human:maintainer, at: 2026-11-27T21:24:19Z }
 ---
 
 # Development Environment and Workflows
@@ -304,7 +304,7 @@ different filter and collector, or disable OTLP independently:
 | Server | `OXIDGENE_LOG_LEVEL`, `OXIDGENE_LOG_FORMAT` | `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | Worker | `OXIDGENE_LOG_LEVEL`, `OXIDGENE_LOG_FORMAT` | `OTEL_EXPORTER_OTLP_ENDPOINT` |
 | Desktop | `OXIDGENE_LOG_LEVEL` or `--log-level`, `OXIDGENE_LOG_FORMAT` or `--log-format` | `OTEL_EXPORTER_OTLP_ENDPOINT` |
-| Browser WASM | Build-time `OXIDGENE_LOG_LEVEL` threshold | Runtime `frontend.otlpEndpoint`, falling back to build-time `OTEL_EXPORTER_OTLP_ENDPOINT`, over OTLP/HTTP |
+| Browser WASM | Build-time `OXIDGENE_LOG_LEVEL`, one level (`warn`; no directive list) | Runtime `frontend.otlpEndpoint`, falling back to build-time `OTEL_EXPORTER_OTLP_ENDPOINT`, over OTLP/HTTP |
 
 Native log filters use `tracing_subscriber::EnvFilter` syntax. A simple level
 such as `warn` applies globally; a directive list such as
@@ -736,7 +736,7 @@ failing).
 | Request budgets | 3 | `just e2e tests/request-budgets.spec.ts` | Nightly: E2E | Every page's API requests, waterfall depth, duplicates and bytes within `e2e/budgets/requests.json`; the pictures the browser fetches from their versioned addresses are counted by the picture cache check instead |
 | Trace continuity | 3 | `just e2e tests/trace-continuity.spec.ts` | Nightly: E2E | Every page display's API requests share one trace of their own |
 | Picture cache | 3 | `just e2e tests/asset-cache.spec.ts` | Nightly: E2E | A person page and a pedigree view visited again, after a reload, draw every picture from the browser's cache; `E2E_ASSET_REPORT=1` writes the requests, bytes and times of both visits to `e2e/test-results/asset-cache-report.json`, never a gate ([Architecture §4.3](architecture.md#43-versioned-assets)) |
-| Binary budgets | 4 | `just budgets` | Weekly: Binary budgets | The size of the desktop, server, worker and web bundle, and the crates each links, within `scripts/budgets.json` |
+| Binary budgets | 4 | `just budgets` | Weekly: Binary budgets | The size of the desktop, server, worker and web bundle, and the crates each links, within `scripts/budgets.json`; the web bundle also file by file (WebAssembly, script, a language's locale file and year words, lexicon, fonts, pdf.js) |
 | Scaling | 4 | `just scaling` | Weekly: Scaling and import memory | No tree-wide computation grows faster than linear |
 | Import memory | 4 | `just import-memory` | Weekly: Scaling and import memory | A Geneanet import of a generated tree peaks, and keeps once done, within the budgets of `import_memory_test.rs` |
 | udeps | 4 | `just udeps` | Weekly: Unused dependencies (udeps) | No dependency the compiler finds unused |

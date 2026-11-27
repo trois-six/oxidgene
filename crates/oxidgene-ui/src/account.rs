@@ -310,7 +310,9 @@ async fn apply_account_language(locale: Option<&str>, mut language: Signal<Langu
         return;
     };
     let stored = document::eval("return localStorage.getItem('oxidgene-lang');").await;
-    if matches!(stored, Ok(serde_json::Value::Null)) {
+    if matches!(stored, Ok(serde_json::Value::Null))
+        && account_language.ensure_loaded().await.is_ok()
+    {
         language.set(account_language);
     }
 }
