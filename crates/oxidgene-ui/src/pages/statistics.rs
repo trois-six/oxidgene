@@ -22,7 +22,7 @@ use crate::components::charts::{
 use crate::components::date_input::{format_date, format_day};
 use crate::components::history_diff::format_timestamp;
 use crate::components::resource_view::{ResourceView, SkeletonShape, retry_of};
-use crate::components::tabs::{Tab, Tabs, use_stored_tab};
+use crate::components::tabs::{Tab, Tabs, use_address_tab};
 use crate::components::tags::{TagSelect, Vocabulary, use_tag_filter};
 use crate::components::tree_page::{ToolPageFrame, use_tree_page};
 use crate::i18n::{I18n, Language, use_i18n};
@@ -119,8 +119,17 @@ async fn restore_choices(mut interval: Signal<i32>, mut approximate: Signal<Opti
     approximate.set(Some(chosen));
 }
 
+/// The route of a tab of the page.
+fn tab_route(tree_id: String, tab: StatsTab) -> Route {
+    Route::Statistics {
+        tree_id,
+        tab: vec![tab.key().to_owned()],
+    }
+}
+
+/// The page, on the tab the segment after `statistics` names.
 #[component]
-pub fn Statistics(tree_id: String) -> Element {
+pub fn Statistics(tree_id: String, tab: Vec<String>) -> Element {
     let i18n = use_i18n();
     let language: Signal<Language> = use_context();
     let api = use_context::<ApiClient>();
@@ -128,7 +137,9 @@ pub fn Statistics(tree_id: String) -> Element {
     let page = use_tree_page(&tree_id);
     let tid = tree_id.parse::<Uuid>().ok();
 
-    let (tab, choose_tab) = use_stored_tab::<StatsTab>(TAB_STORAGE_KEY);
+    let named = tab.first().and_then(|key| StatsTab::parse(key));
+    let (tab, choose_tab) =
+        use_address_tab::<StatsTab>(&tree_id, named, tab_route, TAB_STORAGE_KEY);
     let interval = use_signal(|| DEFAULT_INTERVAL);
     // The years the period charts cover, shared by the two tabs that show
     // them; `None` until the viewer moves the ruler.

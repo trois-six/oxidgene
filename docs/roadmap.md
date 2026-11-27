@@ -691,12 +691,12 @@ of the whole application called for, ticked once delivered:
 - [ ] Compute statistics, anomalies and duplicates over pages of rows for a
   tree above the cache budget, instead of decoding it whole per request.
 - [ ] Frontend: one client-cache specification with a write signal instead
-  of hand-threaded refreshes; a smaller web bundle (locales loaded lazily,
-  fonts as files, no `EnvFilter` or tokio in WebAssembly); search state in
-  the URL and history; WebKit and touch Playwright projects; the CSS in
-  files; tests of the browser glue; `pedigree_chart.rs` and
+  of hand-threaded refreshes; WebKit and touch Playwright projects; the CSS
+  in files; tests of the browser glue; `pedigree_chart.rs` and
   `media_gallery.rs` split.
-- [ ] Re-baseline the binary size budgets once (`just budgets --update`).
+- [ ] Re-baseline the desktop, server and worker size budgets once (`just
+  budgets --update`); the web bundle's are file by file since its locales
+  and fonts became versioned files.
 - [ ] Make `e2e/tests/request-budgets.spec.ts` independent of the
   machine's load: it fails when a loaded client starts the second request
   of a page after the first has answered.

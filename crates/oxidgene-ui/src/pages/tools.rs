@@ -23,7 +23,7 @@ use crate::components::pedigree_chart::format_lifespan;
 use crate::components::place_input::PlaceInput;
 use crate::components::resource_view::{ResourceView, SkeletonShape, retry_of};
 use crate::components::search_person::{PersonSearchSummary, render_person_search_summary};
-use crate::components::tabs::{Tab, Tabs, use_stored_tab};
+use crate::components::tabs::{Tab, Tabs, use_address_tab};
 use crate::components::tags::{TagSelect, Vocabulary, use_tag_filter};
 use crate::components::text_field::TextInput;
 use crate::components::tree_page::{ToolPageFrame, use_tree_page};
@@ -81,24 +81,36 @@ impl Tab for ToolsTab {
     }
 }
 
-/// Page rendered at `/trees/:tree_id/tools`: for whom may use the tools
+/// Page rendered at `/trees/:tree_id/tools/:tab`: for whom may use the tools
 /// (`tools`), the forbidden page for the others (docs/authorization.md §11).
+/// `tab` is the segments after `tools`: the tab's name, none for the one the
+/// viewer left the page on.
 #[component]
-pub fn Tools(tree_id: String) -> Element {
+pub fn Tools(tree_id: String, tab: Vec<String>) -> Element {
     use_ui_load_trace(UiPage::Tools);
+    let named = tab.first().and_then(|key| ToolsTab::parse(key));
     rsx! {
         crate::permissions::RequirePermission { permission: crate::permissions::Permission::Tools,
-            ToolsPage { tree_id }
+            ToolsPage { tree_id, named }
         }
     }
 }
 
+/// The route of a tab of the page.
+fn tab_route(tree_id: String, tab: ToolsTab) -> Route {
+    Route::Tools {
+        tree_id,
+        tab: vec![tab.key().to_owned()],
+    }
+}
+
 #[component]
-fn ToolsPage(tree_id: String) -> Element {
+fn ToolsPage(tree_id: String, named: Option<ToolsTab>) -> Element {
     let i18n = use_i18n();
     let tid = tree_id.parse::<Uuid>().ok();
 
-    let (tab, choose_tab) = use_stored_tab::<ToolsTab>(TAB_STORAGE_KEY);
+    let (tab, choose_tab) =
+        use_address_tab::<ToolsTab>(&tree_id, named, tab_route, TAB_STORAGE_KEY);
 
     let page = use_tree_page(&tree_id);
 
@@ -254,10 +266,10 @@ fn anomaly_place(tree_route: &str, place: &AnomalyPlace) -> Element {
     rsx! {
         span { class: "tools-person",
             Link {
-                to: Route::DictionaryPlace {
-                    tree_id: tree_route.to_string(),
-                    place_id: place.place_id.to_string(),
-                },
+                to: crate::router::dictionary_route(
+                    tree_route.to_string(),
+                    &["places", &place.place_id.to_string()],
+                ),
                 onclick: move |e: MouseEvent| e.stop_propagation(),
                 "{place.name}"
             }
@@ -381,10 +393,10 @@ fn anomaly_target(tree_route: &str, anomaly: &Anomaly) -> Option<Route> {
             tree_id,
             person_id: subject.person_id.to_string(),
         }),
-        (None, Some(place), _) => Some(Route::DictionaryPlace {
+        (None, Some(place), _) => Some(crate::router::dictionary_route(
             tree_id,
-            place_id: place.place_id.to_string(),
-        }),
+            &["places", &place.place_id.to_string()],
+        )),
         (None, None, Some(family_id)) => Some(Route::CoupleDetail {
             tree_id,
             family_id: family_id.to_string(),

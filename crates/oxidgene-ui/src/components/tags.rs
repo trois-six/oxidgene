@@ -1013,10 +1013,7 @@ pub fn TagsButton(tree_id: Uuid, kind: RecordKind, record_id: Uuid, tags: Vec<Ta
 /// The route that opens the Dictionary's Tags tab on a tag: what a badge
 /// follows (docs/ui-common.md §4.18).
 fn tag_route(tree_id: &str, tag: &TagRef) -> Route {
-    Route::DictionaryTag {
-        tree_id: tree_id.to_string(),
-        tag: tag.id.to_string(),
-    }
+    crate::router::dictionary_route(tree_id.to_string(), &["tags", &tag.id.to_string()])
 }
 
 /// The tags of a record as badges: a colour dot and the label, truncated, each

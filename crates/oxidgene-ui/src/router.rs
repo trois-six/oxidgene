@@ -5,6 +5,7 @@
 
 use dioxus::prelude::*;
 
+use crate::pages::search_query::SearchQuery;
 pub use routes::Route;
 
 /// The route enum alone, so that the one lint exception its derive needs
@@ -25,15 +26,13 @@ mod routes {
 
     use dioxus::prelude::*;
 
+    use crate::pages::search_query::SearchQuery;
     use crate::pages::statistics::Statistics;
     use crate::pages::tools::Tools;
     use crate::pages::{
         app_settings::{AppSettings, AppSettingsSection},
         couple_detail::CoupleDetail,
-        dictionary::{
-            Dictionary, DictionaryPlace, DictionaryPlaces, DictionaryRepositories,
-            DictionaryRepository, DictionarySource, DictionarySources, DictionaryTag,
-        },
+        dictionary::Dictionary,
         home::{Home, Invitations},
         kinship::Kinship,
         media_viewer::Media,
@@ -73,18 +72,14 @@ mod routes {
             person: Option<String>,
         },
 
-        /// Search results page for a tree.
-        ///
-        /// `origin` records which view the search was launched from ("person" for
-        /// the person-detail page, empty/anything else for the pedigree view), so
-        /// clicking a result returns to that same view.
-        #[route("/trees/:tree_id/search?:last&:first&:origin")]
-        SearchResults {
-            tree_id: String,
-            last: String,
-            first: String,
-            origin: String,
-        },
+        /// Search results page for a tree. The query holds the whole search —
+        /// names, filters, order, view and page — so that the address is the
+        /// search (docs/ui-search-results.md §1.1); its `origin` records which
+        /// view the search was launched from ("person" for the person-detail
+        /// page, empty/anything else for the pedigree view), so clicking a
+        /// result returns to that same view.
+        #[route("/trees/:tree_id/search?:..query")]
+        SearchResults { tree_id: String, query: SearchQuery },
 
         /// Detail view for a person within a tree.
         #[route("/trees/:tree_id/persons/:person_id")]
@@ -108,61 +103,30 @@ mod routes {
             to: String,
         },
 
-        /// Dictionary page for a tree: family names, sources, places, occupations
-        /// with usage counts.
-        #[route("/trees/:tree_id/dictionary")]
-        Dictionary { tree_id: String },
-
-        /// The Dictionary opened on the Tags tab, unfolded on one tag (a chip or
-        /// a dot elsewhere, docs/ui-common.md §4.18).
-        #[route("/trees/:tree_id/dictionary/tags/:tag")]
-        DictionaryTag { tree_id: String, tag: String },
-
-        /// The Dictionary opened on the Sources tab: what a source's link in the
-        /// Tags tab follows (docs/ui-dictionary.md §20).
-        #[route("/trees/:tree_id/dictionary/sources")]
-        DictionarySources { tree_id: String },
-
-        /// The Dictionary opened on the Places tab (the Tags tab links to it).
-        #[route("/trees/:tree_id/dictionary/places")]
-        DictionaryPlaces { tree_id: String },
-
-        /// The Dictionary opened on the Repositories tab (the Tags tab links to it).
-        #[route("/trees/:tree_id/dictionary/repositories")]
-        DictionaryRepositories { tree_id: String },
-
-        /// The Dictionary opened on one source's row in the Sources tab, unfolded
-        /// and focused (the Tags tab links to it). An unknown id opens the tab's
-        /// root (docs/ui-dictionary.md §14).
-        #[route("/trees/:tree_id/dictionary/sources/:source_id")]
-        DictionarySource { tree_id: String, source_id: String },
-
-        /// The Dictionary opened on one place's row in the Places tab, on its
-        /// letter and page, unfolded and focused (the Tags tab links to it).
-        #[route("/trees/:tree_id/dictionary/places/:place_id")]
-        DictionaryPlace { tree_id: String, place_id: String },
-
-        /// The Dictionary opened on one repository's row in the Repositories tab,
-        /// unfolded and focused (the Tags tab links to it).
-        #[route("/trees/:tree_id/dictionary/repositories/:repository_id")]
-        DictionaryRepository {
-            tree_id: String,
-            repository_id: String,
-        },
+        /// Dictionary page for a tree: family names, sources, places,
+        /// occupations and the rest, one tab each. The segments after
+        /// `dictionary` name the tab and what it opens on — `sources`,
+        /// `places/:place_id`, `tags/:tag` (docs/ui-dictionary.md §14) — and
+        /// are one route, so that a tab is chosen without the page being
+        /// mounted again.
+        #[route("/trees/:tree_id/dictionary/:..path")]
+        Dictionary { tree_id: String, path: Vec<String> },
 
         /// One document of a tree, in the media viewer (the Tags tab links to it).
         #[route("/trees/:tree_id/media/:media_id")]
         Media { tree_id: String, media_id: String },
 
         /// Statistics page for a tree: heat map of places, charts per period and
-        /// notable records.
-        #[route("/trees/:tree_id/statistics")]
-        Statistics { tree_id: String },
+        /// notable records, one tab each. The tab is the segment after
+        /// `statistics`, none for the one the viewer left it on.
+        #[route("/trees/:tree_id/statistics/:..tab")]
+        Statistics { tree_id: String, tab: Vec<String> },
 
         /// Tools page for a tree: anomalies, ancestry completeness, potential
-        /// duplicates and date tools, one tab each.
-        #[route("/trees/:tree_id/tools")]
-        Tools { tree_id: String },
+        /// duplicates and date tools, one tab each. The tab is the segment after
+        /// `tools`, none for the one the viewer left it on.
+        #[route("/trees/:tree_id/tools/:..tab")]
+        Tools { tree_id: String, tab: Vec<String> },
 
         /// Settings page for a tree.
         #[route("/trees/:tree_id/settings")]
@@ -204,17 +168,10 @@ impl Route {
             | Route::PersonHistory { tree_id, .. }
             | Route::CoupleDetail { tree_id, .. }
             | Route::Kinship { tree_id, .. }
-            | Route::Dictionary { tree_id }
-            | Route::DictionaryTag { tree_id, .. }
-            | Route::DictionarySources { tree_id }
-            | Route::DictionaryPlaces { tree_id }
-            | Route::DictionaryRepositories { tree_id }
-            | Route::DictionarySource { tree_id, .. }
-            | Route::DictionaryPlace { tree_id, .. }
-            | Route::DictionaryRepository { tree_id, .. }
+            | Route::Dictionary { tree_id, .. }
             | Route::Media { tree_id, .. }
-            | Route::Statistics { tree_id }
-            | Route::Tools { tree_id }
+            | Route::Statistics { tree_id, .. }
+            | Route::Tools { tree_id, .. }
             | Route::Settings { tree_id } => Some(tree_id),
             Route::Home {}
             | Route::Invitations {}
@@ -236,14 +193,7 @@ impl Route {
             Route::PersonHistory { .. } => "history.breadcrumb",
             Route::CoupleDetail { .. } => "nav_history.page.couple",
             Route::Kinship { .. } => "kinship.breadcrumb",
-            Route::Dictionary { .. }
-            | Route::DictionaryTag { .. }
-            | Route::DictionarySources { .. }
-            | Route::DictionaryPlaces { .. }
-            | Route::DictionaryRepositories { .. }
-            | Route::DictionarySource { .. }
-            | Route::DictionaryPlace { .. }
-            | Route::DictionaryRepository { .. } => "dictionary.breadcrumb",
+            Route::Dictionary { .. } => "dictionary.breadcrumb",
             Route::Media { .. } => "dictionary.tab.media",
             Route::Statistics { .. } => "stats.breadcrumb",
             Route::Tools { .. } => "tools.breadcrumb",
@@ -310,6 +260,23 @@ pub fn pedigree_route(tree_id: String, person: Option<uuid::Uuid>) -> Route {
     }
 }
 
+/// The search for `last` and `first` in a tree, from the view `origin` names.
+pub fn search_route(tree_id: String, last: &str, first: &str, origin: &str) -> Route {
+    Route::SearchResults {
+        tree_id,
+        query: SearchQuery::names(last, first, origin),
+    }
+}
+
+/// The Dictionary of a tree, open on the tab and the record the segments
+/// `path` name (docs/ui-dictionary.md §14); none opens the family names.
+pub fn dictionary_route(tree_id: String, path: &[&str]) -> Route {
+    Route::Dictionary {
+        tree_id,
+        path: path.iter().map(|segment| (*segment).to_owned()).collect(),
+    }
+}
+
 /// A couple's page in a tree.
 pub fn couple_route(tree_id: String, family_id: uuid::Uuid) -> Route {
     Route::CoupleDetail {
@@ -320,7 +287,7 @@ pub fn couple_route(tree_id: String, family_id: uuid::Uuid) -> Route {
 
 #[cfg(test)]
 mod tests {
-    use super::Route;
+    use super::{Route, SearchQuery, dictionary_route};
 
     #[test]
     fn every_page_under_a_tree_names_it() {
@@ -332,9 +299,7 @@ mod tests {
             },
             Route::SearchResults {
                 tree_id: tree(),
-                last: String::new(),
-                first: String::new(),
-                origin: String::new(),
+                query: SearchQuery::default(),
             },
             Route::PersonDetail {
                 tree_id: tree(),
@@ -353,32 +318,19 @@ mod tests {
                 from: "p".into(),
                 to: String::new(),
             },
-            Route::Dictionary { tree_id: tree() },
-            Route::DictionaryTag {
-                tree_id: tree(),
-                tag: "t".into(),
-            },
-            Route::DictionarySources { tree_id: tree() },
-            Route::DictionaryPlaces { tree_id: tree() },
-            Route::DictionaryRepositories { tree_id: tree() },
-            Route::DictionarySource {
-                tree_id: tree(),
-                source_id: "s".into(),
-            },
-            Route::DictionaryPlace {
-                tree_id: tree(),
-                place_id: "p".into(),
-            },
-            Route::DictionaryRepository {
-                tree_id: tree(),
-                repository_id: "r".into(),
-            },
+            dictionary_route(tree(), &["places", "p"]),
             Route::Media {
                 tree_id: tree(),
                 media_id: "m".into(),
             },
-            Route::Statistics { tree_id: tree() },
-            Route::Tools { tree_id: tree() },
+            Route::Statistics {
+                tree_id: tree(),
+                tab: Vec::new(),
+            },
+            Route::Tools {
+                tree_id: tree(),
+                tab: vec!["words".into()],
+            },
             Route::Settings { tree_id: tree() },
         ];
         for page in pages {
@@ -421,6 +373,7 @@ mod tests {
             "/trees/t/couples/f",
             "/trees/t/kinship?from=p&to=",
             "/trees/t/dictionary",
+            "/trees/t/dictionary/occupations",
             "/trees/t/dictionary/tags/0195c0de-0000-7000-8000-000000000001",
             "/trees/t/dictionary/sources",
             "/trees/t/dictionary/sources/0195c0de-0000-7000-8000-000000000003",
@@ -428,7 +381,9 @@ mod tests {
             "/trees/t/dictionary/repositories/0195c0de-0000-7000-8000-000000000005",
             "/trees/t/media/0195c0de-0000-7000-8000-000000000002",
             "/trees/t/statistics",
+            "/trees/t/statistics/records",
             "/trees/t/tools",
+            "/trees/t/tools/words",
             "/trees/t/settings",
             "/settings",
             "/settings/profile",
@@ -447,50 +402,103 @@ mod tests {
         let route: Route = "/trees/t/dictionary/tags/0195c0de-0000-7000-8000-000000000001"
             .parse()
             .unwrap();
-        assert!(matches!(
+        assert_eq!(
             route,
-            Route::DictionaryTag { ref tree_id, ref tag }
-                if tree_id == "t" && tag == "0195c0de-0000-7000-8000-000000000001"
-        ));
+            dictionary_route(
+                "t".into(),
+                &["tags", "0195c0de-0000-7000-8000-000000000001"]
+            )
+        );
         let plain: Route = "/trees/t/dictionary".parse().unwrap();
-        assert!(matches!(plain, Route::Dictionary { .. }));
+        assert_eq!(plain, dictionary_route("t".into(), &[]));
         assert_eq!(plain.to_string(), "/trees/t/dictionary");
     }
 
-    /// A row's route carries the record's id and round-trips through its URL,
-    /// next to the tab's own route that opens the tab's root.
+    /// A tab, and a row of it, are the segments after `dictionary`, and
+    /// round-trip through their URL: one route for the page, so that choosing
+    /// a tab leaves it mounted.
     #[test]
-    fn a_record_opens_its_row_in_its_tab() {
+    fn a_tab_and_a_record_are_segments_of_the_one_dictionary_route() {
         let id = "0195c0de-0000-7000-8000-000000000003";
-        for (raw, expected) in [
+        for (raw, path) in [
+            ("/trees/t/dictionary/names".to_owned(), vec!["names"]),
+            ("/trees/t/dictionary/places".to_owned(), vec!["places"]),
             (
                 format!("/trees/t/dictionary/sources/{id}"),
-                Route::DictionarySource {
-                    tree_id: "t".into(),
-                    source_id: id.into(),
-                },
+                vec!["sources", id],
             ),
             (
                 format!("/trees/t/dictionary/places/{id}"),
-                Route::DictionaryPlace {
-                    tree_id: "t".into(),
-                    place_id: id.into(),
-                },
+                vec!["places", id],
             ),
             (
                 format!("/trees/t/dictionary/repositories/{id}"),
-                Route::DictionaryRepository {
-                    tree_id: "t".into(),
-                    repository_id: id.into(),
-                },
+                vec!["repositories", id],
             ),
         ] {
             let route: Route = raw.parse().unwrap();
-            assert_eq!(route, expected, "{raw}");
+            assert_eq!(route, dictionary_route("t".into(), &path), "{raw}");
             assert_eq!(route.to_string(), raw);
         }
-        let tab: Route = "/trees/t/dictionary/places".parse().unwrap();
-        assert!(matches!(tab, Route::DictionaryPlaces { .. }));
+    }
+
+    /// Tools and Statistics name their tab after the page, and a bare address
+    /// names none.
+    #[test]
+    fn a_tab_is_the_segment_after_the_page() {
+        for (raw, tab) in [
+            ("/trees/t/tools", vec![]),
+            ("/trees/t/tools/duplicates", vec!["duplicates"]),
+        ] {
+            let route: Route = raw.parse().unwrap();
+            assert_eq!(
+                route,
+                Route::Tools {
+                    tree_id: "t".into(),
+                    tab: tab.iter().map(|tab| (*tab).to_owned()).collect(),
+                }
+            );
+            assert_eq!(route.to_string(), raw);
+        }
+        let route: Route = "/trees/t/statistics/places".parse().unwrap();
+        assert_eq!(
+            route,
+            Route::Statistics {
+                tree_id: "t".into(),
+                tab: vec!["places".into()],
+            }
+        );
+    }
+
+    /// A search is its address: what the topbar and every link built before
+    /// still opens, and what the page writes reads back as the same search.
+    #[test]
+    fn a_search_is_its_address() {
+        let old: Route = "/trees/t/search?last=Doe&first=Ann&origin=person"
+            .parse()
+            .unwrap();
+        assert_eq!(
+            old,
+            Route::SearchResults {
+                tree_id: "t".into(),
+                query: SearchQuery::names("Doe", "Ann", "person"),
+            }
+        );
+        let query =
+            SearchQuery::from("last=A%26B&sex=f&born=1800..&tags=nope&page=2&sort=birth-desc");
+        let route = Route::SearchResults {
+            tree_id: "t".into(),
+            query,
+        };
+        assert_eq!(route.to_string().parse::<Route>().unwrap(), route);
+        let bare: Route = "/trees/t/search".parse().unwrap();
+        assert_eq!(
+            bare,
+            Route::SearchResults {
+                tree_id: "t".into(),
+                query: SearchQuery::default(),
+            }
+        );
     }
 
     /// A document's own route round-trips through its URL.
@@ -511,11 +519,6 @@ mod tests {
     fn only_the_homepage_and_the_settings_show_the_navbar() {
         assert!(Route::Home {}.shows_navbar());
         assert!(Route::AppSettings {}.shows_navbar());
-        assert!(
-            !Route::Dictionary {
-                tree_id: "t".into(),
-            }
-            .shows_navbar()
-        );
+        assert!(!dictionary_route("t".into(), &[]).shows_navbar());
     }
 }

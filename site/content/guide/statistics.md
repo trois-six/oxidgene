@@ -8,7 +8,7 @@ The statistics page shows what your tree says as a whole: how complete it is, wh
 
 ## Open the statistics
 
-Click the chart icon in the left icon sidebar of any tree page: the pedigree, a person or couple profile, the dictionary. The page opens on **Overview** the first time; after that it reopens on the tab you last used.
+Click the chart icon in the left icon sidebar of any tree page: the pedigree, a person or couple profile, the dictionary. The page opens on **Overview** the first time; after that it reopens on the tab you last used. The tab is part of the page's address (`…/statistics/places`), so reloading the page, the back and forward buttons and a copied link all keep it.
 
 The page is read-only. Everything is computed from your tree each time you visit, so it always reflects your latest changes.
 

@@ -12,7 +12,7 @@ Click the **book icon** (**Dictionary**) in the left icon sidebar of any tree pa
 
 The tabs along the top are **Family Names**, **Sources**, **Repositories**, **Places**, **Occupations**, **Media** and **Tags**. The **Media** tab is the tree's media library, described in [Media](@/guide/media.md). The **Tags** tab lists the tree's tags, described in [Tags](@/guide/tags.md).
 
-If you come back to the dictionary with the back button, it reopens exactly as you left it: same tab, filter, letter, page and open row.
+The tab is part of the page's address (`…/dictionary/places`), so reloading the page, a copied link and the back and forward buttons keep it. If you come back to the dictionary with the back button, it reopens exactly as you left it: same tab, filter, letter, page and open row.
 
 {{ <screenshot name="dictionary" alt="Family Names tab of the dictionary, filtered on LANDREVEL, with the descent of the name unfolded below it" lang={lang} /> }}
 

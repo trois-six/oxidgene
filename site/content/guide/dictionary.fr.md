@@ -12,7 +12,7 @@ Cliquez sur l'**icône livre** (**Dictionnaire**) dans la barre d'icônes de gau
 
 Les onglets en haut de la page sont **Noms de famille**, **Sources**, **Dépôts**, **Lieux**, **Professions**, **Médias** et **Étiquettes**. L'onglet **Médias** est la médiathèque de l'arbre, décrite dans [Médias](@/guide/media.fr.md). L'onglet **Étiquettes** liste les étiquettes de l'arbre, décrites dans [Étiquettes](@/guide/tags.fr.md).
 
-Si vous revenez au dictionnaire avec le bouton retour, il se rouvre exactement comme vous l'avez laissé : même onglet, même filtre, même lettre, même page et même ligne dépliée.
+L'onglet fait partie de l'adresse de la page (`…/dictionary/places`) : recharger la page, un lien copié et les boutons précédent et suivant le conservent. Si vous revenez au dictionnaire avec le bouton retour, il se rouvre exactement comme vous l'avez laissé : même onglet, même filtre, même lettre, même page et même ligne dépliée.
 
 {{ <screenshot name="dictionary" alt="Onglet Noms de famille du dictionnaire, filtré sur LANDREVEL, avec la descendance de ce nom dépliée en dessous" lang={lang} /> }}
 

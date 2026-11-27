@@ -30,6 +30,8 @@ Appuyez sur **Entrée** sans élément en surbrillance dans le panneau, ou cliqu
 
 Ouverte sans aucun critère, la page affiche **Saisissez au moins un critère de recherche.**
 
+Une recherche vit dans l'adresse de la page : les noms, chaque filtre, l'ordre de tri, la présentation et la page où vous êtes. Copiez l'adresse pour mettre la recherche en favori ou l'envoyer à une personne qui a accès à l'arbre, et rechargez la page ou utilisez le bouton retour après avoir ouvert une personne pour retrouver les résultats tels que vous les avez laissés. Changer un filtre, l'ordre ou la page n'ajoute pas d'étape à votre historique de navigation ; chercher d'autres noms en ajoute une, et le bouton retour ramène alors à la recherche précédente.
+
 {{ <screenshot name="search" alt="Résultats de recherche pour le nom LANDREVEL, filtrés sur les personnes ayant un média" lang={lang} /> }}
 
 La ligne au-dessus des résultats donne le nombre exact de personnes trouvées. Chaque résultat affiche :

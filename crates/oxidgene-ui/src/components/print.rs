@@ -55,13 +55,6 @@ pub fn is_printable(route: &Route) -> bool {
         | Route::CoupleDetail { .. }
         | Route::Kinship { .. }
         | Route::Dictionary { .. }
-        | Route::DictionaryTag { .. }
-        | Route::DictionarySources { .. }
-        | Route::DictionaryPlaces { .. }
-        | Route::DictionaryRepositories { .. }
-        | Route::DictionarySource { .. }
-        | Route::DictionaryPlace { .. }
-        | Route::DictionaryRepository { .. }
         | Route::Statistics { .. }
         | Route::Tools { .. } => true,
     }
@@ -882,12 +875,7 @@ mod tests {
                 tree_id: tree(),
                 person: None,
             },
-            Route::SearchResults {
-                tree_id: tree(),
-                last: "Doe".into(),
-                first: String::new(),
-                origin: String::new(),
-            },
+            crate::router::search_route(tree(), "Doe", "", ""),
             Route::PersonDetail {
                 tree_id: tree(),
                 person_id: id(),
@@ -905,9 +893,15 @@ mod tests {
                 from: id(),
                 to: String::new(),
             },
-            Route::Dictionary { tree_id: tree() },
-            Route::Statistics { tree_id: tree() },
-            Route::Tools { tree_id: tree() },
+            crate::router::dictionary_route(tree(), &[]),
+            Route::Statistics {
+                tree_id: tree(),
+                tab: Vec::new(),
+            },
+            Route::Tools {
+                tree_id: tree(),
+                tab: Vec::new(),
+            },
         ];
         for route in printable {
             assert!(is_printable(&route), "{route} should print");

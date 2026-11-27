@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tools"
 description: "Tree tools page in tabs, one tool each: the anomalies of dates, filiations, unions, witnesses, records and places with their catalogue, the places the statistics cannot locate, the completeness of the ancestry from the SOSA root, the potential duplicates to merge or keep apart, a converter of dates between calendars, and dates written out in every language and in Latin and read back."
 tags: [oxidgene, specification, ui, tools]
-generated: { by: human:maintainer, at: 2026-11-27T21:24:19Z }
+generated: { by: human:maintainer, at: 2026-11-27T21:52:01Z }
 ---
 
 # Visual & Functional Specifications — Tools
@@ -57,14 +57,19 @@ screen together:
 | Date in words | A date written out in every language and in Latin, and a written date read back (§8) |
 
 The tabs are the [Statistics](ui-statistics.md) strip: at phone width
-(640px and below) they scroll sideways instead of shrinking. The tab shown
-is kept per viewer in local storage; the first visit opens the first tab.
+(640px and below) they scroll sideways instead of shrinking. The tab shown is
+the last segment of the page's address (`/trees/{id}/tools/duplicates`:
+`anomalies`, `places`, `ancestry`, `duplicates`, `converter`, `words`), so a
+reload, a bookmark and Back and Forward keep it ([Common UI §4.14](ui-common.md#414-tabs)).
+`/trees/{id}/tools` alone opens the tab the viewer left the page on, kept per
+viewer in local storage, else the first, and replaces itself by that tab's
+address.
 
 Each tab is mounted only while it is shown, and asks the server for its data
 when it is opened: opening one tab never loads another's data. A tool that
 needs no data from the server, such as the date converter, asks for none.
-While the browser has not yet said which tab the viewer left the page on,
-no tab is shown.
+While the page has not yet found which tab to open (a bare address, the
+browser's answer awaited), no tab is shown.
 
 Each tab opens with the tool's title and a sentence saying what it does.
 

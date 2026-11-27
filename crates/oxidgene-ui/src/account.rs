@@ -377,6 +377,7 @@ mod tests {
             Route::AppSettings {},
             Route::Statistics {
                 tree_id: "t".into(),
+                tab: Vec::new(),
             },
         ] {
             assert_eq!(

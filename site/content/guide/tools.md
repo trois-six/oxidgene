@@ -8,7 +8,7 @@ The tools page gathers what you use to check a tree and work on it rather than t
 
 ## Open the tools
 
-Click the wrench icon in the left icon sidebar of any tree page, just below the statistics chart icon. The page shows one tool per tab: **Anomalies**, **Places not located**, **Ancestry completeness**, **Potential duplicates**, **Date converter** and **Date in words**. It reopens on the tab you last used.
+Click the wrench icon in the left icon sidebar of any tree page, just below the statistics chart icon. The page shows one tool per tab: **Anomalies**, **Places not located**, **Ancestry completeness**, **Potential duplicates**, **Date converter** and **Date in words**. It reopens on the tab you last used. The tab is part of the page's address (`…/tools/duplicates`), so reloading the page, the back and forward buttons and a copied link all keep it.
 
 Each tab only loads its data when you open it, and recomputes it from the current tree every time, so a correction you make shows up as soon as you come back.
 

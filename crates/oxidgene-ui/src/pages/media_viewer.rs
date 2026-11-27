@@ -9,7 +9,6 @@ use crate::components::media_gallery::MediaRouteViewer;
 use crate::components::tree_page::{ToolPageFrame, use_tree_page};
 use crate::i18n::use_i18n;
 use crate::nav_history::use_app_history;
-use crate::router::Route;
 use crate::ui_observability::{UiPage, use_ui_load_trace};
 
 #[component]
@@ -30,9 +29,7 @@ pub fn Media(tree_id: String, media_id: String) -> Element {
     let on_close = move |()| match history.as_ref() {
         Some(history) if history.can_go_back() => history.go_back(),
         _ => {
-            nav.push(Route::Dictionary {
-                tree_id: back_tree.clone(),
-            });
+            nav.push(crate::router::dictionary_route(back_tree.clone(), &[]));
         }
     };
 
@@ -43,7 +40,7 @@ pub fn Media(tree_id: String, media_id: String) -> Element {
             title: i18n.t("dictionary.tab.media"),
             crumbs: rsx! {
                 Link {
-                    to: Route::Dictionary { tree_id: tree_id.clone() },
+                    to: crate::router::dictionary_route(tree_id.clone(), &[]),
                     class: "td-bc-link",
                     {i18n.t("dictionary.breadcrumb")}
                 }

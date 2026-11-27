@@ -14,8 +14,8 @@ use oxidgene_core::{EventType, Sex};
 use uuid::Uuid;
 
 use crate::api::{
-    ApiClient, ApiError, CroppedSource, PersonSearchParams, PersonSearchSort, SearchTargetBody,
-    SuggestionField, TagSummary, TagTarget,
+    ApiClient, ApiError, CroppedSource, PersonSearchParams, SearchTargetBody, SuggestionField,
+    TagSummary, TagTarget,
 };
 use crate::components::empty_state::EmptyState;
 use crate::components::event_icon::EventIcon;
@@ -33,6 +33,9 @@ use crate::components::tree_page::{ToolPageFrame, use_tree_page};
 use crate::components::view_toggle::ViewToggle;
 use crate::components::year_range::YearRange;
 use crate::i18n::{I18n, use_i18n};
+use crate::pages::search_query::{
+    FILTER_EVENT_TYPES, GenderFilter, SearchQuery, SortOrder, ViewMode, Years, parse_event_type,
+};
 use crate::permissions::{Permission, use_can, use_tree_permissions};
 use crate::router::Route;
 use crate::ui_observability::{
@@ -41,103 +44,9 @@ use crate::ui_observability::{
 use crate::utils::event_type_label_key;
 use crate::writes::use_write_generations;
 
-const RESULTS_PER_PAGE: usize = 25;
-
 /// Tags the Tags filter suggests at once.
 const SUGGESTION_COUNT: usize = 8;
-/// Card (grid) view shows fewer results per page — each cell embeds a
-/// mini-pedigree, so a full list-sized page would overload the layout.
-const GRID_RESULTS_PER_PAGE: usize = 20;
-// ── Enums ────────────────────────────────────────────────────────────────
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum SortOrder {
-    /// Server-side ranking: a name starting with what was typed comes first.
-    Relevance,
-    NameAZ,
-    NameZA,
-    BirthAsc,
-    BirthDesc,
-}
-
-impl SortOrder {
-    /// Every order, with the label key the sort menu shows it under.
-    const ALL: [(SortOrder, &'static str); 5] = [
-        (SortOrder::Relevance, "search.sort_relevance"),
-        (SortOrder::NameAZ, "search.sort_name_az"),
-        (SortOrder::NameZA, "search.sort_name_za"),
-        (SortOrder::BirthAsc, "search.sort_birth_asc"),
-        (SortOrder::BirthDesc, "search.sort_birth_desc"),
-    ];
-
-    /// The order a menu value names, by name A–Z when it names none.
-    fn parse(value: &str) -> Self {
-        Self::ALL
-            .iter()
-            .map(|(order, _)| *order)
-            .find(|order| format!("{order:?}") == value)
-            .unwrap_or(SortOrder::NameAZ)
-    }
-
-    fn server_sort(self) -> PersonSearchSort {
-        match self {
-            SortOrder::Relevance => PersonSearchSort::Relevance,
-            SortOrder::NameAZ => PersonSearchSort::NameAsc,
-            SortOrder::NameZA => PersonSearchSort::NameDesc,
-            SortOrder::BirthAsc => PersonSearchSort::BirthAsc,
-            SortOrder::BirthDesc => PersonSearchSort::BirthDesc,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum GenderFilter {
-    All,
-    Male,
-    Female,
-    Unknown,
-}
-
-impl GenderFilter {
-    /// Every choice, with the label key its button shows.
-    const ALL: [(GenderFilter, &'static str); 4] = [
-        (GenderFilter::All, "search.all"),
-        (GenderFilter::Male, "search.male"),
-        (GenderFilter::Female, "search.female"),
-        (GenderFilter::Unknown, "search.unknown"),
-    ];
-
-    fn sex(self) -> Option<Sex> {
-        match self {
-            GenderFilter::All => None,
-            GenderFilter::Male => Some(Sex::Male),
-            GenderFilter::Female => Some(Sex::Female),
-            GenderFilter::Unknown => Some(Sex::Unknown),
-        }
-    }
-
-    fn label_key(self) -> &'static str {
-        Self::ALL
-            .iter()
-            .find(|(filter, _)| *filter == self)
-            .map_or("search.all", |(_, key)| key)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum ViewMode {
-    List,
-    Card,
-}
-
-impl ViewMode {
-    fn per_page(self) -> usize {
-        match self {
-            ViewMode::List => RESULTS_PER_PAGE,
-            ViewMode::Card => GRID_RESULTS_PER_PAGE,
-        }
-    }
-}
+// ── Fields ───────────────────────────────────────────────────────────────
 
 fn non_empty(value: String) -> Option<String> {
     let value = value.trim();
@@ -146,25 +55,6 @@ fn non_empty(value: String) -> Option<String> {
 
 fn parse_filter_year(value: &str) -> Option<i32> {
     value.trim().parse().ok()
-}
-
-/// The event types the event filter offers, by menu value.
-const FILTER_EVENT_TYPES: [(&str, EventType); 8] = [
-    ("birth", EventType::Birth),
-    ("death", EventType::Death),
-    ("baptism", EventType::Baptism),
-    ("burial", EventType::Burial),
-    ("marriage", EventType::Marriage),
-    ("residence", EventType::Residence),
-    ("occupation", EventType::Occupation),
-    ("census", EventType::Census),
-];
-
-fn parse_event_type(value: &str) -> Option<EventType> {
-    FILTER_EVENT_TYPES
-        .iter()
-        .find(|(name, _)| *name == value)
-        .map(|(_, event_type)| *event_type)
 }
 
 fn has_search_criteria(search: &PersonSearchParams) -> bool {
@@ -209,6 +99,11 @@ fn any_filled(fields: &[Signal<String>]) -> bool {
 /// searched for, the filters, the order and the view.
 #[derive(Clone, Copy)]
 struct SearchFilters {
+    /// The view the search was launched from, which the address keeps.
+    origin: Signal<String>,
+    /// The next write of the address adds a history entry: the names
+    /// searched are not the ones of the entry shown.
+    new_search: Signal<bool>,
     last: Signal<String>,
     first: Signal<String>,
     committed_last: Signal<String>,
@@ -236,37 +131,130 @@ struct SearchFilters {
     tags: Signal<Vec<TagRef>>,
 }
 
-fn use_search_filters(last: &str, first: &str) -> SearchFilters {
+/// A year as its field holds it.
+fn year_text(year: Option<i32>) -> String {
+    year.map(|year| year.to_string()).unwrap_or_default()
+}
+
+fn use_search_filters(query: &SearchQuery) -> SearchFilters {
     SearchFilters {
-        last: use_signal(|| last.to_string()),
-        first: use_signal(|| first.to_string()),
-        committed_last: use_signal(|| last.to_string()),
-        committed_first: use_signal(|| first.to_string()),
-        gender: use_signal(|| GenderFilter::All),
-        sort: use_signal(|| SortOrder::NameAZ),
-        view: use_signal(|| ViewMode::List),
-        page: use_signal(|| 1_usize),
-        born_from: use_signal(String::new),
-        born_to: use_signal(String::new),
-        died_from: use_signal(String::new),
-        died_to: use_signal(String::new),
-        occupation: use_signal(String::new),
-        spouse_surname: use_signal(String::new),
-        spouse_given_names: use_signal(String::new),
-        father_surname: use_signal(String::new),
-        father_given_names: use_signal(String::new),
-        mother_surname: use_signal(String::new),
-        mother_given_names: use_signal(String::new),
-        place: use_signal(String::new),
-        event_type: use_signal(|| None::<EventType>),
-        event_from: use_signal(String::new),
-        event_to: use_signal(String::new),
-        has_media: use_signal(|| false),
-        tags: use_signal(Vec::new),
+        origin: use_signal(|| query.origin.clone()),
+        new_search: use_signal(|| false),
+        last: use_signal(|| query.last.trim().to_owned()),
+        first: use_signal(|| query.first.trim().to_owned()),
+        committed_last: use_signal(|| query.last.trim().to_owned()),
+        committed_first: use_signal(|| query.first.trim().to_owned()),
+        gender: use_signal(|| query.gender),
+        sort: use_signal(|| query.sort),
+        view: use_signal(|| query.view),
+        page: use_signal(|| query.page),
+        born_from: use_signal(|| year_text(query.born.from)),
+        born_to: use_signal(|| year_text(query.born.to)),
+        died_from: use_signal(|| year_text(query.died.from)),
+        died_to: use_signal(|| year_text(query.died.to)),
+        occupation: use_signal(|| query.occupation.clone()),
+        spouse_surname: use_signal(|| query.spouse.last.clone()),
+        spouse_given_names: use_signal(|| query.spouse.first.clone()),
+        father_surname: use_signal(|| query.father.last.clone()),
+        father_given_names: use_signal(|| query.father.first.clone()),
+        mother_surname: use_signal(|| query.mother.last.clone()),
+        mother_given_names: use_signal(|| query.mother.first.clone()),
+        place: use_signal(|| query.place.clone()),
+        event_type: use_signal(|| query.event),
+        event_from: use_signal(|| year_text(query.event_years.from)),
+        event_to: use_signal(|| year_text(query.event_years.to)),
+        has_media: use_signal(|| query.has_media),
+        tags: use_signal(|| tag_refs(&query.tags, &[])),
     }
 }
 
+/// The tags `ids` name, with the label and colour of the ones `known`
+/// already holds: an address carries ids alone, and the Tags filter reads the
+/// rest from the tree's tags once it shows them.
+fn tag_refs(ids: &[Uuid], known: &[TagRef]) -> Vec<TagRef> {
+    ids.iter()
+        .map(|id| {
+            known
+                .iter()
+                .find(|tag| tag.id == *id)
+                .cloned()
+                .unwrap_or_else(|| TagRef {
+                    id: *id,
+                    label: String::new(),
+                    color: 0,
+                })
+        })
+        .collect()
+}
+
 impl SearchFilters {
+    /// The search these fields are, as its address says it.
+    fn query(&self) -> SearchQuery {
+        let text = |field: Signal<String>| field().trim().to_owned();
+        let years = |from: Signal<String>, to: Signal<String>| Years {
+            from: parse_filter_year(&from()),
+            to: parse_filter_year(&to()),
+        };
+        let names =
+            |last: Signal<String>, first: Signal<String>| crate::pages::search_query::Names {
+                last: text(last),
+                first: text(first),
+            };
+        SearchQuery {
+            last: text(self.committed_last),
+            first: text(self.committed_first),
+            origin: (self.origin)(),
+            gender: (self.gender)(),
+            born: years(self.born_from, self.born_to),
+            died: years(self.died_from, self.died_to),
+            occupation: text(self.occupation),
+            place: text(self.place),
+            event: (self.event_type)(),
+            event_years: years(self.event_from, self.event_to),
+            spouse: names(self.spouse_surname, self.spouse_given_names),
+            father: names(self.father_surname, self.father_given_names),
+            mother: names(self.mother_surname, self.mother_given_names),
+            has_media: (self.has_media)(),
+            tags: (self.tags)().iter().map(|tag| tag.id).collect(),
+            sort: (self.sort)(),
+            view: (self.view)(),
+            page: (self.page)(),
+        }
+    }
+
+    /// Sets every field to what `query` says: the address changed under the
+    /// page, by the history or a link.
+    fn apply(mut self, query: &SearchQuery) {
+        let (last, first) = (query.last.trim().to_owned(), query.first.trim().to_owned());
+        self.origin.set(query.origin.clone());
+        self.last.set(last.clone());
+        self.first.set(first.clone());
+        self.committed_last.set(last);
+        self.committed_first.set(first);
+        self.gender.set(query.gender);
+        self.sort.set(query.sort);
+        self.view.set(query.view);
+        self.page.set(query.page);
+        self.born_from.set(year_text(query.born.from));
+        self.born_to.set(year_text(query.born.to));
+        self.died_from.set(year_text(query.died.from));
+        self.died_to.set(year_text(query.died.to));
+        self.occupation.set(query.occupation.clone());
+        self.place.set(query.place.clone());
+        self.event_type.set(query.event);
+        self.event_from.set(year_text(query.event_years.from));
+        self.event_to.set(year_text(query.event_years.to));
+        self.spouse_surname.set(query.spouse.last.clone());
+        self.spouse_given_names.set(query.spouse.first.clone());
+        self.father_surname.set(query.father.last.clone());
+        self.father_given_names.set(query.father.first.clone());
+        self.mother_surname.set(query.mother.last.clone());
+        self.mother_given_names.set(query.mother.first.clone());
+        self.has_media.set(query.has_media);
+        let known = self.tags.peek().clone();
+        self.tags.set(tag_refs(&query.tags, &known));
+    }
+
     /// The free-text filters, which re-run the search on every keystroke.
     fn typed(&self) -> [Signal<String>; 14] {
         [
@@ -326,8 +314,13 @@ impl SearchFilters {
 
     /// Searches for the names given, typed or not.
     fn search_names(mut self, last: String, first: String) {
+        let changed = last.trim() != self.committed_last.peek().trim()
+            || first.trim() != self.committed_first.peek().trim();
         self.committed_last.set(last);
         self.committed_first.set(first);
+        if changed {
+            self.new_search.set(true);
+        }
         self.restart();
     }
 
@@ -447,13 +440,80 @@ impl SearchFilters {
 #[derive(Props, Clone, PartialEq)]
 pub struct SearchResultsProps {
     pub tree_id: String,
-    #[props(default = String::new())]
-    pub last: String,
-    #[props(default = String::new())]
-    pub first: String,
-    /// Which view the search was launched from — see [`Route::SearchResults`].
-    #[props(default = String::new())]
-    pub origin: String,
+    /// The search the address holds ([`SearchQuery`]).
+    pub query: SearchQuery,
+}
+
+/// How long the address waits for the typing in a filter to pause before it
+/// follows.
+const TYPING_PAUSE_MS: u32 = 300;
+
+/// Keeps the page and its address one search (docs/ui-search-results.md
+/// §1.1).
+///
+/// The address changing under the page — Back, Forward, a pasted link —
+/// sets every field to it. The fields changing rewrite the address, replacing
+/// the history entry, except searching for other names, which adds one; the
+/// address of a text filter follows once the typing pauses. What the address
+/// holds and the fields hold are compared as searches, so that the address a
+/// field's change wrote is not read as a change of the address.
+fn use_address_sync(tree_id: &str, incoming: &SearchQuery, filters: SearchFilters) {
+    let nav = navigator();
+    let mut tree = use_signal(|| tree_id.to_owned());
+    if *tree.peek() != tree_id {
+        tree.set(tree_id.to_owned());
+    }
+    // What the address said at the last render, which a change of it is
+    // told from.
+    let mut address = use_signal(|| incoming.clone());
+    if *address.peek() != *incoming {
+        address.set(incoming.clone());
+        if filters.query() != *incoming {
+            filters.apply(incoming);
+        }
+    }
+
+    let typed_before = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(None)));
+    let writes = use_hook(|| std::rc::Rc::new(std::cell::Cell::new(0_u32)));
+    use_effect(move || {
+        let now = filters.query();
+        let typed = filters.typed().map(|field| field());
+        let typing = typed_before
+            .replace(Some(typed.clone()))
+            .is_some_and(|before| before != typed);
+        // Whatever this change is, it ends a write that waited for the typing
+        // to pause.
+        let turn = writes.get().wrapping_add(1);
+        writes.set(turn);
+        if now == *address.peek() {
+            return;
+        }
+        let write = move || {
+            let mut new_search = filters.new_search;
+            let adds = std::mem::take(&mut *new_search.write());
+            let route = Route::SearchResults {
+                tree_id: tree.peek().clone(),
+                query: now,
+            };
+            if adds {
+                nav.push(route);
+            } else {
+                nav.replace(route);
+            }
+        };
+        if typing {
+            let writes = writes.clone();
+            spawn(async move {
+                crate::utils::sleep_ms(TYPING_PAUSE_MS).await;
+                // Typing went on, or the address moved meanwhile.
+                if writes.get() == turn {
+                    write();
+                }
+            });
+        } else {
+            write();
+        }
+    });
 }
 
 // ── SearchResults Component ──────────────────────────────────────────────
@@ -468,7 +528,8 @@ pub fn SearchResults(props: SearchResultsProps) -> Element {
     let tree_page = use_tree_page(&props.tree_id);
 
     // ── Search state ──
-    let filters = use_search_filters(&props.last, &props.first);
+    let filters = use_search_filters(&props.query);
+    use_address_sync(&props.tree_id, &props.query, filters);
     let mut show_filters = use_signal(|| false);
     // "Tag the results…" is open.
     let mut tagging_results = use_signal(|| false);
@@ -482,24 +543,6 @@ pub fn SearchResults(props: SearchResultsProps) -> Element {
         use_signal(|| true),
         use_signal(|| true),
     ];
-
-    // Navigation can change the query parameters while this component stays
-    // mounted, so the URL has to be able to overwrite the fields.
-    //
-    // Comparing against the last value seen is what makes that dependency
-    // explicit. An effect cannot express it: `use_effect` re-runs on the
-    // signals its body *reads*, and this body only writes, so it would keep
-    // re-applying the props it was first built with and reset the page number
-    // on every unrelated re-render.
-    let incoming_query = (props.last.clone(), props.first.clone());
-    let mut last_synced_query = use_signal(|| incoming_query.clone());
-    if last_synced_query() != incoming_query {
-        last_synced_query.set(incoming_query.clone());
-        let (mut last, mut first) = (filters.last, filters.first);
-        last.set(incoming_query.0.clone());
-        first.set(incoming_query.1.clone());
-        filters.search_names(incoming_query.0, incoming_query.1);
-    }
 
     // ── Server-side search ──
     //
@@ -590,7 +633,7 @@ pub fn SearchResults(props: SearchResultsProps) -> Element {
     let results_view = ResourceView::section(SkeletonShape::Rows).labelled("search.loading");
     let results = ResultsView {
         tree_id: &props.tree_id,
-        origin: &props.origin,
+        origin: &props.query.origin,
         entries: &page_results,
         i18n,
     };
@@ -606,7 +649,7 @@ pub fn SearchResults(props: SearchResultsProps) -> Element {
             topbar: rsx! {
                 TopbarSearch {
                     tree_id: props.tree_id.clone(),
-                    from_person: props.origin == "person",
+                    from_person: props.query.origin == "person",
                     last: filters.last,
                     first: filters.first,
                     on_submit: move |query| commit_search.call(query),
@@ -992,6 +1035,38 @@ fn TagFilterField(
     let vocabulary = use_ui_resource("search_tag_vocabulary", move || {
         let api = api.clone();
         async move { api.list_tags(tree_id).await }
+    });
+    // An address names the tags by id: they take their label and colour from
+    // the tree's tags once those are known, and a tag the tree no longer has
+    // leaves the filter.
+    use_effect(move || {
+        let vocabulary = vocabulary.read();
+        let Some(Ok(known)) = vocabulary.as_ref() else {
+            return;
+        };
+        let chosen = tags.peek().clone();
+        if chosen.iter().all(|tag| !tag.label.is_empty()) {
+            return;
+        }
+        let filled: Vec<TagRef> = chosen
+            .iter()
+            .filter_map(|tag| {
+                if !tag.label.is_empty() {
+                    return Some(tag.clone());
+                }
+                let found = known.iter().find(|candidate| candidate.id == tag.id)?;
+                Some(TagRef {
+                    id: found.id,
+                    label: found.label.clone(),
+                    color: found.color,
+                })
+            })
+            .collect();
+        let dropped = filled.len() != chosen.len();
+        tags.set(filled);
+        if dropped {
+            on_change.call(());
+        }
     });
     let mut query = use_signal(String::new);
     let typed = fold_words(query().trim());

@@ -8,7 +8,7 @@ La page des outils réunit ce qui sert à vérifier un arbre et à le travailler
 
 ## Ouvrir les outils
 
-Cliquez sur l'icône de clé dans la barre d'icônes à gauche de n'importe quelle page de l'arbre, juste sous l'icône de graphique des statistiques. La page présente un outil par onglet : **Anomalies**, **Lieux non localisés**, **Complétude de l'ascendance**, **Doublons potentiels**, **Convertisseur de dates** et **Date en toutes lettres**. Elle rouvre le dernier onglet consulté.
+Cliquez sur l'icône de clé dans la barre d'icônes à gauche de n'importe quelle page de l'arbre, juste sous l'icône de graphique des statistiques. La page présente un outil par onglet : **Anomalies**, **Lieux non localisés**, **Complétude de l'ascendance**, **Doublons potentiels**, **Convertisseur de dates** et **Date en toutes lettres**. Elle rouvre le dernier onglet consulté. L'onglet fait partie de l'adresse de la page (`…/tools/duplicates`) : recharger la page, les boutons précédent et suivant et un lien copié le conservent.
 
 Chaque onglet ne charge ses données qu'à son ouverture et les recalcule à chaque fois à partir de l'arbre : une correction apparaît dès que vous revenez sur l'onglet.
 

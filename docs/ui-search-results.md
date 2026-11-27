@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Search Results"
 description: "Filterable person search results page."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-11-21T17:45:40Z }
+generated: { by: human:maintainer, at: 2026-11-27T21:52:01Z }
 ---
 
 
@@ -19,6 +19,51 @@ generated: { by: human:maintainer, at: 2026-11-21T17:45:40Z }
 The search results page (`/trees/{id}/search`) is a dedicated full-page view for browsing persons matching a search query. It is reached by pressing **Enter** in the topbar search fields, clicking their magnifying glass button, or the suggestion panel's footer, on the [Tree View](ui-genealogy-tree.md#search), a [Person Profile](ui-person-profile.md) or a [Couple Profile](ui-couple-profile.md). It provides a filterable, sortable list of matching persons, and a result leads back to the kind of view the search was started from (§8).
 
 This page uses the standard tree `sub-page` layout pattern (see [General](general.md) section 8), including the same left icon sidebar as the person profile.
+
+### 1.1 The address of a search
+
+A search is its address: the names searched, every filter, the sort order,
+the view and the page are in the query string of the route
+(`/trees/{id}/search?last=Doe&sex=f&born=1800..1850&sort=birth&page=2`), so a
+reload, the history's Back and Forward, a bookmark and a link pasted into
+another window open the same results ([Common UI §2.4](ui-common.md#24-back-and-forward)).
+`ui/src/pages/search_query.rs` is the one place that writes and reads it:
+
+| Key | Value | Omitted when |
+|---|---|---|
+| `last`, `first` | The surname and given names searched | Empty |
+| `origin` | The view the search started from (`person`, §8) | Empty |
+| `sex` | `m`, `f` or `u` | Any sex |
+| `born`, `died`, `when` | A range of years, `1800..1850`, `1800..` or `..1850`; `when` is the event's | No year given |
+| `job`, `place` | The occupation, the place | Empty |
+| `event` | The event type (`birth`, `marriage`…) | Any event |
+| `spouse_last`, `spouse_first`, `father_last`, `father_first`, `mother_last`, `mother_first` | The relative's names | Empty |
+| `media` | `1` | Off |
+| `tags` | The tag ids, comma-separated | None chosen |
+| `sort` | `relevance`, `name-desc`, `birth` or `birth-desc` | Name A → Z |
+| `view` | `cards` | The list |
+| `page` | The page, from 2 | The first page |
+
+Keys come in this order, and a default is never written, so one search has
+one address. Values are percent-encoded, text as typed, years and pages as
+numbers. What the page does not know — an unknown key, a malformed number or
+range, an order or view of another release, a tag id that is not a UUID — is
+left aside, never an error page, and a pasted address with only `last` and
+`first` (what links and the topbar built before) opens the search for those
+names. A tag chip reads its label from the tree's tags once the Tags filter
+shows them; one that no longer exists leaves the filter.
+
+The page keeps the address in step with what it shows, **replacing** the
+history entry rather than adding one: typing in a filter, choosing a sort or a
+view, turning the page or clearing a filter rewrites the entry's address, so
+Back from a result returns to the search as it was left, and Back does not
+walk through every filter the reader tried. A text filter writes its address
+once the typing has paused, as it searches. **Searching for other names**
+(Enter in the topbar, or in a name field of the filters) is a new search and
+**adds** an entry, so Back returns to the search before it. Opening the page
+from an address searches once, however many keys it carries. Moving through
+the history to an entry of this page with another address — Back, Forward, a
+pasted address — sets every field to that address, and searches once.
 
 ---
 

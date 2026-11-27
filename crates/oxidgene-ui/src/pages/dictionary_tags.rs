@@ -584,18 +584,12 @@ fn record_route(tree: &str, record: &TaggedRecord) -> Option<Route> {
             tree_id,
             media_id: id,
         }),
-        RecordKind::Source => Some(Route::DictionarySource {
+        RecordKind::Source => Some(crate::router::dictionary_route(tree_id, &["sources", &id])),
+        RecordKind::Place => Some(crate::router::dictionary_route(tree_id, &["places", &id])),
+        RecordKind::Repository => Some(crate::router::dictionary_route(
             tree_id,
-            source_id: id,
-        }),
-        RecordKind::Place => Some(Route::DictionaryPlace {
-            tree_id,
-            place_id: id,
-        }),
-        RecordKind::Repository => Some(Route::DictionaryRepository {
-            tree_id,
-            repository_id: id,
-        }),
+            &["repositories", &id],
+        )),
         RecordKind::Event | RecordKind::Citation | RecordKind::Note => {
             if let Some(person) = record.person_id {
                 Some(Route::PersonDetail {

@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Statistics"
 description: "Tree statistics page in tabs: an overview with completeness and averages, a heat map of places with births by country, region and subdivision, names, demographic charts per period under a year ruler, event and family distributions, the tree's records, notable lists, and the number of persons the tree held over the days it was worked on."
 tags: [oxidgene, specification, ui, statistics]
-generated: { by: human:maintainer, at: 2026-11-21T17:19:04Z }
+generated: { by: human:maintainer, at: 2026-11-27T21:52:01Z }
 ---
 
 # Visual & Functional Specifications — Statistics
@@ -71,7 +71,12 @@ titled blocks:
 | Records and lists | Records (§8), Notable records (§9) |
 | Growth | Persons over time: the persons in the tree, and those added and removed, per period of calendar time (§10) |
 
-The tab shown is kept per viewer in local storage; the first visit opens
+The tab shown is the last segment of the page's address
+(`/trees/{id}/statistics/places`: `overview`, `population`, `families`,
+`places`, `names`, `records`, `growth`), so a reload, a bookmark and Back and
+Forward keep it ([Common UI §4.14](ui-common.md#414-tabs)); the bare
+`/trees/{id}/statistics` opens the tab the viewer left the page on, kept per
+viewer in local storage, and replaces itself by that tab's address. The first visit opens
 the Overview. Charts sit two per row on wide screens and one per row below
 900px. Each has a title and a `?` hint explaining how it is computed (§7).
 

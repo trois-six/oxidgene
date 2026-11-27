@@ -30,6 +30,8 @@ Press **Enter** with nothing highlighted in the panel, or click the magnifying g
 
 Opened without any criterion, the page shows **Enter at least one search criterion.**
 
+A search lives in the page's address: the names, every filter, the sort order, the layout and the page you are on. Copy the address to bookmark the search or send it to someone with access to the tree, and press reload or the back button after opening a person to find the results exactly as you left them. Changing a filter, the order or the page does not add a step to your browsing history; searching for other names does, so the back button returns to the earlier search.
+
 {{ <screenshot name="search" alt="Search results for the LANDREVEL family name, filtered to persons with media" lang={lang} /> }}
 
 The line above the results gives the exact number of persons found. Each result shows:

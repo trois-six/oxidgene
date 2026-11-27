@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Dictionary"
 description: "Index of family names, sources, places, and occupations with usage counts, and the bulk editors: family names (rename, merge, particle), occupations (rename, merge), places and repositories (edit, merge field by field)."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-11-21T14:00:00Z }
+generated: { by: human:maintainer, at: 2026-11-27T21:52:01Z }
 ---
 
 
@@ -99,7 +99,7 @@ The bar is the shared tab bar ([Common UI §4.14](ui-common.md#414-tabs)): a `ta
 
 Switching tabs resets the alphabet filter, quick filter, and page to their defaults (page 1, letter "All").
 
-The page opens on the family names, unless the reader comes back to it through the history ([Common UI §2.4](ui-common.md#24-back-and-forward)): its history entry then reopens it as it was left — tab, quick filter, letter, page size, page, the row whose usage list was open and the Sources drill-down. The tab and the open entry also name the page in the history list (*Dictionary · Places · Riverton*).
+The tab is in the page's address (§14): the page opens on the tab it names, the family names for the bare address, and the reader coming back to it through the history ([Common UI §2.4](ui-common.md#24-back-and-forward)) finds its entry as it was left — the tab from the address, the quick filter, letter, page size, page, the row whose usage list was open and the Sources drill-down from the entry. The tab and the open entry also name the page in the history list (*Dictionary · Places · Riverton*).
 
 Each tab loads its data the first time it is opened, not when the page opens: the page asks only for the tab it opens on, and a tab opened later shows "Loading dictionary…" while its aggregation arrives, then keeps it while the page stays open (until the tree changes or a family name is renamed).
 
@@ -579,25 +579,28 @@ authoritative and kept at exact key parity
 
 ## 14. Navigation & Access Point
 
-- Route: `Route::Dictionary { tree_id: String }` → `/trees/:tree_id/dictionary`;
-  `Route::DictionaryTag { tree_id, tag }` → `/trees/:tree_id/dictionary/tags/:tag`
-  opens the Tags tab on a tag; `Route::DictionarySources { tree_id }` →
-  `/trees/:tree_id/dictionary/sources` opens the Sources tab at its root;
-  `Route::DictionaryPlaces { tree_id }` →
-  `/trees/:tree_id/dictionary/places` and `Route::DictionaryRepositories
-  { tree_id }` → `/trees/:tree_id/dictionary/repositories` open the Places and
-  Repositories tabs at their roots;
-  `Route::DictionarySource { tree_id, source_id }` →
-  `/trees/:tree_id/dictionary/sources/:source_id`,
-  `Route::DictionaryPlace { tree_id, place_id }` →
-  `/trees/:tree_id/dictionary/places/:place_id` and
-  `Route::DictionaryRepository { tree_id, repository_id }` →
-  `/trees/:tree_id/dictionary/repositories/:repository_id` open the record's
-  own row in its tab (a record's link in the Tags tab, §20): the tab opens on
-  the level that holds the row (the drill-down path of §17, the letter and page
-  of §9), the row is unfolded, scrolled into view and focused. An id that is not a record of the tree, or a record deleted
-  since, opens the tab's root without an error: the page looks the id up in the tree's own list (which never answers with not found),
-  so no failed request is logged for it;
+- Route: one, `Route::Dictionary { tree_id, path }` →
+  `/trees/:tree_id/dictionary/:..path`, so that moving from a tab to another
+  changes the address and nothing else: the page stays mounted, and the data
+  of the tabs already opened stays loaded. The segments of `path` name the tab
+  and what it opens on:
+  - none, or `names`: the Family names tab (`/trees/:tree_id/dictionary`);
+  - `sources`, `repositories`, `places`, `occupations`, `media` or `tags`: that
+    tab at its root;
+  - `tags/:tag`: the Tags tab with that tag unfolded;
+  - `sources/:source_id`, `places/:place_id`, `repositories/:repository_id`:
+    the record's own row in its tab (a record's link in the Tags tab, §20): the
+    tab opens on the level that holds the row (the drill-down path of §17, the
+    letter and page of §9), the row is unfolded, scrolled into view and
+    focused. An id that is not a record of the tree, or a record deleted
+    since, opens the tab's root without an error: the page looks the id up in
+    the tree's own list (which never answers with not found), so no failed
+    request is logged for it.
+
+  An unknown tab opens the Family names tab, and a segment past the ones above
+  is ignored, never an error page. Choosing a tab **adds** a history entry at
+  that tab's address ([Common UI §4.14](ui-common.md#414-tabs)); the rest of
+  the view — filters, page, open row — is kept with the entry (§4);
   `Route::Media { tree_id, media_id }` →
   `/trees/:tree_id/media/:media_id` opens one document in the media viewer
 - Entry point: the **Book/index** button of the shared `TreeIconSidebar` component (`crates/oxidgene-ui/src/components/tree_icon_sidebar.rs`), first of the group after the trailing separator (see [Genealogy Tree](ui-genealogy-tree.md) section "Left Sidebar (ISB)"). The sidebar finds the tree from the route, so the button needs no wiring on any page; on the Dictionary itself it shows as current.

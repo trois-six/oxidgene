@@ -18,6 +18,7 @@ pub mod not_found;
 pub mod person_detail;
 pub mod person_history;
 pub mod privacy_settings;
+pub mod search_query;
 pub mod search_results;
 pub mod settings;
 pub mod sharing_settings;

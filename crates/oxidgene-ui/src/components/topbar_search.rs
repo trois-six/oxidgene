@@ -265,12 +265,7 @@ pub fn TopbarSearch(
             // A bare number is tried as a SOSA-Stradonitz number first — jump
             // straight to that person, falling back to a name search when the
             // tree has no SOSA root or nobody sits at that number.
-            let results = Route::SearchResults {
-                tree_id: tree_id.clone(),
-                last: last.clone(),
-                first: first.clone(),
-                origin,
-            };
+            let results = crate::router::search_route(tree_id.clone(), &last, &first, &origin);
             let (Intent::Sosa(number), Some(tid)) = (classify(&last, &first), tid) else {
                 nav.push(results);
                 return;

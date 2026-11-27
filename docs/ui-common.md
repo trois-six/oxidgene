@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Common UI"
 description: "Shared layout, navigation, design tokens, components, accessibility, and responsive behavior."
 tags: [oxidgene, specification, ui, ux, design-system]
-generated: { by: human:maintainer, at: 2026-11-28T12:14:35Z }
+generated: { by: human:maintainer, at: 2026-11-28T12:14:38Z }
 ---
 
 # Visual & Functional Specifications — Common UI
@@ -176,17 +176,29 @@ and offers it on every page: the desktop window has no browser around it.
   buttons itself — except in a text field, list or editable area, where the
   keys keep their editing meaning.
 - **What going back finds.** A history entry reopens its page as the reader
-  left it. What the page is about is in its route: the pedigree names the
-  person it is drawn around (`?person=`), and each person the reader makes
-  its focus is a page of its own, so going back returns to the person before
-  ([Tree View §1](ui-genealogy-tree.md#1-general-structure)). The view of a
-  page — its tab, filters, page and open rows — is not an address: it is kept
-  with the page's history entry, as a browser keeps a page's state, and taken
-  up again when the reader comes back to that entry, while a page opened anew
-  starts from its defaults. A page that stays open while the history moves on,
-  as the pedigree does from person to person, keeps its view in each entry it
-  shows. The [Dictionary](ui-dictionary.md#4-tabs) keeps
-  its view this way. That view is held in memory, and a reload of the web page
+  left it, from two places. What the page is about, and the part of its view
+  that makes it *this* page rather than another, is in its address: the
+  pedigree names the person it is drawn around (`?person=`), and each person
+  the reader makes its focus is a page of its own, so going back returns to
+  the person before ([Tree View §1](ui-genealogy-tree.md#1-general-structure));
+  a search names its criteria, order, view and page
+  ([Search Results §1.1](ui-search-results.md#11-the-address-of-a-search));
+  the Tools, Statistics and Dictionary pages name their tab, as a path
+  segment (`/tools/duplicates`, `/statistics/places`, `/dictionary/sources`),
+  so that a reload, a bookmark, a pasted link and Back and Forward restore
+  them, on the desktop as on the web. A page rewrites its address as the
+  reader changes what the address holds, **replacing** the entry for a
+  refinement (a filter, an order, a page) and **adding** one for a new
+  subject (another search, another tab), so that Back leaves a refinement
+  with the page and steps back through subjects. What an address cannot hold
+  without becoming unreadable — the open rows, the letter and quick filters
+  of a list, the Dictionary's drill-down, where the page was scrolled — is
+  kept with the page's history entry, as a browser keeps a page's state, and
+  taken up again when the reader comes back to that entry, while a page opened
+  anew starts from its defaults. A page that stays open while the history
+  moves on, as the pedigree does from person to person, keeps its view in each
+  entry it shows. The [Dictionary](ui-dictionary.md#4-tabs) keeps the rest of
+  its view this way. That part is held in memory, and a reload of the web page
   forgets it.
 
 ## 3. Design tokens
@@ -1123,11 +1135,16 @@ on the desktop.
 
 One tab bar serves the Statistics and Tools pages, the Statistics records
 lists and the Dictionary: a `tablist` of `tab` buttons, the selected one
-marked `aria-selected` and highlighted. A page that remembers the tab a
-viewer left it on (Statistics, Tools) reads it from the browser before any
-tab mounts, so no tab asks for its data before the one shown; choosing a tab
-stores it. On narrow screens the bar scrolls sideways rather than squeezing
-its labels.
+marked `aria-selected` and highlighted. On the Statistics, Tools and
+Dictionary pages the selected tab is in the page's address
+([§2.4](#24-back-and-forward)): choosing one navigates to the address that
+names it, adding a history entry, so Back returns to the tab before. An
+address that names none (`/tools`) opens the tab the viewer left the page on,
+kept in the browser, else the first, and then says it — the entry is
+rewritten to the address of that tab — so no tab mounts, and asks for its
+data, before the one shown. An address naming a tab the page does not know
+opens the first. On narrow screens the bar scrolls sideways rather than
+squeezing its labels.
 
 ### 4.15 Year range
 

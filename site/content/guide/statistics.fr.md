@@ -8,7 +8,7 @@ La page de statistiques montre ce que votre arbre raconte dans son ensemble : so
 
 ## Ouvrir les statistiques
 
-Cliquez sur l'icône de graphique dans la barre d'icônes à gauche de n'importe quelle page de l'arbre : le pedigree, une fiche de personne ou de couple, le dictionnaire. La première fois, la page s'ouvre sur **Vue d'ensemble** ; ensuite, elle rouvre le dernier onglet consulté.
+Cliquez sur l'icône de graphique dans la barre d'icônes à gauche de n'importe quelle page de l'arbre : le pedigree, une fiche de personne ou de couple, le dictionnaire. La première fois, la page s'ouvre sur **Vue d'ensemble** ; ensuite, elle rouvre le dernier onglet consulté. L'onglet fait partie de l'adresse de la page (`…/statistics/places`) : recharger la page, les boutons précédent et suivant et un lien copié le conservent.
 
 La page est en lecture seule. Tout est recalculé à partir de votre arbre à chaque visite : elle reflète donc toujours vos dernières modifications.
 

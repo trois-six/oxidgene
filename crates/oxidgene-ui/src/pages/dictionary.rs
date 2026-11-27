@@ -110,6 +110,27 @@ impl DictTab {
         (Self::Tags, "dictionary.tab.tags"),
     ];
 
+    /// The tab's name in the address (docs/ui-dictionary.md §14).
+    const fn key(self) -> &'static str {
+        match self {
+            Self::FamilyNames => "names",
+            Self::Sources => "sources",
+            Self::Repositories => "repositories",
+            Self::Places => "places",
+            Self::Occupations => "occupations",
+            Self::Media => "media",
+            Self::Tags => "tags",
+        }
+    }
+
+    /// The tab an address names.
+    fn named(key: &str) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .map(|(tab, _)| *tab)
+            .find(|tab| tab.key() == key)
+    }
+
     /// The tabs offered to a viewer, who knows the tags or not: a Visitor
     /// has no Tags tab (docs/authorization.md §3.2).
     fn offered(reads_tags: bool) -> impl Iterator<Item = (Self, &'static str)> {
@@ -661,73 +682,69 @@ fn use_place_landing(
     });
 }
 
-/// The Dictionary page of a tree.
-#[component]
-pub fn Dictionary(tree_id: String) -> Element {
-    use_ui_load_trace(UiPage::Dictionary);
-    rsx! { DictionaryPage { tree_id, tag: None, landing: None, record: None, record_route: false } }
+/// What the segments after `dictionary` ask the page to open on
+/// (docs/ui-dictionary.md §14).
+#[derive(Debug, Default, PartialEq)]
+struct Opening {
+    /// A tag to unfold in the Tags tab.
+    tag: Option<String>,
+    /// The tab, when the address names one: none opens the tab the reader
+    /// left, or the family names.
+    landing: Option<DictTab>,
+    /// A row to open on, in its tab.
+    record: Option<RecordTarget>,
+    /// Whether the address is a record's: it opens the tab's root, not the
+    /// view the reader left, when the record is not there.
+    record_route: bool,
 }
 
-/// The Dictionary page opened on the Tags tab, unfolded on one tag.
-#[component]
-pub fn DictionaryTag(tree_id: String, tag: String) -> Element {
-    use_ui_load_trace(UiPage::Dictionary);
-    rsx! { DictionaryPage { tree_id, tag: Some(tag), landing: None, record: None, record_route: false } }
+impl Opening {
+    /// The opening an address asks for. A segment the page does not know is
+    /// left aside: an address is never an error page.
+    fn of(path: &[String]) -> Self {
+        let segment = |index: usize| path.get(index).map(String::as_str);
+        let Some(tab) = segment(0).and_then(DictTab::named) else {
+            return Self::default();
+        };
+        let id = segment(1);
+        match (tab, id) {
+            (DictTab::Tags, Some(tag)) => Self {
+                tag: Some(tag.to_owned()),
+                ..Self::default()
+            },
+            (DictTab::Sources | DictTab::Places | DictTab::Repositories, Some(id)) => {
+                let id = id.parse::<Uuid>().ok();
+                Self {
+                    landing: Some(tab),
+                    record: id.map(|id| match tab {
+                        DictTab::Sources => RecordTarget::Source(id),
+                        DictTab::Places => RecordTarget::Place(id),
+                        _ => RecordTarget::Repository(id),
+                    }),
+                    record_route: true,
+                    ..Self::default()
+                }
+            }
+            _ => Self {
+                landing: Some(tab),
+                ..Self::default()
+            },
+        }
+    }
 }
 
-/// The Dictionary page opened on the Sources tab (a source's link in the
-/// Tags tab).
+/// The Dictionary page of a tree, open on what the segments of its address
+/// name: a tab, and a tag or a record's row in it.
 #[component]
-pub fn DictionarySources(tree_id: String) -> Element {
+pub fn Dictionary(tree_id: String, path: Vec<String>) -> Element {
     use_ui_load_trace(UiPage::Dictionary);
-    rsx! { DictionaryPage { tree_id, tag: None, landing: Some(DictTab::Sources), record: None, record_route: false } }
-}
-
-/// The Dictionary page opened on one source's row in the Sources tab (a
-/// source's link in the Tags tab). An id that is not a source's id opens the
-/// tab's root, as does a source that is no longer in the tree.
-#[component]
-pub fn DictionarySource(tree_id: String, source_id: String) -> Element {
-    use_ui_load_trace(UiPage::Dictionary);
-    let record = source_id.parse::<Uuid>().ok().map(RecordTarget::Source);
-    rsx! { DictionaryPage { tree_id, tag: None, landing: Some(DictTab::Sources), record, record_route: true } }
-}
-
-/// The Dictionary page opened on one place's row in the Places tab (a place's
-/// link in the Tags tab), on its letter and page.
-#[component]
-pub fn DictionaryPlace(tree_id: String, place_id: String) -> Element {
-    use_ui_load_trace(UiPage::Dictionary);
-    let record = place_id.parse::<Uuid>().ok().map(RecordTarget::Place);
-    rsx! { DictionaryPage { tree_id, tag: None, landing: Some(DictTab::Places), record, record_route: true } }
-}
-
-/// The Dictionary page opened on one repository's row in the Repositories tab
-/// (a repository's link in the Tags tab).
-#[component]
-pub fn DictionaryRepository(tree_id: String, repository_id: String) -> Element {
-    use_ui_load_trace(UiPage::Dictionary);
-    let record = repository_id
-        .parse::<Uuid>()
-        .ok()
-        .map(RecordTarget::Repository);
-    rsx! { DictionaryPage { tree_id, tag: None, landing: Some(DictTab::Repositories), record, record_route: true } }
-}
-
-/// The Dictionary page opened on the Places tab (a place's link in the Tags
-/// tab).
-#[component]
-pub fn DictionaryPlaces(tree_id: String) -> Element {
-    use_ui_load_trace(UiPage::Dictionary);
-    rsx! { DictionaryPage { tree_id, tag: None, landing: Some(DictTab::Places), record: None, record_route: false } }
-}
-
-/// The Dictionary page opened on the Repositories tab (a repository's link in
-/// the Tags tab).
-#[component]
-pub fn DictionaryRepositories(tree_id: String) -> Element {
-    use_ui_load_trace(UiPage::Dictionary);
-    rsx! { DictionaryPage { tree_id, tag: None, landing: Some(DictTab::Repositories), record: None, record_route: false } }
+    let Opening {
+        tag,
+        landing,
+        record,
+        record_route,
+    } = Opening::of(&path);
+    rsx! { DictionaryPage { tree_id, tag, landing, record, record_route } }
 }
 
 #[component]
@@ -740,6 +757,7 @@ fn DictionaryPage(
 ) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
+    let nav = navigator();
     // The trace the route component opened is provided above this page.
     let load_trace = use_ui_trace();
 
@@ -830,6 +848,21 @@ fn DictionaryPage(
     // Each tab asks for its data the first time it is opened, not when the
     // page opens: a tree's dictionary is four aggregations over all of it.
     let opened = use_opened_tabs(landing_tab);
+
+    // The same page asked for another tab by its address while it is open: a
+    // tab chosen (which has already shown it), the history's Back and Forward,
+    // a link. A bare address is the family names.
+    let mut applied_landing = use_signal(|| landing);
+    if applied_landing() != landing {
+        applied_landing.set(landing);
+        let wanted = landing.unwrap_or(DictTab::FamilyNames);
+        if requested_tag.is_none() {
+            opened.open(wanted);
+            if *active_tab.peek() != wanted {
+                active_tab.set(wanted);
+            }
+        }
+    }
 
     let mut family_names_resource =
         use_traced_resource(load_trace.clone(), "family_names", move || {
@@ -969,6 +1002,7 @@ fn DictionaryPage(
     let open_repository = repository_of(pending());
 
     // ── Render ──
+    let tabs_tree = tree_id.clone();
     rsx! {
         ToolPageFrame {
             tree_id: tree_id.clone(),
@@ -987,9 +1021,10 @@ fn DictionaryPage(
                     .map(|(tab, label)| (tab, i18n.t(label)))
                     .collect::<Vec<_>>(),
                 current: Some(active_tab()),
-                on_select: move |tab| {
+                on_select: move |tab: DictTab| {
                     opened.open(tab);
                     active_tab.set(tab);
+                    nav.push(crate::router::dictionary_route(tabs_tree.clone(), &[tab.key()]));
                 },
             }
 

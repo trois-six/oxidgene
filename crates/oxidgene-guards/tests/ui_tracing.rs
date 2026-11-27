@@ -18,13 +18,6 @@ use oxidgene_guards::{files, line_of, read, relative};
 const PAGE_NAMES: &[(&str, &str)] = &[
     ("Invitations", "Home"),
     ("TreeDetail", "Pedigree"),
-    ("DictionaryTag", "Dictionary"),
-    ("DictionarySources", "Dictionary"),
-    ("DictionaryPlaces", "Dictionary"),
-    ("DictionaryRepositories", "Dictionary"),
-    ("DictionarySource", "Dictionary"),
-    ("DictionaryPlace", "Dictionary"),
-    ("DictionaryRepository", "Dictionary"),
     ("AppSettingsSection", "AppSettings"),
 ];
 

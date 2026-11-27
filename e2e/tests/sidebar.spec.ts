@@ -31,7 +31,7 @@ test("every tree page's sidebar leads to the statistics and the tools", async ({
             const sidebar = page.locator("nav.tree-icon-sidebar");
             await expect(sidebar, `sidebar of ${path}`).toBeVisible();
             await sidebar.getByRole("button", { name: button, exact: true }).click();
-            await expect(page, `${button} from ${path}`).toHaveURL(new RegExp(`${base}${target}$`));
+            await expect(page, `${button} from ${path}`).toHaveURL(new RegExp(`${base}${target}(/[a-z]+)?$`));
         }
         await page.goto(path);
         await expect(page.locator("nav.tree-icon-sidebar")).toBeVisible();

@@ -237,9 +237,18 @@ enum TreePage {
 impl TreePage {
     fn route(self, tree_id: String) -> Route {
         match self {
-            TreePage::Dictionary => Route::Dictionary { tree_id },
-            TreePage::Statistics => Route::Statistics { tree_id },
-            TreePage::Tools => Route::Tools { tree_id },
+            TreePage::Dictionary => Route::Dictionary {
+                tree_id,
+                path: Vec::new(),
+            },
+            TreePage::Statistics => Route::Statistics {
+                tree_id,
+                tab: Vec::new(),
+            },
+            TreePage::Tools => Route::Tools {
+                tree_id,
+                tab: Vec::new(),
+            },
             TreePage::Settings => Route::Settings { tree_id },
         }
     }
@@ -248,17 +257,8 @@ impl TreePage {
     fn is_shown(self, route: &Route) -> bool {
         matches!(
             (self, route),
-            (
-                TreePage::Dictionary,
-                Route::Dictionary { .. }
-                    | Route::DictionaryTag { .. }
-                    | Route::DictionarySources { .. }
-                    | Route::DictionaryPlaces { .. }
-                    | Route::DictionaryRepositories { .. }
-                    | Route::DictionarySource { .. }
-                    | Route::DictionaryPlace { .. }
-                    | Route::DictionaryRepository { .. }
-            ) | (TreePage::Statistics, Route::Statistics { .. })
+            (TreePage::Dictionary, Route::Dictionary { .. })
+                | (TreePage::Statistics, Route::Statistics { .. })
                 | (TreePage::Tools, Route::Tools { .. })
                 | (TreePage::Settings, Route::Settings { .. })
         )

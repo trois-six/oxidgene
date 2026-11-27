@@ -1126,7 +1126,7 @@ test("a pedigree opened with a highlight from its history draws the marks in the
     await expect(anchor.locator(".ped-tag-dot")).toHaveCount(1);
 
     await page.getByRole("button", { name: "Statistics", exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/trees/${tree.treeId}/statistics$`));
+    await expect(page).toHaveURL(new RegExp(`/trees/${tree.treeId}/statistics(/[a-z]+)?$`));
     await page.goBack();
     await expect(page).toHaveURL(new RegExp(`/trees/${tree.treeId}(\\?|$)`));
 
@@ -1158,7 +1158,7 @@ test("a restored highlight draws no mark in a fallback colour while the tag's co
     // Leave the page on its history entry, then let the API client's 30 s
     // response cache expire, so going back reads the vocabulary again.
     await page.getByRole("button", { name: "Statistics", exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/trees/${tree.treeId}/statistics$`));
+    await expect(page).toHaveURL(new RegExp(`/trees/${tree.treeId}/statistics(/[a-z]+)?$`));
     await page.waitForTimeout(31_000);
 
     // Hold the vocabulary of the restored page while its carriers come back:
@@ -1248,7 +1248,7 @@ test("a restored highlight whose tag read fails says the tag is unavailable, dra
     // Leave on the history entry, let the API client's cache expire, and refuse
     // the vocabulary on the way back.
     await page.getByRole("button", { name: "Statistics", exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/trees/${tree.treeId}/statistics$`));
+    await expect(page).toHaveURL(new RegExp(`/trees/${tree.treeId}/statistics(/[a-z]+)?$`));
     await page.waitForTimeout(31_000);
     test.info().annotations.push({ type: expectedConsoleError, description: "status of 500" });
     await page.route(`**/api/v1/trees/${tree.treeId}/tags`, async (route) => {

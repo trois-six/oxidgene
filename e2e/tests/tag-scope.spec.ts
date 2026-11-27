@@ -42,9 +42,9 @@ test("statistics limited to a tag count only the persons carrying it", async ({ 
     // The choice is kept with the page's history entry: going to another page
     // and back takes it up again.
     await page.getByRole("button", { name: "Tools", exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/trees/${tree.treeId}/tools$`));
+    await expect(page).toHaveURL(new RegExp(`/trees/${tree.treeId}/tools(/[a-z]+)?$`));
     await page.goBack();
-    await expect(page).toHaveURL(new RegExp(`/trees/${tree.treeId}/statistics$`));
+    await expect(page).toHaveURL(new RegExp(`/trees/${tree.treeId}/statistics(/[a-z]+)?$`));
     await expect(page.locator("#stats-tag")).toHaveValue(tagId);
     await expect(tileValue(page, "persons")).toHaveText("2");
 });
@@ -209,7 +209,7 @@ test("a failed read of the tag list keeps the statistics tag, names the failure,
     // Leave on the history entry, let the API client's cache expire, and refuse
     // the vocabulary on the way back: the tag the reader chose stays.
     await page.getByRole("button", { name: "Tools", exact: true }).click();
-    await expect(page).toHaveURL(new RegExp(`/trees/${tree.treeId}/tools$`));
+    await expect(page).toHaveURL(new RegExp(`/trees/${tree.treeId}/tools(/[a-z]+)?$`));
     await page.waitForTimeout(31_000);
     test.info().annotations.push({ type: expectedConsoleError, description: "status of 500" });
     await page.route(`**/api/v1/trees/${tree.treeId}/tags`, async (route) => {
@@ -225,7 +225,7 @@ test("a failed read of the tag list keeps the statistics tag, names the failure,
         });
     });
     await page.goBack();
-    await expect(page).toHaveURL(new RegExp(`/trees/${tree.treeId}/statistics$`));
+    await expect(page).toHaveURL(new RegExp(`/trees/${tree.treeId}/statistics(/[a-z]+)?$`));
     await expect(page.locator("span.error-msg", { hasText: "The tag could not be saved. Try again." })).toBeVisible();
     await expect(tileValue(page, "persons")).toHaveText("1");
 
