@@ -427,9 +427,9 @@ dependencies = [
 
 [[package]]
 name = "oxidged"
-version = "0.3.2"
+version = "0.3.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c34a474de0a84245426ef550b3aa10e90a24683b677ebcb25a002955bc8542b8"
+checksum = "fdeda6933cfdc6ca09f2260df4fcd199c79e2929526d92020b08dcf5486912d6"
 
 [[package]]
 name = "oxidgene-core"
