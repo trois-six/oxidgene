@@ -97,6 +97,8 @@ pub fn AppShell() -> Element {
     let _history = crate::nav_history::use_init_app_history();
     history_nav::use_init_history_list();
     toast::use_init_toasts();
+    // Once the desktop's check of its database file has run.
+    crate::database_check::use_dangling_rows_toast();
     resource_view::use_init_connectivity();
     remote_media::use_init_remote_media();
 

@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-11-27T21:39:25Z }
+generated: { by: human:maintainer, at: 2026-11-28T12:02:12Z }
 ---
 
 
@@ -1428,7 +1428,8 @@ replace the comparison
 short is never taken for one. The desktop takes one:
 
 - once a day, when it starts and the most recent is more than twenty-four
-  hours old, once the integrity check passed — in the background, on a
+  hours old, once the integrity check found the file's pages sound — in the
+  background, on a
   connection of its own: under write-ahead logging the copy blocks neither
   the writer nor the readers, and the window opens without waiting for it;
 - before a pending migration changes an existing file, whatever the age
@@ -1440,8 +1441,8 @@ The three most recent are kept. A snapshot is skipped when the file
 system lacks the room for the database and its write-ahead log plus a
 tenth — a copy that filled the disk would fail the application's next
 write — and every outcome is logged (`snapshot_no_room`,
-`snapshot_failed`, `database_damaged`), never with a path, which names the
-user. The media files are not copied: they are written once and never
+`snapshot_failed`, `database_damaged`, `database_dangling_reference`), never
+with a path, which names the user. The media files are not copied: they are written once and never
 changed, and the user's own backup of the data directory covers them.
 Restoring is done by hand, the application closed: the snapshot replaces
 `oxidgene.db`, and the `-wal` and `-shm` files beside it are deleted; the
@@ -1452,20 +1453,38 @@ own connection, and before the snapshot of a pending migration, the file
 is checked with `PRAGMA quick_check` — every page and index, without the
 comparison of each index with its table that makes `integrity_check`
 several times slower — and `PRAGMA foreign_key_check`. Each start thus
-reads the whole file once, off the request path. A file that fails either is not copied, since
-its copies would push the sound ones out, and the desktop stops changing
-it. A row naming a row that does not exist counts as damage, as a damaged
-page does: the application never writes one — every reference between
-records is a declared foreign key, enforced on every connection — so one
-is the trace
-of a write from outside it or of a damaged file, and a snapshot of it
-would rotate out a sound one. The check reports counts only, never the
-tables or values it found. While the file is damaged — until the
+reads the whole file once, off the request path. The two findings are
+weighed apart:
+
+- **A damaged page or index** (`quick_check`): the file is not copied,
+  since its copies would push the sound ones out, and the desktop stops
+  changing it. The check logs the count of problems only: its messages
+  name values. A file damaged enough that `quick_check` itself fails —
+  SQLite's `SQLITE_CORRUPT` or `SQLITE_NOTADB` — counts as damaged too.
+  Its foreign keys are not checked then: reading them could only stumble
+  on the damaged pages.
+- **A dangling reference** (`foreign_key_check`), a row naming a row that
+  does not exist: the application never writes one — every reference
+  between records is a declared foreign key, enforced on every
+  connection — so one is the trace of a write from outside it. It does not
+  block: the file reads and writes as before, the row aside, and its copy
+  is a faithful one, so the day's snapshot is still taken and writes go
+  on. The log names each row by its table, its `rowid` and the table of
+  the row it names (the first twenty, with their count): names of the
+  schema and a number, nothing of the genealogy. The window tells its
+  reader once the check has run — a toast, once per start, and a notice at
+  the top of App Settings for as long as the application runs on that
+  file ([App Settings §2](ui-app-settings.md#2-layout)) — through
+  `DatabaseHealth`, which the desktop binary hands the UI as a capability
+  of its own (`oxidgene_ui::database_check`), the check being the
+  desktop's alone: no route serves it.
+
+While the file is damaged — until the
 application is restarted on a sound file — the route guard answers `503
 database_damaged`, translated, to every operation but those that only
 read: the `GET` routes, the reads sent as `POST`, the exports, which still
 record their audit entry. The trees can still be looked at and exported
-while a snapshot is restored. A file that fails the check before a
+while a snapshot is restored. A file whose pages fail the check before a
 migration it needs is not migrated nor opened, and every request is
 answered `503 database_damaged`. The desktop builds no GraphQL, so the
 guard of the REST routes is the whole surface; the assistant's session, a
@@ -1475,7 +1494,8 @@ process of its own, does not know of a damage the application found.
 files the user restores by hand. A page listing and restoring them needs
 an operation listing the snapshots with their time and size
 (`backup::snapshots` already reads them), one reporting the file's health
-(`DatabaseHealth`, today only visible through the refusals), one taking a
+(`DatabaseHealth`, today visible through the refusals and, for its dangling
+references, the window's notice), one taking a
 snapshot on request, and a restore — which must close every connection of
 the embedded server, replace the file and reopen it, or restart the
 application; and, since REST and GraphQL stay symmetric, a decision on

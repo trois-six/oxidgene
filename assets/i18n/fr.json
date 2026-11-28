@@ -7226,6 +7226,8 @@
     "error.archive_unavailable": "Le portail d’archives est injoignable. Réessayez plus tard.",
     "error.busy": "La base de données est occupée par une autre tâche. Patientez un instant et réessayez.",
     "error.database_damaged": "Le fichier de la base de données est endommagé : OxidGene ne le modifie plus. Vous pouvez encore exporter vos arbres ; fermez ensuite OxidGene et restaurez l’instantané le plus récent.",
+    "database.dangling_one": "La vérification du fichier de la base a trouvé {count} ligne pointant vers un enregistrement qui n’existe pas. OxidGene enregistre toujours vos modifications et copie le fichier chaque jour ; le journal de l’application nomme la ligne.",
+    "database.dangling_other": "La vérification du fichier de la base a trouvé {count} lignes pointant vers des enregistrements qui n’existent pas. OxidGene enregistre toujours vos modifications et copie le fichier chaque jour ; le journal de l’application nomme les lignes.",
     "error.database_incompatible": "Cette base de données a été créée par une autre version d’OxidGene, et cette version ne peut pas l’ouvrir. Votre fichier n’a pas été modifié : recréez la base et réimportez votre généalogie.",
     "error.conflict": "Cette modification entre en conflit avec l’état actuel de l’arbre, ou avec une autre tâche en cours. Rechargez la page et réessayez.",
     "error.forbidden": "Vous n’avez pas le droit de faire cela.",

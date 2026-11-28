@@ -85,6 +85,29 @@ fn server_kind(error: &dyn sqlx::error::DatabaseError) -> Option<DatabaseErrorKi
     None
 }
 
+/// Whether `error` is SQLite saying the file is damaged: `SQLITE_CORRUPT`,
+/// or `SQLITE_NOTADB` for a header that no longer reads as a database.
+pub(crate) fn is_sqlite_corruption(error: &DbErr) -> bool {
+    /// `SQLITE_CORRUPT`: the database disk image is malformed.
+    const CORRUPT: u32 = 11;
+    /// `SQLITE_NOTADB`: the file is not a database.
+    const NOTADB: u32 = 26;
+    let (DbErr::Conn(cause) | DbErr::Exec(cause) | DbErr::Query(cause)) = error else {
+        return false;
+    };
+    let RuntimeErr::SqlxError(error) = cause else {
+        return false;
+    };
+    let sqlx::Error::Database(error) = &**error else {
+        return false;
+    };
+    error
+        .try_downcast_ref::<sqlx::sqlite::SqliteError>()
+        .and_then(|_| error.code())
+        .and_then(|code| code.parse::<u32>().ok())
+        .is_some_and(|code| matches!(code & 0xff, CORRUPT | NOTADB))
+}
+
 /// The kind of SQLite's extended result code `code`, a decimal number whose
 /// low byte is the primary code (<https://www.sqlite.org/rescode.html>).
 fn sqlite_kind(code: &str) -> Option<DatabaseErrorKind> {

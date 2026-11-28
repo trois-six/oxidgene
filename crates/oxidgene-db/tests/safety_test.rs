@@ -106,7 +106,7 @@ async fn a_file_created_with_another_schema_is_refused() {
 }
 
 /// A migrated database is sound; a row naming a row that does not exist is
-/// found, as a count that names nothing.
+/// found, named by its table, row id and parent table alone.
 #[tokio::test]
 async fn the_integrity_check_counts_what_it_finds() {
     let db = setup_sqlite_db().await;
@@ -129,6 +129,22 @@ async fn the_integrity_check_counts_what_it_finds() {
     let report = check_integrity(&db).await.expect("check");
     assert_eq!((report.damaged, report.dangling), (0, 1));
     assert!(!report.is_sound());
+    assert!(report.is_intact(), "a dangling row damages no page");
+    // Named once per key it breaks, by table, row id and parent table.
+    assert!(
+        report
+            .dangling_rows
+            .iter()
+            .all(|row| row.table == "sosa_ancestor" && row.rowid.is_some()),
+        "{report:?}"
+    );
+    assert!(
+        report
+            .dangling_rows
+            .iter()
+            .any(|row| row.parent == "person"),
+        "{report:?}"
+    );
 }
 
 /// A copy is a database of its own: it opens with this build, holds what

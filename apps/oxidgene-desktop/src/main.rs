@@ -71,7 +71,7 @@ use dioxus::desktop::tao::event::Event;
 use dioxus::desktop::{Config, WindowBuilder, icon_from_memory};
 use oxidgene_api::access::{AllowedHosts, LocalToken, allowed_hosts, require_local_token};
 use oxidgene_api::app_dirs::AppDirs;
-use oxidgene_api::backup::SnapshotPolicy;
+use oxidgene_api::backup::{DatabaseHealth, SnapshotPolicy};
 use oxidgene_api::startup::{
     ReferenceWarmup, open_local_database, spawn_background_worker, with_health_check,
 };
@@ -84,6 +84,7 @@ use oxidgene_observability::{
 };
 use oxidgene_ui::api::ApiClient;
 use oxidgene_ui::assistant::AssistantLauncher;
+use oxidgene_ui::database_check::{DatabaseCheck, DatabaseCheckBridge};
 use oxidgene_ui::theme::CustomThemeLoader;
 use tokio::net::TcpListener;
 #[cfg(feature = "telemetry")]
@@ -352,7 +353,7 @@ fn main() {
     // Only this process may call the embedded server: see `oxidgene_api::access`.
     let token = LocalToken::generate();
     let server_token = token.clone();
-    let (tx, rx) = std::sync::mpsc::channel::<u16>();
+    let (tx, rx) = std::sync::mpsc::channel::<(u16, DatabaseHealth)>();
     let (shutdown_tx, shutdown_rx) = tokio::sync::oneshot::channel::<()>();
 
     // Wrap shutdown_tx so it can be captured by the Dioxus event handler closure.
@@ -373,6 +374,7 @@ fn main() {
             // working directory.
             // One person works on one tree at a time: what is kept in memory
             // for a tree goes as soon as another is opened.
+            let health = local.health.clone();
             let state = AppState::new(local.connections, media_root)
                 .with_database_health(local.health)
                 .with_work_dir(server_work_dir)
@@ -417,8 +419,9 @@ fn main() {
             let local_addr = listener.local_addr().expect("failed to get local address");
             info!(%local_addr, "Embedded API server listening");
 
-            // Send the port back to the main thread
-            tx.send(local_addr.port())
+            // Send the port back to the main thread, with what the window
+            // tells of the file's check.
+            tx.send((local_addr.port(), health))
                 .expect("failed to send port to main thread");
 
             // Serve with graceful shutdown.
@@ -443,7 +446,7 @@ fn main() {
         });
     });
 
-    let api_client = api_client_when_ready(&rx, &token);
+    let (api_client, health) = api_client_when_ready(&rx, &token);
 
     // ── Launch Dioxus desktop window ─────────────────────────────────
     // Dioxus `launch()` returns `-> !` (never returns), so we use a custom
@@ -472,6 +475,7 @@ fn main() {
         .with_context(geneanet_bridge)
         .with_context(archive_viewer)
         .with_context(printing::bridge())
+        .with_context(DatabaseCheckBridge::new(Arc::new(HealthCheck(health))))
         .with_context(theme_loader)
         .with_context(language_loader);
     // App Settings shows MCP clients the command that runs this very binary
@@ -546,11 +550,25 @@ fn exit_without_data_dir(failure: &std::io::Error) -> ! {
     std::process::exit(1)
 }
 
+/// The window's view of the check of the database file run at start
+/// (docs/architecture.md §8.4).
+struct HealthCheck(DatabaseHealth);
+
+impl DatabaseCheck for HealthCheck {
+    fn dangling(&self) -> std::pin::Pin<Box<dyn Future<Output = usize> + Send>> {
+        let health = self.0.clone();
+        Box::pin(async move { health.checked().await })
+    }
+}
+
 /// Wait for the embedded server to report its port, then build the client
-/// the UI shares to call it.
-fn api_client_when_ready(port: &std::sync::mpsc::Receiver<u16>, token: &LocalToken) -> ApiClient {
+/// the UI shares to call it; with it, the health of the file it serves.
+fn api_client_when_ready(
+    ready: &std::sync::mpsc::Receiver<(u16, DatabaseHealth)>,
+    token: &LocalToken,
+) -> (ApiClient, DatabaseHealth) {
     // Wait for the server to be ready
-    let port = port
+    let (port, health) = ready
         .recv()
         .expect("failed to receive port from server thread");
     let api_url = format!("http://127.0.0.1:{port}");
@@ -559,9 +577,10 @@ fn api_client_when_ready(port: &std::sync::mpsc::Receiver<u16>, token: &LocalTok
     // Create the API client that will be shared with the UI
     // Pictures are served from the window's own origin rather than encoded
     // into every payload — see `media_assets`.
-    ApiClient::new(&api_url)
+    let client = ApiClient::new(&api_url)
         .with_auth_token(token.as_str())
-        .with_image_host(media_assets::host())
+        .with_image_host(media_assets::host());
+    (client, health)
 }
 
 /// How long the tree cache keeps a tree no request uses: the seconds

@@ -118,8 +118,8 @@ pub use repository::{
     SourceRepositoryPatch, SourceRepositoryRepo,
 };
 pub use safety::{
-    IntegrityReport, MigrationError, SchemaState, check_integrity, schema_digest, schema_state,
-    snapshot_into,
+    DanglingReference, IntegrityReport, MAX_LISTED_DANGLING, MigrationError, SchemaState,
+    check_integrity, schema_digest, schema_state, snapshot_into,
 };
 pub use share_link::{NewShareLink, ShareLink, ShareLinkChanges, ShareLinkRepo};
 pub use snapshot::{BuiltSnapshot, RestoredPerson, SnapshotRepo, display_names};

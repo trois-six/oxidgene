@@ -175,8 +175,8 @@ pub struct LocalDatabase {
 /// - a file created with another schema than this build's is left as it
 ///   is, and every request is answered `503 database_incompatible`;
 /// - a file with a migration to apply is copied first, into `snapshots`,
-///   and one that fails its integrity check then is left as it is, every
-///   request answered `503 database_damaged`;
+///   and one whose pages fail its integrity check then is left as it is,
+///   every request answered `503 database_damaged`;
 /// - once the file is open, the day's snapshot is taken in the background.
 ///
 /// Where the file is not opened the process still needs a database to
@@ -248,7 +248,13 @@ async fn local_schema(
     if state == (SchemaState::Existing { pending: true }) {
         let now = chrono::Utc::now();
         let outcome = backup::take_snapshot(database, snapshots, now).await;
-        let damaged = matches!(outcome, Ok(SnapshotOutcome::Damaged(_)));
+        let damaged = matches!(
+            outcome,
+            Ok(backup::Checked {
+                outcome: SnapshotOutcome::Damaged,
+                ..
+            })
+        );
         backup::log_outcome(outcome, &DatabaseHealth::default());
         if damaged {
             return Err(DatabaseHealth::closed());

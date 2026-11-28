@@ -197,18 +197,46 @@ pub(crate) async fn record_schema(db: &DatabaseConnection) -> Result<(), DbErr> 
     Ok(())
 }
 
-/// What `PRAGMA quick_check` and `PRAGMA foreign_key_check` found: counts
-/// only, their messages naming tables, row ids and values.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+/// The dangling references an integrity report lists at most: their count
+/// is kept whole, but a file a tool filled with them would fill the log.
+pub const MAX_LISTED_DANGLING: usize = 20;
+
+/// What `PRAGMA quick_check` and `PRAGMA foreign_key_check` found. The
+/// damage is counted only, its messages naming values; the dangling
+/// references are named by table, row id and parent table, which hold
+/// nothing of the genealogy.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct IntegrityReport {
     /// The problems `quick_check` reported in the file's pages and indexes.
     pub damaged: usize,
     /// The rows naming a row that does not exist.
     pub dangling: usize,
+    /// The first of them, at most [`MAX_LISTED_DANGLING`].
+    pub dangling_rows: Vec<DanglingReference>,
+}
+
+/// A row naming, through one of its foreign keys, a row that does not
+/// exist.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DanglingReference {
+    /// The table holding the row.
+    pub table: String,
+    /// The row's SQLite `rowid`.
+    pub rowid: Option<i64>,
+    /// The table of the row it names.
+    pub parent: String,
 }
 
 impl IntegrityReport {
-    /// Whether the file is sound: neither check found anything.
+    /// Whether the file's pages and indexes are sound: what decides
+    /// whether it may be copied and changed. A dangling reference does
+    /// not: the file reads and writes as before, the row aside.
+    #[must_use]
+    pub const fn is_intact(&self) -> bool {
+        self.damaged == 0
+    }
+
+    /// Whether neither check found anything.
     #[must_use]
     pub const fn is_sound(&self) -> bool {
         self.damaged == 0 && self.dangling == 0
@@ -221,26 +249,63 @@ impl IntegrityReport {
 /// several times slower), and its foreign keys (`PRAGMA
 /// foreign_key_check`).
 pub async fn check_integrity(db: &DatabaseConnection) -> Result<IntegrityReport, DbErr> {
-    let pragma = |sql: &'static str| Statement::from_string(DatabaseBackend::Sqlite, sql);
-    let damaged = db
-        .query_all_raw(pragma("PRAGMA quick_check"))
-        .await?
-        .iter()
-        .filter(|row| {
-            row.try_get_by_index::<String>(0)
-                .map_or(true, |line| line != "ok")
-        })
-        .count();
+    let pragma = |sql: String| Statement::from_string(DatabaseBackend::Sqlite, sql);
+    // A file damaged enough fails the check itself rather than reporting.
+    let damaged = match db
+        .query_all_raw(pragma("PRAGMA quick_check".to_owned()))
+        .await
+    {
+        Ok(lines) => lines
+            .iter()
+            .filter(|row| {
+                row.try_get_by_index::<String>(0)
+                    .map_or(true, |line| line != "ok")
+            })
+            .count(),
+        Err(error) if crate::repo::error::is_sqlite_corruption(&error) => 1,
+        Err(error) => return Err(error),
+    };
+    // A damaged file decides on its own, and reading its keys could only
+    // stumble on the pages `quick_check` found damaged.
+    if damaged > 0 {
+        return Ok(IntegrityReport {
+            damaged,
+            ..IntegrityReport::default()
+        });
+    }
     // One row per broken key of a row: a row naming a missing person
     // breaks its single and its composite key alike, and counts once.
     let dangling = db
         .query_one_raw(pragma(
-            "SELECT COUNT(*) FROM (SELECT DISTINCT \"table\", rowid FROM pragma_foreign_key_check)",
+            "SELECT COUNT(*) FROM (SELECT DISTINCT \"table\", rowid FROM pragma_foreign_key_check)"
+                .to_owned(),
         ))
         .await?
         .map_or(Ok(0), |row| row.try_get_by_index::<i64>(0))?;
     let dangling = usize::try_from(dangling).unwrap_or(usize::MAX);
-    Ok(IntegrityReport { damaged, dangling })
+    let dangling_rows = if dangling == 0 {
+        Vec::new()
+    } else {
+        db.query_all_raw(pragma(format!(
+            "SELECT DISTINCT \"table\", rowid, parent FROM pragma_foreign_key_check \
+             ORDER BY \"table\", rowid, parent LIMIT {MAX_LISTED_DANGLING}"
+        )))
+        .await?
+        .iter()
+        .map(|row| {
+            Ok(DanglingReference {
+                table: row.try_get_by_index(0)?,
+                rowid: row.try_get_by_index(1)?,
+                parent: row.try_get_by_index(2)?,
+            })
+        })
+        .collect::<Result<_, DbErr>>()?
+    };
+    Ok(IntegrityReport {
+        damaged,
+        dangling,
+        dangling_rows,
+    })
 }
 
 /// Write a consistent copy of SQLite database `db` to `destination`, which

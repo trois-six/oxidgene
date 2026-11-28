@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — App Settings"
 description: "The settings page: application-level preferences for appearance, language, pedigree, names, date display, entry options, API connection details and the AI assistant connection, and in the web build the signed-in user's account sections and the administrator's Instance section."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-11-21T13:20:00Z }
+generated: { by: human:maintainer, at: 2026-11-28T12:02:12Z }
 ---
 
 
@@ -74,6 +74,16 @@ scroll hook, regardless of whether content elements are remounted.
 |                                                                       |
 +----------------------------------------------------------------------+
 ```
+
+On the desktop, while the check of the database file run at start found
+rows naming records that do not exist
+([Architecture §8.4](architecture.md#84-desktop-database-safety)), the
+content area opens, whatever the section, on a `warning-msg` notice saying
+how many (`database.dangling`): the application still saves and copies the
+file, and its log names the rows. It stays until the application is
+restarted on a file without them; the same sentence is the toast raised
+once, when the check has run. The web build has no such check and shows
+nothing.
 
 The outer content uses the standard centered `max-width: 1200px` page layout.
 Inside it, the settings content is capped at `860px` and uses the same compact

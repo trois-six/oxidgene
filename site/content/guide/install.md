@@ -87,7 +87,7 @@ What you changed after that copy was made is not in it.
 
 ## If OxidGene says the database is damaged
 
-Each time it starts, OxidGene checks the database file in the background, and never copies a file that fails the check. If the check fails, it stops changing the file and tells you so whenever you try to edit. You can still browse your trees and export them. Export what matters to you, then go back to the most recent copy as described above.
+Each time it starts, OxidGene checks the database file in the background, and never copies a file whose pages the check finds damaged. Then it stops changing the file and tells you so whenever you try to edit. You can still browse your trees and export them. Export what matters to you, then go back to the most recent copy as described above.
 
 ## If OxidGene says the database was created by another version
 

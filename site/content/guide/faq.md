@@ -95,6 +95,19 @@ form you were filling in at that moment is lost. Choose **Reload** on the
 web version, or start the desktop application again, and please report what
 you were doing (see below).
 
+## OxidGene says rows of the database point to records that do not exist.
+
+The desktop application checks its database file each time it starts. A row
+pointing to a record that is no longer there is the trace of a change made
+outside OxidGene, by another tool or by hand: OxidGene never writes one. It
+does not stop you: OxidGene still saves your changes and still makes its daily
+copy. It tells you once, when the check has run, and keeps a notice at the
+top of **Settings** until you restart it on a file without such rows. The
+application's log names each row by its table and number, without any of
+your data: report it (see below) so the row can be repaired. If you also
+want the file as it was before the outside change, go back to an earlier copy
+(see [Installation](@/guide/install.md)).
+
 ## Where do I report a problem or suggest an idea?
 
 Open an issue on the [GitHub repository](https://github.com/trois-six/oxidgene/issues).

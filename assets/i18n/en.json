@@ -7226,6 +7226,8 @@
     "error.archive_unavailable": "The archive portal could not be reached. Try again later.",
     "error.busy": "The database is busy with another task. Wait a moment and try again.",
     "error.database_damaged": "The database file is damaged, so OxidGene no longer changes it. You can still export your trees; then close OxidGene and restore the most recent snapshot.",
+    "database.dangling_one": "The check of the database file found {count} row pointing to a record that does not exist. OxidGene still saves your changes and copies the file every day; the application's log names the row.",
+    "database.dangling_other": "The check of the database file found {count} rows pointing to records that do not exist. OxidGene still saves your changes and copies the file every day; the application's log names the rows.",
     "error.database_incompatible": "This database was created by another version of OxidGene, and this version cannot open it. Your file has not been changed: recreate the database and import your genealogy again.",
     "error.conflict": "This change conflicts with the current state of the tree, or with another task in progress. Reload the page and try again.",
     "error.forbidden": "You are not allowed to do this.",

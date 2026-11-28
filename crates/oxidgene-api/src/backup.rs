@@ -7,9 +7,11 @@
 //! foreign_key_check`), and once a day a consistent copy of it is then
 //! written beside the application's state — `snapshots/oxidgene-<UTC
 //! time>.db` — the three most recent kept; a copy is also taken before a
-//! pending migration changes the file. A file that fails its check is not
-//! copied — its copies would push the sound ones out — and the application
-//! stops writing to it ([`DatabaseHealth`]). The media files are not
+//! pending migration changes the file. A file whose pages or indexes fail
+//! the check is not copied — its copies would push the sound ones out — and
+//! the application stops writing to it ([`DatabaseHealth`]); a row naming a
+//! row that does not exist is logged and reported to the reader, the file
+//! still copied and written. The media files are not
 //! copied: they are written once and never changed, and the user's own
 //! backup of the data directory covers them.
 //!
@@ -26,7 +28,10 @@ use axum::http::{Method, StatusCode};
 use axum::response::Response;
 use chrono::{DateTime, NaiveDateTime, Utc};
 use oxidgene_core::OxidGeneError;
-use oxidgene_db::repo::{IntegrityReport, check_integrity, connect, db_err, snapshot_into};
+use oxidgene_db::repo::{
+    DanglingReference, IntegrityReport, check_integrity, connect, db_err, snapshot_into,
+};
+use tokio::sync::watch;
 use tracing::{error, info, warn};
 
 use crate::access::refusal;
@@ -70,15 +75,48 @@ pub enum SnapshotOutcome {
     NotDue,
     /// The disk lacks the room for a copy of the file.
     NoRoom,
-    /// The file failed its integrity check and was not copied.
-    Damaged(IntegrityReport),
+    /// The file's pages or indexes failed the integrity check: it was not
+    /// copied.
+    Damaged,
+}
+
+/// What a check of the file found, and how the copy that followed it
+/// ended.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Checked {
+    pub report: IntegrityReport,
+    pub outcome: SnapshotOutcome,
 }
 
 /// Whether the database file can be used, shared between what finds out —
-/// the start, the daily check — and the route guard that answers for it
-/// (`rest::authorize`).
+/// the start, the daily check — the route guard that answers for it
+/// (`rest::authorize`), and the desktop window, which tells its reader of
+/// the dangling references the check found.
 #[derive(Debug, Clone, Default)]
-pub struct DatabaseHealth(Arc<AtomicU8>);
+pub struct DatabaseHealth(Arc<HealthState>);
+
+#[derive(Debug)]
+struct HealthState {
+    file: AtomicU8,
+    /// The rows naming a row that does not exist the check found; `None`
+    /// until it has run.
+    checked: watch::Sender<Option<usize>>,
+}
+
+impl Default for HealthState {
+    fn default() -> Self {
+        Self::of(DatabaseHealth::SOUND)
+    }
+}
+
+impl HealthState {
+    fn of(file: u8) -> Self {
+        Self {
+            file: AtomicU8::new(file),
+            checked: watch::channel(None).0,
+        }
+    }
+}
 
 impl DatabaseHealth {
     const SOUND: u8 = 0;
@@ -89,20 +127,20 @@ impl DatabaseHealth {
     /// A file whose schema is not this build's.
     #[must_use]
     pub fn incompatible() -> Self {
-        Self(Arc::new(AtomicU8::new(Self::INCOMPATIBLE)))
+        Self(Arc::new(HealthState::of(Self::INCOMPATIBLE)))
     }
 
     /// A file that failed its integrity check before a migration it needed:
     /// it was not migrated, and so not opened.
     #[must_use]
     pub fn closed() -> Self {
-        Self(Arc::new(AtomicU8::new(Self::CLOSED)))
+        Self(Arc::new(HealthState::of(Self::CLOSED)))
     }
 
-    /// Record that the file failed its integrity check.
+    /// Record that the file's pages or indexes failed the integrity check.
     pub fn mark_damaged(&self) {
         // A file that was never opened stays so.
-        let _ = self.0.compare_exchange(
+        let _ = self.0.file.compare_exchange(
             Self::SOUND,
             Self::DAMAGED,
             Ordering::Relaxed,
@@ -110,16 +148,42 @@ impl DatabaseHealth {
         );
     }
 
+    /// Record that the check ran and found `dangling` rows naming a row
+    /// that does not exist.
+    pub fn mark_checked(&self, dangling: usize) {
+        self.0.checked.send_replace(Some(dangling));
+    }
+
     /// Whether the file failed its integrity check.
     #[must_use]
     pub fn is_damaged(&self) -> bool {
-        matches!(self.0.load(Ordering::Relaxed), Self::DAMAGED | Self::CLOSED)
+        matches!(
+            self.0.file.load(Ordering::Relaxed),
+            Self::DAMAGED | Self::CLOSED
+        )
     }
 
     /// Whether the file's schema is not this build's.
     #[must_use]
     pub fn is_incompatible(&self) -> bool {
-        self.0.load(Ordering::Relaxed) == Self::INCOMPATIBLE
+        self.0.file.load(Ordering::Relaxed) == Self::INCOMPATIBLE
+    }
+
+    /// The rows naming a row that does not exist the check found; `None`
+    /// until it has run.
+    #[must_use]
+    pub fn dangling(&self) -> Option<usize> {
+        *self.0.checked.borrow()
+    }
+
+    /// The rows naming a row that does not exist, once the check has run.
+    pub async fn checked(&self) -> usize {
+        let mut checked = self.0.checked.subscribe();
+        // The sender lives as long as `self`: the wait ends with the check.
+        match checked.wait_for(Option::is_some).await {
+            Ok(found) => found.unwrap_or_default(),
+            Err(_) => 0,
+        }
     }
 
     /// What the operation `method` needing `requirement` is answered
@@ -139,7 +203,7 @@ impl DatabaseHealth {
                  recreate it and import the genealogy again",
             ));
         }
-        let opened = self.0.load(Ordering::Relaxed) != Self::CLOSED;
+        let opened = self.0.file.load(Ordering::Relaxed) != Self::CLOSED;
         let reads = opened
             && (matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS)
                 || reads_only(requirement));
@@ -237,9 +301,10 @@ fn is_room(free: Option<u64>, needed: u64) -> bool {
     free.is_none_or(|free| free >= needed.saturating_add(needed / 10))
 }
 
-/// Check the integrity of the SQLite file `database`, then, if it is sound
-/// and `policy` says a snapshot is due at `now`, take one, and delete the
-/// snapshots beyond those it keeps.
+/// Check the integrity of the SQLite file `database`, then, if its pages
+/// and indexes are sound and `policy` says a snapshot is due at `now`, take
+/// one, and delete the snapshots beyond those it keeps. A row naming a row
+/// that does not exist does not keep the copy from being taken.
 ///
 /// # Errors
 ///
@@ -249,7 +314,7 @@ pub async fn snapshot_if_due(
     database: &Path,
     policy: &SnapshotPolicy,
     now: DateTime<Utc>,
-) -> Result<SnapshotOutcome, OxidGeneError> {
+) -> Result<Checked, OxidGeneError> {
     let due = snapshots(&policy.directory)
         .last()
         .is_none_or(|(taken, _)| {
@@ -270,7 +335,7 @@ pub async fn take_snapshot(
     database: &Path,
     policy: &SnapshotPolicy,
     now: DateTime<Utc>,
-) -> Result<SnapshotOutcome, OxidGeneError> {
+) -> Result<Checked, OxidGeneError> {
     checked_copy(database, policy, now, true).await
 }
 
@@ -281,19 +346,19 @@ async fn checked_copy(
     policy: &SnapshotPolicy,
     now: DateTime<Utc>,
     due: bool,
-) -> Result<SnapshotOutcome, OxidGeneError> {
+) -> Result<Checked, OxidGeneError> {
     let source = connect(&format!("sqlite://{}?mode=rw", database.display()))
         .await
         .map_err(db_err)?;
-    let outcome = copy_checked(&source, database, policy, now, due).await;
+    let checked = copy_checked(&source, database, policy, now, due).await;
     let _ = source.close().await;
-    let outcome = outcome?;
-    if matches!(outcome, SnapshotOutcome::Taken(_)) {
+    let checked = checked?;
+    if matches!(checked.outcome, SnapshotOutcome::Taken(_)) {
         for (_, old) in snapshots(&policy.directory).iter().rev().skip(policy.keep) {
             let _ = std::fs::remove_file(old);
         }
     }
-    Ok(outcome)
+    Ok(checked)
 }
 
 /// Check the file behind `source`, then, if the copy is `due`, copy it
@@ -304,17 +369,33 @@ async fn copy_checked(
     policy: &SnapshotPolicy,
     now: DateTime<Utc>,
     due: bool,
-) -> Result<SnapshotOutcome, OxidGeneError> {
+) -> Result<Checked, OxidGeneError> {
     let report = check_integrity(source).await.map_err(db_err)?;
-    if !report.is_sound() {
-        return Ok(SnapshotOutcome::Damaged(report));
-    }
+    let outcome = copy_if_intact(source, database, policy, now, due && report.is_intact())
+        .await?
+        .unwrap_or(if report.is_intact() {
+            SnapshotOutcome::NotDue
+        } else {
+            SnapshotOutcome::Damaged
+        });
+    Ok(Checked { report, outcome })
+}
+
+/// Copy the file behind `source` into `policy`'s directory under the name
+/// of `now` when the copy is `due`; `None` when it is not.
+async fn copy_if_intact(
+    source: &oxidgene_db::sea_orm::DatabaseConnection,
+    database: &Path,
+    policy: &SnapshotPolicy,
+    now: DateTime<Utc>,
+    due: bool,
+) -> Result<Option<SnapshotOutcome>, OxidGeneError> {
     if !due {
-        return Ok(SnapshotOutcome::NotDue);
+        return Ok(None);
     }
     std::fs::create_dir_all(&policy.directory)?;
     if !is_room(free_space(&policy.directory), database_size(database)) {
-        return Ok(SnapshotOutcome::NoRoom);
+        return Ok(Some(SnapshotOutcome::NoRoom));
     }
     let name = format!("{PREFIX}{}{SUFFIX}", now.format(TIME_FORMAT));
     let destination = policy.directory.join(&name);
@@ -327,12 +408,12 @@ async fn copy_checked(
         return Err(db_err(failure));
     }
     std::fs::rename(&partial, &destination)?;
-    Ok(SnapshotOutcome::Taken(destination))
+    Ok(Some(SnapshotOutcome::Taken(destination)))
 }
 
 /// Check `database` and take the day's snapshot of it in the background,
-/// and record in `health` a file that failed its check. Never fails its
-/// caller: the outcome is logged.
+/// and record in `health` what the check found. Never fails its caller:
+/// the outcome is logged.
 pub fn spawn_daily_snapshot(database: PathBuf, policy: SnapshotPolicy, health: DatabaseHealth) {
     tokio::spawn(async move {
         let now = DateTime::<Utc>::from(SystemTime::now());
@@ -340,19 +421,26 @@ pub fn spawn_daily_snapshot(database: PathBuf, policy: SnapshotPolicy, health: D
     });
 }
 
-/// Log how a snapshot ended, and record a damaged file in `health`. No
-/// path is logged: it holds the user's name.
-pub fn log_outcome(outcome: Result<SnapshotOutcome, OxidGeneError>, health: &DatabaseHealth) {
-    match outcome {
-        Ok(SnapshotOutcome::Taken(_)) => info!("Database snapshot taken"),
-        Ok(SnapshotOutcome::NotDue) => {}
-        Ok(SnapshotOutcome::NoRoom) => log_no_room(),
-        Ok(SnapshotOutcome::Damaged(report)) => {
-            health.mark_damaged();
-            log_damaged(report);
-        }
-        Err(failure) => log_failure(&failure),
+/// Log what the check found and how the snapshot ended, and record both in
+/// `health`. No path is logged: it holds the user's name.
+pub fn log_outcome(checked: Result<Checked, OxidGeneError>, health: &DatabaseHealth) {
+    let Checked { report, outcome } = match checked {
+        Ok(checked) => checked,
+        Err(failure) => return log_failure(&failure),
+    };
+    if report.dangling > 0 {
+        log_dangling(&report);
     }
+    match outcome {
+        SnapshotOutcome::Taken(_) => info!("Database snapshot taken"),
+        SnapshotOutcome::NotDue => {}
+        SnapshotOutcome::NoRoom => log_no_room(),
+        SnapshotOutcome::Damaged => {
+            health.mark_damaged();
+            log_damaged(&report);
+        }
+    }
+    health.mark_checked(report.dangling);
 }
 
 fn log_no_room() {
@@ -362,14 +450,36 @@ fn log_no_room() {
     );
 }
 
-/// The counts alone: the checks' messages name tables, rows and values.
-fn log_damaged(report: IntegrityReport) {
+/// The count alone: the check's messages name values.
+fn log_damaged(report: &IntegrityReport) {
     error!(
         error = "database_damaged",
         damaged = report.damaged,
         dangling = report.dangling,
         "The database file failed its integrity check: no snapshot was taken \
          and writes are refused"
+    );
+}
+
+/// Each row by its table, row id and parent table — names of the schema and
+/// a number, nothing of the genealogy — the first ones only past a few.
+fn log_dangling(report: &IntegrityReport) {
+    warn!(
+        error = "database_dangling_reference",
+        dangling = report.dangling,
+        "Rows of the database file name rows that do not exist: the file is \
+         still copied and written"
+    );
+    report.dangling_rows.iter().for_each(log_dangling_row);
+}
+
+fn log_dangling_row(row: &DanglingReference) {
+    warn!(
+        error = "database_dangling_reference",
+        table = %row.table,
+        rowid = row.rowid,
+        parent = %row.parent,
+        "A row names a row that does not exist"
     );
 }
 
@@ -420,20 +530,23 @@ mod tests {
 
         let first = snapshot_if_due(&database, &policy, at(1, 8))
             .await
-            .expect("first");
+            .expect("first")
+            .outcome;
         let SnapshotOutcome::Taken(copy) = first else {
             panic!("{first:?}");
         };
         assert_eq!(
             snapshot_if_due(&database, &policy, at(1, 20))
                 .await
-                .expect("same day"),
+                .expect("same day")
+                .outcome,
             SnapshotOutcome::NotDue
         );
         for day in 2..=5 {
             let taken = snapshot_if_due(&database, &policy, at(day, 9))
                 .await
-                .expect("a day later");
+                .expect("a day later")
+                .outcome;
             assert!(matches!(taken, SnapshotOutcome::Taken(_)), "{taken:?}");
         }
         let kept: Vec<_> = snapshots(&policy.directory)
@@ -471,22 +584,22 @@ mod tests {
         for hour in [8, 9] {
             let taken = take_snapshot(&database, &policy, at(1, hour))
                 .await
-                .expect("taken");
+                .expect("taken")
+                .outcome;
             assert!(matches!(taken, SnapshotOutcome::Taken(_)), "{taken:?}");
         }
         assert_eq!(snapshots(&policy.directory).len(), 2);
     }
 
-    /// A file whose rows name rows that do not exist fails the check: it is
-    /// not copied, and the sound snapshots stay.
+    /// A file whose rows name rows that do not exist is still copied and
+    /// written: the check names the row, and the health says so to the
+    /// reader once the check has run.
     #[tokio::test]
-    async fn a_file_that_fails_its_check_is_not_copied() {
+    async fn a_file_with_a_dangling_row_is_copied_and_accepts_writes() {
+        use oxidgene_core::access::Permission;
+
         let (directory, database) = database().await;
         let policy = SnapshotPolicy::daily(directory.path().join("snapshots"));
-        take_snapshot(&database, &policy, at(1, 8))
-            .await
-            .expect("a sound copy");
-
         let db = connect(&format!("sqlite://{}?mode=rw", database.display()))
             .await
             .expect("connect");
@@ -502,21 +615,92 @@ mod tests {
         .expect("a place of no tree");
         db.close().await.expect("close");
 
-        // Checked at every start, whether a snapshot is due or not.
-        let outcome = snapshot_if_due(&database, &policy, at(1, 9))
+        let checked = snapshot_if_due(&database, &policy, at(1, 9))
             .await
             .expect("checked");
         assert!(
-            matches!(outcome, SnapshotOutcome::Damaged(_)),
-            "{outcome:?}"
+            matches!(checked.outcome, SnapshotOutcome::Taken(_)),
+            "{checked:?}"
         );
-        let outcome = snapshot_if_due(&database, &policy, at(3, 8))
+        assert_eq!((checked.report.damaged, checked.report.dangling), (0, 1));
+        let [row] = checked.report.dangling_rows.as_slice() else {
+            panic!("{checked:?}");
+        };
+        assert_eq!((row.table.as_str(), row.parent.as_str()), ("place", "tree"));
+        assert_eq!(snapshots(&policy.directory).len(), 1, "the copy is taken");
+
+        let health = DatabaseHealth::default();
+        assert_eq!(health.dangling(), None, "not checked yet");
+        log_outcome(Ok(checked), &health);
+        assert!(!health.is_damaged());
+        assert_eq!(health.dangling(), Some(1));
+        assert_eq!(health.checked().await, 1);
+        let edit = Requirement::Tree(Permission::Edit);
+        assert!(
+            health.refusal(&Method::POST, edit).is_none(),
+            "writes go on"
+        );
+    }
+
+    /// A file whose pages are damaged is not copied, the sound snapshots
+    /// staying, and changes to it are refused.
+    #[tokio::test]
+    async fn a_file_with_a_damaged_page_is_not_copied_and_refuses_writes() {
+        use oxidgene_core::access::Permission;
+
+        let (directory, database) = database().await;
+        let policy = SnapshotPolicy::daily(directory.path().join("snapshots"));
+        take_snapshot(&database, &policy, at(1, 8))
+            .await
+            .expect("a sound copy");
+
+        // Overwrite the root page of a table with garbage, as a failing
+        // disk leaves it.
+        let db = connect(&format!("sqlite://{}?mode=rw", database.display()))
+            .await
+            .expect("connect");
+        let page = |sql: &str| {
+            oxidgene_db::sea_orm::Statement::from_string(
+                oxidgene_db::sea_orm::DatabaseBackend::Sqlite,
+                sql.to_owned(),
+            )
+        };
+        let read = |row: Option<oxidgene_db::sea_orm::QueryResult>| -> u64 {
+            let value: i64 = row.expect("a row").try_get_by_index(0).expect("a number");
+            u64::try_from(value).expect("positive")
+        };
+        let size = read(
+            db.query_one_raw(page("PRAGMA page_size"))
+                .await
+                .expect("size"),
+        );
+        let root = read(
+            db.query_one_raw(page(
+                "SELECT rootpage FROM sqlite_master WHERE type = 'table' AND name = 'place'",
+            ))
+            .await
+            .expect("root"),
+        );
+        db.execute_unprepared("PRAGMA wal_checkpoint(TRUNCATE)")
+            .await
+            .expect("checkpoint");
+        db.close().await.expect("close");
+        {
+            use std::io::{Seek, SeekFrom, Write};
+            let mut file = std::fs::OpenOptions::new()
+                .write(true)
+                .open(&database)
+                .expect("the file");
+            file.seek(SeekFrom::Start((root - 1) * size)).expect("seek");
+            file.write_all(&vec![0xA5; usize::try_from(size).expect("a size")])
+                .expect("garbage");
+        }
+
+        let checked = snapshot_if_due(&database, &policy, at(3, 8))
             .await
             .expect("checked");
-        let SnapshotOutcome::Damaged(report) = outcome.clone() else {
-            panic!("{outcome:?}");
-        };
-        assert_eq!((report.damaged, report.dangling), (0, 1));
+        assert_eq!(checked.outcome, SnapshotOutcome::Damaged, "{checked:?}");
+        assert!(checked.report.damaged > 0);
         assert_eq!(
             snapshots(&policy.directory).len(),
             1,
@@ -524,8 +708,13 @@ mod tests {
         );
 
         let health = DatabaseHealth::default();
-        log_outcome(Ok(outcome), &health);
+        log_outcome(Ok(checked), &health);
         assert!(health.is_damaged());
+        let edit = Requirement::Tree(Permission::Edit);
+        let refused = health
+            .refusal(&Method::POST, edit)
+            .map(|response| response.status());
+        assert_eq!(refused, Some(StatusCode::SERVICE_UNAVAILABLE));
     }
 
     #[test]

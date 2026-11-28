@@ -102,6 +102,21 @@ conservé ; seul un formulaire en cours de saisie à ce moment-là est perdu.
 Choisissez **Recharger** sur la version web, ou relancez l’application de
 bureau, et signalez ce que vous étiez en train de faire (voir ci-dessous).
 
+## OxidGene indique que des lignes de la base pointent vers des enregistrements qui n’existent pas.
+
+L’application de bureau vérifie le fichier de sa base à chaque démarrage. Une
+ligne qui pointe vers un enregistrement disparu est la trace d’une
+modification faite hors d’OxidGene, par un autre outil ou à la main : OxidGene
+n’en écrit jamais. Cela ne vous bloque pas : OxidGene enregistre toujours vos
+modifications et fait toujours sa copie quotidienne. Il vous prévient une
+fois, quand la vérification a eu lieu, et garde un avertissement en haut des
+**Paramètres** jusqu’à ce que vous le relanciez sur un fichier sans ces
+lignes. Le journal de l’application nomme chaque ligne par sa table et son
+numéro, sans aucune de vos données : signalez-le (voir ci-dessous) pour que la
+ligne puisse être réparée. Si vous voulez aussi retrouver le fichier tel qu’il
+était avant cette modification extérieure, revenez à une copie antérieure
+(voir [Installation](@/guide/install.fr.md)).
+
 ## Où signaler un problème ou proposer une idée ?
 
 Ouvrez un ticket sur le [dépôt GitHub](https://github.com/trois-six/oxidgene/issues).

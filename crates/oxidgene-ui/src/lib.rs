@@ -15,6 +15,7 @@ pub mod assistant;
 pub mod backoff;
 pub mod components;
 pub mod crash;
+pub mod database_check;
 pub mod date_words;
 pub mod geneanet;
 pub mod i18n;

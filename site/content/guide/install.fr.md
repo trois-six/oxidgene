@@ -87,7 +87,7 @@ Ce que vous avez modifié après cette copie ne s’y trouve pas.
 
 ## Si OxidGene signale que la base est endommagée
 
-À chaque démarrage, OxidGene vérifie en arrière-plan le fichier de la base, et ne copie jamais un fichier qui échoue à cette vérification. Si la vérification échoue, il cesse de modifier le fichier et vous le dit dès que vous tentez une modification. Vous pouvez encore parcourir vos arbres et les exporter. Exportez ce qui compte pour vous, puis revenez à la copie la plus récente comme indiqué ci-dessus.
+À chaque démarrage, OxidGene vérifie en arrière-plan le fichier de la base, et ne copie jamais un fichier dont la vérification trouve des pages endommagées. Il cesse alors de modifier le fichier et vous le dit dès que vous tentez une modification. Vous pouvez encore parcourir vos arbres et les exporter. Exportez ce qui compte pour vous, puis revenez à la copie la plus récente comme indiqué ci-dessus.
 
 ## Si OxidGene signale que la base a été créée par une autre version
 

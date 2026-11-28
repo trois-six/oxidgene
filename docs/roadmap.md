@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-11-27T20:50:00Z }
+generated: { by: human:maintainer, at: 2026-11-28T12:02:12Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -680,7 +680,7 @@ of the whole application called for, ticked once delivered:
   history stores, so that restoring a deleted record brings them back, a
   link whose other end is gone skipped and reported
   ([Data Model §5.2](data-model.md#52-versions-record_version)).
-- [ ] Report a dangling reference found by the desktop's integrity check
+- [x] Report a dangling reference found by the desktop's integrity check
   as a warning instead of refusing changes: the daily copy is still
   taken, the log names the table and row, and the reader sees a notice at
   start-up and in the settings; only damaged pages refuse changes

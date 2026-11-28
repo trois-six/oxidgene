@@ -183,6 +183,9 @@ fn SettingsPage(section: Option<String>) -> Element {
         _ => (None, None),
     };
     let is_admin = account.read().is_admin();
+    // The desktop's check of its database file: told for as long as the
+    // application runs on the file it checked.
+    let dangling = crate::database_check::use_dangling_rows();
     // A section the user does not have — an account's without one, the
     // instance's for anyone but its administrators, a name the page does
     // not know — opens the first of the preferences.
@@ -263,6 +266,11 @@ fn SettingsPage(section: Option<String>) -> Element {
                     }
 
                     div { class: "settings-content",
+                        if let Some(count) = dangling.filter(|count| *count > 0) {
+                            div { class: "warning-msg", role: "status",
+                                {crate::database_check::dangling_message(&i18n, count)}
+                            }
+                        }
                         match (active, me) {
                             (Section::Profile, Some(me)) => rsx! { ProfileSection { me } },
                             (Section::Notifications, Some(_)) => rsx! { NotificationsSection {} },
