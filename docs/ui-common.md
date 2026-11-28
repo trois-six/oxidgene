@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Common UI"
 description: "Shared layout, navigation, design tokens, components, accessibility, and responsive behavior."
 tags: [oxidgene, specification, ui, ux, design-system]
-generated: { by: human:maintainer, at: 2026-11-28T12:14:38Z }
+generated: { by: human:maintainer, at: 2026-11-28T13:44:30Z }
 ---
 
 # Visual & Functional Specifications — Common UI
@@ -724,6 +724,11 @@ The viewer draws a picture on one shared stage (`components/media_stage.rs`):
 fitted to the space, zoomed by the wheel and its controls, dragged when it
 overflows, with the caller's overlays — identified regions — over it in
 percentages of the picture. Moving to another page starts it fitted again.
+A JPEG XL page is drawn like any other: the engine is sent the original
+where it decodes JPEG XL and the same picture re-encoded where it does not,
+at the same address ([Architecture §4.4](architecture.md#44-jpeg-xl)); the
+overlays and the cropper measure it in its stored size, so neither depends
+on which it received.
 Archive registers are shown by the archives' own portals
 ([Archive Portals §6](archives.md#6-display)), not here.
 

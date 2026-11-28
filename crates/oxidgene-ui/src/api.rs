@@ -4940,9 +4940,21 @@ impl ApiClient {
     /// rather than its target's bytes: answering the old address with the
     /// new content would keep it there for a year (`docs/architecture.md`
     /// §4.3).
-    pub async fn get_asset(&self, path: &str) -> Result<AssetResponse, ApiError> {
+    ///
+    /// `accept` is the engine's own `Accept` header, relayed: a picture the
+    /// engine cannot decode is then answered in a form it can
+    /// (`docs/architecture.md` §4.4).
+    pub async fn get_asset(
+        &self,
+        path: &str,
+        accept: Option<&str>,
+    ) -> Result<AssetResponse, ApiError> {
         let asked = self.url(path);
-        let response = self.send_request("GET", self.client.get(&asked)).await?;
+        let mut request = self.client.get(&asked);
+        if let Some(accept) = accept {
+            request = request.header(reqwest::header::ACCEPT, accept);
+        }
+        let response = self.send_request("GET", request).await?;
         if response.url().as_str() != asked {
             let url = response.url();
             let location = match url.query() {
@@ -6731,8 +6743,8 @@ mod tests {
             Uuid::now_v7()
         );
         let asked = format!("{path}?v=1");
-        let (answer, _) = tokio::join!(
-            api.get_asset(&asked),
+        let (answer, head) = tokio::join!(
+            api.get_asset(&asked, Some("image/jxl,image/*;q=0.8")),
             test_server::serve_once(
                 &listener,
                 b"HTTP/1.1 200 OK\r\nContent-Type: image/jpeg\r\nCache-Control: private, max-age=31536000, immutable\r\nContent-Length: 3\r\nConnection: close\r\n\r\njpg"
@@ -6746,11 +6758,16 @@ mod tests {
                 cache_control: Some("private, max-age=31536000, immutable".into()),
             }
         );
+        assert!(
+            head.to_ascii_lowercase()
+                .contains("accept: image/jxl,image/*;q=0.8\r\n"),
+            "the engine's Accept travels to the backend: {head}"
+        );
 
         let redirect = format!(
             "HTTP/1.1 307 Temporary Redirect\r\nLocation: {path}?v=2\r\nCache-Control: no-store\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         );
-        let (answer, _) = tokio::join!(api.get_asset(&asked), async {
+        let (answer, _) = tokio::join!(api.get_asset(&asked, None), async {
             test_server::serve_once(&listener, redirect.as_bytes()).await;
             test_server::serve_once(
                 &listener,

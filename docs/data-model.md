@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-11-27T20:40:00Z }
+generated: { by: human:maintainer, at: 2026-11-28T13:44:30Z }
 ---
 
 
@@ -474,14 +474,14 @@ by folded label. They are the citation's own, not its event's or its source's.
 | `id` | UUID v7 | PK |
 | `tree_id` | UUID v7 | FK → Tree |
 | `file_name` | String | Original filename |
-| `mime_type` | String | MIME type, decided from the file's magic bytes at upload |
+| `mime_type` | String | MIME type, decided from the file's magic bytes at upload: one of the types the upload accepts ([API](api.md), Upload rules), `image/jxl` included, whose display falls back as [Architecture §4.4](architecture.md#44-jpeg-xl) says |
 | `file_path` | String | GEDCOM `OBJE.FILE` value — the producer's own path, kept verbatim so an export round-trips. Not where our copy lives |
 | `storage_key` | String? | Key of the stored bytes in the media store. Null for a record that names a file we have never received — every GEDCOM import starts that way |
 | `sha256` | String? | Hex SHA-256 of the stored bytes. The deduplication key; its first 16 digits are the medium's version, which its picture addresses carry ([Architecture §4.3](architecture.md#43-versioned-assets)) |
 | `thumbnail_key` | String? | Key of the generated thumbnail. For a PDF, a thumbnail of the scan its first page paints: the largest image that page draws (see [API](api.md), PDF uploads). Null for byte-less records, for a PDF whose first page paints no image we decode, and wherever generation failed |
 | `card_key` | String? | Key of the card rendition: the picture scaled so its shorter edge is 132 pixels (its longer at most 528, never enlarged), what a portrait on a pedigree card, a result row or the events panel needs at device pixel ratio 2. Generated with the thumbnail of every raster page, from the thumbnail unless the picture is more elongated than 3:1, and stored the same way. Null wherever `thumbnail_key` is, and for a PDF, which is never a portrait; a page without one is drawn at card size from its thumbnail |
 | `thumbnail_url` | String? | For a page held only as an `http(s)` URL, the `http(s)` address of a small picture of it that its server also serves — an archive's thumbnail of a view. Gallery tiles draw it instead of the full picture. Null for every other row; cleared when the page is repointed without a new one, or receives our own bytes |
-| `width` | i32? | Intrinsic pixel width, after applying any EXIF orientation. Decoded at upload for a file we hold; for a page held only as a URL, given when the page is added by a client that knows it (an archive's image service states it), or recorded from the browser that first displayed it |
+| `width` | i32? | Intrinsic pixel width, after applying any EXIF orientation, or a JPEG XL's orientation field. Decoded at upload for a file we hold; for a page held only as a URL, given when the page is added by a client that knows it (an archive's image service states it), or recorded from the browser that first displayed it |
 | `height` | i32? | Intrinsic pixel height |
 | `page_count` | i32 | On a document, its live pages. On a page, the pages inside its file: a multi-page TIFF's images, a PDF's pages read from its page tree; `1` for photos, single-page files and a PDF that cannot be opened |
 | `parent_media_id` | UUID v7? | FK → Media (cascade: a page goes with its document) — the document this row is a page of; null when the row is a document itself |

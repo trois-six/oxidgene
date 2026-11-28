@@ -3,6 +3,8 @@
 
 pub mod canary;
 pub mod capture;
+// Shared with the unit tests of `media`.
+pub mod jxl;
 pub mod measure;
 #[cfg(feature = "auth")]
 pub mod oidc;

@@ -30,6 +30,8 @@ Rien n’est écrit avant l’enregistrement, et annuler ne laisse aucune trace.
 
 Un document ajouté depuis le formulaire de la personne ou du couple est écrit quand vous enregistrez le formulaire du document, indépendamment de l’autre : annuler ensuite le formulaire de la personne ou du couple ne le retire pas.
 
+Une page que vous téléversez peut être une image JPEG, PNG, GIF, BMP, TIFF, WebP, JPEG XL ou ICO, ou un PDF, de 128 Mo au plus. OxidGene reconnaît un fichier à son contenu, non à son nom. JPEG XL conserve un scan dans une fraction de la place du même JPEG, et OxidGene garde le fichier exactement tel que vous l’avez ajouté. Là où votre navigateur ou la fenêtre de l’application ne sait pas afficher le JPEG XL (Microsoft Edge, l’application de bureau sous Windows, et sous Linux quand le moteur web du système ne le prend pas en charge), la visionneuse reçoit la même image en JPEG, en taille réelle : vous pouvez l’agrandir, en recadrer une zone et y identifier des personnes comme sur toute image. **Télécharger le fichier** et chaque export donnent toujours le JPEG XL d’origine.
+
 ## Organiser les documents d’une personne ou d’un couple
 
 Dans la section **Médias** du formulaire de la personne ou du couple, chaque vignette porte un bouton **⋮** en bas à droite de son image. Son menu, qui s’ouvre aussi par un clic droit, propose ces actions :

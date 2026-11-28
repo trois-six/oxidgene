@@ -8,6 +8,7 @@
 
 pub mod crops;
 pub(crate) mod job_objects;
+pub mod jxl;
 pub mod pages;
 pub mod quota;
 pub mod store;
@@ -18,6 +19,12 @@ pub mod thumbnail;
 #[cfg(test)]
 #[path = "../../tests/common/pdf.rs"]
 pub(crate) mod test_pdf;
+
+/// The fictitious JPEG XL pictures the integration tests build, shared the
+/// same way.
+#[cfg(test)]
+#[path = "../../tests/common/jxl.rs"]
+pub(crate) mod test_jxl;
 
 use std::path::PathBuf;
 
@@ -73,6 +80,7 @@ const ACCEPTED: &[(&str, &str)] = &[
     ("image/bmp", "bmp"),
     ("image/tiff", "tif"),
     ("image/webp", "webp"),
+    ("image/jxl", "jxl"),
     ("image/x-icon", "ico"),
     ("application/pdf", "pdf"),
 ];
@@ -111,6 +119,8 @@ pub fn sniff_mime(bytes: &[u8]) -> Option<&'static str> {
         Some("image/tiff")
     } else if starts(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {
         Some("image/webp")
+    } else if jxl::is_jxl(bytes) {
+        Some(jxl::MIME)
     } else if starts(&[0x00, 0x00, 0x01, 0x00]) {
         Some("image/x-icon")
     } else if starts(b"%PDF-") {
@@ -411,6 +421,37 @@ fn sanitize_file_name(raw: &str) -> String {
     }
 }
 
+/// Whether a client whose `Accept` header is `accept` decodes `mime_type`.
+///
+/// Only an explicit, non-zero listing of the type counts: browsers send
+/// `image/*` and `*/*` for every image request, including for formats they
+/// cannot decode, while each engine that decodes JPEG XL names `image/jxl`
+/// (`docs/architecture.md` §4.4).
+pub fn accepts(accept: Option<&str>, mime_type: &str) -> bool {
+    accept
+        .into_iter()
+        .flat_map(|value| value.split(','))
+        .any(|range| {
+            let mut parts = range.split(';').map(str::trim);
+            let listed = parts
+                .next()
+                .is_some_and(|kind| kind.eq_ignore_ascii_case(mime_type));
+            let quality = parts
+                .filter_map(|parameter| parameter.split_once('='))
+                .find(|(name, _)| name.trim().eq_ignore_ascii_case("q"))
+                .map_or(Some(1.0), |(_, value)| value.trim().parse::<f32>().ok());
+            listed && quality.is_some_and(|q| q > 0.0)
+        })
+}
+
+/// A stored JPEG XL re-encoded for a client that cannot decode one, at
+/// most as many at once as crops are cut ([`thumbnail::jxl_for_display`]).
+pub async fn jxl_for_display(bytes: Vec<u8>) -> Result<thumbnail::Thumbnail, OxidGeneError> {
+    let _permit = crops::cut_permit().await?;
+    let span = tracing::info_span!("media.transcode", media.input_bytes = bytes.len());
+    crate::service::blocking::run(span, move || thumbnail::jxl_for_display(&bytes)).await?
+}
+
 /// Vignette `rect` cut out of held medium `media`, whose bytes are stored
 /// under `storage_key`, as JPEG sized for `rendition`.
 ///
@@ -582,6 +623,34 @@ mod tests {
             Some("image/webp")
         );
         assert_eq!(sniff_mime(&[0xFF, 0xD8, 0xFF, 0xE0]), Some("image/jpeg"));
+        let jxl = test_jxl::rgb(4, 4);
+        assert_eq!(sniff_mime(&jxl), Some("image/jxl"));
+        assert_eq!(sniff_mime(&test_jxl::in_container(&jxl)), Some("image/jxl"));
+    }
+
+    #[test]
+    fn only_a_client_naming_a_type_is_taken_to_decode_it() {
+        let jxl = "image/jxl";
+        // What the engines that decode JPEG XL send for an image.
+        for accept in [
+            "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+            "image/webp,image/avif,image/jxl,image/png,image/svg+xml,image/*;q=0.8,*/*;q=0.5",
+            "IMAGE/JXL",
+            "image/jxl;q=0.4",
+        ] {
+            assert!(accepts(Some(accept), jxl), "{accept}");
+        }
+        // Wildcards are sent for formats an engine cannot decode too.
+        for accept in [
+            "image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+            "*/*",
+            "image/jxl;q=0",
+            "image/jxl;q=0.0,image/*",
+            "image/jxls",
+        ] {
+            assert!(!accepts(Some(accept), jxl), "{accept}");
+        }
+        assert!(!accepts(None, jxl));
     }
 
     #[test]

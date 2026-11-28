@@ -4899,3 +4899,246 @@ async fn an_address_somebody_adds_is_trusted_and_one_a_file_brings_is_not() {
         json!(["covers.example.net"])
     );
 }
+
+// ── JPEG XL ─────────────────────────────────────────────────────────
+
+/// A JPEG XL is a picture like any other, whichever surface uploads it: its
+/// type read from its bytes, its size from its header, its thumbnail and
+/// card drawn (docs/architecture.md §4.4).
+#[tokio::test]
+async fn a_jpeg_xl_is_accepted_measured_and_thumbnailed_on_both_surfaces() {
+    use base64::Engine as _;
+    let h = setup().await;
+    let scan = common::jxl::in_container(&common::jxl::rgb(900, 600));
+    let (status, media) = upload(&h.app, h.tree_id, &[("file", Some("register.jxl"), &scan)]).await;
+    assert_eq!(status, StatusCode::CREATED, "{media}");
+    assert_eq!(media["mime_type"], "image/jxl");
+    assert_eq!(
+        (&media["width"], &media["height"]),
+        (&json!(900), &json!(600))
+    );
+    assert!(media["storage_key"].as_str().unwrap().ends_with(".jxl"));
+    let id = media["id"].as_str().unwrap();
+    for rendition in ["thumbnail", "card"] {
+        let address = format!("/api/v1/trees/{}/media/{id}/{rendition}", h.tree_id);
+        let (status, headers, bytes) = raw(&h.app, &address, &[]).await;
+        assert_eq!(status, StatusCode::OK, "{rendition}");
+        assert_eq!(headers[header::CONTENT_TYPE], "image/jpeg", "{rendition}");
+        image::load_from_memory(&bytes).expect("a rendition any client decodes");
+    }
+
+    let document_id = new_document(&h.app, h.tree_id, None).await;
+    let response = common::gql(
+        &h.app,
+        "mutation($t: ID!, $d: String!, $c: String!) { uploadMediaFile(treeId: $t, input: { documentId: $d, fileName: \"register.jxl\", contentBase64: $c }) { mimeType width height thumbnailKey } }",
+        json!({
+            "t": h.tree_id,
+            "d": document_id,
+            "c": base64::engine::general_purpose::STANDARD.encode(common::jxl::rgb(300, 200)),
+        }),
+    )
+    .await;
+    let page = &response["data"]["uploadMediaFile"];
+    assert_eq!(page["mimeType"], "image/jxl", "{response}");
+    assert_eq!(
+        (&page["width"], &page["height"]),
+        (&json!(300), &json!(200))
+    );
+    assert!(page["thumbnailKey"].is_string(), "{response}");
+}
+
+/// The original goes to a client that names `image/jxl` in its `Accept`;
+/// any other is sent the picture re-encoded, at full size, at the same
+/// immutable address, and both answers vary on `Accept`.
+#[tokio::test]
+async fn a_jpeg_xl_is_served_as_it_is_only_to_a_client_that_decodes_it() {
+    let h = setup().await;
+    let scan = common::jxl::rgb(640, 480);
+    let (_, media) = upload(&h.app, h.tree_id, &[("file", Some("act.jxl"), &scan)]).await;
+    let id = media["id"].as_str().unwrap();
+    let address = format!("/api/v1/trees/{}/media/{id}/file", h.tree_id);
+    let varies_on_accept = |headers: &axum::http::HeaderMap| {
+        headers
+            .get_all(header::VARY)
+            .iter()
+            .any(|value| value.to_str().unwrap().contains("Accept"))
+    };
+
+    let decodes = [(
+        header::ACCEPT,
+        "image/jxl,image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8",
+    )];
+    let (status, headers, bytes) = raw(&h.app, &address, &decodes).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "image/jxl");
+    assert_eq!(bytes, scan);
+    assert!(varies_on_accept(&headers));
+
+    for accept in [
+        Some("image/avif,image/webp,image/apng,image/svg+xml,image/*,*/*;q=0.8"),
+        None,
+    ] {
+        let sent: Vec<_> = accept
+            .map(|value| (header::ACCEPT, value))
+            .into_iter()
+            .collect();
+        let (status, headers, bytes) = raw(&h.app, &address, &sent).await;
+        assert_eq!(status, StatusCode::OK, "{accept:?}");
+        assert_eq!(headers[header::CONTENT_TYPE], "image/jpeg", "{accept:?}");
+        assert_eq!(
+            headers[header::CACHE_CONTROL],
+            "private, max-age=31536000, immutable"
+        );
+        assert!(varies_on_accept(&headers), "{accept:?}");
+        let disposition = headers[header::CONTENT_DISPOSITION].to_str().unwrap();
+        assert!(disposition.contains("act.jpg"), "{disposition}");
+        let shown = image::load_from_memory(&bytes).expect("a JPEG any client decodes");
+        assert_eq!((shown.width(), shown.height()), (640, 480));
+    }
+
+    // A transparent one is sent as PNG, which keeps its transparency.
+    let (_, media) = upload(
+        &h.app,
+        h.tree_id,
+        &[("file", Some("seal.jxl"), &common::jxl::rgba(64, 64, 30))],
+    )
+    .await;
+    let address = format!(
+        "/api/v1/trees/{}/media/{}/file",
+        h.tree_id,
+        media["id"].as_str().unwrap()
+    );
+    let (_, headers, _) = raw(&h.app, &address, &[]).await;
+    assert_eq!(headers[header::CONTENT_TYPE], "image/png");
+
+    // The download is the original, whatever the client.
+    let (status, headers, bytes) = raw(
+        &h.app,
+        &format!("/api/v1/trees/{}/media/{id}/download", h.tree_id),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "image/jxl");
+    assert_eq!(bytes, scan);
+}
+
+/// The JPEG XL the browser suite uploads (`e2e/fixtures/register.jxl`) is
+/// the one these tests generate, a 320 × 240 gradient in the container:
+/// committed only because the suite has no JPEG XL encoder of its own.
+#[test]
+fn the_browser_suites_jpeg_xl_is_the_generated_gradient() {
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../e2e/fixtures/register.jxl");
+    let committed = std::fs::read(&path).expect("the browser suite's fixture");
+    assert!(
+        committed == common::jxl::in_container(&common::jxl::rgb(320, 240)),
+        "regenerate {} from common::jxl",
+        path.display()
+    );
+}
+
+/// A region identified on a JPEG XL is cut like one on any other picture.
+#[tokio::test]
+async fn a_vignette_of_a_jpeg_xl_serves_its_region() {
+    let h = setup().await;
+    let (_, media) = upload(
+        &h.app,
+        h.tree_id,
+        &[("file", Some("group.jxl"), &common::jxl::rgb(800, 600))],
+    )
+    .await;
+    let media_id = media["id"].as_str().unwrap();
+    let (status, vignette) = send(
+        &h.app,
+        Method::POST,
+        &format!("/api/v1/trees/{}/media/{media_id}/vignettes", h.tree_id),
+        Some(json!({"x": 100, "y": 50, "width": 320, "height": 240})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{vignette}");
+    let id = vignette["id"].as_str().unwrap();
+    let (status, headers, bytes) = raw(
+        &h.app,
+        &format!("/api/v1/trees/{}/vignettes/{id}/image", h.tree_id),
+        &[],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(headers[header::CONTENT_TYPE], "image/jpeg");
+    let cropped = image::load_from_memory(&bytes).expect("crop decodes");
+    assert_eq!((cropped.width(), cropped.height()), (320, 240));
+}
+
+/// A JPEG XL travels in a GEDZIP as itself — its entry named `.jxl`, its
+/// `FORM` its media type — and comes back from one as a held picture.
+#[tokio::test]
+async fn a_jpeg_xl_round_trips_through_a_gedzip() {
+    let h = setup().await;
+    let person_id = person(&h).await;
+    let scan = common::jxl::rgb(240, 180);
+    let (_, media) = upload(&h.app, h.tree_id, &[("file", Some("portrait.jxl"), &scan)]).await;
+    let (status, link) = send(
+        &h.app,
+        Method::POST,
+        &format!("/api/v1/trees/{}/media-links", h.tree_id),
+        Some(json!({"media_id": document_of(&media), "person_id": person_id, "sort_order": 0})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED, "{link}");
+
+    let archive = h.exported("format=gedzip").await;
+    let (names, gedcom) = gedzip_entries(&archive);
+    let entry = format!("media/{}.jxl", media["id"].as_str().unwrap());
+    assert!(names.contains(&entry), "{names:?}");
+    assert!(gedcom.contains("FORM image/jxl"), "{gedcom}");
+
+    let (_, imported) = send(
+        &h.app,
+        Method::POST,
+        "/api/v1/trees",
+        Some(json!({"name": "round trip"})),
+    )
+    .await;
+    let new_tree = imported["id"].as_str().unwrap().to_string();
+    let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+        h.db.clone(),
+        std::sync::Arc::new(oxidgene_api::profile::ProfileService::new(h.db.clone())),
+        std::sync::Arc::new(oxidgene_api::media::FsStore::new(&h.root.0)),
+        "media-test-worker",
+    );
+    let job = common::import_job(&h.app, &worker, &new_tree, "format=gedzip", archive).await;
+    assert_eq!(job["phase"], "completed", "{job}");
+    let (_, listed) = send(
+        &h.app,
+        Method::GET,
+        &format!("/api/v1/trees/{new_tree}/media"),
+        None,
+    )
+    .await;
+    let document_id = listed["edges"][0]["node"]["id"]
+        .as_str()
+        .expect("a document");
+    let (_, pages) = send(
+        &h.app,
+        Method::GET,
+        &format!("/api/v1/trees/{new_tree}/media/{document_id}/pages"),
+        None,
+    )
+    .await;
+    let page = &pages[0];
+    assert_eq!(page["mime_type"], "image/jxl", "{page}");
+    assert_eq!(
+        (&page["width"], &page["height"]),
+        (&json!(240), &json!(180))
+    );
+    assert!(page["thumbnail_key"].is_string(), "{page}");
+    let id = page["id"].as_str().unwrap();
+    let (_, _, bytes) = raw(
+        &h.app,
+        &format!("/api/v1/trees/{new_tree}/media/{id}/download"),
+        &[],
+    )
+    .await;
+    assert_eq!(bytes, scan, "the bytes come back as they left");
+}

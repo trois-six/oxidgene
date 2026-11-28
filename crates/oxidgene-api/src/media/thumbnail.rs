@@ -19,6 +19,8 @@ use hayro_syntax::{Filter, LoadPdfError, Pdf};
 use image::{DynamicImage, ImageDecoder, ImageFormat, ImageReader};
 use oxidgene_core::error::OxidGeneError;
 
+use super::jxl;
+
 /// Longest edge of a generated thumbnail, in pixels.
 ///
 /// Sized for the gallery grid at 2× density: a 200 px card stays sharp on a
@@ -98,6 +100,9 @@ pub struct Thumbnail {
 /// Returns `None` for anything that is not a raster image we can decode,
 /// which includes PDFs and every unrecognised format.
 pub fn dimensions(bytes: &[u8]) -> Option<(u32, u32)> {
+    if jxl::is_jxl(bytes) {
+        return jxl::dimensions(bytes);
+    }
     let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .ok()?;
@@ -149,6 +154,7 @@ pub fn can_crop(mime_type: &str) -> bool {
             | "image/bmp"
             | "image/tiff"
             | "image/webp"
+            | "image/jxl"
             | "image/x-icon"
             | "image/vnd.microsoft.icon"
     )
@@ -161,7 +167,20 @@ pub fn can_crop(mime_type: &str) -> bool {
 /// the thumbnail endpoint should always be able to answer with one format the
 /// gallery understands, even when the source is a 64×64 GIF.
 pub fn generate(bytes: &[u8]) -> Result<Renditions, OxidGeneError> {
-    let (image, source_format) = decode(bytes, MAX_DECODED_BYTES)?;
+    let (image, may_be_transparent) = if jxl::is_jxl(bytes) {
+        // Decoded no larger than the two renditions need: a scan's own
+        // pixels are never held, only a few hundred of them a side.
+        let request = jxl::Request {
+            region: None,
+            size: jxl::Size::Covering(THUMBNAIL_MAX_EDGE, CARD_EDGE),
+            max_bytes: MAX_DECODED_BYTES,
+        };
+        let image = jxl::decode(bytes, request)?.image;
+        let transparent = jxl::may_be_transparent(&image);
+        (image, transparent)
+    } else {
+        decode(bytes, MAX_DECODED_BYTES)?
+    };
     let thumb = shrink(&image);
     // The thumbnail holds enough pixels for the card unless the picture is
     // more elongated than 3:1, and is far cheaper to scale than the original.
@@ -170,10 +189,10 @@ pub fn generate(bytes: &[u8]) -> Result<Renditions, OxidGeneError> {
     } else {
         &image
     };
-    let card = encode_thumbnail(card_sized(card_source), source_format)?;
+    let card = encode_thumbnail(card_sized(card_source), may_be_transparent)?;
     drop(image);
     Ok(Renditions {
-        thumbnail: encode_thumbnail(thumb, source_format)?,
+        thumbnail: encode_thumbnail(thumb, may_be_transparent)?,
         card: Some(card),
     })
 }
@@ -226,11 +245,20 @@ fn is_transparent(image: &DynamicImage) -> bool {
     }
 }
 
-/// `thumb` encoded for storage: PNG when a source of `source_format` had
-/// transparency to keep, JPEG otherwise.
+/// Whether a source of `format` can carry transparency: PNG, GIF and WebP,
+/// the formats `image` reads with an alpha worth keeping.
+fn carries_alpha(format: Option<ImageFormat>) -> bool {
+    matches!(
+        format,
+        Some(ImageFormat::Png) | Some(ImageFormat::Gif) | Some(ImageFormat::WebP)
+    )
+}
+
+/// `thumb` encoded for storage: PNG when a source that can carry
+/// transparency (`may_be_transparent`) had some to keep, JPEG otherwise.
 fn encode_thumbnail(
     thumb: DynamicImage,
-    source_format: Option<ImageFormat>,
+    may_be_transparent: bool,
 ) -> Result<Thumbnail, OxidGeneError> {
     let (width, height) = (thumb.width(), thumb.height());
 
@@ -243,10 +271,7 @@ fn encode_thumbnail(
     // 400 px photograph as PNG weighs ten times its JPEG — measured on a real
     // tree, a pedigree's portraits went from 0.3 MB apiece to 25 kB. So the
     // pixels decide, not the channel layout.
-    let keep_alpha = matches!(
-        source_format,
-        Some(ImageFormat::Png) | Some(ImageFormat::Gif) | Some(ImageFormat::WebP)
-    ) && is_transparent(&thumb);
+    let keep_alpha = may_be_transparent && is_transparent(&thumb);
 
     let mut out = Cursor::new(Vec::new());
     let (mime_type, extension) = if keep_alpha {
@@ -342,7 +367,7 @@ pub fn generate_pdf(pdf: &Pdf) -> Result<Thumbnail, NoPdfThumbnail> {
         [Filter::CcittFaxDecode | Filter::Jbig2Decode | Filter::JpxDecode] => image.decoded()?,
         _ => return Err(NoPdfThumbnail::UnsupportedEncoding),
     };
-    encode_thumbnail(turned(shrink(&picture), page.rotation()), None)
+    encode_thumbnail(turned(shrink(&picture), page.rotation()), false)
         .map_err(|_| NoPdfThumbnail::Undecodable)
 }
 
@@ -517,12 +542,37 @@ fn crop_within(
     max_decoded: u64,
     rendition: Rendition,
 ) -> Result<Result<Vec<u8>, TooLargeToCrop>, OxidGeneError> {
+    if jxl::is_jxl(bytes) {
+        return crop_jxl(bytes, rect, max_decoded, rendition).map(Ok);
+    }
     let decoded = tracing::info_span!("media.decode", media.input_bytes = bytes.len())
         .in_scope(|| decode_for_crop(bytes, max_decoded))?;
     Ok(match decoded {
         Some((image, scale)) => encode_crop(&image, scaled_rect(rect, scale), rendition).map(Ok)?,
         None => Err(TooLargeToCrop),
     })
+}
+
+/// [`crop_within`] for a JPEG XL picture: only the rectangle is decoded, at
+/// full size when it fits `max_decoded`, smaller otherwise, so a JPEG XL is
+/// never too large to crop.
+fn crop_jxl(
+    bytes: &[u8],
+    (x, y, width, height): (i32, i32, i32, i32),
+    max_decoded: u64,
+    rendition: Rendition,
+) -> Result<Vec<u8>, OxidGeneError> {
+    let side = |value: i32| u32::try_from(value.max(0)).unwrap_or(0);
+    let request = jxl::Request {
+        region: Some((side(x), side(y), side(width).max(1), side(height).max(1))),
+        size: jxl::Size::Largest,
+        max_bytes: max_decoded,
+    };
+    let image = tracing::info_span!("media.decode", media.input_bytes = bytes.len())
+        .in_scope(|| jxl::decode(bytes, request))?
+        .image;
+    let whole = (0, 0, image.width(), image.height());
+    encode_crop(&image, whole, rendition)
 }
 
 /// Crop `rect`, given in the pixels of a `full_width`-wide original, out of
@@ -647,6 +697,56 @@ fn encode_crop(
     Ok(out)
 }
 
+/// Quality of the JPEG a picture is sent as to a client that cannot decode
+/// its original: high enough that the secretary hand of a zoomed register
+/// stays as legible as in the original.
+const DISPLAY_JPEG_QUALITY: u8 = 90;
+
+/// A JPEG XL picture re-encoded for a client that cannot decode one
+/// (`docs/architecture.md` §4.4): JPEG, or PNG when it has transparent
+/// pixels, at full size when its pixels fit `MAX_CROP_DECODED_BYTES` —
+/// the viewer zooms to the pixel — and at the largest whole fraction of it
+/// that fits otherwise.
+///
+/// Made on every request that misses the client's cache, as a vignette is
+/// cut, under the same per-request ceiling.
+pub fn jxl_for_display(bytes: &[u8]) -> Result<Thumbnail, OxidGeneError> {
+    let request = jxl::Request {
+        region: None,
+        size: jxl::Size::Largest,
+        max_bytes: MAX_CROP_DECODED_BYTES,
+    };
+    let image = tracing::info_span!("media.decode", media.input_bytes = bytes.len())
+        .in_scope(|| jxl::decode(bytes, request))?
+        .image;
+    let (width, height) = (image.width(), image.height());
+    let encode = tracing::info_span!("media.encode", media.output_bytes = tracing::field::Empty);
+    let _entered = encode.enter();
+    let mut out = Cursor::new(Vec::new());
+    let failed = |e: image::ImageError| OxidGeneError::Internal(format!("could not encode: {e}"));
+    let (mime_type, extension) = if jxl::may_be_transparent(&image) && is_transparent(&image) {
+        image
+            .into_rgba8()
+            .write_to(&mut out, ImageFormat::Png)
+            .map_err(failed)?;
+        ("image/png", "png")
+    } else {
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, DISPLAY_JPEG_QUALITY)
+            .encode_image(&image.into_rgb8())
+            .map_err(failed)?;
+        ("image/jpeg", "jpg")
+    };
+    let bytes = out.into_inner();
+    encode.record("media.output_bytes", bytes.len());
+    Ok(Thumbnail {
+        bytes,
+        mime_type,
+        extension,
+        width,
+        height,
+    })
+}
+
 /// [`crop`] on the blocking pool, under a `media.crop` span of the caller's.
 pub async fn crop_off_thread(
     bytes: Vec<u8>,
@@ -671,10 +771,12 @@ pub async fn crop_scaled_off_thread(
     .await?
 }
 
+/// Decode `bytes` whole, with their EXIF orientation applied, and say
+/// whether their format can carry transparency ([`carries_alpha`]).
 pub(crate) fn decode(
     bytes: &[u8],
     max_decoded_bytes: u64,
-) -> Result<(DynamicImage, Option<ImageFormat>), OxidGeneError> {
+) -> Result<(DynamicImage, bool), OxidGeneError> {
     let reader = ImageReader::new(Cursor::new(bytes))
         .with_guessed_format()
         .map_err(|e| OxidGeneError::Validation(format!("unreadable image: {e}")))?;
@@ -701,13 +803,13 @@ pub(crate) fn decode(
     let mut image = DynamicImage::from_decoder(decoder)
         .map_err(|e| OxidGeneError::Validation(format!("could not decode image: {e}")))?;
     image.apply_orientation(orientation);
-    Ok((image, source_format))
+    Ok((image, carries_alpha(source_format)))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::media::test_pdf;
+    use crate::media::{test_jxl, test_pdf};
     use image::{Rgb, RgbImage, Rgba, RgbaImage};
 
     fn png_with_alpha(width: u32, height: u32) -> Vec<u8> {
@@ -994,6 +1096,64 @@ mod tests {
                 "{mime} is advertised but {format:?} decoding is not compiled in"
             );
         }
+        // JPEG XL has its own decoder (`media::jxl`), not `image`'s.
+        assert!(can_crop("image/jxl") && may_preview("image/jxl"));
+        assert!(generate(&test_jxl::rgb(8, 8)).is_ok());
+    }
+
+    #[test]
+    fn a_jpeg_xl_has_its_size_and_its_two_renditions() {
+        let scan = test_jxl::rgb(1600, 1000);
+        assert_eq!(dimensions(&scan), Some((1600, 1000)));
+        let renditions = generate(&scan).unwrap();
+        let thumb = renditions.thumbnail;
+        assert_eq!((thumb.width, thumb.height), (400, 250));
+        assert_eq!(thumb.mime_type, "image/jpeg");
+        assert_eq!(dimensions(&thumb.bytes), Some((400, 250)));
+        let card = renditions.card.expect("a raster image has a card");
+        assert_eq!(card.height, CARD_EDGE);
+    }
+
+    #[test]
+    fn a_transparent_jpeg_xl_keeps_its_transparency_and_an_opaque_one_does_not() {
+        let thumb = generate(&test_jxl::rgba(500, 500, 64)).unwrap().thumbnail;
+        assert_eq!(thumb.mime_type, "image/png");
+        let thumb = generate(&test_jxl::rgba(500, 500, u8::MAX))
+            .unwrap()
+            .thumbnail;
+        assert_eq!(thumb.mime_type, "image/jpeg");
+    }
+
+    #[test]
+    fn a_jpeg_xl_is_cropped_from_its_rectangle_alone() {
+        let scan = test_jxl::in_container(&test_jxl::rgb(800, 600));
+        let cut = crop(&scan, (100, 50, 320, 240), Rendition::Thumbnail)
+            .unwrap()
+            .expect("a JPEG XL is never too large to crop");
+        let cut = image::load_from_memory(&cut).unwrap();
+        assert_eq!((cut.width(), cut.height()), (320, 240));
+        let [r, g, b] = cut.to_rgb8().get_pixel(0, 0).0;
+        let [er, eg, eb] = test_jxl::rgb_at(100, 50);
+        // JPEG is lossy: near the source, not equal to it.
+        for (got, expected) in [(r, er), (g, eg), (b, eb)] {
+            assert!(got.abs_diff(expected) < 12, "{got} against {expected}");
+        }
+        // Past the per-request ceiling, a JPEG XL rectangle is decoded smaller.
+        let cut = crop_within(&scan, (0, 0, 800, 600), 400 * 300 * 3, Rendition::Card)
+            .unwrap()
+            .unwrap();
+        let cut = image::load_from_memory(&cut).unwrap();
+        assert_eq!(cut.height(), CARD_EDGE);
+    }
+
+    #[test]
+    fn a_jpeg_xl_for_display_is_a_full_size_jpeg_or_a_png_when_transparent() {
+        let shown = jxl_for_display(&test_jxl::rgb(900, 700)).unwrap();
+        assert_eq!(shown.mime_type, "image/jpeg");
+        assert_eq!(dimensions(&shown.bytes), Some((900, 700)));
+        let shown = jxl_for_display(&test_jxl::rgba(64, 48, 10)).unwrap();
+        assert_eq!((shown.mime_type, shown.extension), ("image/png", "png"));
+        assert_eq!(dimensions(&shown.bytes), Some((64, 48)));
     }
 
     /// A span's name and its parent's name.

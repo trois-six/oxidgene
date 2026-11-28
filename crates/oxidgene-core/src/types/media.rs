@@ -510,6 +510,7 @@ pub fn guess_mime(file_name: &str) -> Option<&'static str> {
         "bmp" => "image/bmp",
         "tif" | "tiff" => "image/tiff",
         "webp" => "image/webp",
+        "jxl" => "image/jxl",
         "avif" => "image/avif",
         "svg" => "image/svg+xml",
         "ico" => "image/x-icon",
@@ -760,6 +761,12 @@ mod mime_tests {
         assert_eq!(guess_mime("https://site.org/viewer"), None);
         assert_eq!(guess_mime("archive.xyz"), None);
         assert_eq!(guess_mime(""), None);
+    }
+
+    #[test]
+    fn a_jpeg_xl_is_named_by_its_extension() {
+        assert_eq!(guess_mime("register-1793.JXL"), Some("image/jxl"));
+        assert_eq!(normalize_mime(Some("jxl"), "scan"), "image/jxl");
     }
 
     #[test]

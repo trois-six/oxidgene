@@ -4,7 +4,9 @@ use super::authorize::Viewer;
 use axum::Json;
 use axum::body::Body;
 use axum::extract::{Multipart, OriginalUri, Path, Query, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
+use axum::http::header::{
+    ACCEPT, CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE, VARY,
+};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use futures_util::TryStreamExt;
@@ -361,13 +363,17 @@ pub async fn upload_media(
 
 /// GET /api/v1/trees/:tree_id/media/:media_id/file?v=
 ///
-/// The stored bytes, served inline, at the medium's version.
+/// The stored bytes, served inline, at the medium's version — except a
+/// JPEG XL to a client whose `Accept` does not name `image/jxl`, which is
+/// sent it re-encoded (`docs/architecture.md` §4.4). Both answers vary on
+/// `Accept`.
 pub async fn download_media(
     State(state): State<AppState>,
     viewer: Viewer,
     Path((tree_id, media_id)): Path<(Uuid, Uuid)>,
     Query(version): Query<VersionQuery>,
     OriginalUri(uri): OriginalUri,
+    request_headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     let records = state.records(&viewer, tree_id).await?;
     let media = download_record(&state.reader, &records, tree_id, media_id).await?;
@@ -377,7 +383,33 @@ pub async fn download_media(
         requested: version.v.as_deref(),
         media: &media,
     };
-    serve(&state, &at, key, &media.mime_type, Some(&media.file_name)).await
+    if media.mime_type != crate::media::jxl::MIME {
+        return serve(&state, &at, key, &media.mime_type, Some(&media.file_name)).await;
+    }
+    let accept = request_headers
+        .get(ACCEPT)
+        .and_then(|value| value.to_str().ok());
+    let mut response = if crate::media::accepts(accept, crate::media::jxl::MIME) {
+        serve(&state, &at, key, &media.mime_type, Some(&media.file_name)).await?
+    } else {
+        serve_for_display(&state, &at, key).await?
+    };
+    response.headers_mut().append(VARY, header_value("Accept"));
+    Ok(response)
+}
+
+/// [`serve`] for a JPEG XL whose client cannot decode one: the picture
+/// re-encoded ([`crate::media::jxl_for_display`]), named after the original
+/// with the extension of what it now is.
+async fn serve_for_display(state: &AppState, at: &At<'_>, key: &str) -> Result<Response, ApiError> {
+    let mut headers = match current_version(at)? {
+        Ok(headers) => headers,
+        Err(moved) => return Ok(moved),
+    };
+    let shown = crate::media::jxl_for_display(state.media.get(key).await?).await?;
+    let name = format!("{}.{}", archive_stem(&at.media.file_name), shown.extension);
+    headers.insert(CONTENT_DISPOSITION, header_value(&disposition(&name)));
+    Ok(content(headers, shown.bytes, shown.mime_type))
 }
 
 /// GET /api/v1/trees/:tree_id/media/:media_id/archive
@@ -715,26 +747,36 @@ async fn serve(
     mime_type: &str,
     download_name: Option<&str>,
 ) -> Result<Response, ApiError> {
+    let mut headers = match current_version(at)? {
+        Ok(headers) => headers,
+        Err(moved) => return Ok(moved),
+    };
+
+    // Read only for the version the client asked for, never for a redirect.
+    let bytes = state.media.get(key).await?;
+    if let Some(name) = download_name {
+        headers.insert(CONTENT_DISPOSITION, header_value(&disposition(name)));
+    }
+    Ok(content(headers, bytes, mime_type))
+}
+
+/// The caching headers of `at`'s current version, or the redirect to it
+/// when another one is asked (`docs/architecture.md` §4.3).
+fn current_version(at: &At<'_>) -> Result<Result<HeaderMap, Response>, ApiError> {
     // A held medium has a digest: one without is a file we do not hold.
     let current = at.media.version().ok_or(ApiError(OxidGeneError::NotFound {
         entity: "Media file",
         id: at.media.id,
     }))?;
-    let mut headers = match versioned(at.uri, at.requested, &current, IMMUTABLE) {
-        Ok(headers) => headers,
-        Err(moved) => return Ok(moved.into_response()),
-    };
+    Ok(versioned(at.uri, at.requested, &current, IMMUTABLE).map_err(IntoResponse::into_response))
+}
 
-    // Read only for the version the client asked for, never for a redirect.
-    let bytes = state.media.get(key).await?;
+/// `bytes` of type `mime_type` as the answer, with `headers`.
+fn content(mut headers: HeaderMap, bytes: Vec<u8>, mime_type: &str) -> Response {
     headers.insert(CONTENT_TYPE, header_value(mime_type));
     headers.insert(CONTENT_LENGTH, header_value(&bytes.len().to_string()));
-    if let Some(name) = download_name {
-        headers.insert(CONTENT_DISPOSITION, header_value(&disposition(name)));
-    }
     confine(&mut headers, mime_type);
-
-    Ok((headers, Body::from(bytes)).into_response())
+    (headers, Body::from(bytes)).into_response()
 }
 
 /// Keep a stored file from acting as a page of the application.

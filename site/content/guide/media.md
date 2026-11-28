@@ -30,6 +30,8 @@ Nothing is written until you save, and cancelling leaves nothing behind. A docum
 
 A document added from the person or couple form is written when you save the document form, independently of that form: cancelling the person or couple form afterwards does not remove it.
 
+A page you upload can be a JPEG, PNG, GIF, BMP, TIFF, WebP, JPEG XL or ICO image, or a PDF, of at most 128 MB. OxidGene recognises a file by its content, not by its name. JPEG XL stores a scan in a fraction of the space of the same JPEG, and OxidGene keeps the file exactly as you added it. Where your browser or the application's window cannot display JPEG XL (Microsoft Edge, the desktop application on Windows, and on Linux when the system's web engine lacks it), the viewer is sent the same picture as a JPEG, at full size, so you can zoom, crop a region and identify people on it as on any picture. **Download file** and every export always give the original JPEG XL.
+
 ## Arrange the documents of a person or couple
 
 In the **Media** section of the person form or the couple form, each tile has a **⋮** button in the bottom right corner of its picture. Its menu, which a right click also opens, holds these actions:

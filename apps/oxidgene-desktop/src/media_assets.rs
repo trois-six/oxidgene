@@ -22,7 +22,8 @@
 use std::sync::Arc;
 
 use dioxus::desktop::use_asset_handler;
-use dioxus::desktop::wry::http::Response;
+use dioxus::desktop::wry::http::header::ACCEPT;
+use dioxus::desktop::wry::http::{Request, Response};
 use dioxus::prelude::*;
 use oxidgene_ui::api::{ApiClient, AssetResponse};
 use oxidgene_ui::image_host::{
@@ -96,8 +97,11 @@ pub fn DesktopApp() -> Element {
             responder.respond(not_found());
             return;
         }
+        // The WebView's own `Accept` goes along: a JPEG XL it cannot decode
+        // is answered as a picture it can.
+        let accept = engine_accept(&request);
         spawn(async move {
-            responder.respond(match fetch(&api, &path).await {
+            responder.respond(match fetch(&api, &path, accept.as_deref()).await {
                 Some(response) => response,
                 None => not_found(),
             });
@@ -117,8 +121,8 @@ pub fn DesktopApp() -> Element {
 /// one's path under this handler's prefix, never stored — the old path must
 /// never come to hold the new picture (`docs/architecture.md` §4.3).
 /// Anything the backend refuses is not found here.
-async fn fetch(api: &ApiClient, path: &str) -> Option<Response<Vec<u8>>> {
-    match api.get_asset(path).await.ok()? {
+async fn fetch(api: &ApiClient, path: &str, accept: Option<&str>) -> Option<Response<Vec<u8>>> {
+    match api.get_asset(path, accept).await.ok()? {
         AssetResponse::Content {
             bytes,
             content_type,
@@ -148,6 +152,15 @@ async fn fetch(api: &ApiClient, path: &str) -> Option<Response<Vec<u8>>> {
             })
             .flatten(),
     }
+}
+
+/// The `Accept` header the WebView sent with `request`, if it sent one.
+fn engine_accept<T>(request: &Request<T>) -> Option<String> {
+    request
+        .headers()
+        .get(ACCEPT)
+        .and_then(|value| value.to_str().ok())
+        .map(str::to_string)
 }
 
 /// The version of the silhouette of `sex`: a hash of the picture compiled
@@ -189,6 +202,24 @@ fn not_found() -> Response<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_webview_accept_header_is_what_is_relayed() {
+        let request = Request::builder()
+            .uri("/oxidgene-media/x")
+            .header("Accept", "image/webp,image/jxl,image/*;q=0.8")
+            .body(())
+            .unwrap();
+        assert_eq!(
+            engine_accept(&request).as_deref(),
+            Some("image/webp,image/jxl,image/*;q=0.8")
+        );
+        let bare = Request::builder()
+            .uri("/oxidgene-media/x")
+            .body(())
+            .unwrap();
+        assert_eq!(engine_accept(&bare), None);
+    }
 
     #[test]
     fn a_silhouette_is_served_at_its_version_only() {

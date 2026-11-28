@@ -163,6 +163,14 @@ image = { version = "0.25", default-features = false, features = [
     "tiff",
     "webp",
 ] }
+# JPEG XL uploads, a pure-Rust decoder (docs/architecture.md §4.4). `rayon`
+# is off, as for `image`: one picture is decoded at a time on a blocking
+# task. Its `image` integration is not used: a picture is decoded in bands
+# (`media::jxl`), which bounds the working memory that integration does not.
+jxl-oxide = { version = "0.12", default-features = false }
+# Test fixtures only: a pure-Rust JPEG XL encoder (lossless), so tests build
+# their pictures rather than commit them.
+zune-jpegxl = { version = "0.5", default-features = false, features = ["std"] }
 # PDF uploads: the page count, and a thumbnail drawn from the scan page 1
 # paints. The parser alone, not the `hayro` renderer, which would add ~30
 # crates and ~4 MB per binary to draw text and vector pages too. `images`
@@ -322,6 +330,50 @@ strip = false
 opt-level = 3
 
 [profile.release.package.zune-jpeg]
+opt-level = 3
+
+# The JPEG XL decoder, for the same reason: measured on a 6000 × 4000 scan
+# under the same load, `z` decodes it in 4.6 to 6.1 s, `3` in 2.0 to 2.6 s —
+# the wait of a viewer whose engine cannot decode JPEG XL, which is sent the
+# picture re-encoded on its first view (docs/architecture.md §4.4) — for
+# 0.4 MB more per binary.
+[profile.release.package.jxl-bitstream]
+opt-level = 3
+
+[profile.release.package.jxl-coding]
+opt-level = 3
+
+[profile.release.package.jxl-color]
+opt-level = 3
+
+[profile.release.package.jxl-frame]
+opt-level = 3
+
+[profile.release.package.jxl-grid]
+opt-level = 3
+
+[profile.release.package.jxl-image]
+opt-level = 3
+
+[profile.release.package.jxl-jbr]
+opt-level = 3
+
+[profile.release.package.jxl-modular]
+opt-level = 3
+
+[profile.release.package.jxl-oxide]
+opt-level = 3
+
+[profile.release.package.jxl-oxide-common]
+opt-level = 3
+
+[profile.release.package.jxl-render]
+opt-level = 3
+
+[profile.release.package.jxl-threadpool]
+opt-level = 3
+
+[profile.release.package.jxl-vardct]
 opt-level = 3
 
 [profile.release.package.oxidgene-geneanet]

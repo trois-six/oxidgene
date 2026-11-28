@@ -52,8 +52,9 @@ const TURN_STRIPES: usize = 64;
 static TURNS: LazyLock<Vec<Mutex<()>>> =
     LazyLock::new(|| (0..TURN_STRIPES).map(|_| Mutex::new(())).collect());
 
-/// How many crops this process cuts at once, whatever the keys: each
-/// decodes up to 128 MiB of pixels on the blocking pool.
+/// How many crops this process cuts at once, whatever the keys, JPEG XL
+/// re-encodings for display included ([`cut_permit`]): each decodes up to
+/// 128 MiB of pixels on the blocking pool.
 static CUTS: LazyLock<Semaphore> = LazyLock::new(|| {
     let cores = std::thread::available_parallelism().map_or(1, std::num::NonZero::get);
     Semaphore::new(cores.clamp(1, 4))
@@ -164,10 +165,7 @@ pub async fn read_or_cut(
         return Ok((stored, None));
     }
     let cut = {
-        let _permit = CUTS
-            .acquire()
-            .await
-            .map_err(|_| OxidGeneError::Internal("crop cutting stopped".into()))?;
+        let _permit = cut_permit().await?;
         super::cut_vignette(store, medium, storage_key, rect, rendition).await?
     };
     if let Err(error) = store.put_crop(&key, Bytes::copy_from_slice(&cut)).await {
@@ -185,6 +183,15 @@ pub async fn read_or_cut(
         key,
     };
     Ok((cut, Some(written)))
+}
+
+/// A turn at decoding a picture for one request: a crop's cut, or the
+/// re-encoding of a JPEG XL for a client that cannot decode one. At most
+/// [`CUTS`] run at once, whatever they are.
+pub(super) async fn cut_permit() -> Result<tokio::sync::SemaphorePermit<'static>, OxidGeneError> {
+    CUTS.acquire()
+        .await
+        .map_err(|_| OxidGeneError::Internal("crop cutting stopped".into()))
 }
 
 /// The lock serializing the first views of `key`.

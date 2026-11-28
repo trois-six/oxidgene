@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-11-28T12:57:11Z }
+generated: { by: human:maintainer, at: 2026-11-28T13:44:30Z }
 ---
 
 
@@ -642,6 +642,102 @@ out, ending one's own session or deleting the account answers
 finds ended — expired, ended elsewhere by *sign out everywhere*, revoked —
 so the browser's copies go the next time that browser reaches the server
 ([Authentication §9.1](authentication.md#91-origin-headers-and-caching)).
+
+### 4.4 JPEG XL
+
+A JPEG XL file (`image/jxl`) is accepted wherever a JPEG, a PNG or a WebP
+is — an upload on either surface, a GEDZIP entry, a picture any import brings — for
+what it is good at: an archive scan stored at a fraction of its JPEG's
+size. It is held as it arrived, and everything else is derived from it.
+
+**Identification.** By content, never by name: a bare codestream starts
+`FF 0A`, a file in the ISO BMFF container with the 12-byte `JXL ` signature
+box (`00 00 00 0C 4A 58 4C 20 0D 0A 87 0A`). Its size, orientation
+applied, is read from the header alone, and stored as `width` and
+`height` like any picture's. Export writes it as itself: the GEDZIP entry
+`media/{id}.jxl`, `FORM image/jxl`.
+
+**Decoding.** `jxl-oxide`, a JPEG XL decoder in pure Rust (no C library,
+no assembly, no encoder), on one thread, its `rayon` feature off as
+`image`'s is. It is the only decoder of the format here: `image` has
+none. A picture is rendered a band of rows at a time — about 8 Mi pixels a
+band — into the result, each band scaled down as it arrives when the
+result is to be smaller, so the decoder's working memory is that of a
+band, not of the picture:
+
+| One 6000 × 4000 colour scan, release build | Time | Peak memory |
+|---|---|---|
+| JPEG XL, lossy (`-d 1`, 1.7 MB), decoded whole in one render | 2.2 s | 625 MB |
+| The same, thumbnail and card (in bands, each scaled as it arrives) | 2.0 s | 249 MB |
+| The same, re-encoded for display (in bands, full size, then JPEG at quality 90: 4.0 MB) | 3.6 s, 2.0 s of it decoding | 285 MB |
+| The same, a 600 × 400 crop | 0.21 s | 24 MB |
+| JPEG XL, lossless (17 MB), thumbnail and card | 5.0 s | 179 MB |
+| JPEG (quality 90, 4.4 MB), decoded by `image`, for comparison | 0.21 to 0.27 s | 73 MB |
+
+Measured on fictitious generated scans, the fastest of several runs on a
+loaded machine. Bands cost no time: their borders are a few rows of the
+filters. The decoder's crates are built at `opt-level = 3`, like `image`'s:
+at the size-optimised level of the rest, the same decodes took more than
+twice as long.
+
+**Bounds.** Every decode states the most bytes its result may hold, the
+same ceilings every format has: 1 GiB for the renditions made at upload,
+128 MiB for what one request decodes. The result's size comes from the
+header, before anything is decoded; a result too large is decoded at the
+largest whole fraction of its size that fits. The decoder's own
+allocations are tracked and capped at 512 MiB, which a band stays well
+under and which stops a header claiming a frame of billions of pixels.
+Decoding runs on the blocking pool; on the server, whose profile unwinds,
+a panic of the decoder ends that request or that upload's thumbnail, not
+the process. The desktop's release profile aborts on a panic, for every
+decoder alike.
+
+**Derived pictures.** The thumbnail and the card are decoded at the
+smallest fraction of the picture that still covers both (the longer edge
+past 400 pixels, the shorter past 132), so a scan's own pixels are never
+held to draw them; they are JPEG, or PNG when the picture has transparent
+pixels, as for every format. A crop decodes its rectangle alone, at full
+size within the 128 MiB ceiling and at a fraction of it past that: a JPEG
+XL is never too large to crop.
+
+**Display.** The original is sent to the engines that decode it, and a
+re-encoding to the others, at the same versioned address
+(`/media/{id}/file?v=`): JPEG at quality 90, or PNG when the picture has
+transparent pixels, at full size within the 128 MiB ceiling (the viewer
+zooms to the pixel, so the viewer's size is the picture's), at the
+largest fraction that fits past it. The server decides from the request's
+`Accept` header alone, never from the `User-Agent`: an explicit
+`image/jxl` with a non-zero quality is an engine that decodes it, since
+every engine that does names it, and `image/*` or `*/*` is not, since
+every engine sends those for formats it cannot decode. Both answers carry
+`Vary: Accept`; the client keeps whichever it was sent at the address, as
+any versioned asset ([§4.3](#43-versioned-assets)). The re-encoding is made
+on each request that misses the client's cache, as a crop is cut, and at
+most as many at once as crops ([§4.2](#42-stored-crops)), which it counts
+among; nothing of it is stored. Its file name in `Content-Disposition` is
+the original's with the extension of what is sent. The download route
+(`/media/{id}/download`) and every export always send the original.
+
+The desktop shell relays the WebView's own `Accept` header to the
+backend with each picture it proxies, so the WebView is answered as a
+browser is. The region cropper and the identification boxes measure the
+picture in its stored `width` and `height`, never in the pixels the engine
+received, so they work on either answer.
+
+Which engines decode JPEG XL (checked 2026-11; the sources are the
+engines' release notes and source code):
+
+| Engine | Decodes JPEG XL | Sends `image/jxl` |
+|---|---|---|
+| Chrome, Chromium, Android WebView | Since 155 (2026-10), by default; 145–154 behind a flag | Yes |
+| Firefox | Since 158 (2026-10), by default | Yes |
+| Safari, WKWebView (the desktop on macOS) | Since Safari 17 / macOS 14 and iOS 17, still images only | Yes |
+| Edge, WebView2 (the desktop on Windows) | No | No |
+| WebKitGTK (the desktop on Linux) | When built with libjxl (`USE_JPEGXL`, the default since 2.42): Debian 13 and Fedora 43 do, Ubuntu 24.04 does not | When it decodes it |
+
+So Windows desktops, Linux desktops on a WebKitGTK built without libjxl,
+and the older browsers the web build still runs in are sent the
+re-encoding.
 
 ---
 

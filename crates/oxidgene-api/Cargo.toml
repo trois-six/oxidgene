@@ -67,6 +67,9 @@ image = { workspace = true }
 # A vignette of a JPEG too large to decode whole is cut from a reduced-scale
 # decode, which `image` does not offer (see `media::thumbnail::crop`).
 jpeg-decoder = { workspace = true }
+# JPEG XL uploads: their size, thumbnail, crops and the rendition a client
+# that cannot decode one is sent (see `media::jxl`).
+jxl-oxide = { workspace = true }
 # Counts a PDF's pages and finds the scan its first page paints, for the
 # thumbnail (see `media::pages` and `media::thumbnail`).
 hayro-syntax = { workspace = true }
@@ -101,6 +104,9 @@ syn = { version = "3", features = ["full"] }
 # Round-trips the embedded-data decoder.
 brotli = { workspace = true }
 image = { workspace = true }
+# Builds the JPEG XL pictures the tests upload.
+zune-jpegxl = { workspace = true }
+zune-core = { workspace = true }
 # The SDK's own client drives the MCP server in the integration tests.
 rmcp = { workspace = true, features = ["client"] }
 tokio = { workspace = true, features = ["net", "time"] }

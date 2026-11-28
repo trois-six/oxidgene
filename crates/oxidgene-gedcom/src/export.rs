@@ -2281,6 +2281,7 @@ fn extension_for(mime_type: &str) -> Option<&'static str> {
         "image/gif" => "gif",
         "image/tiff" => "tif",
         "image/webp" => "webp",
+        "image/jxl" => "jxl",
         "application/pdf" => "pdf",
         _ => return None,
     })

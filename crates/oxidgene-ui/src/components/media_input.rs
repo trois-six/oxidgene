@@ -103,10 +103,13 @@ pub fn MediaInput(props: MediaInputProps) -> Element {
                     .add_filter(
                         "Images & documents",
                         &[
-                            "jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff", "webp", "pdf",
+                            "jpg", "jpeg", "png", "gif", "bmp", "tif", "tiff", "webp", "jxl", "pdf",
                         ],
                     )
-                    .add_filter("Images", &["jpg", "jpeg", "png", "gif", "bmp", "webp"])
+                    .add_filter(
+                        "Images",
+                        &["jpg", "jpeg", "png", "gif", "bmp", "webp", "jxl"],
+                    )
                     .add_filter("Documents", &["pdf", "tif", "tiff"])
                     .add_filter("All files", &["*"])
                     .set_title(i18n.t("media.select_files"))

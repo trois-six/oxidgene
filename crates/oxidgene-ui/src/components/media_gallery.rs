@@ -4920,6 +4920,7 @@ fn extension_for_mime(mime_type: &str) -> Option<&'static str> {
         "image/gif" => "gif",
         "image/tiff" => "tif",
         "image/webp" => "webp",
+        "image/jxl" => "jxl",
         "image/bmp" => "bmp",
         "image/svg+xml" => "svg",
         "application/pdf" => "pdf",
@@ -5258,6 +5259,35 @@ mod tests {
 
         assert!(has_person_identification(&[vignette], person_id));
         assert!(!has_person_identification(&[], person_id));
+    }
+
+    /// A JPEG XL may reach an engine that cannot decode it as a re-encoding
+    /// of another size (`docs/architecture.md` §4.4): an identification box
+    /// is placed in the picture's stored size, as a share of it, so it
+    /// lands on the same spot whatever the engine was sent.
+    #[test]
+    fn an_identification_box_is_placed_in_the_stored_size_whatever_was_sent() {
+        let vignette = Vignette {
+            id: Uuid::now_v7(),
+            media_id: Uuid::now_v7(),
+            x: 1500,
+            y: 1000,
+            width: 600,
+            height: 400,
+            person_id: None,
+            event_id: None,
+            created_at: chrono::Utc::now(),
+            updated_at: chrono::Utc::now(),
+        };
+        assert_eq!(
+            vignette_overlay_style(&vignette, Some(6000), Some(4000)),
+            "left:25%;top:25%;width:10%;height:10%"
+        );
+        // A JPEG XL saved under its name has the extension it is.
+        assert_eq!(
+            download_name("Register 1793", "image/jxl"),
+            "Register 1793.jxl"
+        );
     }
 
     #[test]

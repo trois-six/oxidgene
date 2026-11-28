@@ -1,8 +1,9 @@
 {
   "dependencies": {
-    "duplicated_crates": 74,
+    "duplicated_crates": 77,
     "direct_duplicates": {
       "base64": "the frameworks are split between 0.22 (axum, async-graphql, sqlx, dioxus-desktop, tonic, wry) and 0.23 (reqwest, hyper-util, object_store): every binary links both whichever we pick",
+      "brotli-decompressor": "the embedded data is compressed with brotli 9, whose decoder is 6; jxl-oxide, the JPEG XL decoder, still depends on 5 (its latest release), with its two allocator crates",
       "getrandom": "the browser binary turns on the wasm_js feature of 0.3, the release rand uses; 0.1, 0.2 and 0.4 come with other crates",
       "sha2": "we use 0.11 like sqlx and rmcp, so every binary links one; 0.10 stays in the graph through the Dioxus router's proc-macro, which nothing ships, and through wry on targets we do not build",
       "syn": "the API build script uses 3, the current release; proc-macro crates of the frameworks are still on 1 and 2",
