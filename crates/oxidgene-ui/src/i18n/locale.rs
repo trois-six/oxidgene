@@ -131,10 +131,29 @@ struct Entry {
     locale: Arc<CustomLanguage>,
     builtin: bool,
     available: bool,
-    /// Whether `locale` holds the translations and the dates.
+    /// Whether `locale` holds the translations and the dates. The browser
+    /// build fetches them; the others have them whole.
+    #[cfg(target_arch = "wasm32")]
     loaded: bool,
-    /// Whether `locale.dates.years` holds the year words.
+    /// Whether `locale.dates` holds what the date tool writes with.
+    #[cfg(target_arch = "wasm32")]
     years_loaded: bool,
+}
+
+impl Entry {
+    /// A language whose document is whole: embedded, or a personal file.
+    fn whole(code: &'static str, locale: CustomLanguage, builtin: bool) -> Self {
+        Self {
+            code,
+            locale: Arc::new(locale),
+            builtin,
+            available: true,
+            #[cfg(target_arch = "wasm32")]
+            loaded: true,
+            #[cfg(target_arch = "wasm32")]
+            years_loaded: true,
+        }
+    }
 }
 
 static REGISTRY: LazyLock<RwLock<Vec<Entry>>> = LazyLock::new(|| {
@@ -159,14 +178,11 @@ fn builtin_entries() -> Vec<Entry> {
                 .any(|entry: &Entry| entry.code == locale.code),
             "duplicate embedded locale"
         );
-        entries.push(Entry {
-            code: Box::leak(locale.code.clone().into_boxed_str()),
-            locale: Arc::new(locale),
-            builtin: true,
-            available: true,
-            loaded: true,
-            years_loaded: true,
-        });
+        entries.push(Entry::whole(
+            Box::leak(locale.code.clone().into_boxed_str()),
+            locale,
+            true,
+        ));
     }
     entries
 }
@@ -547,14 +563,11 @@ pub(super) fn replace_custom_languages(locales: Vec<CustomLanguage>) -> Vec<Lang
             index
         } else {
             let index = registry.len();
-            registry.push(Entry {
-                code: Box::leak(locale.code.clone().into_boxed_str()),
-                locale: Arc::new(locale),
-                builtin: false,
-                available: true,
-                loaded: true,
-                years_loaded: true,
-            });
+            registry.push(Entry::whole(
+                Box::leak(locale.code.clone().into_boxed_str()),
+                locale,
+                false,
+            ));
             index
         };
         if !languages.contains(&Language(index)) {

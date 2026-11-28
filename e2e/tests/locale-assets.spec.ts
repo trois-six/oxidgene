@@ -114,7 +114,8 @@ test("fonts and locale files are kept a year and asked for once", async ({ brows
     await page.goto("/settings");
     await expect(page.locator(".td-bc-current")).toHaveText("Paramètres");
     expect([...kept.keys()].some((url) => LOCALE.test(url))).toBe(true);
-    expect([...kept.keys()].some((url) => FONT.test(url))).toBe(true);
+    // A font is asked for once the text that needs it is laid out.
+    await expect.poll(() => [...kept.keys()].some((url) => FONT.test(url))).toBe(true);
     for (const [url, lifetime] of kept) {
         expect(lifetime, url).toBe("public, max-age=31536000, immutable");
     }
