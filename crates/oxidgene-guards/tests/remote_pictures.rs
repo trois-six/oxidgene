@@ -56,7 +56,7 @@ const DRAWERS: &[(&str, usize, &str)] = &[
         "the viewer's stage, handed the address the viewer's gate let through",
     ),
     (
-        "crates/oxidgene-ui/src/components/media_gallery.rs",
+        "crates/oxidgene-ui/src/components/media_gallery/viewer.rs",
         2,
         "the viewer's video and audio players, handed the same address",
     ),
