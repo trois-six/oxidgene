@@ -5,6 +5,7 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
+use super::gesture::{Contact, Gesture};
 use super::{
     EVENT_PANEL_AUTO_COLLAPSE_WIDTH, FitTarget, PedigreeView, PedigreeViewState, PedigreeZoomValue,
     ViewStateCache, ViewportRect, ViewportTransform, ZOOM_FACTOR, fit_graph_in_viewport,
@@ -274,18 +275,16 @@ fn bump_press(mut press: Signal<u32>) {
     press.set(next);
 }
 
-/// Where a drag started: the pointer, and the pan it started from.
-#[derive(Clone, Copy, PartialEq)]
-struct Drag {
-    pointer: (f64, f64),
-    origin: (f64, f64),
-}
-
-/// The canvas the reader drags to pan and wheels to zoom about the cursor.
+/// The canvas the reader drags to pan, pinches to zoom and wheels to zoom
+/// about the cursor.
 ///
-/// The move and release listeners exist only during a drag, and the wheel
-/// is read by the page's own listener, so the chart holds the window up for
-/// no pointer move or wheel turn it does not use (see [`crate::listeners`]).
+/// One pointer pans the canvas and two pan and zoom it about their midpoint
+/// ([`Gesture`]); the browser leaves every touch to the chart
+/// (`touch-action: none`), and a touch it cancels anyway ends the gesture.
+/// The move, release and cancel listeners exist only while a pointer is down,
+/// and the wheel is read by the page's own listener, so the chart holds the
+/// window up for no pointer move or wheel turn it does not use (see
+/// [`crate::listeners`]).
 #[component]
 pub(super) fn PanZoomViewport(
     class: String,
@@ -293,40 +292,69 @@ pub(super) fn PanZoomViewport(
     viewport_rect: Signal<ViewportRect>,
     animating: Signal<bool>,
     max_zoom: f64,
-    /// The long-press counter of the chart's elements: a drag cancels a long
-    /// press that a touch on an element has started, so the pan wins.
+    /// The long-press counter of the chart's elements: a drag or a second
+    /// finger cancels a long press that a touch on an element has started, so
+    /// the pan wins.
     press: Signal<u32>,
     /// Asked by the context-menu key or Shift+F10 while the canvas has focus.
     menu_key: EventHandler<()>,
     children: Element,
 ) -> Element {
-    let mut drag = use_signal(|| None::<Drag>);
+    // What the move listeners read: never rendered from, so a move re-renders
+    // nothing but the chart's transform.
+    let mut gesture = use_signal(|| None::<Gesture>);
+    // Whether a pointer is down: what the listeners are mounted for.
+    let mut active = use_signal(|| false);
     let mut transform = saver.transform;
-    let mut end_drag = move || {
-        if drag.peek().is_some() {
-            drag.set(None);
+    // A pointer is gone: lifted, cancelled, left the canvas or lost its
+    // capture. The ones that remain carry on from the view as it is.
+    let mut release = move |id: i32| {
+        let view = *transform.peek();
+        let over = match gesture.write().as_mut() {
+            Some(held) => {
+                held.leave(id, view);
+                held.is_over()
+            }
+            None => return,
+        };
+        if over {
+            gesture.set(None);
+            active.set(false);
             saver.save();
         }
     };
     let id = crate::listeners::use_element_id("pan-zoom");
     let wheel_id = id.clone();
-    let dragging = crate::listeners::while_active(drag().is_some(), || {
+    let dragging = crate::listeners::while_active(active(), || {
         vec![
             dioxus::html::events::onpointermove(move |evt: Event<PointerData>| {
-                let Some(Drag { pointer, origin }) = *drag.peek() else {
-                    return;
-                };
-                bump_press(press);
                 let coords = evt.client_coordinates();
-                transform.set(ViewportTransform {
-                    x: origin.0 + coords.x - pointer.0,
-                    y: origin.1 + coords.y - pointer.1,
-                    ..transform()
-                });
+                let rect = *viewport_rect.peek();
+                let view = {
+                    let mut slot = gesture.write();
+                    let Some(held) = slot.as_mut() else {
+                        return;
+                    };
+                    if !held.moved(evt.pointer_id(), coords.x, coords.y) {
+                        return;
+                    }
+                    if held.is_travelling() {
+                        bump_press(press);
+                    }
+                    held.view((rect.page_x, rect.page_y), max_zoom)
+                };
+                transform.set(view);
             }),
-            dioxus::html::events::onpointerup(move |_: Event<PointerData>| {
+            dioxus::html::events::onpointerup(move |evt: Event<PointerData>| {
                 bump_press(press);
-                end_drag();
+                release(evt.pointer_id());
+            }),
+            dioxus::html::events::onpointercancel(move |evt: Event<PointerData>| {
+                bump_press(press);
+                release(evt.pointer_id());
+            }),
+            dioxus::html::events::onlostpointercapture(move |evt: Event<PointerData>| {
+                release(evt.pointer_id());
             }),
         ]
     });
@@ -357,20 +385,32 @@ pub(super) fn PanZoomViewport(
                         .await;
                     }
                 },
-                onpointerdown: move |evt| {
+                onpointerdown: move |evt: Event<PointerData>| {
                     // Direct manipulation tracks the pointer 1:1 — the CSS
                     // transition is only for programmatic jumps (fit/center).
                     animating.set(false);
                     let coords = evt.client_coordinates();
-                    let current = transform();
-                    drag.set(Some(Drag {
-                        pointer: (coords.x, coords.y),
-                        origin: (current.x, current.y),
-                    }));
+                    let contact = Contact {
+                        id: evt.pointer_id(),
+                        x: coords.x,
+                        y: coords.y,
+                    };
+                    let view = *transform.peek();
+                    let mut slot = gesture.write();
+                    if let Some(held) = slot.as_mut() {
+                        // A second finger: the touch is no press any more.
+                        held.join(contact, view);
+                        drop(slot);
+                        bump_press(press);
+                    } else {
+                        *slot = Some(Gesture::begin(contact, view));
+                        drop(slot);
+                        active.set(true);
+                    }
                 },
-                onpointerleave: move |_| {
+                onpointerleave: move |evt: Event<PointerData>| {
                     bump_press(press);
-                    end_drag();
+                    release(evt.pointer_id());
                 },
                 {children}
             }

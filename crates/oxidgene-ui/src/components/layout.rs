@@ -2495,6 +2495,8 @@ pub const LAYOUT_STYLES: &str = r#"
         min-height: 0;
         cursor: grab;
         background: var(--bg-deep);
+        /* The chart owns every touch on it: one finger pans, two pinch. */
+        touch-action: none;
         -webkit-user-select: none;
         user-select: none;
     }

@@ -76,7 +76,7 @@ test("a panel beside the canvas, not over it, carves out nothing", () => {
 });
 
 function press(type, fields) {
-    return { type, buttons: 1, ...fields };
+    return { type, buttons: 1, isPrimary: true, ...fields };
 }
 
 function dragFixture() {
@@ -168,4 +168,14 @@ test("a resize without a trigger on the page changes nothing", () => {
     f.window.innerHeight = 500;
     f.listeners.window.resize[0]();
     f.fire();
+});
+
+test("a pinch, a second finger down on the chart, is never a click", () => {
+    const f = dragFixture();
+    f.down.listener(press("pointerdown", { clientX: 10, clientY: 10 }));
+    f.down.listener(press("pointerdown", { clientX: 80, clientY: 10, isPrimary: false }));
+    assert.equal(f.clicked(f.onChart).stopped, true);
+    // The next press, with one finger, clicks again.
+    f.down.listener(press("pointerdown", { clientX: 10, clientY: 10 }));
+    assert.equal(f.clicked(f.onChart).stopped, false);
 });

@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Genealogy Tree"
 description: "Pedigree canvas with person cards, connectors, navigation, the events sidebar, and the other charts it can draw."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-11-21T15:41:00Z }
+generated: { by: human:maintainer, at: 2026-11-28T16:44:16Z }
 ---
 
 
@@ -575,13 +575,21 @@ Appears to the right of the button on hover. No text, no Apply button. Changes a
 | Tab into the chart | Focuses the selected person's element, the chart's one stop in the Tab order ([Common UI §5](ui-common.md#5-accessibility)) |
 | Arrow keys, with an element focused | Move the focus to the nearest element drawn that way, among those in view; on the canvas itself, enter the chart at the selected element |
 | Enter or Space on a focused element | What a click on it does: a person becomes the focus, an empty slot opens the add-parent form, the lineage's family button its list |
-| Long press on an element (touch) | Opens the same action picker at the touch point; a move of the canvas before it ends cancels the press |
+| Long press on an element (touch) | Opens the same action picker at the touch point; a move of more than 5 px, a second finger or a cancelled touch before it ends cancels the press |
 | Click on placeholder `+` | Opens add-parent form |
 | Drag on canvas | Free pan — starting on a card, a segment or the root disc as well: a press that moves more than 5 px before its release pans and is not a click, in every view |
-| Scroll wheel / pinch | Zoom about the pointer, range 0.3x-4x (up to 16x in the wheel and the fan, as their narrowest labels need) |
+| Scroll wheel | Zoom about the pointer, range 0.3x-4x (up to 16x in the wheel and the fan, as their narrowest labels need) |
+| Pinch (two fingers) | Zoom by the ratio of the fingers' distances, in the same range, about the midpoint of the fingers, which the canvas also follows: the point of the chart under the midpoint stays under it as the fingers move together. Lifting one finger carries on panning with the other from where it is, without a jump; a touch the browser cancels ends the gesture |
 | Zoom in / out buttons | Zoom about the middle of the free canvas, same range |
 | FIT button | Reframes the entire tree in the window, filling the free canvas whatever the number of cards, unless that would draw a card taller than 112 px on screen: the cap is on the cards' drawn size, not on the scale, so it holds whatever the card theme — a shield card (162 px tall in the layout) stops at about 0.69x, a classic card (67 px) only past 1.6x, so five full generations of classic cards fill the window while a couple or a few shield cards keep a reasonable size, centred in the free canvas (in the wheel and the fan, the card is a ring of names along the arc, 64 px deep); the framed extent includes the ⋮ menu trigger under the focus card and keeps a margin on every side (the automatic fit on opening and on a depth, view or sidebar change shares this cap); a tree too large to fit at 0.3x is centred on the focus person — in the lineage view, whose focus person is its left edge, it keeps them centred vertically and starts at the left margin when wider than the window (centred across otherwise) |
 | Depth selector | Recalculates layout, recenters on current focus |
+
+The canvas owns every touch that lands on it (`touch-action: none`): one finger
+pans, two pan and zoom, and neither scrolls the page or zooms it as a whole. The
+gesture follows the pointers by identity, and starts over from the view it has
+reached whenever a finger joins or leaves, so the chart never jumps. The pure
+arithmetic is `pedigree_chart/gesture.rs`; its listeners exist only while a
+finger is down ([Common UI §6.5](ui-common.md#65-continuous-events)).
 
 A zoom holds one point of the canvas still and moves everything else around it.
 The wheel holds the point under the pointer; the buttons have no pointer of

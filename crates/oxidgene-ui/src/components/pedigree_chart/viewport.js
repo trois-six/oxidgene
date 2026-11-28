@@ -49,6 +49,11 @@ window.oxidgeneChartViewport ??= (() => {
             let start = null;
             let moved = false;
             document.addEventListener("pointerdown", event => {
+                // A second finger makes a pinch, which is never a click.
+                if (!event.isPrimary) {
+                    moved = true;
+                    return;
+                }
                 start = [event.clientX, event.clientY];
                 moved = false;
             }, true);

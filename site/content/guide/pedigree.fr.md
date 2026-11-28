@@ -51,8 +51,8 @@ Une carte en pointillés marquée d’un **+** tient la place d’un parent que 
 
 - **Changer de personne centrale.** Cliquez sur une carte. Le graphique se recentre sur elle, un bouton **⋮** apparaît sous sa carte et le panneau des événements affiche ses événements.
 - **Utiliser le clavier.** Appuyez sur Tab jusqu’à la carte sélectionnée, puis passez d’une carte à l’autre avec les flèches ; Entrée place la personne ainsi désignée au centre du graphique. Cela vaut pour tous les graphiques, sur les cartes, les cases et les secteurs.
-- **Faire glisser.** Glissez n’importe où sur le canevas, cartes comprises.
-- **Zoomer.** Utilisez la molette ou le pincement pour zoomer autour du pointeur, ou les boutons **Zoom avant** et **Zoom arrière** de la barre latérale gauche. La vue arbre zoome de 0,3× à 4×.
+- **Faire glisser.** Glissez n’importe où sur le canevas, cartes comprises. Sur un écran tactile, un doigt déplace le graphique sans faire défiler la page.
+- **Zoomer.** Utilisez la molette pour zoomer autour du pointeur ou, sur un écran tactile, pincez avec deux doigts : le graphique zoome autour du milieu de vos doigts et les suit lorsqu’ils se déplacent ensemble ; lever un doigt permet de continuer à déplacer le graphique avec l’autre. Vous pouvez aussi utiliser les boutons **Zoom avant** et **Zoom arrière** de la barre latérale gauche. La vue arbre zoome de 0,3× à 4×.
 - **Ajuster.** **Ajuster à l’écran** cadre tout le graphique dans la fenêtre. Si l’arbre est trop grand pour tenir, il est centré sur la personne centrale.
 - **Changer la profondeur.** Survolez **Profondeur des générations** dans la barre latérale gauche. Un petit panneau s’ouvre avec deux compteurs, ancêtres (flèche vers le haut) et descendants (flèche vers le bas), chacun de 0 à 10. Chaque **+** ou **−** redessine aussitôt le graphique. Dans un très grand arbre, une descendance peut compter plus de personnes qu’un graphique n’en affiche à la fois (4 096 dans chaque sens) : les générations les plus éloignées ne sont alors pas affichées, une ligne au-dessus du graphique le signale, et placer au centre une personne située plus bas dans la descendance affiche la sienne.
 

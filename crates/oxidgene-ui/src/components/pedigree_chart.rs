@@ -60,6 +60,7 @@ mod circular;
 mod controls;
 mod descent;
 mod event_panel;
+mod gesture;
 mod highlight;
 mod lineage;
 

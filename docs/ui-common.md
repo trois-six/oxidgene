@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Common UI"
 description: "Shared layout, navigation, design tokens, components, accessibility, and responsive behavior."
 tags: [oxidgene, specification, ui, ux, design-system]
-generated: { by: human:maintainer, at: 2026-11-28T16:10:00Z }
+generated: { by: human:maintainer, at: 2026-11-28T17:27:00Z }
 ---
 
 # Visual & Functional Specifications — Common UI
@@ -1579,7 +1579,9 @@ scrolling included, since the engine moves the pointer over the content it
 scrolls. No element keeps one while nothing needs it:
 
 - A drag (panning a chart or a map, drawing a crop) listens to moves and to
-  the release only from the press to the release (`listeners::while_active`),
+  the release — and, for a touch the browser cancels or a pointer that loses
+  its capture, to that too — only from the press to the release
+  (`listeners::while_active`),
   on a wrapper without a box of its own (`gesture-listeners`) around the
   element pressed. The renderer takes an element's identity away with any
   listener removed from it, so listeners spread on the pressed element itself

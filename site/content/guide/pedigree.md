@@ -51,8 +51,8 @@ A dashed card with a **+** stands for a parent the tree does not record yet, at 
 
 - **Change the focus.** Click a card. The chart recentres on that person, a **⋮** button appears under their card, and the events panel shows their events.
 - **Use the keyboard.** Press Tab until the selected card is focused, then use the arrow keys to move from card to card; Enter makes the focused person the focus of the chart. This works in every chart, on cards, boxes and segments alike.
-- **Pan.** Drag anywhere on the canvas, cards included.
-- **Zoom.** Use the mouse wheel or a pinch to zoom around the pointer, or the **Zoom in** and **Zoom out** buttons of the left sidebar. The tree view zooms from 0.3× to 4×.
+- **Pan.** Drag anywhere on the canvas, cards included. On a touch screen, one finger pans the chart and does not scroll the page.
+- **Zoom.** Use the mouse wheel to zoom around the pointer, or on a touch screen pinch with two fingers: the chart zooms around the middle of your fingers and follows them as they move together, and lifting one finger carries on panning with the other. You can also use the **Zoom in** and **Zoom out** buttons of the left sidebar. The tree view zooms from 0.3× to 4×.
 - **Fit.** **Fit to screen** frames the whole chart in the window. When the tree is too large to fit, it is centred on the focus person.
 - **Change the depth.** Hover **Generation depth** in the left sidebar. A small panel opens with two counters, ancestors (up arrow) and descendants (down arrow), each from 0 to 10. Every **+** or **−** redraws the chart at once. In a very large tree a descent can hold more persons than a chart shows at once (4,096 in each direction): the furthest generations are then left out, a line above the chart says so, and making a person lower in the descent the focus shows theirs.
 
