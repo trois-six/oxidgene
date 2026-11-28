@@ -177,7 +177,7 @@ export const test = base.extend<Fixtures>({
                 // of the page: a request cut short by the navigation that
                 // leaves it ("Load failed"), and the observer-loop notice of
                 // a resize, which the specification makes benign.
-                const engineNoise = [/^Load failed$/, /^ResizeObserver loop completed with undelivered notifications\.?$/];
+                const engineNoise = [/^(?:TypeError: )?Load failed$/, /^ResizeObserver loop completed with undelivered notifications\.?$/];
                 if (browserName === "webkit" && engineNoise.some((pattern) => pattern.test(error.message))) return;
                 errors.push(`uncaught: ${error.message}`);
             });
