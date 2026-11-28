@@ -9,6 +9,10 @@ import type { Page, Request } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { blockOutside } from "./requests";
 
+// A guard of the browser's own network layer, read through the DevTools
+// protocol, which only Chromium speaks.
+test.skip(({ browserName }) => browserName !== "chromium", "reads the network through the DevTools protocol, Chromium only");
+
 const LOCALE = /\/assets\/locale-([a-z-]+)-dxh[0-9a-f]+\.json$/;
 const DATES = /\/assets\/dates-([a-z-]+)-dxh[0-9a-f]+\.json$/;
 const LEXICON = /\/assets\/lexicon-dxh[0-9a-f]+\.json$/;

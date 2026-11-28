@@ -131,7 +131,8 @@ ui-js:
 # Builds the web bundle for the e2e API port and the server, then runs the
 # Playwright suite in `e2e/` against both on a throwaway database (see
 # docs/development.md). Arguments go to Playwright: `just e2e --headed`,
-# `just e2e tests/home.spec.ts`, `just e2e --project=chromium`. On a CI
+# `just e2e tests/home.spec.ts`, `just e2e --project=webkit` (Chromium alone when
+# no project is named; `E2E_BROWSERS=webkit` installs the other engine). On a CI
 # runner, which lacks them, Playwright installs the browser's system
 # libraries too.
 # Run the browser end-to-end tests
@@ -139,7 +140,7 @@ e2e *args:
     OXIDGENE_API_URL="http://127.0.0.1:{{ e2e_api_port }}" scripts/dx.sh build --package oxidgene-web --platform web
     cargo build --locked --package oxidgene-server
     cd e2e && npm ci --no-audit --no-fund && npx playwright install ${CI:+--with-deps} {{ e2e_browsers }}
-    cd e2e && E2E_API_PORT="{{ e2e_api_port }}" E2E_WEB_PORT="{{ e2e_web_port }}" npx playwright test {{ args }}
+    cd e2e && case " {{ args }}" in *" --project"*) project= ;; *) project=--project=chromium ;; esac && E2E_API_PORT="{{ e2e_api_port }}" E2E_WEB_PORT="{{ e2e_web_port }}" npx playwright test $project {{ args }}
 
 # The suite against images already built, as a release runs it
 # (docs/development.md §6): OXIDGENE_SERVER_IMAGE and OXIDGENE_WEB_IMAGE name
@@ -165,7 +166,7 @@ e2e-images *args:
     curl --fail --silent --show-error --output /dev/null "http://127.0.0.1:${E2E_WEB_PORT}/healthz"
     (cd e2e && npm ci --no-audit --no-fund && npx playwright install ${CI:+--with-deps} chromium)
     # One origin: the ingress serves the bundle and the API.
-    (cd e2e && E2E_EXTERNAL=1 E2E_API_PORT="$E2E_WEB_PORT" npx playwright test {{ args }})
+    (cd e2e && case " {{ args }}" in *" --project"*) project= ;; *) project=--project=chromium ;; esac && E2E_EXTERNAL=1 E2E_API_PORT="$E2E_WEB_PORT" npx playwright test $project {{ args }})
 
 # The sign-in journeys of e2e/auth/ (docs/authentication.md §12): builds and
 # starts the development Compose stack, Rauthy and its fictitious users

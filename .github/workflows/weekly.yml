@@ -217,8 +217,9 @@ jobs:
 
   # The Playwright suite outside Chromium, the engine the nightly run
   # drives: WebKit is the engine of the desktop's window on Linux and
-  # macOS and of Safari. A project the Playwright configuration does not
-  # define yet is reported and skipped.
+  # macOS and of Safari; and the touch gestures of the pedigree chart, under
+  # real touches. A project the Playwright configuration does not define is
+  # reported and skipped.
   e2e:
     name: E2E
     needs: changes
@@ -226,11 +227,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # A project and the browsers Playwright installs for it; the touch
-        # project joins this list under its name once it is defined.
+        # A project and the browsers Playwright installs for it.
         include:
           - project: webkit
             browsers: webkit
+          - project: touch
+            browsers: chromium
     uses: ./.github/workflows/e2e.yml
     with:
       project: ${{ matrix.project }}

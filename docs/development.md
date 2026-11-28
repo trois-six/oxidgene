@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-11-28T16:10:00Z }
+generated: { by: human:maintainer, at: 2026-11-28T17:27:18Z }
 ---
 
 # Development Environment and Workflows
@@ -410,7 +410,7 @@ an update, open a text PDF and a scanned PDF on the web and the desktop.
 | Large trees | The `#[ignore]`d `large_tree_test.rs`: a generated tree of 100,000 persons imported, rebuilt, read, edited and exported, in release mode, against its time and memory budgets (§2.1) | `just scale-large` | Weekly: Large trees | No |
 | Crop timing | The `#[ignore]`d benchmark of `portrait_crop_test.rs`: a pedigree view's portraits cut and then read back stored, in release mode | `just crop-bench` | None | No |
 | End-to-end | The Playwright suite of `e2e/`, driving every page and major dialog of the web application in Chromium, its request budgets and trace continuity included | `just e2e` | Nightly: E2E (chromium); Release: End-to-end tests of the images (§6) | No |
-| End-to-end, other engines | The same suite in the other projects of `e2e/playwright.config.ts`, WebKit first: the engine of the desktop's window on Linux and macOS, and of Safari | `E2E_BROWSERS=webkit just e2e --project=webkit` | Weekly: E2E (webkit) | No |
+| End-to-end, other engines | The same suite in WebKit, the engine of the desktop's window on Linux and macOS and of Safari (`webkit` project), and the touch gestures of the pedigree chart with real touches in a phone-sized Chromium (`touch` project) | `E2E_BROWSERS=webkit just e2e --project=webkit`, `just e2e --project=touch` | Weekly: E2E (webkit), E2E (touch) | No |
 | Service suites | The `#[ignore]`d and PostgreSQL-backed tests that need a service: the migrations and the functional tests on PostgreSQL, sessions on Redis, media and crops on RustFS | `just test-postgres`, `just test-redis`, `just test-s3` | Weekly: PostgreSQL suite, Redis suite, S3 suite | No |
 | Desktop feature set | The unit and functional tests of `oxidgene-api` built as the desktop builds it — `mcp` and the telemetry context, without GraphQL, authentication, PostgreSQL or S3 — a configuration the workspace build of `just test` never produces | `just test-desktop-api` | Weekly: API tests in the desktop's feature set | No |
 | Fuzzing | libFuzzer on the Geneanet session decoder (`crates/oxidgene-geneanet/fuzz`), synthetic inputs only (§5.7) | `just fuzz` | Weekly: Fuzz the session decoder | No |
@@ -536,7 +536,15 @@ accessibility checker of `tests/accessibility.spec.ts`
 ([Common UI §5](ui-common.md#5-accessibility)). `just e2e` builds the debug web bundle for the
 API on `http://127.0.0.1:18080` and the server, installs the dependencies and
 Chromium when missing, and runs the suite; extra arguments go to Playwright
-(`just e2e --headed`, `just e2e tests/home.spec.ts`). The ports stay clear of
+(`just e2e --headed`, `just e2e tests/home.spec.ts`). The configuration
+declares three projects and a run names the one it wants: `chromium` (the
+default, which `just e2e` selects when no `--project` is given, so that the
+other browsers are never needed), `webkit` (the same suite in the engine of
+the desktop's window on Linux and macOS and of Safari, which
+`E2E_BROWSERS=webkit` installs) and `touch` (a phone-sized Chromium with a
+finger and no mouse, running only `tests/touch.spec.ts`: real touches
+dispatched through the DevTools protocol, since Playwright has no pinch). The
+ports stay clear of
 `just dev-web`'s 8080 and 8081, so both can run at once; `E2E_API_PORT` and
 `E2E_WEB_PORT` move them. Playwright starts two servers and refuses to reuse
 one already listening on those ports:
@@ -651,8 +659,8 @@ it shows, and look at every image before committing it: the fixture is
 fictitious, and a screenshot must never show anyone's real data.
 
 The E2E workflow (`.github/workflows/e2e.yml`) runs one Playwright project:
-`chromium` from the nightly workflow, the others (`webkit`) from the weekly
-one, both before a release, and any on demand. A project the Playwright
+`chromium` from the nightly workflow, the others (`webkit`, `touch`) from the
+weekly one, both before a release, and any on demand. A project the Playwright
 configuration does not define is reported and skipped. On a tag, the release workflow
 runs the suite once more against the images it built (§6). It installs the toolchain of
 `rust-toolchain.toml` with its WebAssembly target and the Dioxus CLI itself,
@@ -773,7 +781,7 @@ failing).
 | S3 | 4 | `just test-s3` | Weekly: S3 suite | Media and stored crops live and die on an S3 store as on disk |
 | Desktop feature set | 4 | `just test-desktop-api` | Weekly: API tests in the desktop's feature set | The API's tests pass built as the desktop builds it, without the features the workspace build unifies into it. Reported without failing the run for now: the tests that call GraphQL are not compiled out without the `graphql` feature and fail there ([Roadmap §12c](roadmap.md#12c-active-structural-follow-ups)) |
 | Fuzzing | 4 | `just fuzz 900` | Weekly: Fuzz the session decoder | The Geneanet session decoder survives a quarter of an hour of libFuzzer; a crash leaves its input as an artifact (§5.7) |
-| Other engines | 4 | `E2E_BROWSERS=webkit just e2e --project=webkit` | Weekly: E2E (webkit) | The browser suite passes in WebKit; skipped with a warning while the Playwright configuration defines no such project |
+| Other engines | 4 | `E2E_BROWSERS=webkit just e2e --project=webkit`, `just e2e --project=touch` | Weekly: E2E (webkit), E2E (touch) | The browser suite passes in WebKit, and the pedigree chart pans, pinches and long-presses under real touches; a project the Playwright configuration does not define is skipped with a warning |
 | Large trees | 4 | `just scale-large` | Weekly: Large trees | A generated tree of 100,000 persons is imported, rebuilt, read, edited and exported within the time and memory budgets of `large_tree_test.rs` |
 
 **Updating a budget.** A budget moves only with an intended change, in the
@@ -895,7 +903,7 @@ The workflows, each a caller of recipes:
 |---|---|---|---|
 | `ci.yml` | Every pull request and push to `main`; gates a release with every job forced on | Tiers 1 and 2: Format, Clippy (five variants), Rustdoc, Unit tests, Functional tests with the SQL plans, Repository guards, Dependencies, Cyclomatic complexity, Code duplication, UI JavaScript tests; on Renovate's pull requests, the image builds and the chart. `CI` gathers them into the one required status check | 5 minutes with a warm cache, 20 after a lockfile change |
 | `nightly.yml` | Every night when `main` moved; on demand; gates a release | Tier 3: E2E (chromium), through `e2e.yml` | 23 minutes |
-| `weekly.yml` | Every week when `main` moved; on demand; gates a release | Tier 4: PostgreSQL, Redis and S3 suites, API tests in the desktop's feature set, Fuzz, E2E (webkit), Large trees, Scaling and import memory, Binary budgets, udeps, Reports, Next toolchains | An estimated 40 minutes, the jobs in parallel and none cached |
+| `weekly.yml` | Every week when `main` moved; on demand; gates a release | Tier 4: PostgreSQL, Redis and S3 suites, API tests in the desktop's feature set, Fuzz, E2E (webkit), E2E (touch), Large trees, Scaling and import memory, Binary budgets, udeps, Reports, Next toolchains | An estimated 40 minutes, the jobs in parallel and none cached |
 | `e2e.yml` | Called by the two above with a Playwright project; on demand | E2E | 23 minutes |
 | `release.yml` | A `v*` tag; a `release/**` branch to rehearse | Every tier as a gate, then the images, the suite against them, the chart, the desktop on three platforms and the release (§6) | As long as it takes |
 | `archives.yml` | Every week; on demand | The live checks of the archive portals (§2.7) | About an hour |

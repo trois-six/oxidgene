@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-11-28T16:10:00Z }
+generated: { by: human:maintainer, at: 2026-11-28T17:27:18Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -694,7 +694,17 @@ of the whole application called for, ticked once delivered:
   persons, 3.5 GiB at 300,000).
 - [ ] Compute statistics, anomalies and duplicates over pages of rows for a
   tree above the cache budget, instead of decoding it whole per request.
-- [ ] Frontend: WebKit and touch Playwright projects; the CSS in files;
+- [x] Frontend: WebKit and touch Playwright projects, and the touch
+  gestures of the pedigree chart (one-finger pan, two-finger pinch, a
+  cancelled touch) ([Development §2.7](development.md#27-test-categories)).
+- [ ] WebKit: opening a cited register's tab and following the cited source
+  link panic the application (Dioxus finds the click handler of
+  `archive_viewer/source_link.rs` borrowed twice); two end-to-end tests of
+  `archives.spec.ts` are marked `fixme` in the `webkit` project until it
+  is fixed. The statistics map has no touch pan and the picture viewer no
+  pinch of its own: they use their own drag code, not the pedigree's
+  gesture helper.
+- [ ] Frontend: the CSS in files;
   `pedigree_chart.rs` and `media_gallery.rs` split.
 - [ ] A warning style for toasts, beside the error one, among the design
   tokens: the dangling-reference notice reuses the error's red today.

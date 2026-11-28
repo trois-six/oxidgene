@@ -30,6 +30,10 @@ import type { Browser, Locator, Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 import { type Metrics, type PicturedTree, Recorder, blockOutside, metrics, picturedTree, template } from "./requests";
 
+// The budgets are measured through the DevTools protocol, which only
+// Chromium speaks, and the committed figures are Chromium's.
+test.skip(({ browserName }) => browserName !== "chromium", "measured through the DevTools protocol, Chromium only");
+
 const BUDGET_FILE = join(import.meta.dirname, "..", "budgets", "requests.json");
 const REPORT_FILE = join(import.meta.dirname, "..", "test-results", "request-report.json");
 const UPDATE = !!process.env.E2E_BUDGET_UPDATE;

@@ -1,6 +1,9 @@
 import { expect, rawKeysOn, test } from "./fixtures";
 
-test("every tree page's sidebar leads to the statistics and the tools", async ({ page, tree }) => {
+test("every tree page's sidebar leads to the statistics and the tools", async ({ page, tree, browserName }) => {
+    // Thirty page loads in one test: WebKit's debug build takes longer than
+    // the minute Chromium needs.
+    test.slow(browserName === "webkit", "thirty page loads, slower in WebKit");
     const base = `/trees/${tree.treeId}`;
     const person = `${base}/persons/${tree.anchorId}`;
 

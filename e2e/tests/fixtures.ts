@@ -156,7 +156,7 @@ export const test = base.extend<Fixtures>({
         await use(await seedTree(request, `E2E ${testInfo.title.slice(0, 40)} ${testInfo.workerIndex}-${Date.now()}`));
     },
     pageGuards: [
-        async ({ page }, use, testInfo) => {
+        async ({ page, browserName }, use, testInfo) => {
             // Hermetic: the debug bundle's development-toast font is the
             // only outside request, and no test may depend on the network.
             await page.route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) => route.abort());
@@ -172,7 +172,15 @@ export const test = base.extend<Fixtures>({
                 if (!local || ignoredConsole.some((pattern) => pattern.test(text))) return;
                 errors.push(text);
             });
-            page.on("pageerror", (error) => errors.push(`uncaught: ${error.message}`));
+            page.on("pageerror", (error) => {
+                // WebKit reports two things as uncaught that are no failure
+                // of the page: a request cut short by the navigation that
+                // leaves it ("Load failed"), and the observer-loop notice of
+                // a resize, which the specification makes benign.
+                const engineNoise = [/^Load failed$/, /^ResizeObserver loop completed with undelivered notifications\.?$/];
+                if (browserName === "webkit" && engineNoise.some((pattern) => pattern.test(error.message))) return;
+                errors.push(`uncaught: ${error.message}`);
+            });
             await use();
             if (!page.isClosed() && page.url().startsWith("http")) {
                 expect(await rawKeysOn(page), "untranslated keys on the page").toEqual([]);

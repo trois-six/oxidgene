@@ -11,6 +11,8 @@ const ci = !!process.env.CI;
 // API from one origin, so both ports name it (docker/docker-compose.e2e.yml).
 // Unset, as `just e2e` leaves it, Playwright starts its own below.
 const external = !!process.env.E2E_EXTERNAL;
+// The specs only the `touch` project runs.
+const touchSpecs = /touch\.spec\.ts$/;
 
 export default defineConfig({
     testDir: "./tests",
@@ -29,7 +31,30 @@ export default defineConfig({
         trace: "retain-on-failure",
         screenshot: "only-on-failure",
     },
-    projects: [{ name: "chromium", use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } } }],
+    // `just e2e` selects `chromium` unless a run names another project
+    // (`--project=webkit`, `--project=touch`): the others need their own
+    // browser, and the touch project drives Chromium through the DevTools
+    // protocol.
+    projects: [
+        {
+            name: "chromium",
+            use: { ...devices["Desktop Chrome"], viewport: { width: 1280, height: 800 } },
+            testIgnore: touchSpecs,
+        },
+        // The engine of the desktop's window on Linux and macOS, and of Safari.
+        {
+            name: "webkit",
+            use: { ...devices["Desktop Safari"], viewport: { width: 1280, height: 800 } },
+            testIgnore: touchSpecs,
+        },
+        // A phone-sized screen with a finger and no mouse: only the specs of
+        // gestures, which dispatch real touches through the DevTools protocol.
+        {
+            name: "touch",
+            use: { ...devices["Pixel 7"] },
+            testMatch: touchSpecs,
+        },
+    ],
     webServer: external ? undefined : [
         {
             command: "node scripts/backend.mjs",

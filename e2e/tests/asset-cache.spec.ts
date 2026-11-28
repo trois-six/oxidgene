@@ -24,6 +24,10 @@ import type { BrowserContext, CDPSession, Page } from "@playwright/test";
 import { apiUrl, expect, test } from "./fixtures";
 import { type PicturedTree, blockOutside, picturedTree } from "./requests";
 
+// A guard of the browser's own network layer, read through the DevTools
+// protocol, which only Chromium speaks.
+test.skip(({ browserName }) => browserName !== "chromium", "reads the network through the DevTools protocol, Chromium only");
+
 const REPORT_FILE = join(import.meta.dirname, "..", "test-results", "asset-cache-report.json");
 const LATENCY_MS = 50;
 
