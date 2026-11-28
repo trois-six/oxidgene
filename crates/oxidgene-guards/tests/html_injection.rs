@@ -45,7 +45,7 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "svg_title, which escapes with escape_xml",
     ),
     (
-        "components/pedigree_chart.rs",
+        "components/pedigree_chart/cards.rs",
         "\"{date_html}\"",
         "escape_xml on the date's tooltip",
     ),

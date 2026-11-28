@@ -224,7 +224,10 @@ mod tests {
         gesture.moved(2, 1100.0, 200.0);
         assert_eq!(gesture.view(PAGE, 4.0).scale, 4.0);
         gesture.moved(2, 100.5, 200.0);
-        assert_eq!(gesture.view(PAGE, 4.0).scale, super::super::ZOOM_MIN);
+        assert_eq!(
+            gesture.view(PAGE, 4.0).scale,
+            super::super::viewport::ZOOM_MIN
+        );
     }
 
     #[test]

@@ -1,6 +1,6 @@
 // The pedigree canvas as the page lays it out: the room it has, the press that
 // pans it and is not a click, the window's own resizes. Rust asks, and keeps
-// the answers (components/pedigree_chart.rs).
+// the answers (components/pedigree_chart/viewport.rs).
 //
 // Evaluated before each call; the object is built once per page.
 window.oxidgeneChartViewport ??= (() => {
