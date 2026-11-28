@@ -1,0 +1,48 @@
+@layer components {
+    /* ── Homonym picker ────────────────────────────────────────────
+       A drop-down of quick-search rows (`.search-person-result`,
+       `.td-suggest-row`) under a trigger drawn as one of them. It opens in
+       place rather than as a `.context-menu`: it lives in dialogs, which sit
+       above every context-menu layer. */
+
+    .homonym-card {
+        max-width: min(520px, calc(100vw - 32px));
+    }
+
+    .homonym-picker {
+        text-align: left;
+    }
+
+    .homonym-select {
+        position: relative;
+    }
+
+    /* Doubled class: `.search-person-result` is declared further down and
+       clears the border this trigger needs to read as a control. */
+    .search-person-result.homonym-select-trigger {
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: var(--space-3) var(--space-14) var(--space-3) var(--space-4);
+        position: relative;
+    }
+
+    .homonym-select-caret {
+        position: absolute;
+        right: 10px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--text-muted);
+    }
+
+    .homonym-separate-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        border-radius: 50%;
+        border: 1px dashed var(--border);
+        color: var(--text-muted);
+        font-size: var(--text-110);
+    }
+}

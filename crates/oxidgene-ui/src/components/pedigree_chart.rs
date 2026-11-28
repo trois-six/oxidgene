@@ -73,7 +73,7 @@ const EVENT_PANEL_AUTO_COLLAPSE_WIDTH: f64 = 600.0;
 const EVENT_PANEL_MANUAL_STORAGE_KEY: &str = "oxidgene-ev-panel-manual";
 const EVENT_PANEL_RATIO_STORAGE_KEY: &str = "oxidgene-ev-panel-ratio";
 /// Bounds on the panel's rendered width. Kept in sync with the `clamp()` around
-/// `--evw` in `LAYOUT_STYLES`, which enforces them again once a stored ratio is
+/// `--evw` in `styles/`, which enforces them again once a stored ratio is
 /// re-applied to a window of a different size.
 /// The panel's width until the reader resizes it (`--evw` in the stylesheet).
 const EVENT_PANEL_DEFAULT_WIDTH: f64 = 275.0;
@@ -7189,7 +7189,7 @@ mod geometry_golden_tests {
     #[test]
     #[ignore = "writes a preview page for a human to look at: run by `just theme-preview`"]
     fn theme_preview() {
-        // Colours live in the theme now, not in LAYOUT_STYLES, so the preview
+        // Colours live in the theme now, not in the stylesheet, so the preview
         // has to carry a palette of its own or every var() resolves to
         // nothing and the page renders unstyled.
         let palette = crate::theme::builtin_theme(crate::theme::DEFAULT_THEME_ID)
@@ -7220,7 +7220,7 @@ mod geometry_golden_tests {
         i18n: &I18n,
         palette: &str,
     ) -> String {
-        use crate::components::layout::LAYOUT_STYLES;
+        use crate::styles::STYLESHEET;
         use std::fmt::Write as _;
 
         let layout = compute_layout(
@@ -7274,7 +7274,7 @@ mod geometry_golden_tests {
         let _ = write!(svg, "</g></svg>");
         format!(
             "<!doctype html><meta charset=\"utf-8\"><style>{palette}</style>\
-             <style>{LAYOUT_STYLES}\n\
+             <style>{STYLESHEET}\n\
              body{{margin:0}} .preview{{position:relative;overflow:visible}}</style>\
              <div class=\"pedigree-viewport preview {}\" style=\"width:{}px;height:{}px\">{svg}</div>",
             theme.viewport_class, layout.total_w, layout.total_h,
@@ -7399,7 +7399,7 @@ mod geometry_golden_tests {
     /// The settings swatches, on the page that shows them, so the two
     /// stylesheets fight in the order the application loads them.
     fn swatches_preview(palette: &str) -> String {
-        use crate::components::layout::LAYOUT_STYLES;
+        use crate::styles::STYLESHEET;
 
         let row: String = crate::components::pedigree_theme::PedigreeThemeId::ALL
             .into_iter()
@@ -7407,7 +7407,7 @@ mod geometry_golden_tests {
             .collect();
         format!(
             "<!doctype html><meta charset=\"utf-8\"><style>{palette}</style>\
-             <style>{LAYOUT_STYLES}</style>\
+             <style>{STYLESHEET}</style>\
              <body style=\"background:var(--bg-deep);padding:24px\">\
              <div class=\"theme-picker\" style=\"max-width:560px\">{row}</div>",
         )

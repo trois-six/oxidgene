@@ -627,9 +627,6 @@ pub fn Settings(tree_id: String) -> Element {
     }
 
     rsx! {
-        style { {SETTINGS_STYLES} }
-        style { {super::sharing_settings::SHARING_SETTINGS_STYLES} }
-
         ToolPageFrame {
             tree_id: tree_id.clone(),
             tree_name: tree_name.clone(),
@@ -2025,108 +2022,6 @@ fn safe_export_file_name(tree_name: &str) -> String {
         safe
     }
 }
-
-const SETTINGS_STYLES: &str = r#"
-    .settings-card { margin-top: var(--space-8); }
-    .settings-card-title {
-        font-size: var(--text-95);
-        margin-bottom: var(--space-3);
-        color: var(--text-primary);
-    }
-    .settings-card-desc {
-        font-size: var(--text-80);
-        color: var(--text-secondary);
-        margin-bottom: var(--space-6);
-    }
-    .settings-export-row .settings-card-desc { margin-bottom: 0; }
-    .settings-feedback,
-    .settings-choices { margin-top: var(--space-6); }
-    .settings-export-info { flex: 1; }
-    .settings-check {
-        display: grid;
-        grid-template-columns: 20px 1fr;
-        column-gap: var(--space-4);
-        align-items: start;
-        margin-top: var(--space-6);
-        cursor: pointer;
-    }
-    .settings-check-first {
-        margin-top: var(--space-8);
-        padding-top: var(--space-8);
-        border-top: 1px solid var(--border);
-    }
-    .settings-check input { margin: 3px 0 0 0; }
-    .settings-check-label {
-        font-size: var(--text-85);
-        color: var(--text-primary);
-    }
-    .settings-check-desc {
-        font-size: var(--text-80);
-        color: var(--text-secondary);
-        margin-top: var(--space-1);
-    }
-    .settings-tree-name-form {
-        display: flex;
-        gap: var(--space-4);
-    }
-    .settings-tree-name-form input {
-        min-width: 0;
-        flex: 1;
-    }
-    .settings-tree-name-save {
-        width: 38px;
-        height: 38px;
-        flex: 0 0 38px;
-        padding: 0;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-    }
-    .settings-tree-name-save svg {
-        display: block;
-    }
-    .settings-export-row {
-        display: flex;
-        align-items: center;
-        gap: var(--space-8);
-    }
-    .settings-hosts {
-        list-style: none;
-        margin: 0 0 var(--space-6);
-        padding: 0;
-    }
-    .settings-host {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-4);
-        padding: var(--space-2) 0;
-        border-bottom: 1px solid var(--border);
-        font-size: var(--text-85);
-    }
-    .settings-host-name {
-        min-width: 0;
-        overflow-wrap: anywhere;
-    }
-    .settings-export-format {
-        width: auto;
-        flex-shrink: 0;
-    }
-    .settings-destination-select {
-        display: block;
-        margin-top: var(--space-3);
-    }
-
-    @media (max-width: 768px) {
-        .settings-export-row {
-            flex-direction: column;
-            align-items: stretch;
-        }
-        .settings-export-format {
-            width: 100%;
-        }
-    }
-"#;
 
 #[cfg(test)]
 mod tests {

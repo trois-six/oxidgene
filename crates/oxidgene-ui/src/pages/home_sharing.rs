@@ -208,56 +208,6 @@ fn InvitationRow(invitation: MyInvitation, on_answer: EventHandler<(uuid::Uuid, 
     }
 }
 
-/// The styles of the homepage's sharing parts.
-pub const HOME_SHARING_STYLES: &str = r#"
-    .tree-card-role {
-        font-size: var(--text-65);
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
-    }
-
-    .home-invitations {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-4);
-        margin-bottom: var(--space-12);
-    }
-
-    .home-invitations-title {
-        font-family: var(--font-heading);
-        font-size: var(--text-100);
-        margin: 0;
-    }
-
-    .home-invitation {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-8);
-        padding: var(--space-6) var(--space-8);
-        background: var(--bg-card);
-        border: 1px solid var(--border);
-        border-radius: var(--radius-lg);
-    }
-
-    .home-invitation-text {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-2);
-    }
-
-    .home-invitation-hint {
-        font-size: var(--text-75);
-        color: var(--text-muted);
-    }
-
-    .home-invitation-actions {
-        display: flex;
-        gap: var(--space-4);
-        flex-shrink: 0;
-    }
-"#;
-
 #[cfg(test)]
 mod tests {
     use super::*;

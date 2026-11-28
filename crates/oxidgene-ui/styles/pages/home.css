@@ -1,0 +1,669 @@
+@layer pages {
+    /* ── Import overlay (blocking spinner) ───────────────────────── */
+
+    .import-overlay {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        background: color-mix(in srgb, var(--scrim) 75%, transparent);
+        backdrop-filter: blur(6px);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-12);
+    }
+
+    /* ── Gear background decorations ────────────────────────────── */
+
+    /* Static on purpose. The gears used to turn — three infinite
+       rotations — and a WebView repaints the whole layer on every frame for
+       that: the idle home page held a CPU core at about 90% on desktop. */
+    .gear-bg {
+        position: fixed;
+        border-radius: 50%;
+        border: 2px solid var(--border);
+        opacity: 0.12;
+        pointer-events: none;
+        z-index: 0;
+    }
+
+    .gear-bg::before {
+        content: '';
+        position: absolute;
+        inset: -12px;
+        border-radius: 50%;
+        border: 2px dashed var(--text-muted);
+        opacity: 0.5;
+    }
+
+    .gear-1 {
+        width: 320px;
+        height: 320px;
+        top: -80px;
+        right: -80px;
+    }
+
+    .gear-2 {
+        width: 200px;
+        height: 200px;
+        bottom: 80px;
+        left: -60px;
+    }
+
+    /* ── Home page wrapper ───────────────────────────────────────── */
+
+    .home-page {
+        flex: 1;
+        overflow-y: auto;
+        position: relative;
+        z-index: 1;
+    }
+
+    .home-main {
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: var(--space-24) var(--space-12) var(--space-40);
+        width: 100%;
+    }
+
+    /* ── Page header ─────────────────────────────────────────────── */
+
+    .home-page-header {
+        margin-bottom: var(--space-20);
+        animation: home-fade-up 0.6s ease backwards;
+    }
+
+    .home-page-header h1 {
+        font-family: var(--font-heading);
+        font-size: var(--text-200);
+        font-weight: 700;
+        color: var(--text-primary);
+        letter-spacing: 0.03em;
+    }
+
+    .home-page-header-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    .home-settings-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        border-radius: var(--radius);
+        color: var(--text-muted);
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        text-decoration: none;
+        transition: color 0.2s, border-color 0.2s, background 0.2s;
+        flex-shrink: 0;
+    }
+
+    .home-settings-btn:hover {
+        color: var(--orange);
+        border-color: var(--orange);
+        background: var(--bg-card-hover);
+    }
+
+    .home-title-accent {
+        background: linear-gradient(135deg, var(--orange) 0%, var(--orange-light) 100%);
+        -webkit-background-clip: text;
+        -webkit-text-fill-color: transparent;
+        background-clip: text;
+    }
+
+    .home-subtitle {
+        margin-top: var(--space-3);
+        color: var(--text-secondary);
+        font-size: var(--text-95);
+        font-weight: 300;
+    }
+
+    /* ── Toolbar ───────────────────────────────────────────────────── */
+
+    .home-toolbar {
+        display: flex;
+        align-items: center;
+        gap: var(--space-6);
+        margin-bottom: var(--space-16);
+        flex-wrap: wrap;
+        animation: home-fade-up 0.6s 0.08s ease backwards;
+    }
+
+    .home-search-box {
+        display: flex;
+        align-items: center;
+        gap: var(--space-4);
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: var(--space-4) var(--space-6);
+        flex: 3 1 12rem;
+        min-width: 0;
+        transition: border-color 0.2s;
+    }
+
+    .home-search-box:focus-within {
+        border-color: var(--orange);
+    }
+
+    .home-search-icon {
+        color: var(--text-muted);
+        flex-shrink: 0;
+    }
+
+    /* A text field: the shared field rule draws it, the more specific of the
+       two. */
+    .home-search-input {
+        outline: none;
+    }
+
+    .home-search-input::placeholder {
+        color: var(--text-muted);
+    }
+
+    .home-sort-select {
+        background-color: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: var(--space-4) var(--space-15) var(--space-4) var(--space-6);
+        color: var(--text-secondary);
+        font-size: var(--text-80);
+        font-family: var(--font-sans);
+        cursor: pointer;
+        transition: border-color 0.2s;
+        /* As wide as its longest option, never narrower: the toolbar
+           wraps first. The width replaces the form controls' 100%. */
+        width: auto;
+        flex: 1 1 auto;
+    }
+
+    .home-sort-select:focus {
+        outline: none;
+        border-color: var(--orange);
+    }
+
+    .home-btn-new {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-4);
+        background: linear-gradient(135deg, var(--orange) 0%, var(--orange-light) 100%);
+        border: none;
+        border-radius: var(--radius);
+        padding: var(--space-4) var(--space-9);
+        color: var(--white);
+        font-family: var(--font-heading);
+        font-size: var(--text-80);
+        font-weight: 600;
+        letter-spacing: 0.05em;
+        cursor: pointer;
+        transition: opacity 0.2s, transform 0.15s;
+        box-shadow: 0 2px 12px color-mix(in srgb, var(--orange) 35%, transparent);
+        text-decoration: none;
+        white-space: nowrap;
+        flex-shrink: 0;
+    }
+
+    .home-btn-new:hover {
+        opacity: 0.9;
+        transform: translateY(-1px);
+    }
+
+    .home-page[data-create-in-view] .home-btn-new-toolbar { display: none; }
+
+    /* ── Trees grid ──────────────────────────────────────────────── */
+
+    .trees-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+        gap: var(--space-12);
+        /* Faded in, not slid: the cards' menus are `position: fixed` inside
+           the grid, and a transform — even for the 0.75 s an entrance runs —
+           makes the grid their containing block, so a menu opened meanwhile
+           would be drawn off its trigger and its backdrop would cover the
+           grid alone. */
+        animation: home-fade-in 0.6s 0.15s ease backwards;
+    }
+    .trees-grid.trees-list { grid-template-columns: minmax(0, 1fr); }
+
+    /* ── Tree card ───────────────────────────────────────────────── */
+
+    .tree-card {
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        min-width: 0;
+        cursor: pointer;
+        /* Lifted by `top`, not `transform`: a transformed card becomes the
+           containing block of its `position: fixed` menu, which then opens
+           offset by the card's position — for the whole of the lift's
+           transition, and for good in a WebView that keeps that layout. */
+        transition: top 0.25s, border-color 0.25s, box-shadow 0.25s, background 0.25s;
+        position: relative;
+        top: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .tree-card:hover {
+        top: -4px;
+        border-color: var(--orange);
+        box-shadow: 0 8px 40px color-mix(in srgb, var(--orange) 18%, transparent), 0 2px 12px color-mix(in srgb, var(--shadow-black) 50%, transparent);
+        background: var(--bg-card-hover);
+    }
+
+    .tree-card.is-importing,
+    .tree-card.is-importing:hover {
+        top: 0;
+        border-color: var(--border);
+        box-shadow: none;
+        background: var(--bg-card);
+        cursor: wait;
+    }
+
+    .tree-card-import-overlay {
+        position: absolute;
+        inset: 0;
+        z-index: 2;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-6);
+        border-radius: inherit;
+        background: color-mix(in srgb, var(--bg-card) 88%, transparent);
+        backdrop-filter: blur(2px);
+        color: var(--text-primary);
+        text-align: center;
+        padding: var(--space-12);
+    }
+
+    .tree-card-import-overlay .spinner {
+        --spinner-size: 28px;
+    }
+
+    .tree-card-import-title {
+        font-family: var(--font-heading);
+        font-size: var(--text-95);
+        font-weight: 600;
+    }
+
+    .tree-card-body {
+        padding: var(--space-10) var(--space-11) var(--space-11);
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    .tree-card-header {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: var(--space-4);
+        margin-bottom: var(--space-2);
+    }
+
+    .tree-card-name {
+        font-family: var(--font-heading);
+        font-size: var(--text-110);
+        font-weight: 600;
+        color: var(--text-primary);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    /* The card whose menu is open stays still and above its neighbours. */
+    .tree-card-menu-open,
+    .tree-card-menu-open:hover {
+        top: 0;
+        z-index: 320;
+    }
+
+    .tree-card-desc {
+        font-size: var(--text-80);
+        color: var(--text-secondary);
+        margin-bottom: var(--space-6);
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    /* ── Recently modified persons ─────────────────────────────────
+       The shared search rows, static: the card is what reacts to hover,
+       and a row only says it leads somewhere by lighting its name. */
+
+    /* Grows, so the footer sits at the bottom of a card stretched to the
+       height of a neighbour listing more persons. */
+    .tree-card-persons {
+        flex: 1;
+        min-width: 0;
+        margin-top: var(--space-4);
+    }
+
+    .tree-card-persons-title {
+        font-size: var(--text-70);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--text-muted);
+        margin-bottom: var(--space-3);
+    }
+
+    .tree-card-persons-empty {
+        font-size: var(--text-80);
+        color: var(--text-muted);
+    }
+
+    .search-person-result.tree-card-person:hover {
+        background: none;
+    }
+
+    /* One line per person, so five fit a card: a small portrait, the name
+       and the years; the relatives and the birthplace are left to the
+       search results, where telling namesakes apart matters. */
+    .search-person-result.tree-card-person {
+        padding: 3px var(--space-3);
+    }
+
+    .tree-card-person .sp-result-rel,
+    .tree-card-person .sp-result-meta {
+        display: none;
+    }
+
+    .tree-card-person .sp-result-photo,
+    .tree-card-person .sp-result-portrait {
+        width: 24px;
+        height: 24px;
+    }
+
+    .tree-card-person .sp-result-info {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-4);
+    }
+
+    .tree-card-person .sp-result-name {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .tree-card-person .sp-result-dates {
+        flex-shrink: 0;
+        margin-top: 0;
+    }
+
+    .tree-card-person:hover .sp-surname,
+    .tree-card-person:hover .sp-given {
+        color: var(--orange);
+    }
+
+    .tree-card-footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-6);
+        border-top: 1px solid var(--border);
+        padding-top: var(--space-8);
+        margin-top: var(--space-6);
+    }
+
+    .tree-card-footer-left {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-4);
+        min-width: 0;
+    }
+
+    .tree-last-update {
+        font-size: var(--text-75);
+        color: var(--text-muted);
+        white-space: nowrap;
+    }
+
+    .tree-badge-recent {
+        font-size: var(--text-65);
+        font-weight: 600;
+        color: var(--green-light);
+        background: color-mix(in srgb, var(--green-accent) 12%, transparent);
+        border: 1px solid color-mix(in srgb, var(--green-accent) 30%, transparent);
+        border-radius: var(--radius);
+        padding: var(--space-1) var(--space-4);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+    }
+
+    .btn-open {
+        background: linear-gradient(135deg, var(--orange), var(--orange-light));
+        border: none;
+        border-radius: var(--radius);
+        padding: var(--space-3) var(--space-8);
+        color: var(--white);
+        font-family: var(--font-heading);
+        font-size: var(--text-70);
+        font-weight: 600;
+        letter-spacing: 0.05em;
+        cursor: pointer;
+        transition: opacity 0.2s;
+        text-decoration: none;
+        display: inline-block;
+        flex-shrink: 0;
+        white-space: nowrap;
+    }
+
+    .btn-open:hover {
+        opacity: 0.85;
+    }
+
+    /* ── Add-new card ─────────────────────────────────────────────── */
+
+    .tree-card-add {
+        border-style: dashed;
+        border-color: var(--border);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        min-height: 280px;
+        gap: var(--space-8);
+        background: transparent;
+    }
+
+    .tree-card-add:hover {
+        border-color: var(--green);
+        background: color-mix(in srgb, var(--green-accent) 4%, transparent);
+        box-shadow: 0 0 30px color-mix(in srgb, var(--green-accent) 8%, transparent);
+        transform: translateY(-2px);
+    }
+
+    .tree-card-add-icon {
+        width: 56px;
+        height: 56px;
+        border-radius: 50%;
+        background: color-mix(in srgb, var(--green-accent) 10%, transparent);
+        border: 1px solid var(--green);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 1.6rem;
+        color: var(--green-light);
+        transition: background 0.2s;
+    }
+
+    .tree-card-add:hover .tree-card-add-icon {
+        background: color-mix(in srgb, var(--green-accent) 20%, transparent);
+    }
+
+    .tree-card-add-text {
+        font-family: var(--font-heading);
+        font-size: var(--text-90);
+        color: var(--green-light);
+        letter-spacing: 0.04em;
+    }
+
+    .tree-card-add-sub {
+        font-size: var(--text-80);
+        color: var(--text-muted);
+        text-align: center;
+        padding: 0 var(--space-12);
+    }
+
+    /* ── Empty state ─────────────────────────────────────────────── */
+
+    /* The shared EmptyState, roomier and in the page's heading face. */
+    .home-empty {
+        padding: var(--space-40) var(--space-16);
+        gap: var(--space-8);
+    }
+
+    .home-empty-tree { display: block; }
+    .home-empty-tree-halo { fill: color-mix(in srgb, var(--green-accent) 8%, transparent); }
+    .home-empty-tree-crown {
+        fill: color-mix(in srgb, var(--green-accent) 16%, var(--bg-card));
+        stroke: var(--green-accent);
+        stroke-width: 2.5;
+    }
+    .home-empty-tree-trunk { stroke: var(--orange); stroke-width: 3; }
+    .home-empty-tree-ground { stroke: var(--border); stroke-width: 2.5; }
+    .home-empty-tree-root { fill: var(--orange); }
+    .home-empty-tree-node {
+        fill: var(--bg-card);
+        stroke: var(--green-accent);
+        stroke-width: 2.5;
+    }
+
+    .home-empty h3 {
+        font-family: var(--font-heading);
+        font-size: var(--text-120);
+    }
+
+    .home-empty p {
+        font-size: var(--text-90);
+    }
+
+    /* ── Create tree modal ───────────────────────────────────────── */
+
+    .home-create-modal {
+        background: var(--bg-panel);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        min-width: 360px;
+        max-width: 480px;
+        width: 95vw;
+        box-shadow: var(--shadow-lg);
+    }
+
+    .home-create-modal-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: var(--space-10) var(--space-12);
+        border-bottom: 1px solid var(--border);
+    }
+
+    .home-create-modal-header h2 {
+        font-family: var(--font-heading);
+        font-size: var(--text-110);
+        font-weight: 600;
+        color: var(--text-primary);
+        margin: 0;
+    }
+
+    .home-create-modal-body {
+        padding: var(--space-12);
+    }
+
+    /* ── Animations ──────────────────────────────────────────────── */
+
+    /* Users of this animation must set `fill-mode: backwards`, never `both`.
+       `backwards` covers the start delay and then stops applying once the
+       animation ends; `both` keeps it in effect forever, so the animated
+       `transform` lingers and turns the element into a containing block for
+       its `position: fixed` descendants — which silently shrinks full-screen
+       overlays (dropdown backdrops, modals) down to that element's box. */
+    @keyframes home-fade-up {
+        from { opacity: 0; transform: translateY(20px); }
+        to   { opacity: 1; transform: translateY(0); }
+    }
+
+    /* For a box holding `position: fixed` descendants, which a transform,
+       even a passing one, would hold to it. */
+    @keyframes home-fade-in {
+        from { opacity: 0; }
+        to   { opacity: 1; }
+    }
+
+    /* ── Responsive ──────────────────────────────────────────────── */
+
+    @media (max-width: 640px) {
+        .home-main { padding: var(--space-16) var(--space-8) var(--space-32); }
+        .home-search-box { flex: 1 0 100%; }
+        .home-sort-select { height: 38px; }
+        .home-btn-new-toolbar {
+            width: 38px;
+            height: 38px;
+            flex: 0 0 38px;
+            justify-content: center;
+            padding: 0;
+        }
+        .home-btn-new-toolbar svg {
+            width: 18px;
+            height: 18px;
+        }
+        .home-btn-new-toolbar .home-btn-new-label { display: none; }
+        .trees-grid { grid-template-columns: minmax(0, 1fr); }
+        .home-page-header h1 { font-size: var(--text-150); }
+    }
+
+    .tree-card-role {
+        font-size: var(--text-65);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+    }
+
+    .home-invitations {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-4);
+        margin-bottom: var(--space-12);
+    }
+
+    .home-invitations-title {
+        font-family: var(--font-heading);
+        font-size: var(--text-100);
+        margin: 0;
+    }
+
+    .home-invitation {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-8);
+        padding: var(--space-6) var(--space-8);
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+    }
+
+    .home-invitation-text {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+    }
+
+    .home-invitation-hint {
+        font-size: var(--text-75);
+        color: var(--text-muted);
+    }
+
+    .home-invitation-actions {
+        display: flex;
+        gap: var(--space-4);
+        flex-shrink: 0;
+    }
+}

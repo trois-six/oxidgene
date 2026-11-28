@@ -1,0 +1,72 @@
+@layer base {
+    html { height: 100%; }
+
+    *, *::before, *::after {
+        box-sizing: border-box;
+        margin: 0;
+        padding: 0;
+    }
+
+    body {
+        height: 100%;
+        display: flex;
+        flex-direction: column;
+        font-family: var(--font-sans);
+        background: var(--bg-deep);
+        color: var(--text-primary);
+        line-height: 1.6;
+        overflow-x: hidden;
+    }
+
+    /* Subtle radial light leaks on the page background. The rule is
+       unconditional and the two colours carry their own alpha, so a theme
+       that wants no leaks — as the light one does — sets them fully
+       transparent rather than needing a selector of its own. The pages
+       scroll in transparent containers over it: a layer of its own lets the
+       engine move the content over the painted gradients instead of painting
+       them again for every scrolled frame. */
+    body::before {
+        content: '';
+        position: fixed;
+        inset: 0;
+        background:
+            radial-gradient(ellipse at 20% 50%, var(--page-glow-warm) 0%, transparent 60%),
+            radial-gradient(ellipse at 80% 20%, var(--page-glow-cool) 0%, transparent 50%);
+        pointer-events: none;
+        z-index: 0;
+        will-change: transform;
+    }
+
+    /* Dioxus desktop mounts into <div id="main"> */
+    #main {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+    }
+
+    /* ── Scrollbar ──────────────────────────────────────────────────
+       Drawn from the text colours, not from --border. A 6px thumb in the
+       border colour on the page background is a pale line on a pale field:
+       on the light palette it was invisible, and a scrollbar nobody can see
+       reads as a page that does not scroll. Wide enough to grab, and given
+       a track so the trough itself shows there is somewhere to go. */
+
+    ::-webkit-scrollbar { width: 10px; height: 10px; }
+
+    ::-webkit-scrollbar-track { background: var(--bg-panel); }
+
+    ::-webkit-scrollbar-thumb {
+        background: var(--text-muted);
+        border-radius: var(--radius-sm);
+        border: 2px solid var(--bg-panel);
+        background-clip: padding-box;
+    }
+
+    ::-webkit-scrollbar-thumb:hover { background: var(--text-secondary); }
+
+    ::-webkit-scrollbar-corner { background: var(--bg-panel); }
+
+    /* The standard properties, for engines that ignore the prefixed ones. */
+    * { scrollbar-width: thin; scrollbar-color: var(--text-muted) var(--bg-panel); }
+}

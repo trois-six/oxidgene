@@ -1,0 +1,8 @@
+@layer components {
+    .media-drop.is-dragging .media-drop-btn {
+        border-color: var(--orange);
+        border-style: solid;
+        color: var(--orange);
+        background: color-mix(in srgb, var(--orange) 8%, transparent);
+    }
+}

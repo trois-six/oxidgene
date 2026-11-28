@@ -1,0 +1,43 @@
+@layer components {
+    /* ── Navigation bar ─────────────────────────────────────────── */
+
+    .app-nav {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        background: var(--nav-bg);
+        backdrop-filter: blur(12px);
+        -webkit-backdrop-filter: blur(12px);
+        color: var(--text-primary);
+        padding: 0 var(--space-20);
+        height: 64px;
+        border-bottom: 1px solid var(--border);
+        box-shadow: var(--shadow-md);
+        position: sticky;
+        top: 0;
+        z-index: 100;
+    }
+
+    .nav-logo {
+        display: flex;
+        align-items: center;
+        text-decoration: none;
+        gap: var(--space-4);
+    }
+
+    .nav-logo-img {
+        height: 36px;
+        width: auto;
+    }
+
+    .nav-start {
+        display: flex;
+        align-items: center;
+        gap: var(--space-6);
+        min-width: 0;
+    }
+
+    @media (max-width: 640px) {
+        .app-nav { padding: 0 var(--space-8); }
+    }
+}

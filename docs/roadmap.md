@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-11-28T17:27:18Z }
+generated: { by: human:maintainer, at: 2026-11-28T17:59:57Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -704,8 +704,10 @@ of the whole application called for, ticked once delivered:
   is fixed. The statistics map has no touch pan and the picture viewer no
   pinch of its own: they use their own drag code, not the pedigree's
   gesture helper.
-- [ ] Frontend: the CSS in files;
-  `pedigree_chart.rs` and `media_gallery.rs` split.
+- [x] The UI's CSS in files, not a Rust string: `crates/oxidgene-ui/styles/`
+  in cascade layers, one hashed asset on the web, embedded on the desktop
+  ([UI Common §3.5](ui-common.md#35-the-stylesheet)).
+- [ ] Frontend: `pedigree_chart.rs` and `media_gallery.rs` split.
 - [ ] A warning style for toasts, beside the error one, among the design
   tokens: the dangling-reference notice reuses the error's red today.
 - [ ] Re-baseline the desktop, server and worker size budgets once (`just

@@ -1,0 +1,691 @@
+@layer components {
+    /* Surname particle: the detected split plus the affordance to correct it.
+       Wraps rather than overflowing, since the summary text is translated and
+       its length varies. */
+    .particle-row {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: var(--space-4);
+        margin-top: var(--space-2);
+    }
+
+    .particle-row .field-hint {
+        margin-top: 0;
+    }
+
+    .particle-label {
+        font-size: var(--text-80);
+        color: var(--text-secondary);
+    }
+
+    .particle-input {
+        width: 8rem;
+        flex: 0 0 auto;
+        padding: var(--space-2) var(--space-4);
+        font-size: var(--text-85);
+    }
+
+    .particle-btn {
+        padding: var(--space-1) var(--space-4);
+        font-size: var(--text-80);
+        line-height: 1.6;
+        color: var(--orange);
+        background: none;
+        border: 1px solid currentColor;
+        border-radius: var(--radius);
+        cursor: pointer;
+    }
+
+    .particle-btn:hover {
+        background: color-mix(in srgb, var(--orange) 12%, transparent);
+    }
+
+    /* A row of controls set side by side. */
+    .inline-row { display: flex; gap: var(--space-4); }
+
+    /* ── Edit modals (person, couple) ──────────────────────────────────
+       Both are the same object — a panel that fills its own height, a fixed
+       header, a scrolling body, a fixed footer — so the chrome is described
+       once and each modal only states where it differs (its width and how
+       tall it is allowed to grow). They had a copy each, which is how the
+       couple modal's fields ended up missing the control sizing below. */
+
+    .person-form-modal,
+    .union-form-modal {
+        background: var(--bg-panel);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-lg);
+        max-width: 95vw;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    .person-form-modal { width: 700px; max-height: 85vh; }
+
+    .person-form-header,
+    .union-form-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: var(--space-8) var(--space-10);
+        border-bottom: 1px solid var(--border);
+    }
+
+    .person-form-header h2,
+    .union-form-header h2 {
+        margin: 0;
+        font-size: var(--text-110);
+        color: var(--text-primary);
+    }
+
+    .person-form-body,
+    .union-form-body {
+        flex: 1;
+        overflow-y: auto;
+        padding: var(--space-8) var(--space-10);
+    }
+
+    .pf-footer,
+    .uf-footer {
+        padding: var(--space-7) var(--space-10);
+        border-top: 1px solid var(--border);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-5);
+        flex-shrink: 0;
+    }
+
+    .pf-footer-right,
+    .uf-footer-right {
+        display: flex;
+        gap: var(--space-4);
+        margin-left: auto;
+    }
+
+    .pf-footer .error-msg {
+        flex: 1;
+        margin: 0;
+        font-size: var(--text-80);
+    }
+
+    .person-form-close {
+        background: none;
+        border: none;
+        font-size: var(--text-120);
+        cursor: pointer;
+        color: var(--text-secondary);
+        padding: var(--space-2) var(--space-4);
+        border-radius: var(--radius-sm);
+        transition: background 0.15s, color 0.15s;
+    }
+
+    .person-form-close:hover {
+        background: var(--bg-card-hover);
+        color: var(--text-primary);
+    }
+
+    .person-form-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: var(--space-5) var(--space-6);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        margin-bottom: var(--space-4);
+        gap: var(--space-6);
+        background: var(--bg-card);
+    }
+
+    /* Match every editable field in the modal (birth name, given names,
+       dates, notes, ...) to the same background used by a saved
+       .person-form-item row (e.g. a created profession), instead of the
+       app-wide input background.
+
+       The `:not()` chain is repeated from the app-wide rule, and repeating it
+       is the whole point. `:not()` carries the specificity of its argument, so
+       `input:not([type=…]):not([type=…])` scores 0-2-1 — above a bare
+       `.person-form-modal input` at 0-1-1. Without it this rule reached the
+       <select> and the <textarea> and silently missed every <input>, which is
+       why a title field sat on the panel background while the description box
+       beside it was white. */
+    .person-form-modal input:not([type="checkbox"]):not([type="radio"]),
+    .person-form-modal select,
+    .person-form-modal textarea,
+    .union-form-modal input:not([type="checkbox"]):not([type="radio"]),
+    .union-form-modal select,
+    .union-form-modal textarea,
+    .pf-embedded input:not([type="checkbox"]):not([type="radio"]),
+    .pf-embedded select,
+    .pf-embedded textarea,
+    /* The document form is one modal reached from three places, only two of
+       which are a person or couple form. Listed here so its fields look the
+       same wherever it was opened from, rather than inheriting the panel
+       background — which is its own background — when opened from a profile.
+       The media edit panel, inline in a gallery or as the viewer's column, is
+       the same kind of form and follows the same rules. */
+    .document-form-modal input:not([type="checkbox"]):not([type="radio"]),
+    .media-panel input:not([type="checkbox"]):not([type="radio"]),
+    .document-form-modal select,
+    .media-panel select,
+    .document-form-modal textarea,
+    .media-panel textarea,
+    /* The date input carries its own box wherever it is placed — a form, a
+       filter panel, a tool — rather than inheriting whatever its host
+       gives an input and a select, which is how its selects ended up taller
+       than its fields outside the forms. */
+    .pf-date-widget input:not([type="checkbox"]):not([type="radio"]),
+    .pf-date-widget select {
+        background-color: var(--bg-card);
+    }
+
+    /* A note copied off a parish register is routinely longer than the three
+       rows it lands in, so the grip stays — but vertically only. Widening a
+       textarea past its form column breaks the layout, and narrowing it just
+       re-wraps the very text the user is trying to read.
+
+       The scrollbar is spelled out and widened past the app-wide 6px: with a
+       thumb the same colour as the field's own border, an overflowing note
+       looked like it had simply lost its first lines. */
+    .person-form-modal textarea,
+    .union-form-modal textarea,
+    .pf-embedded textarea,
+    .document-form-modal textarea,
+    .media-panel textarea {
+        resize: vertical;
+        min-height: 76px;
+        overflow-y: auto;
+    }
+
+    .person-form-modal textarea::-webkit-scrollbar,
+    .union-form-modal textarea::-webkit-scrollbar,
+    .pf-embedded textarea::-webkit-scrollbar,
+    .document-form-modal textarea::-webkit-scrollbar,
+    .media-panel textarea::-webkit-scrollbar {
+        width: 10px;
+    }
+
+    .person-form-modal textarea::-webkit-scrollbar-track,
+    .union-form-modal textarea::-webkit-scrollbar-track,
+    .pf-embedded textarea::-webkit-scrollbar-track,
+    .document-form-modal textarea::-webkit-scrollbar-track,
+    .media-panel textarea::-webkit-scrollbar-track {
+        background: transparent;
+    }
+
+    .person-form-modal textarea::-webkit-scrollbar-thumb,
+    .union-form-modal textarea::-webkit-scrollbar-thumb,
+    .pf-embedded textarea::-webkit-scrollbar-thumb,
+    .document-form-modal textarea::-webkit-scrollbar-thumb,
+    .media-panel textarea::-webkit-scrollbar-thumb {
+        background: var(--text-muted);
+        border-radius: var(--radius-sm);
+        border: 2px solid var(--bg-card);
+    }
+
+    /* <select> reserves extra native chrome height beyond its padding in
+       some engines (e.g. WebKitGTK), rendering taller than a same-padded
+       <input> — force both to the same box height so a "Date"/"Lieu" row
+       lines up with a plain text field like "Note".
+
+       The explicit line-height matters just as much: an <input> centres its
+       single line of text in the content box whatever the line-height is,
+       while a <select> lays the selected option out in a line box sized by
+       the inherited one (1.6 from <body> = ~23px, taller than the 20px
+       content box) and top-aligns it. Left alone the two texts sit a couple
+       of pixels apart, which is what made the "Exact" qualifier look off
+       next to the date field. 20px = 38px − 2×8px padding − 2×1px border. */
+    .person-form-modal input,
+    .person-form-modal select,
+    .union-form-modal input,
+    .union-form-modal select,
+    .pf-embedded input,
+    .pf-embedded select,
+    .document-form-modal input,
+    /* The media panel lists events to link with checkboxes, which a bare
+       `input` here would stretch to a field's height. */
+    .media-panel input:not([type="checkbox"]):not([type="radio"]),
+    .document-form-modal select,
+    .media-panel select,
+    .pf-date-widget input:not([type="checkbox"]):not([type="radio"]),
+    .pf-date-widget select {
+        height: 38px;
+        line-height: 20px;
+    }
+
+    .person-form-item.editing {
+        display: block;
+        padding: var(--space-6);
+        background: var(--bg-card);
+    }
+
+    .person-form-item-info {
+        display: flex;
+        align-items: center;
+        gap: var(--space-4);
+        flex-wrap: wrap;
+        flex: 1;
+        min-width: 0;
+    }
+
+    .person-form-item-actions {
+        display: flex;
+        gap: var(--space-2);
+        flex-shrink: 0;
+    }
+
+    /* Empty-state placeholder sized like a .person-form-item row instead of
+       the much taller generic .empty-state, so an empty list doesn't jump
+       in height once its first entry is added. */
+    .pf-empty-item {
+        padding: var(--space-4) var(--space-6);
+        border: 1px dashed var(--border);
+        border-radius: var(--radius);
+        background: var(--bg-panel);
+        color: var(--text-secondary);
+        text-align: center;
+        margin-bottom: var(--space-4);
+    }
+
+    .pf-empty-item p { margin: 0; }
+
+    /* Profession(s) / additional-information rows — same height as a plain
+       input (8px vertical padding) instead of the slightly taller default
+       .person-form-item used for events/notes. */
+    .person-form-item.pf-compact-item { padding: var(--space-4) var(--space-6); }
+
+    /* ── Person form — section redesign ────────────────────────────── */
+
+    .pf-subtitle {
+        font-size: var(--text-75);
+        color: var(--text-secondary);
+        display: block;
+        margin-top: var(--space-1);
+    }
+
+    /* Section headings keep the orange: uppercase, letterspaced and 0.68rem,
+       they read as chapter markers rather than as something clickable, and
+       they are what makes the form's spine scannable. What was actually
+       competing with the save CTA was the orange spent on *buttons* — the
+       add actions are now monochrome (see the button-hierarchy block below),
+       so orange-on-a-control means "press this" and nothing else. */
+    /* ── Collapsible sections ──────────────────────────────────────────
+       Every block in the modal is built the same way: a header row that
+       toggles it, then a body. The header carries the section's own rule
+       (the line trailing the title), which is why the standalone <hr>
+       separators are gone — two lines for one boundary read as a gap in
+       the form rather than as a division of it.
+
+       Spacing is owned here and nowhere else: sections are separated by
+       one rhythm (--pf-gap-section), sub-blocks inside a section by
+       another (--pf-gap-block), so no block carries an inline margin of
+       its own. */
+
+    .pf-section { --pf-gap-section: 22px; --pf-gap-block: 16px; }
+
+    .pf-section + .pf-section { margin-top: var(--pf-gap-section); }
+
+    .pf-section-head {
+        display: flex;
+        align-items: center;
+        gap: var(--space-5);
+    }
+
+    /* The toggle is the section's title, and a real button, so the heading is
+       reachable by keyboard rather than being a div you must click. */
+    .pf-section-toggle {
+        flex: 1;
+        display: flex;
+        align-items: center;
+        gap: var(--space-4);
+        min-width: 0;
+        padding: 0;
+        background: none;
+        border: none;
+        cursor: pointer;
+        text-align: left;
+        font-family: var(--font-sans);
+        font-size: var(--text-70);
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        color: var(--orange);
+    }
+
+    .pf-section-toggle::after {
+        content: "";
+        flex: 1;
+        height: 1px;
+        background: var(--border);
+    }
+
+    /* Two borders of a square, rotated: points right when the section is
+       closed, down when it is open. */
+    .pf-chevron {
+        flex: none;
+        width: 6px;
+        height: 6px;
+        border-right: 1.5px solid currentColor;
+        border-bottom: 1.5px solid currentColor;
+        transform: rotate(-45deg);
+        transition: transform 0.15s;
+    }
+
+    .pf-chevron.is-open { transform: rotate(45deg); }
+
+    /* "More details": a quiet text link revealing a form's rare fields. */
+    .pf-more { margin-top: var(--space-2); }
+
+    .pf-more-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-4);
+        padding: var(--space-1) 0;
+        border: none;
+        background: none;
+        color: var(--text-secondary);
+        font-size: var(--text-80);
+        font-family: var(--font-sans);
+        cursor: pointer;
+    }
+
+    .pf-more-toggle:hover { color: var(--orange); }
+
+    .pf-more-body { margin-top: var(--space-5); }
+
+    .pf-section-body { margin-top: var(--space-7); }
+
+    /* Sub-blocks within a section (Profession(s), Autres informations,
+       Notes) — one rhythm, replacing the inline margins these carried. */
+    .pf-subblock { margin-top: var(--pf-gap-block); }
+
+    /* Heading for a sub-block inside a section (Profession(s), Autres
+       informations, Notes). Deliberately the same weight, size and colour as
+       a field <label> such as "Sexe" — these are peers of the fields around
+       them, not sections of their own. The optional trailing button (add a
+       profession, add a note, ...) rides on the right of the same line. */
+    .pf-block-label {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-5);
+        font-size: var(--text-80);
+        font-weight: 500;
+        margin-bottom: var(--space-3);
+        color: var(--text-secondary);
+    }
+
+    /* ── Person form — button hierarchy ────────────────────────────────
+       Three tiers, and only three, so a glance answers "what do I press?":
+
+         1. the modal CTA (footer Save) — the only filled orange gradient;
+         2. a sub-form confirm (.pf-confirm-btn) — orange outline on a tint,
+            clearly the action *inside* the open box without competing with
+            the CTA. At most one sub-form is open at a time;
+         3. everything else (.pf-add-btn to open a sub-form, .pf-row-btn for
+            per-row edit/delete) — monochrome until hovered.
+
+       Filled red (.btn-danger) is reserved for a delete that has already
+       been confirmed. A row's own "Supprimer" is tier 3: it turns red on
+       hover, so the modal no longer reads as a column of red blocks.
+
+       Section headings stay orange — they are typographically unmistakable
+       as headings, so they don't compete with a control for the same
+       meaning. The rule is about *buttons*: an orange button is one you are
+       meant to press. */
+
+    .pf-add-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        padding: var(--space-2) var(--space-5);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: transparent;
+        color: var(--text-secondary);
+        font-size: var(--text-80);
+        font-weight: 500;
+        font-family: var(--font-sans);
+        cursor: pointer;
+        transition: color 0.15s, border-color 0.15s, background 0.15s;
+    }
+
+    .pf-add-btn::before {
+        content: "+";
+        font-size: var(--text-95);
+        line-height: 1;
+    }
+
+    .pf-add-btn.is-open::before { content: "\00d7"; }
+
+    .pf-add-btn:hover {
+        color: var(--orange);
+        border-color: var(--orange);
+        background: color-mix(in srgb, var(--orange) 7%, transparent);
+    }
+
+    .pf-confirm-btn {
+        padding: var(--space-3) var(--space-7);
+        border-radius: var(--radius);
+        border: 1px solid var(--orange);
+        background: color-mix(in srgb, var(--orange) 10%, transparent);
+        color: var(--orange);
+        font-size: var(--text-80);
+        font-weight: 600;
+        font-family: var(--font-sans);
+        cursor: pointer;
+        transition: background 0.15s;
+    }
+
+    .pf-confirm-btn:hover { background: color-mix(in srgb, var(--orange) 20%, transparent); }
+
+    .pf-confirm-btn:disabled { opacity: 0.5; cursor: default; }
+
+    /* Row actions stay legible when idle (muted label, no border) rather
+       than disappearing until hover — hidden-on-hover controls are
+       unreachable on touch — but they only gain a box once pointed at. */
+    .pf-row-btn {
+        background: none;
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        padding: 3px 9px;
+        font-size: var(--text-80);
+        font-family: var(--font-sans);
+        color: var(--text-muted);
+        cursor: pointer;
+        white-space: nowrap;
+        transition: color 0.15s, border-color 0.15s, background 0.15s;
+    }
+
+    .pf-row-btn:hover {
+        color: var(--text-primary);
+        border-color: var(--border);
+        background: var(--bg-card-hover);
+    }
+
+    .pf-row-btn.is-active {
+        color: var(--orange);
+        border-color: var(--orange);
+    }
+
+    .pf-row-btn.is-danger:hover {
+        color: var(--danger-text);
+        border-color: var(--danger-text);
+        background: color-mix(in srgb, var(--red) 8%, transparent);
+    }
+
+    /* An open sub-form ("add a profession", "add a note", ...) sat on
+       --bg-deep, which in the light palette is a hair off the modal's own
+       --bg-panel — the box had no edge and its fields read as part of the
+       surrounding form. Card background + border makes it a distinct
+       container you can see the boundaries of. */
+    .pf-subform,
+    .pf-section .pf-embedded {
+        padding: var(--space-7);
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+    }
+
+    .pf-subform { margin-bottom: var(--space-6); }
+
+    .badge-primary {
+        background: color-mix(in srgb, var(--orange) 12%, transparent);
+        border-color: var(--orange);
+        color: var(--orange);
+    }
+
+    .pf-gender-group {
+        display: flex;
+        gap: var(--space-3);
+        flex-wrap: wrap;
+    }
+
+    .pf-gender-btn {
+        padding: 7px var(--space-9);
+        border-radius: var(--radius);
+        border: 1px solid var(--border);
+        background: transparent;
+        color: var(--text-secondary);
+        cursor: pointer;
+        font-size: var(--text-85);
+        font-family: var(--font-sans);
+        transition: border-color 0.15s, color 0.15s, background 0.15s;
+    }
+
+    .pf-gender-btn:hover:not(.active) {
+        border-color: var(--text-muted);
+        color: var(--text-primary);
+    }
+
+    .pf-gender-btn.active {
+        border-color: var(--orange);
+        color: var(--orange);
+        background: color-mix(in srgb, var(--orange) 10%, transparent);
+    }
+
+    /* ── Per-event notes & source ──────────────────────────────────── */
+
+    /* Rendered as a sibling right under its .person-form-item row: the row
+       loses its bottom rounding and the panel picks it up, so the two read
+       as one card. */
+    .person-form-item.pf-ns-open { margin-bottom: 0; border-radius: var(--radius) var(--radius) 0 0; }
+
+    .pf-ns-body {
+        padding: var(--space-6);
+        margin-bottom: var(--space-4);
+        border: 1px solid var(--border);
+        border-top: none;
+        border-radius: 0 0 var(--radius) var(--radius);
+        background: var(--bg-card);
+    }
+
+    .pf-ns-actions { display: flex; gap: var(--space-4); align-items: center; }
+
+    /* An event's evidence block. Separated by a rule rather than by a heading:
+       it sits below the event's own Save button and writes on its own, so the
+       line is there to say "past this point, changes are already saved". */
+    .pf-ns-block {
+        margin-top: var(--space-7);
+        padding-top: var(--space-6);
+        border-top: 1px solid var(--border);
+    }
+
+    .pf-ns-label {
+        display: block;
+        font-size: var(--text-70);
+        text-transform: uppercase;
+        letter-spacing: 0.07em;
+        color: var(--orange);
+        margin-bottom: var(--space-1);
+    }
+
+    .pf-ns-hint {
+        font-size: var(--text-70);
+        color: var(--text-muted);
+        margin: 0 0 var(--space-4);
+    }
+
+    /* ── Witnesses list ────────────────────────────────────────────── */
+
+    .pf-witness-list { margin-bottom: var(--space-3); }
+
+    .pf-witness-row { display: flex; gap: var(--space-3); align-items: center; margin-bottom: var(--space-3); }
+
+    .pf-witness-row input { flex: 1; }
+
+    .pf-witness-name { font-weight: 500; }
+
+    .pf-witness-relation { color: var(--text-secondary); font-size: var(--text-90); }
+
+    .pf-witness-add { display: flex; flex-direction: column; gap: var(--space-3); margin-top: var(--space-3); }
+
+    .pf-witness-remove {
+        flex: 0 0 auto;
+        background: none;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        color: var(--text-secondary);
+        cursor: pointer;
+        padding: var(--space-1) var(--space-4);
+        font-size: var(--text-80);
+        line-height: 1.6;
+        transition: border-color 0.15s, color 0.15s;
+    }
+
+    .pf-witness-remove:hover { border-color: var(--red); color: var(--red); }
+
+    /* ── Delete person section ─────────────────────────────────────── */
+
+    .pf-delete-section { margin-top: var(--space-4); }
+
+    /* Same line as .person-form-header's border-bottom, with the same
+       ~16px breathing room on each side as the header/body padding gives
+       it above "État civil". */
+    .pf-delete-person-btn {
+        margin-top: var(--space-6);
+        background: none;
+        border: 1px solid color-mix(in srgb, var(--red) 35%, transparent);
+        border-radius: var(--radius-sm);
+        color: var(--red);
+        cursor: pointer;
+        font-size: var(--text-85);
+        padding: var(--space-3) var(--space-7);
+        transition: border-color 0.15s, background 0.15s;
+        width: 100%;
+        text-align: center;
+    }
+
+    .pf-delete-person-btn:hover { border-color: var(--red); background: color-mix(in srgb, var(--red) 8%, transparent); }
+
+    .pf-delete-confirm,
+    .uf-child-detach-confirm {
+        background: color-mix(in srgb, var(--red) 7%, transparent);
+        border: 1px solid color-mix(in srgb, var(--red) 30%, transparent);
+    }
+
+    .pf-delete-confirm {
+        border-radius: var(--radius);
+        padding: var(--space-8);
+        margin-top: var(--space-4);
+    }
+
+    .pf-delete-confirm-name {
+        font-weight: 600;
+        font-size: var(--text-95);
+        margin: 0 0 var(--space-4);
+        color: var(--text-primary);
+    }
+
+    .pf-delete-confirm-message {
+        font-size: var(--text-85);
+        color: var(--text-secondary);
+        margin: 0 0 var(--space-7);
+        line-height: 1.5;
+    }
+
+    .pf-delete-confirm-actions { display: flex; gap: var(--space-4); justify-content: flex-end; }
+}

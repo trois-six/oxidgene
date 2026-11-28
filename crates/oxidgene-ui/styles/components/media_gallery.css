@@ -1,0 +1,1001 @@
+@layer components {
+    .context-menu-events { width: 250px; }
+
+    .context-menu-event-picker,
+    .context-menu-event-list {
+        display: flex;
+        min-width: 0;
+        flex-direction: column;
+    }
+
+    .context-menu-event-item {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .context-menu-event-scroll {
+        display: grid;
+        width: 100%;
+        height: 22px;
+        padding: 0;
+        place-items: center;
+        border: 0;
+        background: none;
+        color: var(--text-muted);
+        cursor: pointer;
+        font-size: var(--text-70);
+        line-height: 1;
+    }
+
+    .context-menu-event-scroll:hover,
+    .context-menu-event-scroll:focus-visible {
+        background: var(--bg-card-hover);
+        color: var(--orange);
+    }
+
+    /* Under the media viewer's image, and under its list of relations. */
+    .pager.media-pager {
+        gap: var(--space-3);
+        margin: 0;
+        padding: var(--space-4) var(--space-6);
+        border-top: 1px solid var(--border);
+    }
+
+    .pager.media-relation-pager {
+        margin: 0;
+        padding: 0;
+    }
+
+    /* ── Media gallery (Sprint F.2) ───────────────────────────────── */
+
+    /* One row of tiles that reflows rather than scrolls: a person with
+       twenty scans should read as a contact sheet, not as a filmstrip the
+       user has to drag through to know how much is there. */
+    /* The tiles are the way into the documents, and at 112px a scan of a
+       register was a grey rectangle — you could not tell two apart without
+       opening both. The generated thumbnail is 400px on its long edge, so
+       this stays well inside what the server already produces. */
+    .media-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+        gap: var(--space-7);
+    }
+
+    .media-tile {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+        min-width: 0;
+    }
+
+    .media-thumb {
+        position: relative;
+        aspect-ratio: 1;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        overflow: hidden;
+        background: var(--bg-deep);
+    }
+
+    .media-tile.is-open .media-thumb { border-color: var(--orange); }
+
+    /* A crop is a region of something larger, and reads as one: dashed, so it
+       is not mistaken for a second photograph of the same scene. */
+    .media-thumb.is-vignette { border-style: dashed; }
+
+    .media-vignette-badge {
+        position: absolute;
+        left: 4px;
+        bottom: 4px;
+        background: color-mix(in srgb, var(--scrim) 55%, transparent);
+        border-radius: var(--radius-xs);
+        color: var(--text-primary);
+        font-size: var(--text-70);
+        line-height: 1;
+        padding: 3px var(--space-2);
+    }
+
+    .media-thumb img,
+    .media-thumb svg {
+        width: 100%;
+        height: 100%;
+        /* Cover, not contain: a grid of letterboxed scans is mostly
+           background, and the tile is a way in, not the document. */
+        object-fit: cover;
+        display: block;
+    }
+
+    .media-document-mosaic {
+        display: grid;
+        width: 100%;
+        height: 100%;
+        gap: var(--space-1);
+        padding: 3px;
+        box-sizing: border-box;
+        background: var(--bg-deep);
+    }
+
+    /* One page is a photograph, not a mosaic of one: no gutter, so a document
+       holding a single scan looks exactly like the scan. */
+    .media-document-mosaic.is-1 { gap: 0; padding: 0; }
+
+    .media-document-mosaic.is-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+
+    .media-document-mosaic.is-3,
+    .media-document-mosaic.is-4 {
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        grid-template-rows: repeat(2, minmax(0, 1fr));
+    }
+
+    .media-document-mosaic.is-3 .media-document-mosaic-cell:first-child {
+        grid-row: 1 / span 2;
+    }
+
+    .media-document-mosaic-cell {
+        min-width: 0;
+        min-height: 0;
+        overflow: hidden;
+        background: var(--bg-card);
+    }
+
+    .media-thumb .media-document-mosaic-page {
+        min-width: 0;
+        min-height: 0;
+        object-position: top center;
+    }
+
+    .media-thumb-icon {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 100%;
+    }
+
+    /* What a file with no picture to draw gets instead — the file type is
+       the picture; a PDF shows it until its first page is drawn. */
+    .media-kind {
+        font-family: var(--font-heading);
+        font-size: var(--text-80);
+        letter-spacing: 0.08em;
+        color: var(--text-muted);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-xs);
+        padding: 3px 7px;
+    }
+
+    .media-star {
+        position: absolute;
+        top: 4px;
+        right: 5px;
+        color: var(--orange);
+        font-size: var(--text-95);
+        text-shadow: 0 1px 3px color-mix(in srgb, var(--scrim) 60%, transparent);
+        pointer-events: none;
+    }
+
+    .media-pages {
+        position: absolute;
+        bottom: 4px;
+        left: 4px;
+        font-size: var(--text-65);
+        letter-spacing: 0.03em;
+        background: color-mix(in srgb, var(--scrim) 62%, transparent);
+        color: var(--on-accent);
+        border-radius: var(--radius-xs);
+        padding: 1px 5px;
+        pointer-events: none;
+    }
+
+    /* Under the caption in a listing: what the record is, how often used. */
+    .media-footnote {
+        margin-top: -4px;
+        font-size: var(--text-70);
+        color: var(--text-muted);
+        text-align: center;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .media-caption {
+        font-size: var(--text-70);
+        color: var(--text-muted);
+        text-align: center;
+        /* Two lines, ellipsised, and always two lines tall, so that a short
+           caption does not leave its tile higher than its neighbours. */
+        line-height: 1.3;
+        min-height: 2.6em;
+        overflow: hidden;
+        overflow-wrap: anywhere;
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        line-clamp: 2;
+    }
+
+    /* The tags' dots follow the caption on its line, which gives way to
+       them, so a tagged tile is no taller than another. */
+    .media-caption-row {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        min-width: 0;
+    }
+
+    .media-caption-row .tag-badges { flex: 0 1 6rem; width: auto; margin-left: var(--space-2); }
+
+    /* A tile's ⋮ lies on its picture, at the bottom right: discreet dots,
+       a dimmed white with a soft shadow so that they read on any
+       photograph, even a white page, without a disc behind them; the
+       caption keeps the whole width of the tile. */
+    .media-thumb > .menu-button-wrap {
+        position: absolute;
+        right: 0;
+        bottom: 4px;
+    }
+
+    .media-thumb > .menu-button-wrap > .menu-button,
+    .media-tile:hover .media-thumb > .menu-button-wrap > .menu-button,
+    .media-tile:focus-within .media-thumb > .menu-button-wrap > .menu-button {
+        width: 26px;
+        height: 26px;
+        /* The dots close to the picture's right edge, the button keeping
+           its full width to be hit. */
+        justify-content: flex-end;
+        padding: 0 4px 0 0;
+        border-radius: 50%;
+        background: none;
+        color: color-mix(in srgb, var(--on-accent) 85%, transparent);
+        filter: drop-shadow(0 0 1.5px color-mix(in srgb, var(--scrim) 70%, transparent));
+    }
+
+    .media-thumb > .menu-button-wrap > .menu-button:hover,
+    .media-thumb > .menu-button-wrap > .menu-button:focus-visible,
+    .media-thumb > .menu-button-wrap > .menu-button[aria-expanded="true"] {
+        background: none;
+        color: var(--on-accent);
+    }
+
+    /* Smaller dots than a row's ⋮: the picture is what the tile shows. */
+    .media-thumb > .menu-button-wrap .menu-button-icon {
+        width: 3px;
+        height: 12px;
+    }
+
+    .media-thumb > .menu-button-wrap > .menu-button:focus-visible {
+        outline: 2px solid var(--on-accent);
+        outline-offset: -2px;
+    }
+
+    .media-event-link {
+        font-size: var(--text-70);
+        font-style: italic;
+        line-height: 1.35;
+        text-align: center;
+    }
+
+    .media-empty {
+        font-size: var(--text-80);
+        color: var(--text-muted);
+        padding: var(--space-4) 0;
+    }
+
+    /* ── Upload cell ──────────────────────────────────────────────── */
+
+    .media-drop { aspect-ratio: 1; }
+
+    .media-drop.media-upload-icon {
+        width: 28px;
+        height: 28px;
+        aspect-ratio: auto;
+        flex: 0 0 auto;
+    }
+
+    .media-upload-icon-btn {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 100%;
+        height: 100%;
+        padding: 0;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: none;
+        color: var(--text-muted);
+        cursor: pointer;
+    }
+
+    .media-upload-icon-btn:hover:not(:disabled) {
+        border-color: var(--orange);
+        color: var(--orange);
+    }
+
+    .media-drop-btn {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-2);
+        width: 100%;
+        height: 100%;
+        padding: var(--space-4);
+        text-align: center;
+        background: none;
+        border: 1px dashed var(--border);
+        border-radius: var(--radius);
+        color: var(--text-muted);
+        cursor: pointer;
+        transition: border-color 0.15s ease, color 0.15s ease;
+    }
+
+    .media-drop-btn:hover:not(:disabled) {
+        border-color: var(--orange);
+        color: var(--orange);
+    }
+
+    .media-drop-btn:disabled { cursor: default; }
+
+    .media-drop-icon { font-size: var(--text-130); line-height: 1; }
+
+    .media-drop-label { font-size: var(--text-75); }
+
+    .media-drop-hint {
+        font-size: var(--text-65);
+        opacity: 0.75;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        max-width: 100%;
+    }
+
+    /* ── Inline media edit panel ──────────────────────────────────── */
+
+    .media-panel {
+        margin-top: var(--space-7);
+        padding: var(--space-7);
+        border: 1px solid var(--orange);
+        border-radius: var(--radius);
+        background: var(--bg-panel);
+    }
+
+    .media-panel-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-5);
+        margin-bottom: var(--space-2);
+    }
+
+    .media-panel-title {
+        font-family: var(--font-heading);
+        font-size: var(--text-90);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .media-panel-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-5);
+        margin-bottom: var(--space-6);
+        font-size: var(--text-70);
+        color: var(--text-muted);
+    }
+
+    .media-panel-section { margin-top: var(--space-6); }
+
+    .media-panel-section > label {
+        display: block;
+        margin-bottom: var(--space-3);
+        font-size: var(--text-70);
+        color: var(--text-muted);
+    }
+
+    .media-panel-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: var(--space-4);
+        margin-top: var(--space-6);
+    }
+
+    /* The media viewer's information column leaves 272px inside its padding.
+       The date widget is designed for the wider person forms, where its two
+       selectors and three date fields naturally share a line. Here, make the
+       first pair fill one row and leave the day/month/year triplet together
+       on the next one instead of spilling it over three rows. */
+    .media-panel .pf-date-calendar,
+    .media-panel .pf-date-qualifier-select {
+        flex: 1 1 calc(50% - 4px);
+        min-width: 0;
+    }
+
+    .media-panel .pf-date-month-select {
+        flex: 1 1 0;
+        min-width: 0;
+    }
+
+    /* ── Media: kinds, remote, viewer (Sprint F.3) ────────────────── */
+
+    .media-thumb[role="button"] { cursor: pointer; }
+
+    .media-thumb-icon {
+        flex-direction: column;
+        gap: 5px;
+    }
+
+    .media-glyph { font-size: var(--text-150); line-height: 1; }
+
+    .media-glyph-large { font-size: var(--text-300); line-height: 1; }
+
+    /* A media whose bytes are somebody else's. Marked, because a broken tile
+       on a remote file means their server, not ours, and the reader needs to
+       be able to tell. */
+    .media-remote {
+        position: absolute;
+        top: 4px;
+        left: 5px;
+        font-size: var(--text-70);
+        opacity: 0.85;
+        text-shadow: 0 1px 3px color-mix(in srgb, var(--scrim) 60%, transparent);
+        pointer-events: none;
+    }
+
+    /* A tile too small for the controls: its whole surface loads. */
+    .media-grid-compact .remote-gate.is-tile { padding: 0; }
+
+    .media-grid-compact .remote-gate-host,
+    .media-grid-compact .remote-gate-always { display: none; }
+
+    .media-grid-compact .remote-gate-load {
+        position: absolute;
+        inset: 0;
+        opacity: 0;
+    }
+
+    .media-events {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+        max-height: 180px;
+        overflow-y: auto;
+    }
+
+    .media-event-row {
+        display: flex;
+        align-items: center;
+        gap: var(--space-4);
+        font-size: var(--text-75);
+        cursor: pointer;
+    }
+
+    .media-event-row input { flex: 0 0 auto; }
+
+    .media-viewer {
+        display: flex;
+        flex-direction: column;
+        width: 100%;
+        height: 100%;
+        min-width: 0;
+        min-height: 0;
+        background: var(--bg-panel);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        overflow: hidden;
+        font-family: var(--font-sans);
+    }
+
+    /* Image and facts side by side: what is written about a scan is most of
+       why it is worth opening, and it used to live only inside an edit form
+       a reader on a profile page never sees. */
+    .media-viewer-body {
+        display: flex;
+        flex: 1;
+        min-height: 0;
+    }
+
+    .media-viewer-main {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-width: 0;
+        min-height: 0;
+        position: relative;
+    }
+
+    .media-viewer-aside {
+        flex: 0 0 300px;
+        min-width: 0;
+        border-right: 1px solid var(--border);
+        overflow-y: auto;
+        padding: var(--space-6);
+        background: var(--bg-card);
+    }
+
+    .media-viewer-aside label,
+    .media-viewer-aside input,
+    .media-viewer-aside textarea,
+    .media-viewer-aside select,
+    .media-viewer-aside button {
+        font-family: var(--font-sans);
+    }
+
+    /* Below the fold on a narrow screen: the document comes first, and a
+       300px column beside a phone-width image leaves neither readable. */
+    @media (max-width: 900px) {
+        /* Stacked, the document leads and the facts follow it: on a phone the
+           scan is what the reader opened, and a column above it would push it
+           off the screen. */
+        .media-viewer-body { flex-direction: column-reverse; }
+        .media-viewer-aside {
+            flex: 0 0 auto;
+            max-height: 40vh;
+            border-right: none;
+            border-top: 1px solid var(--border);
+        }
+    }
+
+    .media-facts {
+        display: flex;
+        flex-direction: column;
+        font-family: var(--font-sans);
+    }
+
+    .media-facts > .media-fact {
+        display: grid;
+        grid-template-columns: minmax(76px, 30%) minmax(0, 1fr);
+        align-items: start;
+        gap: var(--space-4);
+        margin: 0;
+        padding: var(--space-2) 0;
+    }
+
+    .media-facts > .media-fact > label {
+        margin: 0;
+        color: var(--text-secondary);
+        font-family: var(--font-sans);
+        font-size: var(--text-70);
+        font-weight: 600;
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+        text-transform: none;
+        letter-spacing: normal;
+    }
+
+    .media-facts > .media-fact.is-relations {
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-4);
+        margin-top: var(--space-4);
+        padding-top: var(--space-4);
+        border-top: 1px solid var(--border);
+    }
+
+    .media-fact-value {
+        font-family: var(--font-sans);
+        color: var(--text-primary);
+        font-size: var(--text-80);
+        line-height: 1.4;
+        overflow-wrap: anywhere;
+        white-space: pre-wrap;
+    }
+
+    /* An unset field is shown, not hidden: it says the fact can be recorded
+       and has not been, which an absent field cannot say. */
+    .media-fact-value.is-empty { color: var(--text-muted); }
+
+    .media-fact.is-prose .media-fact-value { line-height: 1.5; }
+
+    .media-relations {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: var(--space-4);
+        min-width: 0;
+    }
+
+    .media-relation-list {
+        display: flex;
+        max-height: 192px;
+        min-width: 0;
+        flex-direction: column;
+        gap: var(--space-4);
+        overflow: hidden;
+    }
+
+    .media-relation-list > .media-vignette-item,
+    .media-relation-list > .media-identification,
+    .media-relation-list > .media-identification > .media-vignette-item {
+        height: 32px;
+        min-height: 32px;
+    }
+
+    .media-relations.is-paged .media-relation-list { height: 192px; }
+
+    .media-viewer :is(button, a):focus-visible {
+        outline: 2px solid var(--orange);
+        outline-offset: 2px;
+    }
+
+    .media-attachment-couple {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--text-secondary);
+    }
+
+    .media-relation-scope {
+        flex: 0 0 auto;
+        padding: 1px var(--space-2);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        color: var(--text-secondary);
+        font-size: var(--text-65);
+        line-height: 1.2;
+    }
+
+    /* Tags on records (docs/ui-common.md §4.18). Each colour is a --tag-N
+       token of the theme; a badge always carries its label too. */
+    /* In the events panel the badges of a person and of an event sit on a
+       line of their own, under the name or the place. */
+    .evp-name > .tag-badges,
+    .ev-info > .tag-badges {
+        flex: none;
+        margin-top: var(--space-2);
+    }
+
+    .media-fact-tech {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-3);
+        border-top: 1px solid var(--border);
+        padding-top: var(--space-3);
+        color: var(--text-secondary);
+        font-size: var(--text-70);
+    }
+
+    .media-vignette-item {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        min-width: 0;
+        color: var(--text-primary);
+        font-size: var(--text-80);
+    }
+
+    .media-identification-target {
+        display: flex;
+        align-items: center;
+        min-width: 0;
+        flex: 1;
+        gap: 7px;
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        cursor: default;
+        font: inherit;
+        text-align: left;
+    }
+
+    .media-identification { min-width: 0; }
+
+    .media-identification-person {
+        min-width: 0;
+        overflow: hidden;
+        color: inherit;
+        text-decoration: none;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .media-identification-person:hover,
+    .media-identification-person:focus-visible { color: var(--orange); }
+
+    .media-vignette-thumbnail {
+        display: block;
+        width: 36px;
+        height: 28px;
+        flex: 0 0 auto;
+        border: 1px solid var(--border);
+        object-fit: cover;
+    }
+
+    .media-identification-delete {
+        width: 32px;
+        height: 32px;
+        flex: 0 0 auto;
+        margin-left: auto;
+        padding: 0;
+        border: none;
+        background: none;
+        color: var(--text-muted);
+        cursor: pointer;
+        font: inherit;
+        font-size: var(--text-130);
+        line-height: 1;
+    }
+
+    .media-identification-delete:hover,
+    .media-identification-delete:focus-visible { color: var(--orange-light); }
+
+    .media-identification-delete:disabled { cursor: default; opacity: 0.55; }
+
+    .media-facts-actions {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: var(--space-4);
+        margin-top: var(--space-4);
+    }
+
+    .media-facts-actions .media-facts-pages,
+    .media-facts-actions .media-facts-edit,
+    .media-facts-actions .media-facts-delete {
+        width: auto;
+        margin: 0;
+        white-space: nowrap;
+    }
+
+    /* The size of its neighbours, Edit and Delete, rather than a page
+       button's. */
+    .media-facts-actions .media-facts-pages {
+        padding: var(--space-3) var(--space-7);
+        font-size: var(--text-80);
+    }
+
+    /* Inside the viewer the panel is the column, not a card floating in one. */
+    .media-panel.is-embedded {
+        background: none;
+        border: none;
+        border-radius: 0;
+        margin: 0;
+        padding: 0;
+    }
+
+    .media-panel.is-embedded .media-panel-actions { justify-content: center; }
+
+    .media-relation-menu-button { margin-left: var(--space-4); }
+
+    .context-menu-media-relations { transform: translateX(-50%); }
+
+    .media-attachment-picker {
+        width: min(620px, calc(100% - 24px));
+        max-height: 45%;
+        margin: var(--space-4) auto 0;
+        padding: var(--space-5);
+        overflow-y: auto;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--bg-card);
+        box-shadow: var(--shadow-md);
+        z-index: 2;
+    }
+
+    .media-attachment-picker-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        margin-bottom: var(--space-4);
+    }
+
+    .media-family-choices {
+        display: grid;
+        gap: var(--space-3);
+    }
+
+    .media-family-choices .btn {
+        justify-content: flex-start;
+        width: 100%;
+    }
+
+    .media-attachment-notice {
+        margin: var(--space-4) var(--space-6) 0;
+        color: var(--green);
+        text-align: center;
+        font-size: var(--text-85);
+    }
+
+    /* Contain, not cover: this is the view where the document is the point,
+       so nothing may be cropped out of it. The inline `width` a zoom level
+       sets overrides both maxima. */
+    .media-viewer-image {
+        max-width: 100%;
+        max-height: 100%;
+        object-fit: contain;
+    }
+
+    .media-viewer-vignette {
+        position: absolute;
+        box-sizing: border-box;
+        border: 2px solid color-mix(in srgb, var(--media-frame) 95%, transparent);
+        background: color-mix(in srgb, var(--media-tint) 10%, transparent);
+        box-shadow: 0 0 0 1px color-mix(in srgb, var(--scrim) 45%, transparent);
+        opacity: 0;
+        pointer-events: auto;
+    }
+
+    .media-viewer-vignette:hover,
+    .media-viewer-vignette.is-active { opacity: 1; }
+
+    .media-viewer-vignette-label {
+        position: absolute;
+        top: 100%;
+        left: 0;
+        max-width: 180px;
+        overflow: hidden;
+        padding: var(--space-1) 5px;
+        background: color-mix(in srgb, var(--scrim) 72%, transparent);
+        color: var(--on-accent);
+        font-family: var(--font-sans);
+        font-size: var(--text-70);
+        line-height: 1.2;
+        text-overflow: ellipsis;
+        white-space: normal;
+    }
+
+    .media-viewer-vignette-surname,
+    .media-viewer-vignette-given { display: block; }
+
+    .media-viewer-audio { width: min(520px, 100%); }
+
+    .media-viewer-fallback {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: var(--space-5);
+        padding: var(--space-16);
+        text-align: center;
+        color: var(--text-muted);
+        font-size: var(--text-85);
+    }
+
+    .media-thumb .pdf-preview img { object-position: top center; }
+
+    .media-viewer-path {
+        font-family: var(--font-sans);
+        font-size: var(--text-70);
+        word-break: break-all;
+        max-width: 40ch;
+    }
+
+    .media-viewer .cropper-foot {
+        padding: var(--space-4) var(--space-6);
+        max-height: 30vh;
+        overflow-y: auto;
+        flex-shrink: 0;
+    }
+
+    .media-viewer .cropper-actions {
+        flex-wrap: wrap;
+        align-items: center;
+    }
+
+    .media-viewer .cropper-actions .btn {
+        min-height: 32px;
+        max-width: 100%;
+        font: 600 0.78rem/1.4 var(--font-sans);
+        white-space: normal;
+        text-align: center;
+    }
+
+    .media-download {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-4);
+        text-decoration: none;
+    }
+
+    .media-download svg { flex: 0 0 auto; }
+
+    .media-viewer .cropper-actions .error-msg {
+        flex-basis: 100%;
+        margin: 0;
+    }
+
+    /* ── Multi-page documents ─────────────────────────────────────── */
+
+    .doc-pages {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(88px, 1fr));
+        gap: var(--space-4);
+    }
+
+    .doc-page {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+    }
+
+    .doc-page-thumb {
+        aspect-ratio: 3 / 4;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        overflow: hidden;
+        background: var(--bg-deep);
+    }
+
+    .doc-page-thumb img { width: 100%; height: 100%; object-fit: cover; }
+
+    .doc-page-number {
+        position: absolute;
+        top: 3px;
+        left: 4px;
+        z-index: 1;
+        font-size: var(--text-65);
+        padding: 0 5px;
+        border-radius: var(--radius-xs);
+        background: color-mix(in srgb, var(--scrim) 66%, transparent);
+        color: var(--on-accent);
+    }
+
+    .doc-page-actions { display: flex; justify-content: center; gap: var(--space-1); }
+
+    /* A page that has not been written yet has no thumbnail to recognise it
+       by, so the name is shown. Clipped to the cell rather than wrapped: a
+       scanner's file names are long and alike, and three wrapped lines of
+       "IMG_20240712_14" push every following page out of the grid row. */
+    .doc-page-name {
+        font-size: var(--text-70);
+        color: var(--text-secondary);
+        text-align: center;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    /* The document's own upload cell sits in the same grid as its pages, so
+       "add a page" is the cell after the last one. */
+    .doc-pages .media-drop { aspect-ratio: 3 / 4; }
+
+    /* The address field under that grid, shown while a link cell or a page's
+       edit button has it open. */
+    .doc-page-url {
+        display: flex;
+        gap: var(--space-4);
+        align-items: center;
+        margin-top: var(--space-4);
+    }
+
+    .doc-page-url input { flex: 1; min-width: 0; }
+
+    /* The previous and next views of the archive register a document's
+       pages are views of, under its page grid. */
+    .doc-register-views {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-4);
+        margin-top: var(--space-4);
+    }
+
+    /* The link cell stays marked while the field below belongs to it, so the
+       two read as one control rather than as a button and an unrelated row. */
+    .media-drop.is-open { border-color: var(--orange); }
+
+    /* A count stays one line — beside the title, which gives way to it,
+       and beside the zoom buttons, which a wrapped field would push onto a
+       row of their own. */
+    .media-pager-count {
+        flex: 0 0 auto;
+        font-size: var(--text-75);
+        color: var(--text-muted);
+        white-space: nowrap;
+    }
+
+    .media-grid-compact .media-caption,
+    .media-grid-compact .media-event-link {
+        display: none;
+    }
+
+    @media (max-width: 640px) {
+        .media-grid { grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); }
+    }
+}

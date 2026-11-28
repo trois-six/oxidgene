@@ -207,9 +207,11 @@ before adding a crate or a dependency between crates.
 - Reuse shared components for repeated interactions. There must be one canonical
   implementation of common controls such as context menus, dialogs, pickers,
   media controls, and date inputs.
-- Reuse the design tokens and shared CSS in `components/layout.rs`. Do not
-  introduce duplicate colors, spacing values, or component variants without a
-  documented design requirement.
+- Reuse the design tokens (`crates/oxidgene-ui/styles/tokens/`) and the shared
+  CSS (`styles/base/`, `styles/components/`). A rule goes in the file of the
+  component or page that draws its classes, in the layer its directory names
+  (`docs/ui-common.md` §3.5). Do not introduce duplicate colors, spacing
+  values, or component variants without a documented design requirement.
 - Remove obsolete CSS selectors and translation keys when removing UI.
 
 ### Dioxus 0.7 notes

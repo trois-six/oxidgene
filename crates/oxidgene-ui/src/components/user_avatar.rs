@@ -9,7 +9,7 @@ use uuid::Uuid;
 use crate::api::ApiClient;
 
 /// How many avatar colours the palette has: the `--avatar-N-bg` and
-/// `--avatar-N-fg` tokens of `LAYOUT_STYLES`, N from 0.
+/// `--avatar-N-fg` tokens of `styles/tokens/tokens.css`, N from 0.
 pub const AVATAR_TONES: usize = 8;
 
 /// The size an avatar is drawn at.
@@ -270,7 +270,7 @@ mod tests {
 
     /// The colour `--name` takes in the shared stylesheet, as RGB.
     fn token(name: &str) -> [f64; 3] {
-        let styles = crate::components::layout::LAYOUT_STYLES;
+        let styles = crate::styles::STYLESHEET;
         let start = styles
             .find(&format!("--{name}:"))
             .unwrap_or_else(|| panic!("--{name} is defined"));
@@ -307,10 +307,7 @@ mod tests {
             assert!(contrast >= 4.5, "avatar {tone}: {contrast:.2}:1");
         }
         // No tone beyond the palette.
-        assert!(
-            !crate::components::layout::LAYOUT_STYLES
-                .contains(&format!("--avatar-{AVATAR_TONES}-bg"))
-        );
+        assert!(!crate::styles::STYLESHEET.contains(&format!("--avatar-{AVATAR_TONES}-bg")));
     }
 
     #[test]

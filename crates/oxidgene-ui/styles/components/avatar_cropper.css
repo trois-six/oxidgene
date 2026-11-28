@@ -1,0 +1,63 @@
+@layer components {
+    /* The square an avatar is cut from (`AvatarCropper`). */
+    .modal-card.avatar-cropper {
+        width: min(400px, calc(100vw - 32px));
+    }
+
+    .avatar-crop-hint {
+        margin: var(--space-4) 0 var(--space-8);
+        font-size: var(--text-85);
+        color: var(--text-secondary);
+    }
+
+    .avatar-crop-stage {
+        position: relative;
+        margin: 0 auto;
+        overflow: hidden;
+        background: var(--bg-deep);
+        touch-action: none;
+        user-select: none;
+    }
+
+    .avatar-crop-image {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: contain;
+        pointer-events: none;
+    }
+
+    .avatar-crop-square {
+        position: absolute;
+        border: 2px solid var(--orange);
+        box-shadow: 0 0 0 100vmax color-mix(in srgb, var(--bg-deep) 60%, transparent);
+        cursor: move;
+    }
+
+    .avatar-crop-square:focus-visible {
+        outline: 2px solid var(--on-accent);
+        outline-offset: -4px;
+    }
+
+    /* Where the round avatar will fall inside the square. */
+    .avatar-crop-square::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        border-radius: 50%;
+        border: 1px dashed color-mix(in srgb, var(--on-accent) 75%, transparent);
+    }
+
+    .avatar-crop-zoom {
+        display: flex;
+        align-items: center;
+        gap: var(--space-6);
+        margin-top: var(--space-8);
+        font-size: var(--text-85);
+        color: var(--text-secondary);
+    }
+
+    .avatar-crop-zoom input {
+        flex: 1;
+    }
+}

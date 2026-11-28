@@ -1,0 +1,506 @@
+@layer components {
+    .pd-avatar {
+        flex: none;
+        width: 76px;
+        height: 76px;
+        border-radius: 50%;
+        object-fit: cover;
+        border: 1px solid var(--border);
+    }
+
+    .pd-header-left {
+        display: flex;
+        gap: var(--space-9);
+        align-items: flex-start;
+        min-width: 0;
+        flex: 1;
+    }
+
+    .pd-header-main {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .pd-header-top {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: var(--space-6);
+    }
+
+    .pd-header-actions {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-end;
+        justify-content: space-between;
+        gap: var(--space-6);
+        flex-shrink: 0;
+    }
+
+    .pd-header-sosa {
+        min-height: 24px;
+        display: flex;
+        justify-content: flex-end;
+        gap: var(--space-3);
+    }
+
+    /* Tags sit in the trailing column, between the SOSA badges and the
+       buttons, right-aligned. The column has its own width while it holds
+       tags, so the name's width does not depend on how many there are. */
+    @media (min-width: 901px) {
+        .pd-header-actions:has(.tag-badges-header) { width: min(22rem, 40%); }
+        .pd-header-actions .tag-badges-header {
+            flex: none;
+            width: 100%;
+            align-items: flex-end;
+        }
+        .pd-header-actions .tag-badges.is-wrap { justify-content: flex-end; }
+    }
+
+    /* Icon buttons at every width: the tooltip and accessible name carry
+       the label, so the actions stay compact at the right of the header. */
+    .pd-header-buttons {
+        display: flex;
+        gap: var(--space-3);
+        justify-content: flex-end;
+    }
+
+    .badge.pd-sosa-badge {
+        background: var(--green);
+        color: var(--on-accent);
+        border-color: var(--green);
+        font-size: var(--text-80);
+    }
+
+    .badge.pd-self-badge {
+        background: var(--pn-self);
+        color: var(--on-accent);
+        border-color: var(--pn-self);
+        cursor: pointer;
+        font-size: var(--text-80);
+        font-family: var(--font-sans);
+    }
+
+    .badge.pd-self-badge:hover {
+        filter: brightness(1.1);
+    }
+
+    .pd-sex-mark {
+        color: var(--orange);
+        font-weight: 600;
+        margin-right: var(--space-2);
+    }
+
+    .pd-vitals b {
+        color: var(--text-primary);
+        font-weight: 600;
+    }
+
+    .pd-content {
+        margin: 0 auto;
+    }
+
+    .pd-section { margin-bottom: var(--space-12); }
+
+    .pd-section:last-child { margin-bottom: 0; }
+
+    .pd-header-sosa .badge { white-space: nowrap; }
+
+    .pd-media-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-6);
+        margin-bottom: var(--space-6);
+    }
+
+    /* ── Family connections ──────────────────────────────────────── */
+
+    .pd-fc-section {
+        margin-bottom: var(--space-6);
+    }
+
+    .pd-fc-section:last-child { margin-bottom: 0; }
+
+    .pd-fc-label {
+        font-size: var(--text-70);
+        font-weight: 700;
+        color: var(--orange);
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        margin-bottom: var(--space-3);
+    }
+
+    /* ── Alternate names sub-line, under the header name ─────────── */
+
+    .pd-alt-names {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-1) var(--space-5);
+        font-size: var(--text-85);
+        color: var(--text-secondary);
+        margin: var(--space-2) 0 0;
+    }
+
+    .pd-vitals {
+        font-size: var(--text-90);
+        color: var(--text-secondary);
+        margin: var(--space-3) 0 0;
+    }
+
+    /* ── Family narrative (parents / unions / siblings) ──────────── */
+
+    .pd-family-prose {
+        font-size: var(--text-95);
+        margin-bottom: var(--space-7);
+    }
+
+    .pd-person-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        white-space: nowrap;
+    }
+
+    .pd-person-identity {
+        display: inline-flex;
+        align-items: center;
+        gap: 3px;
+        min-width: 0;
+    }
+
+    .pd-sosa-mark {
+        flex: none;
+    }
+
+    .pd-sex-glyph {
+        flex: none;
+        font-size: 0.85em;
+        color: var(--text-muted);
+    }
+
+    .pd-sex-glyph.male {
+        color: var(--pn-male-line);
+    }
+
+    .pd-sex-glyph.female {
+        color: var(--pn-female-line);
+    }
+
+    .pd-person-link {
+        color: var(--text-primary);
+        font-weight: 600;
+        text-decoration: none;
+        border-bottom: 1px solid var(--orange-light);
+    }
+
+    .pd-person-link:hover {
+        color: var(--orange);
+    }
+
+    .pd-person-years {
+        font-size: 0.85em;
+        color: var(--text-muted);
+    }
+
+    .pd-union {
+        margin-bottom: var(--space-7);
+    }
+
+    .pd-union:last-child {
+        margin-bottom: 0;
+    }
+
+    .pd-union-line {
+        font-size: var(--text-95);
+    }
+
+    .pd-children {
+        list-style: none;
+        margin: var(--space-3) 0 0;
+        padding: 0 0 0 var(--space-2);
+    }
+
+    .pd-children li {
+        font-size: var(--text-90);
+        padding: 3px 0 3px var(--space-7);
+        position: relative;
+    }
+
+    .pd-children li::before {
+        content: '';
+        position: absolute;
+        left: 0;
+        top: 12px;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--border);
+    }
+
+    .pd-sib-group {
+        margin-bottom: var(--space-6);
+    }
+
+    .pd-sib-group:last-child {
+        margin-bottom: 0;
+    }
+
+    .pd-sib-group-head {
+        font-size: var(--text-85);
+        color: var(--text-secondary);
+        margin-bottom: var(--space-1);
+    }
+
+    /* ── Events timeline (replaces the events table) ──────────────── */
+
+    .pd-timeline {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+    }
+
+    .pd-timeline li {
+        display: flex;
+        gap: var(--space-7);
+        padding: 9px 0;
+        border-top: 1px solid var(--border);
+        font-size: var(--text-90);
+    }
+
+    .pd-timeline li:first-child {
+        border-top: none;
+        padding-top: var(--space-1);
+    }
+
+    /* Events directly on the individual or their conjugal family stand out
+       from narrative-context events (children, parents, siblings). */
+    .pd-timeline li.pd-ev-direct {
+        background: color-mix(in srgb, var(--orange) 8%, transparent);
+        margin: 0 -14px;
+        padding-left: var(--space-7);
+        padding-right: var(--space-7);
+        border-radius: var(--radius-sm);
+    }
+
+    .pd-ev-date {
+        flex: none;
+        width: 108px;
+        font-variant-numeric: tabular-nums;
+        color: var(--text-secondary);
+        font-size: var(--text-80);
+        padding-top: 1px;
+    }
+
+    .pd-ev-body {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .pd-ev-row {
+        display: flex;
+        align-items: flex-start;
+        justify-content: space-between;
+        gap: var(--space-5);
+    }
+
+    .pd-ev-origin {
+        font-size: var(--text-75);
+        color: var(--text-muted);
+        font-style: italic;
+    }
+
+    /* "Sources:" then one line per citation, its ⋮ at the end of the line
+       under the event's own, in the same column. */
+    .pd-ev-sources {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--space-2);
+        font-size: var(--text-75);
+        color: var(--text-muted);
+        font-style: italic;
+        margin-top: var(--space-1);
+    }
+
+    .pd-ev-sources-label { flex: 0 0 auto; line-height: 24px; }
+
+    .pd-ev-source-list { flex: 1; min-width: 0; }
+
+    .pd-ev-source-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-5);
+    }
+
+    .pd-ev-source-text { flex: 1; min-width: 0; }
+
+    .pd-ev-source-link {
+        padding: 0;
+        border: 0;
+        background: none;
+        color: inherit;
+        font: inherit;
+        text-decoration: underline dotted;
+        cursor: pointer;
+    }
+
+    .pd-ev-source-link:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: 2px;
+    }
+
+    /* « Attach as a document » beside a source of an archive whose images
+       OxidGene may use (web). */
+    .pd-ev-source-attach {
+        margin-left: var(--space-3);
+        padding: 0 var(--space-3);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: none;
+        color: inherit;
+        font: inherit;
+        font-style: normal;
+        cursor: pointer;
+    }
+
+    .pd-ev-source-attach:focus-visible {
+        outline: 2px solid currentColor;
+        outline-offset: 2px;
+    }
+
+    .pd-ev-source-notice {
+        display: block;
+        font-style: normal;
+        color: var(--text-secondary);
+    }
+
+    /* ── Event evidence on the profile timeline ───────────────────── */
+
+    .pd-ev-evidence {
+        margin-top: var(--space-3);
+    }
+
+    .pd-ev-evidence .media-grid-compact {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-3);
+    }
+
+    .pd-ev-evidence .media-grid-compact .media-tile {
+        width: 44px;
+        flex: 0 0 44px;
+        gap: 0;
+    }
+
+    .pd-ev-evidence .media-grid-compact .media-thumb {
+        width: 44px;
+        height: 44px;
+        border-radius: var(--radius-xs);
+    }
+
+    @media (max-width: 900px) {
+        .pd-header-actions {
+            width: 100%;
+            flex-direction: row;
+            align-items: center;
+            justify-content: space-between;
+            gap: var(--space-6);
+        }
+        .pd-header-sosa {
+            min-height: 0;
+            align-items: center;
+            justify-content: flex-start;
+        }
+        /* On the actions row, the tags take the room between the SOSA
+           badges and the buttons, and their two lines never widen it. */
+        .pd-header-actions .tag-badges-header {
+            flex: 1 1 0;
+            min-width: 0;
+            width: auto;
+            align-items: flex-end;
+        }
+    }
+
+    @media (max-width: 640px) {
+        .pd-header-left {
+            display: grid;
+            grid-template-columns: 64px minmax(0, 1fr);
+            gap: var(--space-4) var(--space-6);
+            align-items: start;
+        }
+        .pd-avatar {
+            grid-column: 1;
+            grid-row: 1;
+            width: 64px;
+            height: 64px;
+        }
+        .pd-header-main { display: contents; }
+        .pd-header-top {
+            grid-column: 2;
+            min-width: 0;
+            align-self: center;
+        }
+        .pd-alt-names {
+            grid-column: 2;
+            margin-top: 0;
+        }
+        .pd-vitals {
+            grid-column: 1 / -1;
+            width: 100%;
+            margin-top: var(--space-1);
+            font-size: var(--text-85);
+            line-height: 1.45;
+        }
+        .pd-header-actions {
+            padding-top: var(--space-5);
+            border-top: 1px solid var(--border);
+            /* The SOSA badges, the tags and the buttons take the lines
+               they need rather than overflowing the card. */
+            flex-wrap: wrap;
+            row-gap: var(--space-4);
+        }
+        .pd-header-buttons { flex-wrap: wrap; }
+        /* A phone has no room for the date column: an event's date sits on
+           its own line above it, and "Sources:" above its citations. */
+        .pd-timeline li { flex-direction: column; gap: var(--space-2); }
+        .pd-ev-date { width: auto; }
+        .pd-ev-sources { flex-direction: column; align-items: stretch; gap: 0; }
+        .pd-family-card { padding: var(--space-7); }
+        .pd-family-prose,
+        .pd-union-line,
+        .pd-sib-group-head {
+            font-size: var(--text-90);
+            line-height: 1.5;
+        }
+        .pd-family-card .pd-person-chip {
+            max-width: 100%;
+            align-items: baseline;
+            white-space: normal;
+            vertical-align: middle;
+        }
+        .pd-family-card .pd-person-identity {
+            max-width: 100%;
+            align-items: baseline;
+        }
+        .pd-family-card .pd-person-link {
+            min-width: 0;
+            overflow-wrap: anywhere;
+            border-bottom: none;
+            text-decoration: underline;
+            text-decoration-color: var(--orange-light);
+            text-underline-offset: 2px;
+        }
+        .pd-family-card .pd-children .pd-person-chip {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-start;
+            gap: 1px;
+        }
+        .pd-family-card .pd-children .pd-person-years {
+            margin-left: var(--space-8);
+        }
+        .pd-family-card .pd-children { padding-left: 0; }
+        .pd-family-card .pd-children li { padding-left: var(--space-6); }
+    }
+}

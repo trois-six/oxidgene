@@ -1,0 +1,168 @@
+@layer pages {
+    /* ── Kinship page ──────────────────────────────────────────────
+       Each path is a grid: a narrow generation column, then the first
+       person's line and the other's side by side under the ancestors they
+       share. Persons are the shared search row. */
+
+    .kin-content { max-width: 1000px; }
+
+    .kin-ends {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--space-8);
+        margin-bottom: var(--space-8);
+    }
+
+    .kin-end-slot { flex: 1; min-width: 0; }
+
+    .kin-end-label {
+        margin-bottom: var(--space-3);
+        font-size: var(--text-75);
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        color: var(--text-muted);
+    }
+
+    .kin-swap { align-self: center; margin-top: var(--space-10); font-size: var(--text-100); }
+
+    .kin-status { margin: 0 0 var(--space-6); }
+
+    /* The summary: one row per path, the chosen one drawn below it. */
+    .kin-summary {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+        padding: var(--space-3);
+        margin-bottom: var(--space-8);
+    }
+
+    .kin-summary-row {
+        display: grid;
+        grid-template-columns: 24px minmax(0, 1fr) auto;
+        column-gap: var(--space-5);
+        align-items: baseline;
+        padding: var(--space-4) var(--space-5);
+        border: none;
+        border-left: 3px solid transparent;
+        border-radius: var(--radius);
+        background: none;
+        color: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: var(--text-90);
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .kin-summary-row:hover { background: var(--bg-card-hover); }
+
+    .kin-summary-row.active {
+        border-left-color: var(--orange);
+        background: color-mix(in srgb, var(--orange) 12%, transparent);
+    }
+
+    .kin-summary-title { font-weight: 600; }
+
+    .kin-summary-gen {
+        font-size: var(--text-80);
+        font-variant-numeric: tabular-nums;
+        color: var(--text-secondary);
+        white-space: nowrap;
+    }
+
+    .kin-summary-via {
+        grid-column: 2 / -1;
+        font-size: var(--text-80);
+        color: var(--text-muted);
+    }
+
+    .kin-path { margin-bottom: var(--space-8); }
+
+    .kin-path-hd {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-5);
+        flex-wrap: wrap;
+        margin-bottom: var(--space-6);
+    }
+
+    .kin-path-num {
+        font-size: var(--text-80);
+        font-weight: 600;
+        color: var(--orange);
+    }
+
+    .kin-path-title {
+        margin: 0;
+        font-family: var(--font-heading);
+        font-size: var(--text-110);
+    }
+
+    .kin-path-note, .kin-chain-hint {
+        font-size: var(--text-80);
+        color: var(--text-muted);
+    }
+
+    .kin-chain { margin: 0 0 var(--space-1); font-weight: 600; }
+
+    .kin-chain-hint { margin: 0 0 var(--space-6); }
+
+    .kin-seg {
+        display: grid;
+        grid-template-columns: 36px minmax(0, 1fr) minmax(0, 1fr);
+        gap: var(--space-7) var(--space-8);
+        align-items: center;
+    }
+
+    .kin-seg-single { grid-template-columns: 36px minmax(0, 1fr); }
+
+    .kin-gen {
+        font-size: var(--text-75);
+        font-variant-numeric: tabular-nums;
+        text-align: right;
+        color: var(--text-muted);
+    }
+
+    .kin-top {
+        grid-column: 2 / -1;
+        display: flex;
+        justify-content: center;
+        gap: var(--space-4);
+    }
+
+    .kin-top > .kin-person { flex: 0 1 280px; min-width: 0; }
+
+    /* The line down from the generation above. */
+    .kin-cell { position: relative; }
+
+    .kin-cell:not(:empty)::before {
+        content: '';
+        position: absolute;
+        left: 50%;
+        top: -14px;
+        height: 14px;
+        border-left: 2px solid var(--border);
+    }
+
+    .kin-union {
+        margin: var(--space-7) 0 var(--space-7) var(--space-26);
+        font-size: var(--text-80);
+        color: var(--text-secondary);
+    }
+
+    @media (max-width: 640px) {
+        .kin-ends { flex-direction: column; align-items: stretch; }
+        .kin-swap { align-self: center; margin-top: 0; }
+        .kin-seg { grid-template-columns: 28px minmax(0, 1fr) minmax(0, 1fr); gap: var(--space-6) var(--space-4); }
+        .kin-seg-single { grid-template-columns: 28px minmax(0, 1fr); }
+        .kin-union { margin-left: var(--space-18); }
+        .kin-summary-row { grid-template-columns: 24px minmax(0, 1fr); }
+        .kin-summary-gen { grid-column: 2; white-space: normal; }
+        /* Two rows side by side leave ~150px each on a phone: keep the name
+           and the years, which is what places a person in the chain. */
+        .kin-seg .sp-result-photo,
+        .kin-seg .sp-result-rel,
+        .kin-seg .sp-result-meta { display: none; }
+        .kin-seg .sp-result-dates { flex-wrap: wrap; gap: 0 var(--space-3); }
+        .kin-seg .search-person-result { padding: var(--space-2) var(--space-3); }
+    }
+}

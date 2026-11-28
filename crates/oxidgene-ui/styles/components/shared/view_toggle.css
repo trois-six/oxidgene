@@ -1,0 +1,28 @@
+@layer components {
+    /* The list / grid switch (components/view_toggle.rs). */
+    .view-toggle {
+        display: flex;
+        gap: var(--space-2);
+        flex-shrink: 0;
+    }
+
+    .view-toggle-btn {
+        background: none;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        color: var(--text-muted);
+        cursor: pointer;
+        padding: var(--space-2) var(--space-4);
+        font-size: var(--text-100);
+    }
+
+    .view-toggle-btn.active {
+        background: var(--orange);
+        color: var(--on-accent);
+        border-color: var(--orange);
+    }
+
+    .view-toggle-btn:hover:not(.active) {
+        background: var(--bg-card-hover);
+    }
+}

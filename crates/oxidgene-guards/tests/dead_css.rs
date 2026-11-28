@@ -6,12 +6,14 @@
 //! `var(--name)` that resolves to nothing — a colour or size silently
 //! dropped, typically after a theme token was renamed.
 //!
-//! The stylesheets are the `*_STYLES` constants of `oxidgene-ui`. A class
-//! counts as produced when it appears as a token in the crate's code outside
-//! those constants (an `rsx!` class string, a `format!`, the browser
-//! scripts), or when a format string builds its family: `"tools-severity-{}"`
-//! covers every `tools-severity-<word>`. A custom property counts as defined
-//! when a stylesheet or inline style declares `--name:`, or a theme of
+//! The stylesheets are the files of `crates/oxidgene-ui/styles/`. A class
+//! counts as produced when it appears as a token of a string literal of the
+//! crate's code (an `rsx!` class string, a `format!`, a browser script's
+//! string), or when a format string builds its family: `"tools-severity-{}"`
+//! covers every `tools-severity-<word>`. An identifier, a comment, a class
+//! used only in a style file or one that is only the middle of another class's
+//! name produces nothing. A custom property counts as defined when a
+//! stylesheet or an inline style declares `--name:`, or a theme of
 //! `assets/themes/` carries it as a colour.
 //!
 //! Fixing a failure: delete the rule, or the class from its selector list;
@@ -20,48 +22,138 @@
 
 use std::collections::BTreeSet;
 
-use oxidgene_guards::{files, find_styles_const, read, relative, styles_at, uncommented};
+use oxidgene_guards::{StyleFile, files, read, style_files, uncommented, without_test_modules};
 
 /// Class prefixes the code builds without a `prefix-{…}` literal.
 const DYNAMIC_FAMILIES: &[&str] = &[];
 
-struct Sheet {
-    place: String,
-    css: String,
+/// The text of the string literals of Rust source: comments, identifiers and
+/// everything else the code is made of left out. A class name is only ever
+/// written in a literal.
+fn rust_string_literals(source: &str) -> String {
+    let chars: Vec<char> = source.chars().collect();
+    let mut out = String::new();
+    let mut i = 0;
+    while i < chars.len() {
+        let next = chars.get(i + 1);
+        i = match chars[i] {
+            '/' if next == Some(&'/') => skip_line_comment(&chars, i),
+            '/' if next == Some(&'*') => skip_block_comment(&chars, i),
+            'r' if matches!(next, Some('"' | '#'))
+                && (i == 0 || !is_word(chars[i - 1]) || chars[i - 1] == 'b') =>
+            {
+                raw_string(&chars, i, &mut out)
+            }
+            '"' => string(&chars, i, &mut out),
+            '\'' => skip_character(&chars, i),
+            _ => i + 1,
+        };
+    }
+    out
 }
 
-/// The `*_STYLES` constants, and the code with them cut out.
-fn sheets_and_code() -> (Vec<Sheet>, String) {
-    let mut sheets = Vec::new();
+fn is_word(c: char) -> bool {
+    c.is_alphanumeric() || c == '_'
+}
+
+/// The offset of the line's end.
+fn skip_line_comment(chars: &[char], from: usize) -> usize {
+    chars[from..]
+        .iter()
+        .position(|c| *c == '\n')
+        .map_or(chars.len(), |end| from + end)
+}
+
+/// The offset after the (nested) block comment opening at `from`.
+fn skip_block_comment(chars: &[char], from: usize) -> usize {
+    let mut depth = 0;
+    let mut i = from;
+    while i < chars.len() {
+        match (chars[i], chars.get(i + 1)) {
+            ('/', Some('*')) => {
+                depth += 1;
+                i += 2;
+            }
+            ('*', Some('/')) => {
+                depth -= 1;
+                i += 2;
+                if depth == 0 {
+                    break;
+                }
+            }
+            _ => i += 1,
+        }
+    }
+    i
+}
+
+/// Appends the raw string opening at `from` (`r"…"`, `r#"…"#`) and returns the
+/// offset after it; what is not one is skipped as a letter.
+fn raw_string(chars: &[char], from: usize, out: &mut String) -> usize {
+    let hashes = chars[from + 1..].iter().take_while(|c| **c == '#').count();
+    if chars.get(from + 1 + hashes) != Some(&'"') {
+        return from + 1;
+    }
+    let close: Vec<char> = std::iter::once('"')
+        .chain(std::iter::repeat_n('#', hashes))
+        .collect();
+    let start = from + hashes + 2;
+    let end = (start..chars.len())
+        .find(|at| chars[*at..].starts_with(&close))
+        .unwrap_or(chars.len());
+    out.extend(&chars[start..end]);
+    out.push('\n');
+    end + close.len()
+}
+
+/// Appends the string opening at `from` and returns the offset after it.
+fn string(chars: &[char], from: usize, out: &mut String) -> usize {
+    let mut i = from + 1;
+    while i < chars.len() && chars[i] != '"' {
+        if chars[i] == '\\' {
+            // A line continuation (`\` and a newline) or an escape.
+            i += 1;
+        } else {
+            out.push(chars[i]);
+        }
+        i += 1;
+    }
+    out.push('\n');
+    i + 1
+}
+
+/// The offset after the character literal, which may hold a quote, or after
+/// the lifetime's tick: neither holds a class.
+fn skip_character(chars: &[char], from: usize) -> usize {
+    if chars.get(from + 1) == Some(&'\\') {
+        chars[from + 2..]
+            .iter()
+            .position(|c| *c == '\'')
+            .map_or(chars.len(), |end| from + 3 + end)
+    } else if chars.get(from + 2) == Some(&'\'') {
+        from + 3
+    } else {
+        from + 1
+    }
+}
+
+/// The style files, and the string literals of the crate's code.
+fn sheets_and_code() -> (Vec<StyleFile>, String) {
     let mut code = String::new();
     for path in files("crates/oxidgene-ui/src", "rs") {
         let source = std::fs::read_to_string(&path).unwrap();
-        // Production code, without its comment lines: a comment naming a
-        // class or a `var()` produces and reads nothing.
-        let source: String = source
-            .split("#[cfg(test)]")
-            .next()
-            .unwrap_or_default()
-            .lines()
-            .filter(|line| !line.trim_start().starts_with("//"))
-            .flat_map(|line| [line, "\n"])
-            .collect();
-        let mut rest = source.as_str();
-        while let Some(at) = find_styles_const(rest) {
-            code.push_str(&rest[..at]);
-            let (css, end) = styles_at(rest, at);
-            sheets.push(Sheet {
-                place: relative(&path),
-                css: css.to_string(),
-            });
-            rest = &rest[end..];
-        }
-        code.push_str(rest);
+        code.push_str(&rust_string_literals(without_test_modules(&source)));
     }
+    // The browser scripts, without their comment lines.
     for path in files("crates/oxidgene-ui/src", "js") {
-        code.push_str(&std::fs::read_to_string(path).unwrap());
+        for line in std::fs::read_to_string(path).unwrap().lines() {
+            if !line.trim_start().starts_with("//") {
+                code.push_str(line);
+                code.push('\n');
+            }
+        }
     }
-    (sheets, code)
+    (style_files(), code)
 }
 
 /// The class names a stylesheet's selectors name.
@@ -119,7 +211,7 @@ fn built_families(code: &str) -> BTreeSet<String> {
 #[test]
 fn every_styled_class_is_produced() {
     let (sheets, code) = sheets_and_code();
-    assert!(sheets.len() >= 5, "the *_STYLES constants were not found");
+    assert!(sheets.len() >= 5, "the style files were not found");
     let produced = tokens(&code);
     let families = built_families(&code);
     let mut dead = Vec::new();
@@ -204,4 +296,20 @@ fn selectors_are_read() {
         classes.into_iter().collect::<Vec<_>>(),
         ["a", "b-c", "d", "e_f", "g"]
     );
+}
+
+#[test]
+fn only_the_strings_of_the_code_produce_classes() {
+    let code = rust_string_literals(
+        "// .commented\nlet dead = 1;\nrsx! { div { class: \"live other-{x}\" } }\n\
+         let q = '\"'; let r = r#\"raw \"one\" class\"#; fn f<'a>(x: &'a str) {}\n\
+         /* .blocked */ let s = \"multi \\\n    line\";\n",
+    );
+    let words = tokens(&code);
+    for class in ["live", "other-", "raw", "one", "class", "multi", "line"] {
+        assert!(words.contains(class), "{class} in {code:?}");
+    }
+    for class in ["commented", "dead", "blocked", "let", "div"] {
+        assert!(!words.contains(class), "{class} in {code:?}");
+    }
 }

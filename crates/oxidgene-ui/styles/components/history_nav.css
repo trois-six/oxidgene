@@ -1,0 +1,57 @@
+@layer components {
+    /* ── In-app history: back and forward ─────────────────────────── */
+
+    .nav-history {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-1);
+        flex-shrink: 0;
+    }
+
+    .nav-history-item {
+        display: inline-flex;
+        align-items: center;
+    }
+
+    .nav-history-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: var(--radius);
+        background: none;
+        color: var(--text-secondary);
+        cursor: pointer;
+        transition: color 0.15s, border-color 0.15s;
+        /* A long press lists the pages: no text selection or touch callout. */
+        user-select: none;
+        -webkit-user-select: none;
+        -webkit-touch-callout: none;
+    }
+
+    .nav-history-btn:hover:not(:disabled) {
+        color: var(--orange);
+        border-color: var(--border);
+    }
+
+    .nav-history-btn:disabled {
+        color: var(--text-muted);
+        opacity: 0.45;
+        cursor: default;
+    }
+
+    .context-menu.nav-history-menu {
+        max-width: min(420px, calc(100vw - 16px));
+        max-height: min(60vh, 480px);
+        overflow-y: auto;
+    }
+
+    .nav-history-menu .context-menu-item {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+}

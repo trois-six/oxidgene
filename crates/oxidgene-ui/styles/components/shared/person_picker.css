@@ -1,0 +1,56 @@
+@layer components {
+    /* The one person picker (components/person_picker.rs): the chosen
+       person's search row and its buttons, in a frame of their own. */
+    .person-picker-display,
+    .person-picker-empty {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-6);
+        padding: var(--space-5) var(--space-6);
+        background: var(--bg-deep);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+    }
+
+    .person-picker-empty { border-style: dashed; }
+
+    .person-picker-empty p { margin: 0; }
+
+    .person-picker-person {
+        display: flex;
+        align-items: center;
+        gap: var(--space-5);
+        min-width: 0;
+        flex: 1;
+    }
+
+    /* A row passed in as a link keeps none of a result list's frame. */
+    .person-picker-person .search-person-result {
+        border: none;
+        padding: 0;
+        background: none;
+    }
+
+    .person-picker-actions {
+        display: flex;
+        gap: var(--space-3);
+        flex-shrink: 0;
+    }
+
+    @media (max-width: 768px) {
+        .person-picker-display {
+            flex-direction: column;
+            align-items: stretch;
+        }
+        .person-picker-person { align-items: flex-start; }
+        .person-picker-person .sp-result-name {
+            white-space: normal;
+            overflow: visible;
+            text-overflow: clip;
+            overflow-wrap: anywhere;
+        }
+        .person-picker-person .sp-result-meta { overflow-wrap: anywhere; }
+        .person-picker-actions { justify-content: flex-end; }
+    }
+}

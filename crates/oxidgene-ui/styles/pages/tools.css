@@ -1,0 +1,298 @@
+@layer pages {
+    /* ── Tools page ─────────────────────────────────────────────────
+       Tabs, titled sections, tiles and tables are the statistics page's;
+       what follows is only what a tool adds (docs/ui-tools.md). */
+
+    .tools-intro {
+        margin: -4px 0 var(--space-7);
+        font-size: var(--text-85);
+        color: var(--text-secondary);
+        max-width: 72ch;
+    }
+
+    .tools-controls {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-6);
+        margin-bottom: var(--space-6);
+    }
+
+    /* Compact beside the tool, like the statistics interval. */
+    .tools-controls select {
+        width: auto;
+        padding: 3px var(--space-15) 3px var(--space-4);
+        font-size: var(--text-80);
+    }
+
+    .tools-empty { padding: var(--space-12); }
+
+    .tools-col-fact { text-align: right; white-space: nowrap; }
+
+    .tools-completeness {
+        display: grid;
+        grid-template-columns: auto minmax(40px, 1fr) auto;
+        align-items: center;
+        gap: var(--space-4);
+        white-space: nowrap;
+    }
+
+    .tools-bar-track {
+        display: block;
+        height: 8px;
+        border-radius: var(--radius-sm);
+        background: var(--border);
+        overflow: hidden;
+    }
+
+    .tools-bar { display: block; height: 100%; }
+
+    .tools-bar-good { background: var(--green); }
+
+    .tools-bar-fair { background: var(--orange); }
+
+    .tools-bar-poor { background: var(--red); }
+
+    .tools-filter { margin: var(--space-6) 0 var(--space-4); }
+
+    .tools-generation {
+        margin-top: var(--space-5);
+        padding: var(--space-4) var(--space-6);
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+    }
+
+    .tools-generation summary {
+        cursor: pointer;
+        font-weight: 600;
+        font-size: var(--text-90);
+    }
+
+    .tools-sosa {
+        width: 1%;
+        white-space: nowrap;
+        color: var(--text-muted);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .tools-dates {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-1) var(--space-5);
+        font-size: var(--text-75);
+    }
+
+    .tools-missing { color: var(--text-muted); font-style: italic; }
+
+    .tools-facts {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: var(--space-2);
+    }
+
+    .tools-fact {
+        padding: 1px var(--space-3);
+        border-radius: var(--radius-pill);
+        border: 1px solid var(--border);
+        font-size: var(--text-70);
+        white-space: nowrap;
+    }
+
+    .tools-fact-yes { color: var(--green); border-color: var(--green); }
+
+    .tools-fact-no { color: var(--red); border-color: var(--red); text-decoration: line-through; }
+
+    /* A category tile filters the anomalies: a tile that is a button. */
+    .tools-category {
+        font: inherit;
+        color: inherit;
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .tools-category:hover { border-color: var(--text-muted); }
+
+    .tools-category.active { border-color: var(--orange); }
+
+    .tools-category-section { margin-top: var(--space-9); }
+
+    .tools-rule summary {
+        display: flex;
+        align-items: center;
+        gap: var(--space-4);
+    }
+
+    .tools-rule-title { flex: 1; min-width: 0; }
+
+    .tools-rule-hint { margin: var(--space-4) 0 var(--space-2); }
+
+    .tools-severity {
+        padding: 1px var(--space-3);
+        border-radius: var(--radius-pill);
+        font-size: var(--text-70);
+        font-weight: 600;
+        text-transform: uppercase;
+        white-space: nowrap;
+    }
+
+    .tools-severity-error { color: var(--red); border: 1px solid var(--red); }
+
+    .tools-severity-warning { color: var(--orange); border: 1px solid var(--orange); }
+
+    /* A row opens its subject's profile; its links keep their own targets. */
+    .tools-anomaly-row { cursor: pointer; }
+
+    .tools-anomaly-row:hover,
+    .tools-anomaly-row:focus-visible { background: var(--bg-card-hover); }
+
+    .tools-anomaly-row:focus-visible { outline: 2px solid var(--orange); outline-offset: -2px; }
+
+    .tools-persons { overflow-wrap: anywhere; }
+
+    .tools-person { white-space: nowrap; }
+
+    .tools-person-pedigree,
+    .tools-couple-link {
+        margin-left: var(--space-2);
+        font-size: var(--text-75);
+        color: var(--text-muted);
+    }
+
+    .stats-table a.tools-person-pedigree:hover,
+    .stats-table a.tools-couple-link:hover { color: var(--orange); }
+
+    .tools-couple-link { margin-left: var(--space-5); white-space: nowrap; }
+
+    .tools-detail { font-size: var(--text-80); }
+
+    .tools-place-name { overflow-wrap: anywhere; }
+
+    .tools-place-edit {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-3);
+    }
+
+    .tools-place-edit > :first-child { flex: 1 1 220px; min-width: 0; }
+
+    .tools-place-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: var(--space-2);
+    }
+
+    .tools-pairs { display: grid; gap: var(--space-6); }
+
+    .tools-pair-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-3);
+        margin-bottom: var(--space-4);
+        font-size: var(--text-80);
+    }
+
+    .tools-confidence {
+        padding: 1px var(--space-4);
+        border-radius: var(--radius-pill);
+        font-weight: 600;
+        border: 1px solid currentColor;
+    }
+
+    .tools-confidence-very_likely { color: var(--red); }
+
+    .tools-confidence-likely { color: var(--orange); }
+
+    .tools-confidence-possible { color: var(--text-secondary); }
+
+    .tools-reasons { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+
+    .tools-reason {
+        padding: 1px var(--space-3);
+        border-radius: var(--radius-pill);
+        background: var(--bg-deep);
+        color: var(--text-secondary);
+        font-size: var(--text-70);
+    }
+
+    .tools-pair-persons {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-4);
+    }
+
+    /* Doubled class: `.search-person-result:last-child` drops the bottom
+       border a list's last row does not need, which cut the second card of
+       each pair open at the bottom. */
+    .search-person-result.tools-pair-person {
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        color: var(--text-primary);
+        text-decoration: none;
+    }
+
+    .tools-pair-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: flex-end;
+        gap: var(--space-3);
+        margin-top: var(--space-4);
+    }
+
+    @media (max-width: 640px) {
+        .tools-pair-persons { grid-template-columns: minmax(0, 1fr); }
+        /* The person and the detail of an anomaly one above the other. */
+        .tools-rule .stats-table td { display: block; border-bottom: none; }
+        .tools-rule .stats-table tr { display: block; border-bottom: 1px solid var(--border); }
+        .tools-person { white-space: normal; }
+    }
+
+    .tools-words {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-5);
+        margin-bottom: var(--space-6);
+    }
+
+    .tools-words-parts caption {
+        text-align: left;
+        font-weight: 600;
+        font-size: var(--text-85);
+        padding-bottom: var(--space-2);
+    }
+
+    .tools-words-parts th { width: 1%; white-space: nowrap; }
+
+    .tools-words-parts td { overflow-wrap: anywhere; }
+
+    .tools-words-read-title { margin-top: var(--space-10); }
+
+    .tools-words-read {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-4);
+        align-items: center;
+    }
+
+    .tools-words-read input { flex: 1 1 240px; min-width: 0; }
+
+    .tools-converter-input { margin-bottom: var(--space-6); }
+
+    .tools-converter-result.active { border-color: var(--orange); }
+
+    .tools-converter-date {
+        font-size: var(--text-100);
+        font-weight: 600;
+        color: var(--text-primary);
+        overflow-wrap: anywhere;
+    }
+
+    .tools-converter-weekday {
+        font-size: var(--text-85);
+        color: var(--text-secondary);
+    }
+}

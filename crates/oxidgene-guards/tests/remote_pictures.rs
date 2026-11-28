@@ -15,7 +15,7 @@
 //!   lists, or misses one it now lists.
 //!
 //! The elements are those of the markup of `crates/oxidgene-ui` — outside
-//! its stylesheets and its tests — that the engine fetches a source for.
+//! its tests — that the engine fetches a source for.
 //! [`DRAWERS`] lists the files that write one, with how many and why each
 //! needs no question: it asks the gate itself, it is handed the address a
 //! gate let through, or its address is never anybody else's.
@@ -30,9 +30,7 @@
 
 use std::collections::BTreeSet;
 
-use oxidgene_guards::{
-    files, find_styles_const, line_of, read, relative, styles_at, without_test_modules,
-};
+use oxidgene_guards::{files, line_of, read, relative, without_test_modules};
 
 /// The elements the engine fetches a source for.
 const ELEMENTS: &[&str] = &[
@@ -94,19 +92,6 @@ const DRAWERS: &[(&str, usize, &str)] = &[
     ),
 ];
 
-/// `source` without its stylesheet constants, where `img {` is a selector.
-fn without_styles(source: &str) -> String {
-    let mut markup = String::new();
-    let mut rest = source;
-    while let Some(at) = find_styles_const(rest) {
-        let (_, end) = styles_at(rest, at);
-        markup.push_str(&rest[..at]);
-        rest = &rest[end..];
-    }
-    markup.push_str(rest);
-    markup
-}
-
 /// The byte offset of each fetching element written in the markup of
 /// `source`: its name opening a block, first on its line or right after
 /// the brace that opens the block it is in.
@@ -133,8 +118,8 @@ fn every_fetching_element_is_one_the_gate_answers_for() {
     for path in files("crates/oxidgene-ui/src", "rs") {
         let file = relative(&path);
         let source = read(&file);
-        let markup = without_styles(without_test_modules(&source));
-        let elements = fetching_elements(&markup);
+        let markup = without_test_modules(&source);
+        let elements = fetching_elements(markup);
         let declared = DRAWERS.iter().find(|(drawer, _, _)| *drawer == file);
         match (declared, elements.len()) {
             (None, 0) => {}
@@ -142,7 +127,7 @@ fn every_fetching_element_is_one_the_gate_answers_for() {
                 format!(
                     "{file}:{}: an element the engine fetches a source for, outside the \
                      components that ask the remote gate",
-                    line_of(&markup, *at)
+                    line_of(markup, *at)
                 )
             })),
             (Some((_, count, why)), written) => {
@@ -287,9 +272,6 @@ fn the_elements_of_some_markup_are_found_where_they_are_written() {
         if let Some(image) = image {
             image { "href": "{image}" }
         }
-        const SHEET_STYLES: &str = r"
-            .thing img { width: 100%; }
-        ";
         div {
             video { src: "{url}" }
         }
@@ -298,5 +280,5 @@ fn the_elements_of_some_markup_are_found_where_they_are_written() {
         .into_iter()
         .map(|at| line_of(markup, at))
         .collect();
-    assert_eq!(found, [4, 8, 14]);
+    assert_eq!(found, [4, 8, 11]);
 }

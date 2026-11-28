@@ -1,0 +1,103 @@
+@layer components {
+    .td-search-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        border-radius: var(--radius);
+        color: var(--text-muted);
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        cursor: pointer;
+        transition: color 0.15s, border-color 0.15s;
+        flex-shrink: 0;
+        padding: 0;
+    }
+
+    .td-search-btn:hover {
+        color: var(--orange);
+        border-color: var(--orange);
+    }
+
+    /* ── Tree view search ─────────────────────────────────────────── */
+
+    .td-search-group {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+        margin-left: auto;
+        flex: 0 0 auto;
+        min-width: 0;
+    }
+
+    /* Scoped with the element so it outranks the app-wide
+       `input:not(…):not(…)` field rule (0-2-1), declared earlier: without it
+       the fields took a form field's full width and padding, and pushed the
+       button out of a phone's topbar. */
+    .td-search-group input.td-search-input {
+        padding: var(--space-2) var(--space-4);
+        font-size: var(--text-80);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        background: var(--bg-card);
+        color: var(--text-primary);
+        width: 140px;
+        font-family: var(--font-sans);
+        transition: border-color 0.2s;
+    }
+
+    .td-search-input:focus {
+        outline: none;
+        border-color: var(--orange);
+    }
+
+    .td-search-input::placeholder {
+        color: var(--text-muted);
+    }
+
+    /* The names completing the field being typed, above the persons. */
+    .td-suggest-names {
+        padding: var(--space-2) 0;
+        border-bottom: 1px solid var(--border);
+    }
+
+    .td-suggest-names .td-suggest-row {
+        padding: 5px var(--space-5);
+    }
+
+    .td-suggest-sosa {
+        flex-shrink: 0;
+        align-self: center;
+        padding: 1px var(--space-3);
+        border-radius: var(--radius);
+        background: var(--green);
+        color: var(--bg-deep);
+        font-size: var(--text-70);
+        font-weight: 700;
+        letter-spacing: 0.03em;
+    }
+
+    .td-suggest-more {
+        display: block;
+        width: 100%;
+        padding: 7px var(--space-5);
+        border: none;
+        border-top: 1px solid var(--border);
+        background: none;
+        color: var(--orange);
+        font-family: var(--font-sans);
+        font-size: var(--text-80);
+        text-align: center;
+        cursor: pointer;
+        transition: background 0.1s;
+    }
+
+    .td-suggest-more:hover {
+        background: var(--bg-card-hover);
+    }
+
+    @media (max-width: 640px) {
+        .td-search-group input.td-search-input { width: clamp(72px, 22vw, 110px); }
+    }
+}

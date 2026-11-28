@@ -1,0 +1,80 @@
+@layer pages {
+    /* A pedigree cut short of the depth asked for, the tree being too
+       large (ui-genealogy-tree.md). */
+    .pedigree-truncated {
+        padding: var(--space-3) var(--space-8);
+        font-size: var(--text-80);
+        color: var(--text-secondary);
+        background: var(--bg-panel);
+        border-bottom: 1px solid var(--border);
+        text-align: center;
+    }
+
+    /* The pedigree page's load, inside the chart's card. */
+    .pedigree-load-state { flex: 1; padding: var(--space-12); }
+
+    .empty-tree-container {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex: 1;
+        min-height: 400px;
+    }
+
+    .empty-tree-slot {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-6);
+        width: 160px;
+        height: 160px;
+        border: 2px dashed var(--border);
+        border-radius: var(--radius-lg);
+        background: transparent;
+        color: var(--text-muted);
+        font-size: var(--text-85);
+        font-family: var(--font-sans);
+        cursor: pointer;
+        transition: color 0.2s, border-color 0.2s;
+    }
+
+    .empty-tree-slot:hover {
+        color: var(--orange);
+        border-color: var(--orange);
+    }
+
+    /* ── Linking panel ─────────────────────────────────────────────── */
+
+    .linking-card {
+        margin-bottom: var(--space-12);
+        border: 2px solid var(--orange);
+    }
+
+    .linking-panel {
+        padding: var(--space-8);
+        background: var(--bg-card);
+        border-radius: var(--radius);
+        margin-top: var(--space-6);
+    }
+
+    .linking-panel-title {
+        font-size: var(--text-85);
+        color: var(--text-secondary);
+        margin-bottom: var(--space-6);
+    }
+
+    .linking-shortcuts {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-4);
+        margin-bottom: var(--space-5);
+    }
+
+    .linking-panel-or {
+        text-align: center;
+        color: var(--text-secondary);
+        font-size: var(--text-85);
+        margin: var(--space-6) 0;
+    }
+}

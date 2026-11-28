@@ -1,0 +1,585 @@
+@layer pages {
+    .dict-alphabet {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-2);
+        margin-bottom: var(--space-4);
+    }
+
+    .dict-letter-strip {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+    }
+
+    .dict-total-count {
+        margin-left: auto;
+        text-align: right;
+        white-space: nowrap;
+    }
+
+    .dict-letter-btn {
+        min-width: 26px;
+        padding: var(--space-2) var(--space-3);
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        color: var(--text-primary);
+        font-size: var(--text-80);
+        cursor: pointer;
+    }
+
+    .dict-letter-btn.active {
+        background: var(--orange);
+        color: var(--on-accent);
+        border-color: var(--orange);
+    }
+
+    .dict-letter-btn:disabled {
+        opacity: 0.3;
+        cursor: not-allowed;
+    }
+
+    .dict-letter-btn:hover:not(.active):not(:disabled) {
+        background: var(--bg-card-hover);
+    }
+
+    .dict-src-breadcrumb {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+        margin-bottom: var(--space-5);
+    }
+
+    .dict-src-crumb {
+        background: none;
+        border: none;
+        color: var(--text-muted);
+        font-size: var(--text-80);
+        cursor: pointer;
+        padding: var(--space-1) var(--space-1);
+    }
+
+    .dict-src-crumb:hover {
+        color: var(--orange);
+    }
+
+    .dict-src-crumb.active {
+        color: var(--text-primary);
+        font-weight: 600;
+        cursor: default;
+    }
+
+    .dict-src-crumb-sep {
+        color: var(--text-muted);
+        font-size: var(--text-80);
+    }
+
+    .dict-src-summary {
+        font-size: var(--text-85);
+        color: var(--text-primary);
+        margin-bottom: var(--space-4);
+    }
+
+    .dict-src-groups-label {
+        font-size: var(--text-80);
+        color: var(--text-muted);
+        margin: var(--space-4) 0 var(--space-3);
+    }
+
+    .dict-filter-row {
+        display: flex;
+        align-items: center;
+        gap: var(--space-6);
+        margin-bottom: var(--space-6);
+        flex-wrap: wrap;
+    }
+
+    /* A text field: the shared field rule draws it, the more specific of the
+       two. */
+    .dict-filter-input {
+        flex: 1;
+        min-width: 160px;
+    }
+
+    .dict-warning {
+        background: color-mix(in srgb, var(--orange) 12%, transparent);
+        border: 1px solid var(--orange);
+        color: var(--orange);
+        border-radius: var(--radius);
+        padding: var(--space-4) var(--space-6);
+        font-size: var(--text-80);
+        margin-bottom: var(--space-6);
+    }
+
+    /* Media tab: the tag cloud. Each tag's size and weight are set inline
+       from its count; a large vocabulary scrolls inside the cloud rather
+       than pushing the grid off the screen. */
+    .dict-media-cloud {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-3) var(--space-5);
+        max-height: 14rem;
+        overflow-y: auto;
+        margin-bottom: var(--space-6);
+    }
+
+    .dict-media-tag {
+        background: none;
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        padding: var(--space-1) var(--space-3);
+        font-family: inherit;
+        line-height: 1.3;
+        color: var(--text-primary);
+        overflow-wrap: anywhere;
+        cursor: pointer;
+    }
+
+    .dict-media-tag .tag-dot {
+        margin-right: var(--space-2);
+    }
+
+    .dict-media-tag:hover:not(.active) {
+        background: var(--bg-card-hover);
+    }
+
+    .dict-media-tag.active {
+        background: var(--orange);
+        border-color: var(--orange);
+        color: var(--on-accent);
+    }
+
+    .dict-media-tag-count {
+        margin-left: var(--space-2);
+        font-size: var(--text-70);
+        font-weight: 400;
+        vertical-align: super;
+        color: var(--text-muted);
+    }
+
+    .dict-media-tag.active .dict-media-tag-count {
+        color: inherit;
+    }
+
+    .dict-media-count {
+        margin-left: auto;
+        white-space: nowrap;
+    }
+
+    .dict-group-header {
+        font-family: var(--font-heading);
+        font-size: var(--text-80);
+        letter-spacing: 0.05em;
+        color: var(--orange);
+        padding: var(--space-5) var(--space-2) var(--space-2);
+    }
+
+    .dict-list {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+    }
+
+    .dict-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-6);
+        padding: var(--space-4) var(--space-6);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--bg-card);
+        cursor: pointer;
+    }
+
+    .dict-row:hover .dict-row-value {
+        color: var(--orange);
+    }
+
+    .dict-row-main {
+        flex: 1;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+    }
+
+    .dict-row-value {
+        font-size: var(--text-90);
+        color: var(--text-primary);
+    }
+
+    /* The value and its badges share one line, so a tagged row is no taller
+       than an untagged one. */
+    .dict-row-line {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+        min-width: 0;
+    }
+
+    .dict-row-line > .dict-row-value {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .dict-row-meta {
+        font-size: var(--text-75);
+        color: var(--text-muted);
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .dict-row-count {
+        font-size: var(--text-80);
+        color: var(--text-muted);
+        white-space: nowrap;
+    }
+
+    .dict-row-action {
+        background: none;
+        border: none;
+        color: var(--text-muted);
+        cursor: pointer;
+        font-size: var(--text-90);
+        padding: var(--space-2);
+    }
+
+    .dict-row-action:hover {
+        color: var(--orange);
+    }
+
+    /* The ▲/▼ of a row that unfolds: a row click does it, so it is not a control. */
+    .dict-row-chevron {
+        color: var(--text-muted);
+        font-size: var(--text-90);
+        padding: var(--space-2);
+    }
+
+    /* Bulk surname-particle editor, opened from a family-name row. */
+    /* The Dictionary's editors: a family name, a source, a repository. */
+    .dict-edit-modal {
+        background: var(--bg-panel);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: var(--space-10) var(--space-12) var(--space-8);
+        width: min(460px, calc(100vw - 32px));
+        max-height: calc(100vh - 32px);
+        overflow-y: auto;
+        box-shadow: var(--shadow-lg);
+    }
+
+    .dict-edit-modal.is-wide { width: min(600px, calc(100vw - 32px)); }
+
+    .dict-edit-header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-6);
+        margin-bottom: var(--space-6);
+    }
+
+    .dict-edit-header h2 {
+        font-size: var(--text-110);
+        color: var(--text-primary);
+    }
+
+    .dict-particle-intro {
+        color: var(--text-primary);
+        font-size: var(--text-90);
+    }
+
+    .dict-particle-scope {
+        color: var(--text-muted);
+        font-size: var(--text-80);
+        margin: var(--space-2) 0 var(--space-7);
+    }
+
+    .dict-particle-hint {
+        color: var(--text-muted);
+        font-size: var(--text-80);
+        margin-top: var(--space-3);
+    }
+
+    .dict-particle-preview {
+        margin-top: var(--space-7);
+        padding: var(--space-5) var(--space-6);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--bg-deep);
+    }
+
+    .dict-particle-preview-row {
+        display: flex;
+        justify-content: space-between;
+        gap: var(--space-6);
+        font-size: var(--text-85);
+        padding: var(--space-1) 0;
+    }
+
+    .dict-particle-preview-key {
+        color: var(--text-muted);
+    }
+
+    .dict-particle-preview-val {
+        color: var(--text-primary);
+        font-weight: 600;
+    }
+
+    .dict-pin {
+        color: var(--green);
+    }
+
+    .dict-accordion {
+        border: 1px solid var(--border);
+        border-top: none;
+        border-radius: 0 0 var(--radius) var(--radius);
+        background: var(--bg-deep);
+        padding: var(--space-5) var(--space-7);
+        margin-top: -6px;
+    }
+
+    a.dict-accordion-item {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-4);
+        padding: var(--space-2) 0;
+        color: var(--text-primary);
+        text-decoration: none;
+        font-size: var(--text-85);
+    }
+
+    a.dict-accordion-item:hover {
+        color: var(--orange);
+    }
+
+    .dict-accordion-group {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: var(--space-2);
+        padding: var(--space-3) 0;
+    }
+
+    .dict-accordion-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .dict-accordion-dates {
+        flex-shrink: 0;
+        color: var(--text-muted);
+        font-size: var(--text-80);
+    }
+
+    /* A line of an unfolded list that also takes its record off a tag: the
+       usage list's link, and beside it the button that removes it. */
+    .dict-accordion-line {
+        display: flex;
+        align-items: center;
+        align-self: stretch;
+        gap: var(--space-4);
+        font-size: var(--text-85);
+        color: var(--text-primary);
+    }
+
+    .dict-accordion-line > a.dict-accordion-item {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .dict-accordion-empty {
+        color: var(--text-muted);
+        font-size: var(--text-80);
+        padding: var(--space-2) 0;
+    }
+
+    /* The descent of an unfolded family name (ui-dictionary.md §7.2): the
+       switch to the alphabetical list, then numbered branches whose lines
+       step in by generation. */
+    .dict-descent-views {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-4);
+        margin-bottom: var(--space-4);
+        color: var(--text-muted);
+        font-size: var(--text-85);
+    }
+
+    .dict-tabs.dict-descent-tabs {
+        margin-bottom: 0;
+        border-bottom: none;
+    }
+
+    .dict-descent-tabs .dict-tab {
+        padding: var(--space-2) var(--space-4);
+        font-size: var(--text-85);
+    }
+
+    .dict-descent-branches {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+    }
+
+    .dict-descent-branch {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-4);
+        padding: var(--space-3) 0;
+        border-top: 1px solid var(--border);
+    }
+
+    .dict-descent-branch:first-child { border-top: none; }
+
+    .dict-descent-number {
+        flex: none;
+        min-width: 2.5em;
+        color: var(--text-muted);
+        font-size: var(--text-80);
+        font-variant-numeric: tabular-nums;
+    }
+
+    .dict-descent-lines {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .dict-descent-line {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-2) var(--space-4);
+        padding: var(--space-1) 0;
+        padding-inline-start: calc(var(--depth, 0) * var(--space-9));
+        font-size: var(--text-85);
+        color: var(--text-primary);
+    }
+
+    .dict-descent-line.is-repeat { font-style: italic; }
+
+    .dict-descent-line.is-aside { color: var(--text-muted); }
+
+    a.dict-descent-name {
+        color: inherit;
+        text-decoration: none;
+    }
+
+    a.dict-descent-name:hover,
+    a.dict-descent-up:hover {
+        color: var(--orange);
+    }
+
+    a.dict-descent-up {
+        color: var(--text-muted);
+        text-decoration: none;
+        font-weight: 700;
+    }
+
+    .dict-descent-union {
+        display: inline-flex;
+        flex-wrap: wrap;
+        align-items: baseline;
+        gap: var(--space-2) var(--space-4);
+    }
+
+    .dict-descent-note {
+        color: var(--text-muted);
+        font-size: var(--text-80);
+    }
+
+    .dict-descent-more {
+        background: none;
+        border: none;
+        padding: var(--space-1) 0;
+        font: inherit;
+        font-size: var(--text-80);
+        color: var(--orange);
+        cursor: pointer;
+    }
+
+    .dict-descent-more:hover:not(:disabled) { text-decoration: underline; }
+
+    .dict-descent-more:disabled { color: var(--text-muted); cursor: default; }
+
+    .dict-descent-apart {
+        margin-top: var(--space-6);
+        padding-top: var(--space-4);
+        border-top: 1px solid var(--border);
+    }
+
+    .dict-descent-apart h4 {
+        margin-bottom: var(--space-2);
+        color: var(--text-muted);
+        font-size: var(--text-80);
+        font-weight: 600;
+    }
+
+    .tag-badges-toggle:focus-visible,
+    .tag-chip:focus-visible {
+        outline: 2px solid var(--orange);
+        outline-offset: 2px;
+    }
+
+    .tag-swatches {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-3);
+    }
+
+    .tag-swatch {
+        width: 1.75rem;
+        height: 1.75rem;
+        padding: 0;
+        border: 2px solid transparent;
+        border-radius: 50%;
+        cursor: pointer;
+    }
+
+    .tag-swatch.is-selected {
+        border-color: var(--text-primary);
+    }
+
+    .tag-merge {
+        margin: var(--space-4) 0;
+        padding: var(--space-4);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+    }
+
+    .tag-merge-message {
+        margin: 0 0 var(--space-3);
+        font-size: var(--text-80);
+        color: var(--text-secondary);
+    }
+
+    @media (max-width: 640px) {
+        .dict-alphabet {
+            flex-direction: column;
+            align-items: stretch;
+            gap: var(--space-4);
+        }
+        .dict-letter-strip {
+            flex: 0 0 auto;
+            width: 100%;
+            min-width: 0;
+            flex-wrap: wrap;
+        }
+        .dict-letter-btn { flex: 0 0 auto; }
+        .dict-total-count {
+            order: -1;
+            align-self: flex-end;
+            flex: 0 0 auto;
+            margin-left: 0;
+        }
+    }
+}

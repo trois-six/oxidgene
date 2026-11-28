@@ -442,7 +442,7 @@ pub struct ArchiveViewerMessages {
     pub attach: String,
     /// The custom properties of the active theme (`Theme::declarations`),
     /// which the progress overlay declares over the portal's page so that
-    /// it, and its [`SPINNER_STYLES`](crate::components::layout::SPINNER_STYLES),
+    /// it, and its [`SPINNER_STYLES`](crate::styles::SPINNER_STYLES),
     /// look as they do in the application.
     pub palette: String,
     /// The text of each banner of [`BANNER_KEYS`].

@@ -1,0 +1,406 @@
+@layer components {
+    .tag-dot {
+        display: inline-block;
+        flex: none;
+        width: 0.6em;
+        height: 0.6em;
+        border-radius: 50%;
+    }
+
+    /* A row of badges stays on one line, the height of its row: labels
+       truncate, and a narrow row keeps the dots and the +n only. */
+    .tag-badges {
+        display: flex;
+        flex: 0 1 15rem;
+        align-items: center;
+        gap: var(--space-2);
+        min-width: 0;
+        max-width: 100%;
+        overflow: hidden;
+        container: tag-badges / inline-size;
+    }
+
+    .tag-badge {
+        display: inline-flex;
+        flex: 0 1 auto;
+        align-items: center;
+        gap: var(--space-2);
+        min-width: 0;
+        max-width: 9rem;
+        padding: 0 var(--space-3);
+        font-family: var(--font-sans);
+        font-size: var(--text-65);
+        line-height: 1.6;
+        white-space: nowrap;
+        text-decoration: none;
+        color: var(--text-secondary);
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+    }
+
+    .tag-badge > .tag-dot {
+        width: 0.5em;
+        height: 0.5em;
+    }
+
+    .tag-badge-label {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .tag-badge-more {
+        flex: none;
+        font-size: var(--text-65);
+        color: var(--text-muted);
+        white-space: nowrap;
+    }
+
+    /* A profile header shows its first two badges (wrapping when narrow),
+       with each label truncated, and a toggle below the row that expands
+       the rest. */
+    .tag-badges-header {
+        display: flex;
+        flex: 1 1 100%;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: var(--space-1);
+        min-width: 0;
+        max-width: 100%;
+    }
+
+    .tag-badges.is-wrap {
+        flex: none;
+        flex-wrap: wrap;
+        width: 100%;
+        overflow: visible;
+        row-gap: var(--space-2);
+    }
+
+    .tag-badges.is-wrap .tag-badge {
+        max-width: 14rem;
+    }
+
+    .tag-badges-toggle {
+        padding: 0 var(--space-2);
+        background: none;
+        border: none;
+        font-family: var(--font-sans);
+        font-size: var(--text-65);
+        color: var(--orange);
+        cursor: pointer;
+    }
+
+    /* A badge's ring sits inside its own box: a single-line badge row clips
+       its overflow, so an outline drawn outside the badge would be cut. */
+    .tag-badge:focus-visible {
+        outline: 2px solid var(--orange);
+        outline-offset: -2px;
+    }
+
+    /* Under the width, a badge is its dot: the labels give way to the dots. */
+    @container tag-badges (width < 9rem) {
+        .tag-badge {
+            max-width: none;
+            padding: 0;
+            background: none;
+            border: none;
+        }
+        .tag-badge-label {
+            display: none;
+        }
+    }
+
+    .tag-chip {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-2);
+        max-width: 14rem;
+        text-decoration: none;
+        font-family: var(--font-sans);
+        font-size: var(--text-75);
+        color: var(--text-secondary);
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        padding: var(--space-1) var(--space-4);
+    }
+
+    .tag-picker {
+        width: min(18rem, calc(100vw - 16px));
+    }
+
+    .tag-picker-title {
+        padding: var(--space-2) var(--space-5) var(--space-3);
+        font-size: var(--text-75);
+        color: var(--text-muted);
+    }
+
+    .tag-picker-input {
+        display: block;
+        box-sizing: border-box;
+        width: calc(100% - 2 * var(--space-4));
+        margin: 0 var(--space-4) var(--space-3);
+    }
+
+    .tag-picker-list {
+        max-height: 14rem;
+        overflow-y: auto;
+        outline: none;
+    }
+
+    .tag-picker-option {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+        padding: var(--space-2) var(--space-5);
+        color: var(--text-primary);
+        font-size: var(--text-80);
+        cursor: pointer;
+    }
+
+    .tag-picker-option:hover,
+    .tag-picker-option.is-active {
+        background: var(--sel-bg);
+    }
+
+    .tag-picker-option.is-create {
+        color: var(--text-secondary);
+        border-top: 1px solid var(--border);
+    }
+
+    .tag-picker-check {
+        flex: none;
+        width: 1em;
+        text-align: center;
+        color: var(--text-secondary);
+    }
+
+    .tag-picker-label {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
+    .tag-picker-error {
+        margin: 0 var(--space-4) var(--space-3);
+        font-size: var(--text-75);
+        color: var(--danger-text);
+    }
+
+    .tag-picker-empty {
+        padding: var(--space-3) var(--space-5);
+        font-size: var(--text-75);
+        color: var(--text-muted);
+    }
+
+    .tag-bulk-card {
+        width: min(34rem, calc(100vw - 16px));
+        padding-bottom: var(--space-4);
+    }
+
+    .tag-bulk-total {
+        font-size: var(--text-75);
+        color: var(--text-muted);
+    }
+
+    .tag-bulk-list {
+        max-height: 22rem;
+        overflow-y: auto;
+    }
+
+    .tag-bulk-row {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+        padding: var(--space-2) var(--space-4);
+        font-size: var(--text-80);
+        color: var(--text-primary);
+    }
+
+    .tag-bulk-row .tag-picker-label {
+        flex: 1;
+    }
+
+    .tag-bulk-count {
+        flex: none;
+        font-size: var(--text-75);
+        color: var(--text-muted);
+        white-space: nowrap;
+        font-variant-numeric: tabular-nums;
+    }
+
+    .tag-bulk-confirm {
+        margin: 0 var(--space-4) var(--space-3);
+        padding: var(--space-3);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        font-size: var(--text-80);
+    }
+
+    .tag-bulk-confirm p {
+        margin: 0 0 var(--space-3);
+    }
+
+    .tag-bulk-confirm-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: var(--space-3);
+    }
+
+    .tag-branch-form {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+        font-size: var(--text-80);
+        color: var(--text-primary);
+    }
+
+    .tag-branch-scope {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+        margin: 0;
+        padding: 0;
+        border: 0;
+    }
+
+    .tag-branch-form label {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+    }
+
+    .tag-branch-field {
+        flex-wrap: wrap;
+    }
+
+    .tag-branch-hint {
+        flex-basis: 100%;
+        font-size: var(--text-75);
+        color: var(--text-muted);
+    }
+
+    .tag-branch-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: var(--space-3);
+    }
+
+    .tag-highlight-chip {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: var(--space-1);
+        width: 100%;
+        padding: var(--space-1) 0;
+        font-size: var(--text-65);
+        color: var(--text-secondary);
+    }
+
+    .tag-highlight-chip-label {
+        writing-mode: vertical-rl;
+        max-height: 96px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .tag-highlight-chip-clear {
+        background: none;
+        border: 0;
+        padding: 0;
+        color: var(--text-muted);
+        font-size: var(--text-80);
+        line-height: 1;
+        cursor: pointer;
+    }
+
+    .tag-highlight-chip-clear:hover { color: var(--orange); }
+
+    .tag-highlight-chip-clear:focus-visible {
+        outline: 2px solid var(--orange);
+        outline-offset: 2px;
+    }
+
+    .tag-highlight-card { min-width: min(20rem, calc(100vw - 32px)); }
+
+    .tag-highlight-dim {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+        margin-bottom: var(--space-3);
+        font-size: var(--text-80);
+        color: var(--text-primary);
+    }
+
+    .tag-highlight-card .tag-picker-input {
+        width: 100%;
+        margin: 0 0 var(--space-3);
+    }
+
+    .tag-highlight-list {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+        max-height: 50vh;
+        overflow-y: auto;
+    }
+
+    .tag-highlight-option {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+        width: 100%;
+        padding: var(--space-2) var(--space-3);
+        background: none;
+        border: 1px solid transparent;
+        border-radius: var(--radius);
+        font: inherit;
+        font-size: var(--text-80);
+        color: var(--text-primary);
+        text-align: left;
+        cursor: pointer;
+    }
+
+    .tag-highlight-option:hover,
+    .tag-highlight-option:focus-visible {
+        background: var(--bg-card-hover);
+        outline: none;
+    }
+
+    .tag-highlight-option.is-active { border-color: var(--orange); }
+
+    .tag-highlight-label {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .tag-highlight-count {
+        font-size: var(--text-75);
+        color: var(--text-muted);
+    }
+
+    .tag-chip-remove {
+        width: 18px;
+        height: 18px;
+        padding: 0;
+        border: none;
+        border-radius: 50%;
+        background: transparent;
+        color: var(--text-muted);
+        font-family: var(--font-sans);
+        font-size: var(--text-95);
+        line-height: 1;
+        cursor: pointer;
+    }
+
+    .tag-chip-remove:hover {
+        background: var(--bg-card-hover);
+        color: var(--danger-text);
+    }
+}

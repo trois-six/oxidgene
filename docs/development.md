@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-11-28T17:27:18Z }
+generated: { by: human:maintainer, at: 2026-11-28T17:59:57Z }
 ---
 
 # Development Environment and Workflows
@@ -736,7 +736,7 @@ failing).
 | Lint discipline | 1 | `just test` (`oxidgene-guards`), `just clippy` | Repository guards, Clippy | Every crate takes the workspace lints; no `#[allow]` (Clippy's `allow_attributes`), no crate-wide allow or cap; every `#[ignore]` names an existing `just` recipe |
 | Specification format | 1 | `just test` (`oxidgene-guards`) | Repository guards | `docs/` is a conformant OKF bundle; every link, `#anchor` and `§N` resolves; on a pull request, an edited specification carries a new `generated.at` |
 | Delivery status | 1 | `just test` (`oxidgene-guards`) | Repository guards | A specification is described as planned, in its frontmatter and so in the index, exactly while its `**Status:` line says so; the roadmap's status table and section titles call planned only what has delivered nothing, and complete nothing whose specification is planned; [Architecture §9](architecture.md#9-project-structure) and the root manifest name exactly the workspace's crates |
-| Dead CSS | 1 | `just test` (`oxidgene-guards`) | Repository guards | Every class of the `*_STYLES` sheets is produced by the markup; every `var(--x)` is defined |
+| Dead CSS | 1 | `just test` (`oxidgene-guards`) | Repository guards | Every class of the style files (`crates/oxidgene-ui/styles/`) is a token of a string literal of the UI's code, not an identifier, a comment or part of another class; every `var(--x)` is defined; every file is one block of the layer its directory names |
 | Select styling | 1 | `just test` (`oxidgene-guards`) | Repository guards | One global rule draws every select without its native appearance; no rule restyling a select erases its arrow (`background` shorthand) or takes back the arrow's room (`padding`) |
 | Raw HTML | 1 | `just test` (`oxidgene-guards`) | Repository guards | Every `dangerous_inner_html` is declared with its sanitizer |
 | Inline scripts | 1 | `just test` (`oxidgene-guards`) | Repository guards | No `document::eval` holds more than 80 characters of script or any control flow, timer, listener or `await`: logic is a `.js` file run through `crate::browser`; every script file is named by a Node.js test (§2.7) |
@@ -770,7 +770,7 @@ failing).
 | Request budgets | 3 | `just e2e tests/request-budgets.spec.ts` | Nightly: E2E | Every page's API requests, waterfall depth, duplicates and bytes within `e2e/budgets/requests.json`; the pictures the browser fetches from their versioned addresses are counted by the picture cache check instead |
 | Trace continuity | 3 | `just e2e tests/trace-continuity.spec.ts` | Nightly: E2E | Every page display's API requests share one trace of their own |
 | Picture cache | 3 | `just e2e tests/asset-cache.spec.ts` | Nightly: E2E | A person page and a pedigree view visited again, after a reload, draw every picture from the browser's cache; `E2E_ASSET_REPORT=1` writes the requests, bytes and times of both visits to `e2e/test-results/asset-cache-report.json`, never a gate ([Architecture §4.3](architecture.md#43-versioned-assets)) |
-| Binary budgets | 4 | `just budgets` | Weekly: Binary budgets | The size of the desktop, server, worker and web bundle, and the crates each links, within `scripts/budgets.json`; the web bundle also file by file (WebAssembly, script, a language's locale file and year words, lexicon, fonts, pdf.js) |
+| Binary budgets | 4 | `just budgets` | Weekly: Binary budgets | The size of the desktop, server, worker and web bundle, and the crates each links, within `scripts/budgets.json`; the web bundle also file by file (WebAssembly, script, a language's locale file and year words, lexicon, fonts, stylesheet, pdf.js) |
 | Scaling | 4 | `just scaling` | Weekly: Scaling and import memory | No tree-wide computation grows faster than linear |
 | Import memory | 4 | `just import-memory` | Weekly: Scaling and import memory | A Geneanet import of a generated tree peaks, and keeps once done, within the budgets of `import_memory_test.rs` |
 | udeps | 4 | `just udeps` | Weekly: Unused dependencies (udeps) | No dependency the compiler finds unused |

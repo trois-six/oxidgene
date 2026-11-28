@@ -3,7 +3,7 @@ type: "Security Specification"
 title: "Authentication and Sessions"
 description: "Authentication of the web deployment against any OpenID Connect provider, OxidGene never holding a password: the Backend-for-Frontend sign-in with server-side tokens and a session cookie, bearer access tokens validated on every request, the client application named on every request and job, users provisioned from claims, how the web-only code stays out of the unchanged desktop, the Helm chart's external and Rauthy modes with the setup Rauthy is bootstrapped with, the development identity provider, security baselines, threat model, and tests."
 tags: [oxidgene, specification, security, authentication, oidc, oauth, sessions, rauthy, deployment]
-generated: { by: human:maintainer, at: 2026-11-21T19:10:00Z }
+generated: { by: human:maintainer, at: 2026-11-28T15:56:17Z }
 ---
 
 # Authentication and Sessions
@@ -641,7 +641,7 @@ and account deletion, which the other sections and specifications define.
   `?` when there is none — on a background chosen from the user's id: the
   first byte of the SHA-256 of the id's sixteen bytes, modulo the palette's
   size, indexes a fixed palette of eight avatar colours
-  defined among the design tokens of `components/layout.rs` for every theme,
+  defined among the design tokens of `styles/tokens/tokens.css` for every theme,
   each paired with a text colour that keeps a contrast of at least 4.5:1. The
   frontend draws it itself; no request, no external service, the same colour
   for a user on every device.

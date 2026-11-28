@@ -2,7 +2,7 @@
 //!
 //! A theme sets the colours and, through a few presets ([`ThemeStyle`]), the
 //! typefaces, the corner radii, the elevation and the density. The
-//! stylesheet in [`crate::components::layout::LAYOUT_STYLES`] reads all of
+//! stylesheet in [`crate::styles::STYLESHEET`] (`crates/oxidgene-ui/styles/`) reads all of
 //! them through custom properties and owns only the component geometry, so a
 //! theme changes how the application looks, not how it is organized.
 //!

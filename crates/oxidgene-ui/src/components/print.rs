@@ -3,7 +3,7 @@
 //! One action prints every printable page: [`PrintAction`], an icon button
 //! of the tree pages' icon sidebar, just above Settings. Each page places a
 //! [`PrintHeading`] in its topbar — the page title, the tree and the day —
-//! which the print stylesheet in `layout.rs` shows in place of the topbar it
+//! which the print stylesheet (`styles/print/print.css`) shows in place of the topbar it
 //! hides.
 //!
 //! What the button does differs per platform, and this module is the one

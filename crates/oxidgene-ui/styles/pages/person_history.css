@@ -1,0 +1,68 @@
+@layer pages {
+    .ph-content { display: flex; flex-direction: column; gap: var(--space-8); }
+    .ph-header { display: flex; align-items: center; gap: var(--space-6); flex-wrap: wrap; }
+    .ph-title {
+        font-family: var(--font-heading);
+        font-size: 1.4rem;
+        color: var(--text-primary);
+        margin: 0;
+    }
+    .ph-deleted-badge { color: var(--danger-text); border-color: var(--danger); }
+    .ph-layout {
+        display: grid;
+        grid-template-columns: minmax(220px, 280px) 1fr;
+        gap: var(--space-8);
+        align-items: start;
+    }
+    .ph-versions {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+    }
+    .ph-version {
+        width: 100%;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+        text-align: start;
+        padding: var(--space-5) var(--space-6);
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        color: var(--text-primary);
+        cursor: pointer;
+        font-family: var(--font-sans);
+    }
+    .ph-version:hover { background: var(--bg-card-hover); }
+    .ph-version.active { border-color: var(--orange); box-shadow: var(--shadow-sm); }
+    .ph-version-number { font-weight: 700; font-size: var(--text-85); }
+    .ph-version-date { font-size: var(--text-75); color: var(--text-muted); }
+    .ph-version-what { font-size: var(--text-80); color: var(--text-secondary); }
+    .ph-version-details { font-size: var(--text-75); color: var(--text-muted); }
+    .ph-more { align-self: flex-start; }
+    .ph-diff { display: flex; flex-direction: column; gap: var(--space-7); min-width: 0; }
+    .ph-toolbar {
+        display: flex;
+        align-items: center;
+        gap: var(--space-8);
+        flex-wrap: wrap;
+    }
+    .ph-toolbar .btn { margin-inline-start: auto; }
+    .ph-compare, .ph-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-4);
+        font-size: var(--text-85);
+        color: var(--text-secondary);
+        white-space: nowrap;
+    }
+
+    @media (max-width: 768px) {
+        .ph-layout { grid-template-columns: 1fr; }
+        .ph-versions { flex-direction: row; overflow-x: auto; }
+        .ph-versions li { flex: 0 0 200px; }
+    }
+}

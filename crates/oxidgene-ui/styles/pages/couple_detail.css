@@ -1,0 +1,101 @@
+@layer pages {
+    /* ── Couple page ─────────────────────────────────────────────── */
+
+    .sub-page-content.cp-content { max-width: 1600px; }
+
+    /* The couple's actions, on their own borderless row above the bar. */
+    .cp-actions {
+        display: flex;
+        justify-content: flex-end;
+        gap: var(--space-4);
+        margin-bottom: var(--space-6);
+    }
+
+    /* One selector per spouse, split like the columns below, with the
+       ring centred in the gutter between them. */
+    .cp-bar {
+        position: relative;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-12);
+        margin-bottom: var(--space-12);
+    }
+
+    .cp-select { min-width: 0; }
+
+    .cp-ring {
+        position: absolute;
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        color: var(--orange);
+        font-size: var(--text-120);
+        line-height: 1;
+    }
+
+    /* Two spouse columns. A section shared by the couple spans both; each
+       row pairs the same section of the two spouses, so their cards line
+       up and stretch to the taller one. */
+    .cp-grid {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-12);
+    }
+
+    .cp-span { grid-column: 1 / -1; }
+
+    .cp-cell {
+        display: flex;
+        flex-direction: column;
+        min-width: 0;
+    }
+
+    .cp-cell > .card,
+    .cp-span > .card { margin-bottom: 0; }
+
+    .cp-cell > .card { flex: 1; }
+
+    .cp-cell:empty { display: none; }
+
+    /* A header shares its column with its spouse's: actions go below the
+       identity, as on a narrow screen. */
+    .cp-grid .page-header { flex-direction: column; gap: var(--space-7); }
+
+    .cp-grid .pd-header-actions {
+        width: 100%;
+        flex-direction: row;
+        align-items: center;
+        justify-content: space-between;
+    }
+
+    .cp-grid .pd-header-sosa { min-height: 0; justify-content: flex-start; flex: none; }
+
+    /* In a spouse's column the tags take the room between the SOSA badges
+       and the buttons, as on a narrow screen, never the whole row. */
+    .cp-grid .pd-header-actions .tag-badges-header {
+        flex: 1 1 0;
+        min-width: 0;
+        width: auto;
+        align-items: flex-end;
+    }
+
+    .cp-actions .tag-badges-header {
+        flex: 0 1 auto;
+        width: min(22rem, 60%);
+        align-items: flex-end;
+    }
+
+    .cp-unknown {
+        align-items: center;
+        justify-content: center;
+    }
+
+    /* ── Responsive ───────────────────────────────────────────────── */
+
+    @media (max-width: 1080px) {
+        .cp-grid,
+        .cp-bar { grid-template-columns: minmax(0, 1fr); }
+        .cp-bar { gap: var(--space-6); }
+        .cp-ring { display: none; }
+    }
+}

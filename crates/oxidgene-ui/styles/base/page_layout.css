@@ -1,0 +1,55 @@
+@layer base {
+    /* ── Page layout containers ──────────────────────────────────── */
+
+    /* Full-height flex host for all page content */
+    .app-main {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        position: relative;
+        z-index: 1;
+    }
+
+    /* Sub-page: full-height flex container with topbar + scrollable content */
+    .sub-page {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    .sub-page-content {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: var(--space-12);
+        max-width: 1200px;
+        width: 100%;
+        margin: 0 auto;
+    }
+
+    /* Native scrollbars are composited above fixed descendants in WebViews. */
+    .sub-page-content:has(.cropper-backdrop) { overflow: hidden; }
+
+    /* Tree-detail page: fills app-main, stacks header + pedigree vertically */
+    .tree-detail-page {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+    }
+
+    /* Pedigree card: grows to fill remaining height inside tree-detail-page */
+    .pedigree-card {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        overflow: hidden;
+        padding: 0;
+    }
+}

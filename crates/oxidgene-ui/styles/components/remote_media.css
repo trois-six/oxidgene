@@ -1,0 +1,69 @@
+@layer components {
+    /* A picture somebody else serves, not loaded (ui-common.md §4.5): in
+       the picture's place, the host it would come from and the controls
+       that load it. */
+    .remote-gate {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-2);
+        box-sizing: border-box;
+        width: 100%;
+        height: 100%;
+        padding: var(--space-3);
+        color: var(--text-muted);
+        font-size: var(--text-80);
+        text-align: center;
+        cursor: default;
+    }
+
+    /* Its mark keeps its size inside a tile, whose pictures fill it. */
+    .remote-gate .remote-gate-glyph {
+        width: 20px;
+        height: 20px;
+        flex: 0 0 auto;
+    }
+
+    .remote-gate-host {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--text-secondary);
+    }
+
+    .remote-gate-actions {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: center;
+        gap: var(--space-2);
+    }
+
+    .remote-gate-note { margin: 0; max-width: 46ch; }
+
+    .remote-gate.is-glyph {
+        display: inline-flex;
+        width: auto;
+        height: auto;
+        padding: 0;
+    }
+
+    .remote-gate.is-thumb {
+        border: 0;
+        background: none;
+        padding: 0;
+        cursor: pointer;
+    }
+
+    .remote-gate.is-thumb:hover,
+    .remote-gate.is-thumb:focus-visible { color: var(--orange); }
+
+    .remote-gate.is-stage {
+        gap: var(--space-5);
+        padding: var(--space-16);
+        font-size: var(--text-85);
+    }
+
+    .remote-gate.is-stage .remote-gate-glyph { width: 40px; height: 40px; }
+}

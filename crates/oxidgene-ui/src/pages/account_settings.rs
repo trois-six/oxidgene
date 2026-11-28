@@ -724,59 +724,6 @@ pub(crate) fn AccountSection(account_url: Option<String>) -> Element {
     }
 }
 
-pub(crate) const PROFILE_STYLES: &str = r#"
-    .profile-avatar-row {
-        display: flex;
-        align-items: center;
-        gap: var(--space-8);
-        min-width: 0;
-    }
-
-    .profile-actions {
-        display: flex;
-        flex-wrap: wrap;
-        gap: var(--space-4);
-    }
-
-    .profile-actions-end {
-        justify-content: flex-end;
-        margin-top: var(--space-6);
-    }
-
-    .profile-name-form {
-        display: flex;
-        gap: var(--space-4);
-    }
-
-    .profile-name-form input {
-        flex: 1;
-        min-width: 0;
-    }
-
-    .profile-saved {
-        font-size: var(--text-85);
-        color: var(--text-secondary);
-    }
-
-    .profile-email {
-        display: flex;
-        align-items: center;
-        gap: var(--space-4);
-        overflow-wrap: anywhere;
-    }
-
-    .profile-session-current {
-        margin-left: var(--space-4);
-    }
-
-    @media (max-width: 640px) {
-        .profile-avatar-row,
-        .app-settings-option.profile-session {
-            align-items: flex-start;
-        }
-    }
-"#;
-
 #[cfg(test)]
 mod tests {
     use super::*;

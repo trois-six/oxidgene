@@ -1177,30 +1177,6 @@ fn LeaveTreeCard(tree_id: Uuid, user_id: Uuid) -> Element {
     }
 }
 
-/// The styles of the sharing sections.
-pub const SHARING_SETTINGS_STYLES: &str = r#"
-    .sharing-scope {
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-4);
-        margin-bottom: var(--space-6);
-    }
-
-    .sharing-row-actions {
-        display: flex;
-        align-items: center;
-        gap: var(--space-4);
-        flex-shrink: 0;
-    }
-
-    .sharing-invited {
-        margin-top: var(--space-6);
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-3);
-    }
-"#;
-
 #[cfg(test)]
 mod tests {
     use super::*;

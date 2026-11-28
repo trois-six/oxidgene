@@ -31,6 +31,7 @@ pub mod prefs;
 pub mod router;
 pub mod shared;
 pub mod sharing;
+pub mod styles;
 pub mod theme;
 pub mod ui_observability;
 pub mod utils;

@@ -1,0 +1,54 @@
+@layer components {
+    /* The one avatar of a user (`UserAvatar`): the uploaded image, else
+       the initials on the colour of `--avatar-N-*`. */
+    .user-avatar {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        border-radius: 50%;
+        overflow: hidden;
+        font-family: var(--font-sans);
+        font-weight: 700;
+        line-height: 1;
+        user-select: none;
+    }
+
+    .avatar-tone-0 { background: var(--avatar-0-bg); color: var(--avatar-0-fg); }
+
+    .avatar-tone-1 { background: var(--avatar-1-bg); color: var(--avatar-1-fg); }
+
+    .avatar-tone-2 { background: var(--avatar-2-bg); color: var(--avatar-2-fg); }
+
+    .avatar-tone-3 { background: var(--avatar-3-bg); color: var(--avatar-3-fg); }
+
+    .avatar-tone-4 { background: var(--avatar-4-bg); color: var(--avatar-4-fg); }
+
+    .avatar-tone-5 { background: var(--avatar-5-bg); color: var(--avatar-5-fg); }
+
+    .avatar-tone-6 { background: var(--avatar-6-bg); color: var(--avatar-6-fg); }
+
+    .avatar-tone-7 { background: var(--avatar-7-bg); color: var(--avatar-7-fg); }
+
+    .user-avatar-small {
+        width: 32px;
+        height: 32px;
+        font-size: var(--text-80);
+    }
+
+    .user-avatar-large {
+        width: 96px;
+        height: 96px;
+        font-size: var(--text-200);
+    }
+
+    .user-avatar-image {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+    }
+
+    .user-avatar-initials {
+        letter-spacing: 0.02em;
+    }
+}

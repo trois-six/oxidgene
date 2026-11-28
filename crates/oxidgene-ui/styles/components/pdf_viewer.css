@@ -1,0 +1,72 @@
+@layer components {
+    /* A PDF in the viewer, in the stage's place: the stage's zoom row,
+       then the pages pdf.js lays out one under the other in a scrolling box
+       it requires absolutely positioned. */
+    .pdf-viewer {
+        display: flex;
+        flex-direction: column;
+        flex: 1;
+        min-height: 0;
+    }
+
+    .pdf-viewer-frame {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        margin-top: var(--space-3);
+        background: var(--bg-deep);
+    }
+
+    .pdf-viewer-scroll {
+        position: absolute;
+        inset: 0;
+        overflow: auto;
+    }
+
+    /* pdf.js lays its pages out in the engine's default box model. Under the
+       application's border-box, a page's border would squeeze its drawing
+       inside it, and the text layer — what is selected and what a search
+       highlights — would no longer lie over the text. */
+    .pdf-viewer-scroll *,
+    .pdf-viewer-scroll *::before,
+    .pdf-viewer-scroll *::after { box-sizing: content-box; }
+
+    .pdf-viewer-status {
+        position: absolute;
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        color: var(--text-muted);
+        font-size: var(--text-85);
+        pointer-events: none;
+    }
+
+    .pdf-viewer-search {
+        display: flex;
+        align-items: center;
+        gap: var(--space-2);
+        margin-left: var(--space-4);
+    }
+
+    /* The height of the control row's buttons (`.media-viewer-controls
+       .isb-btn`), stated rather than left to padding: the engine's own
+       metrics for a text field (WebKitGTK's GTK entry) would otherwise set
+       it. */
+    .pdf-viewer-search .pdf-viewer-search-input {
+        width: min(220px, 40vw);
+        height: 30px;
+        box-sizing: border-box;
+        padding: 0 var(--space-4);
+        font-size: var(--text-80);
+        line-height: 1;
+    }
+
+    /* Page 1 of a PDF, drawn in a tile until or unless the server has a
+       thumbnail: its top, where a title or a heading is, rather than its
+       middle. */
+    .pdf-preview {
+        width: 100%;
+        height: 100%;
+    }
+}

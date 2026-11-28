@@ -1,0 +1,70 @@
+@layer components {
+    /* ── Date qualifier row ────────────────────────────────────────── */
+
+    .pf-date-row { display: flex; gap: var(--space-4); align-items: center; flex-wrap: wrap; }
+
+    .pf-date-qualifier-select { flex: 0 0 130px; }
+
+    /* Only sizing here: the box itself (background, border, height, radius,
+       and the select chevron) comes from the shared .person-form-modal
+       input/select rules above, so these fields cannot drift from the rest
+       of the modal. */
+    .pf-date-widget {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+    }
+
+    .pf-date-calendar { flex: 0 0 150px; }
+
+    .pf-date-part { text-align: center; }
+
+    .pf-date-dd,
+    .pf-date-mm { flex: 0 0 56px; }
+
+    /* Wide enough for the longest month a calendar names — « vendémiaire »,
+       « jour compl. » — since these are read, not typed. */
+    .pf-date-month-select { flex: 0 0 140px; }
+
+    .pf-date-yyyy { flex: 0 0 72px; }
+
+    /* "From an age" mode: an age, then the year it was observed in. */
+    .pf-date-age { flex: 0 0 64px; }
+
+    .pf-date-literal {
+        font-size: var(--text-70);
+        color: var(--text-secondary);
+        padding-left: var(--space-1);
+    }
+
+    /* Sits exactly where the literal preview would, so the row never jumps. */
+    .pf-date-error {
+        font-size: var(--text-70);
+        color: var(--red);
+        padding-left: var(--space-1);
+    }
+
+    /* Centred with the 38px controls it sits between, rather than pinned to
+       the top of the row by a hand-tuned line-height. */
+    .pf-date-separator {
+        line-height: 1;
+        font-size: var(--text-80);
+        color: var(--text-secondary);
+        padding: 0 var(--space-2);
+        white-space: nowrap;
+    }
+
+    /* A phone is as narrow as the media panel: the same two rows, wherever
+       the date input is. */
+    @media (max-width: 640px) {
+        .pf-date-calendar,
+        .pf-date-qualifier-select {
+            flex: 1 1 calc(50% - 4px);
+            min-width: 0;
+        }
+        .pf-date-month-select {
+            flex: 1 1 0;
+            min-width: 0;
+        }
+    }
+}

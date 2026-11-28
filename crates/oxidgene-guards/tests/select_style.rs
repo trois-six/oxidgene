@@ -1,5 +1,5 @@
 //! Select styling: every `<select>` is drawn by the page, from the global
-//! `select` rule of `components/layout.rs`, never by the engine.
+//! `select` rule of `styles/components/shared/controls.css`, never by the engine.
 //!
 //! Drift it prevents: a select left to its native appearance takes the
 //! engine's own metrics whatever its padding says — the desktop's WebKitGTK
@@ -10,8 +10,8 @@
 //! which wipes the arrow, or with a `padding` that takes its room back, so
 //! the text runs under it.
 //!
-//! The selects are the `select` element selectors of the `*_STYLES`
-//! constants, and the classes the markup puts on a `select { … }` element.
+//! The selects are the `select` element selectors of the style files, and the
+//! classes the markup puts on a `select { … }` element.
 //! The shared rule of every text field (`input…, select, textarea`) is the
 //! one the global select rule follows, so it is not held to these rules.
 //!
@@ -22,7 +22,7 @@
 
 use std::collections::BTreeSet;
 
-use oxidgene_guards::{files, find_styles_const, relative, styles_at, uncommented};
+use oxidgene_guards::{files, style_files, uncommented, without_test_modules};
 
 /// The arrow's room, the right padding of the global select rule.
 const ARROW_ROOM: &str = "var(--space-15)";
@@ -33,21 +33,16 @@ struct Rule {
     body: String,
 }
 
-/// Every rule of every stylesheet, and the code outside them.
+/// Every rule of every style file, in cascade order, and the code.
 fn rules_and_code() -> (Vec<Rule>, String) {
     let mut rules = Vec::new();
+    for sheet in style_files() {
+        rules.extend(parse(&sheet.place, &uncommented(&sheet.css)));
+    }
     let mut code = String::new();
     for path in files("crates/oxidgene-ui/src", "rs") {
         let source = std::fs::read_to_string(&path).unwrap();
-        let source = source.split("#[cfg(test)]").next().unwrap_or_default();
-        let mut rest = source;
-        while let Some(at) = find_styles_const(rest) {
-            code.push_str(&rest[..at]);
-            let (css, end) = styles_at(rest, at);
-            rules.extend(parse(&relative(&path), &uncommented(css)));
-            rest = &rest[end..];
-        }
-        code.push_str(rest);
+        code.push_str(without_test_modules(&source));
     }
     (rules, code)
 }

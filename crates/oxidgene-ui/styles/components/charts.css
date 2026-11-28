@@ -1,0 +1,323 @@
+@layer components {
+    .stats-ruler {
+        position: relative;
+        height: 20px;
+        margin: 0 var(--space-4);
+    }
+
+    .stats-ruler-track,
+    .stats-ruler-range {
+        position: absolute;
+        top: 7px;
+        height: 6px;
+        border-radius: var(--radius-xs);
+    }
+
+    .stats-ruler-track { left: 8px; right: 8px; background: var(--border); }
+
+    /* The chosen years stand out dark against the rest of the rule. */
+    .stats-ruler-range { background: var(--text-secondary); }
+
+    .stats-ruler-tick {
+        position: absolute;
+        top: 14px;
+        width: 1px;
+        height: 4px;
+        background: var(--text-muted);
+    }
+
+    .stats-ruler-tick.major { height: 7px; }
+
+    .stats-ruler-label {
+        position: absolute;
+        top: 8px;
+        transform: translateX(-50%);
+        font-size: var(--text-65);
+        color: var(--text-muted);
+        white-space: nowrap;
+    }
+
+    /* Two native sliders share the track: each draws only its handle, and
+       only the handles take the pointer, so either can be dragged. The
+       selector outranks the app-wide `input:not(…):not(…)` rule (0-2-1),
+       whose background and border would otherwise make the upper slider
+       hide the other handle and the chosen range. */
+    .stats-ruler input[type="range"].stats-ruler-input {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 20px;
+        margin: 0;
+        padding: 0;
+        border: none;
+        border-radius: 0;
+        background: transparent;
+        box-shadow: none;
+        pointer-events: none;
+        -webkit-appearance: none;
+        appearance: none;
+    }
+
+    .stats-ruler-input::-webkit-slider-runnable-track {
+        height: 20px;
+        background: transparent;
+        border: none;
+    }
+
+    .stats-ruler-input::-moz-range-track {
+        height: 20px;
+        background: transparent;
+        border: none;
+    }
+
+    .stats-ruler-input::-webkit-slider-thumb {
+        -webkit-appearance: none;
+        width: 16px;
+        height: 16px;
+        margin-top: var(--space-1);
+        border-radius: 50%;
+        background: var(--orange);
+        border: 2px solid var(--bg-card);
+        box-shadow: 0 0 0 1px var(--text-secondary);
+        cursor: ew-resize;
+        pointer-events: auto;
+    }
+
+    .stats-ruler-input::-moz-range-thumb {
+        width: 16px;
+        height: 16px;
+        border-radius: 50%;
+        background: var(--orange);
+        border: 2px solid var(--bg-card);
+        box-shadow: 0 0 0 1px var(--text-secondary);
+        cursor: ew-resize;
+        pointer-events: auto;
+    }
+
+    .stats-ruler-input:focus-visible::-webkit-slider-thumb { outline: 2px solid var(--text-primary); }
+
+    .stats-ruler-input:focus-visible::-moz-range-thumb { outline: 2px solid var(--text-primary); }
+
+    .stats-bars { display: grid; gap: 3px; font-size: var(--text-75); }
+
+    .stats-bar-row {
+        display: grid;
+        grid-template-columns: 2.5em minmax(0, 1fr) 4em;
+        align-items: center;
+        gap: var(--space-3);
+    }
+
+    .stats-bar-label { text-align: right; color: var(--text-muted); }
+
+    .stats-bar-track { display: block; height: 12px; }
+
+    .stats-bar {
+        display: block;
+        height: 100%;
+        border-radius: var(--radius-xs);
+        background: var(--chart-1);
+    }
+
+    .stats-donut {
+        display: flex;
+        align-items: center;
+        gap: var(--space-8);
+    }
+
+    .stats-donut-svg { width: 150px; height: 150px; flex-shrink: 0; }
+
+    /* The column may shrink below its rows' content, so long labels are
+       truncated instead of pushing the counts out of the card. */
+    .stats-legend {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 3px;
+        font-size: var(--text-75);
+        min-width: 0;
+        flex: 1;
+    }
+
+    .stats-legend li {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+    }
+
+    .stats-legend-inline {
+        display: flex;
+        flex-wrap: wrap;
+        gap: var(--space-2) var(--space-6);
+    }
+
+    .stats-swatch {
+        width: 10px;
+        height: 10px;
+        border-radius: var(--radius-xs);
+        flex-shrink: 0;
+    }
+
+    .stats-legend-label {
+        flex: 1;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .stats-lines-svg { width: 100%; height: auto; display: block; }
+
+    .stats-grid-line { stroke: var(--border); stroke-width: 1; }
+
+    .stats-axis {
+        fill: var(--text-muted);
+        font-size: 10px;
+        font-family: var(--font-sans);
+    }
+
+    .stats-line {
+        fill: none;
+        stroke-width: 2;
+        stroke-linejoin: round;
+    }
+
+    .stats-area {
+        fill-opacity: 0.18;
+        stroke: none;
+    }
+
+    .stats-point { cursor: pointer; }
+
+    /* A marked moment of a line chart (an import): a dashed line under a
+       numbered badge, drawn like the map's numbered markers. */
+    .stats-marker {
+        stroke: var(--text-muted);
+        stroke-width: 1;
+        stroke-dasharray: 3 3;
+    }
+
+    .stats-marker-badge { cursor: pointer; }
+
+    .stats-marker-badge circle {
+        fill: var(--bg-card);
+        stroke: var(--text-primary);
+        stroke-width: 1;
+    }
+
+    .stats-marker-text {
+        fill: var(--text-primary);
+        font-family: var(--font-sans);
+        font-size: 9px;
+        font-weight: 700;
+        dominant-baseline: central;
+    }
+
+    .stats-hover {
+        min-height: 1.2em;
+        margin: var(--space-1) 0 var(--space-2);
+        font-size: var(--text-75);
+        color: var(--text-secondary);
+    }
+
+    .stats-map {
+        position: relative;
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        overflow: hidden;
+    }
+
+    .stats-map-svg {
+        width: 100%;
+        height: auto;
+        display: block;
+        aspect-ratio: 1 / 0.62;
+        cursor: grab;
+        user-select: none;
+    }
+
+    .stats-map-land {
+        fill: var(--bg-panel);
+        stroke: var(--border);
+        stroke-width: 1;
+        vector-effect: non-scaling-stroke;
+    }
+
+    /* Place names under the numbered markers, haloed to read over the heat. */
+    .stats-map-cities { pointer-events: none; }
+
+    .stats-map-city-dot { fill: var(--text-secondary); }
+
+    .stats-map-city {
+        fill: var(--text-secondary);
+        font-family: var(--font-sans);
+        paint-order: stroke;
+        stroke: var(--bg-card);
+        stroke-width: 3px;
+        stroke-linejoin: round;
+        vector-effect: non-scaling-stroke;
+    }
+
+    .stats-map-marker {
+        fill: var(--bg-card);
+        stroke: var(--text-primary);
+        stroke-width: 1;
+        vector-effect: non-scaling-stroke;
+    }
+
+    .stats-map-marker-text {
+        fill: var(--text-primary);
+        font-family: var(--font-sans);
+        font-weight: 700;
+    }
+
+    .stats-map-controls {
+        position: absolute;
+        top: 8px;
+        right: 8px;
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+    }
+
+    .stats-map-marker-group { cursor: pointer; }
+
+    .stats-pyramid { display: grid; gap: var(--space-1); margin-top: var(--space-4); font-size: var(--text-75); }
+
+    .stats-pyramid-head,
+    .stats-pyramid-row {
+        display: grid;
+        grid-template-columns: 1fr 64px 1fr;
+        align-items: center;
+        gap: var(--space-3);
+    }
+
+    .stats-pyramid-head { color: var(--text-secondary); font-weight: 600; }
+
+    .stats-pyramid-head span:first-child { text-align: right; }
+
+    .stats-pyramid-side { display: flex; align-items: center; gap: var(--space-2); }
+
+    .stats-pyramid-men { justify-content: flex-end; }
+
+    .stats-pyramid-bar { height: 12px; border-radius: var(--radius-xs); }
+
+    .stats-pyramid-age { text-align: center; color: var(--text-muted); }
+
+    .stats-pyramid-count { color: var(--text-muted); min-width: 2em; }
+
+    .stats-pyramid-men .stats-pyramid-count { text-align: right; }
+
+    @media (max-width: 640px) {
+        /* A chart is drawn at about half its size here: its axis text is
+           drawn larger to stay legible, with half the labels to keep room. */
+        .stats-axis { font-size: 15px; }
+        .stats-marker-badge circle { r: 10px; }
+        .stats-marker-text { font-size: 13px; }
+        .stats-axis-alt,
+        .stats-ruler-label-alt { display: none; }
+        .stats-donut { flex-direction: column; align-items: stretch; }
+        .stats-donut-svg { align-self: center; }
+    }
+}

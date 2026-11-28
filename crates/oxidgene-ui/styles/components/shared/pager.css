@@ -1,0 +1,105 @@
+@layer components {
+    /* ── Pager ─────────────────────────────────────────────────────
+       One control for every paged list and document (components/pager.rs). */
+
+    .pager {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-2);
+        margin-top: var(--space-10);
+        padding: var(--space-6) 0;
+    }
+
+    .pager-btn,
+    .pager-num {
+        flex: 0 0 auto;
+        min-width: 32px;
+        min-height: 32px;
+        padding: 5px var(--space-4);
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        color: var(--text-primary);
+        font-size: var(--text-80);
+        line-height: 1;
+        text-align: center;
+        cursor: pointer;
+    }
+
+    .pager-btn:hover:not(:disabled),
+    .pager-num:hover:not(:disabled):not(.is-current) {
+        background: var(--bg-card-hover);
+    }
+
+    .pager-btn:disabled,
+    .pager-num:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+    }
+
+    .pager-num.is-current {
+        background: var(--orange);
+        color: var(--on-accent);
+        border-color: var(--orange);
+    }
+
+    .pager-numbers {
+        display: flex;
+        gap: var(--space-2);
+        padding: var(--space-1);
+        /* The last resort, narrower than the narrowest strip: the numbers
+           scroll rather than wrap or slide under the step buttons. */
+        overflow-x: auto;
+    }
+
+    /* A pager fits the width it is given — a list's column, the
+       viewer's pane — rather than the window's. It is the container of its
+       strips of numbers (components/pager.rs), which hold at most nine,
+       seven and five slots; each breakpoint is the width of the fuller strip
+       with the step buttons, at three-digit page numbers. Below the first,
+       the jump buttons go, the first and last numbers standing for them. */
+    .pager { container: pager / inline-size; }
+
+    .pager-numbers:not(.fits-wide) { display: none; }
+
+    @container pager (width < 480px) {
+        .pager-end { display: none; }
+    }
+
+    @container pager (width < 400px) {
+        .pager-numbers.fits-wide { display: none; }
+        .pager-numbers.fits-medium { display: flex; }
+    }
+
+    @container pager (width < 330px) {
+        .pager-numbers.fits-medium { display: none; }
+        .pager-numbers.fits-narrow { display: flex; }
+    }
+
+    .pager-gap {
+        flex: 0 0 auto;
+        padding: var(--space-2) var(--space-1);
+        color: var(--text-muted);
+        font-size: var(--text-80);
+        user-select: none;
+    }
+
+    .dict-page-size {
+        display: flex;
+        align-items: center;
+        gap: var(--space-3);
+        font-size: var(--text-80);
+        color: var(--text-muted);
+    }
+
+    .dict-page-size select {
+        height: 32px;
+        padding: 0 var(--space-15) 0 var(--space-4);
+        font-size: var(--text-80);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        background-color: var(--bg-deep);
+        color: var(--text-primary);
+    }
+}

@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-11-28T13:44:30Z }
+generated: { by: human:maintainer, at: 2026-11-28T15:56:17Z }
 ---
 
 
@@ -555,7 +555,7 @@ request on these routes.
 | A user's avatar | `/api/v1/users/{user_id}/avatar?size=&v=` | The avatar's version | `private, max-age=31536000, immutable` |
 | The statistics base map | `/api/v1/reference/basemap?v=` | The first 16 hex digits of the SHA-256 of the embedded file | `public, max-age=31536000, immutable` |
 | The web bundle's WebAssembly and script | `/assets/{name}-dxh{hash}.{wasm,js}` | `dx`'s content hash | `public, max-age=31536000, immutable` (nginx) |
-| The web build's locale files and fonts | `/assets/{name}-dxh{hash}.{json,woff2}` | `dx`'s content hash | `public, max-age=31536000, immutable` (nginx) |
+| The web build's locale files, fonts and stylesheet | `/assets/{name}-dxh{hash}.{json,woff2,css}` | `dx`'s content hash | `public, max-age=31536000, immutable` (nginx) |
 | pdf.js | `/pdfjs/{release}/…` | The vendored `pdfjs-dist` release | `public, max-age=31536000, immutable` (nginx, the desktop's handler) |
 | The desktop's silhouettes | `/oxidgene-media/silhouette/{sex}?v=` | The FNV-1a hash of the picture compiled in | `private, max-age=31536000, immutable` |
 
@@ -1281,6 +1281,15 @@ which `dx` bundles under hashed names, so a reader downloads what they use:
     words and month names of every language, fetched together when the Tools
     page opens its written-date tool, which writes a date in every language
     and reads one in any.
+
+The stylesheet follows the same road
+([UI Common §3.5](ui-common.md#35-the-stylesheet)): the build script
+concatenates the files of `crates/oxidgene-ui/styles/` in cascade order into
+`assets/web/oxidgene.css`, which `dx` bundles as
+`/assets/oxidgene-dxh{hash}.css` and links from the page's head at build time
+(`with_static_head`), so no style is parsed from the WebAssembly and the
+first paint is styled. The native builds embed the same text (`include_str!`
+from `OUT_DIR`) and draw it as one `<style>` once.
 
 The native builds embed every document and keep all of it at hand; a
 language's year words are part of its document there. Themes, portraits,

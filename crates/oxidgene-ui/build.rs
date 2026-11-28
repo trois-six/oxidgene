@@ -4,18 +4,16 @@ use std::{
 };
 
 fn main() {
-    let assets = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../assets");
+    let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap());
+    let assets = manifest.join("../../assets");
     let output = PathBuf::from(env::var_os("OUT_DIR").unwrap());
 
     let documents = json_documents(&assets.join("i18n"));
     // Written for every target, so that a native test reads what the browser
     // build serves; only the browser build uses it, the others embed the
     // documents.
-    web::write(
-        &documents,
-        &PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()),
-        &output,
-    );
+    web::write(&documents, &manifest, &output);
+    stylesheet::write(&manifest, &output);
     if env::var("CARGO_CFG_TARGET_ARCH").as_deref() != Ok("wasm32") {
         let locales: Vec<_> = documents
             .iter()
@@ -144,7 +142,8 @@ mod web {
         let mut reading = Map::new();
         let mut months = Vec::new();
         let mut index = String::new();
-        let mut kept = vec!["lexicon.json".to_owned()];
+        // `oxidgene.css` is the stylesheet, written by `stylesheet::write`.
+        let mut kept = vec!["lexicon.json".to_owned(), "oxidgene.css".to_owned()];
         for file in documents {
             let text = fs::read_to_string(file).expect("locale document");
             let mut document: Value = serde_json::from_str(&text).expect("valid locale JSON");
@@ -213,5 +212,94 @@ mod web {
             return;
         }
         fs::write(destination, content).expect("generated locale file");
+    }
+}
+
+/// The application's stylesheet (docs/ui-common.md §1): the files of
+/// `styles/`, concatenated in cascade order into one text.
+///
+/// `styles/layers.css` comes first and declares the layers; then the files of
+/// each layer's directory (`tokens`, `base`, `components`, `pages`, `print`,
+/// in the order the declaration gives), the files of a layer's subdirectories
+/// before its own, each group sorted by path. A file opens with
+/// `@layer {its directory} {`, which this checks: a rule outside its layer
+/// would beat every layered one. The result is written to `OUT_DIR` for the
+/// native builds, which embed it, and to `assets/web/` under the crate for the
+/// browser build, which serves it as one hashed asset.
+mod stylesheet {
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+    };
+
+    pub fn write(manifest: &Path, output: &Path) {
+        let styles = manifest.join("styles");
+        println!("cargo:rerun-if-changed={}", styles.display());
+        let layers = fs::read_to_string(styles.join("layers.css")).expect("styles/layers.css");
+        let order: Vec<String> = layers
+            .trim()
+            .strip_prefix("@layer ")
+            .and_then(|rest| rest.strip_suffix(';'))
+            .expect("styles/layers.css declares the layers")
+            .split(',')
+            .map(|layer| layer.trim().to_owned())
+            .collect();
+        let mut sheet = layers;
+        for layer in &order {
+            for file in css_files(&styles.join(layer)) {
+                let css = fs::read_to_string(&file)
+                    .unwrap_or_else(|error| panic!("{}: {error}", file.display()));
+                assert!(
+                    css.starts_with(&format!("@layer {layer} {{\n"))
+                        && css.trim_end().ends_with('}'),
+                    "{} must be one `@layer {layer} {{ … }}` block",
+                    file.display(),
+                );
+                sheet.push('\n');
+                sheet.push_str(&css);
+            }
+        }
+        // Every directory is a declared layer, so no file is left out.
+        for entry in fs::read_dir(&styles).expect("styles directory") {
+            let entry = entry.expect("styles entry").path();
+            if entry.is_dir() {
+                let name = entry.file_name().unwrap().to_string_lossy().into_owned();
+                assert!(
+                    order.contains(&name),
+                    "styles/{name} is not a declared layer"
+                );
+            }
+        }
+        fs::write(output.join("oxidgene.css"), &sheet).expect("embedded stylesheet");
+        let served = manifest.join("assets").join("web");
+        fs::create_dir_all(&served).expect("generated asset directory");
+        let target = served.join("oxidgene.css");
+        // Left alone when unchanged, so a build that changed no style
+        // recompiles nothing.
+        if fs::read_to_string(&target).map_or(true, |current| current != sheet) {
+            fs::write(target, &sheet).expect("served stylesheet");
+        }
+    }
+
+    /// The files of a layer's directory: those of its subdirectories first
+    /// (`components/shared/` holds the building blocks the other components
+    /// restyle, so it comes before them), each group sorted by path.
+    fn css_files(directory: &Path) -> Vec<PathBuf> {
+        let mut nested = Vec::new();
+        let mut direct = Vec::new();
+        for entry in fs::read_dir(directory)
+            .unwrap_or_else(|error| panic!("{}: {error}", directory.display()))
+        {
+            let path = entry.expect("style entry").path();
+            if path.is_dir() {
+                nested.extend(css_files(&path));
+            } else if path.extension().is_some_and(|extension| extension == "css") {
+                direct.push(path);
+            }
+        }
+        nested.sort();
+        direct.sort();
+        nested.extend(direct);
+        nested
     }
 }

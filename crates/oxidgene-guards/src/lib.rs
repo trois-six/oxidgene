@@ -159,35 +159,58 @@ pub fn just_recipes() -> Vec<String> {
         .collect()
 }
 
-/// The offset of the next `const …_STYLES: &str = r#"` in `source`: the
-/// stylesheets of `oxidgene-ui` are those constants.
-#[must_use]
-pub fn find_styles_const(source: &str) -> Option<usize> {
-    let mut search = 0;
-    while let Some(found) = source[search..].find("_STYLES: &str = r#\"") {
-        let at = search + found;
-        let start = source[..at].rfind("const ")?;
-        if !source[start..at].contains('\n') {
-            return Some(start);
-        }
-        search = at + 1;
-    }
-    None
+/// One style file of `oxidgene-ui`.
+#[derive(Debug, Clone)]
+pub struct StyleFile {
+    /// Its path relative to the repository root, for messages.
+    pub place: String,
+    /// Its text.
+    pub css: String,
 }
 
-/// The CSS of the stylesheet constant starting at `source[at..]`, and the
-/// offset just past it.
+/// The style files of `crates/oxidgene-ui/styles/`, in cascade order: the
+/// layer declaration, then each layer's directory in the declared order, the
+/// files of its subdirectories before its own, each group sorted by path — the
+/// order `build.rs` concatenates them in.
 ///
 /// # Panics
 ///
-/// When the constant is not a raw string: the guards read the sheets as
-/// written, so another form must be taught to them.
+/// When `layers.css` does not declare the layers, or a directory is not one
+/// of them: the guards read the sheets as the build assembles them.
 #[must_use]
-pub fn styles_at(source: &str, at: usize) -> (&str, usize) {
-    let raw = &source[at..];
-    let open = raw.find("r#\"").expect("a raw string") + 3;
-    let close = open + raw[open..].find("\"#").expect("the raw string ends");
-    (&raw[open..close], at + close + 2)
+pub fn style_files() -> Vec<StyleFile> {
+    let directory = "crates/oxidgene-ui/styles";
+    let layers = read(format!("{directory}/layers.css"));
+    let order: Vec<String> = layers
+        .trim()
+        .strip_prefix("@layer ")
+        .and_then(|rest| rest.strip_suffix(';'))
+        .expect("styles/layers.css declares the layers")
+        .split(',')
+        .map(|layer| layer.trim().to_string())
+        .collect();
+    let mut sheets = vec![StyleFile {
+        place: format!("{directory}/layers.css"),
+        css: layers,
+    }];
+    for layer in &order {
+        let layer_dir = root().join(directory).join(layer);
+        let (direct, nested): (Vec<_>, Vec<_>) = files(format!("{directory}/{layer}"), "css")
+            .into_iter()
+            .partition(|path| path.parent() == Some(layer_dir.as_path()));
+        for path in nested.into_iter().chain(direct) {
+            sheets.push(StyleFile {
+                place: relative(&path),
+                css: std::fs::read_to_string(&path).expect("a style file"),
+            });
+        }
+    }
+    assert_eq!(
+        files(directory, "css").len(),
+        sheets.len(),
+        "a style file outside the declared layers ({order:?})"
+    );
+    sheets
 }
 
 /// The CSS without comments.

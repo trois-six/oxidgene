@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Common UI"
 description: "Shared layout, navigation, design tokens, components, accessibility, and responsive behavior."
 tags: [oxidgene, specification, ui, ux, design-system]
-generated: { by: human:maintainer, at: 2026-11-28T17:27:00Z }
+generated: { by: human:maintainer, at: 2026-11-28T17:59:57Z }
 ---
 
 # Visual & Functional Specifications — Common UI
@@ -28,8 +28,8 @@ reference these rules instead of redefining them.
 - Colours, typefaces, corner radii, shadows and density come from the active
   theme (§3.1), never from literals in a stylesheet. The scales derived from
   them, the component dimensions, and every style shared by more than one
-  page are defined in `crates/oxidgene-ui/src/components/layout.rs`
-  (`LAYOUT_STYLES`). Pages keep only their own layout and reach sizes,
+  page are defined in `crates/oxidgene-ui/styles/` (§3.5). Pages keep only
+  their own layout and reach sizes,
   spacing, radii, shadows and families through the tokens of §3.3 and §3.4.
   Hairline offsets (`1px`, odd pixel nudges) and the geometry of the chart
   canvases and of print, which Rust computes or paper fixes, stay literal.
@@ -368,7 +368,7 @@ Tokens derived in the stylesheet rather than set by a theme:
 
 The avatar colours are the one fixed palette of the stylesheet:
 `--avatar-0-bg` to `--avatar-7-bg`, each with its text colour
-`--avatar-N-fg`, declared in `LAYOUT_STYLES` and the same under every theme,
+`--avatar-N-fg`, declared in `styles/tokens/tokens.css` and the same under every theme,
 so that a user's generated avatar ([§4.19](#419-useravatar)) has one colour
 on every device and in every theme. Each pair keeps a contrast of at least
 4.5:1, which a unit test of `components/user_avatar.rs` checks.
@@ -394,7 +394,7 @@ its own, and no rule reads a token no theme or stylesheet defines.
 
 Cinzel and Lato ship with the application: their Latin and Latin Extended
 subsets live in `crates/oxidgene-ui/assets/fonts/` with their SIL Open Font
-License texts, and `FONT_FACES` in `components/layout.rs` writes their
+License texts, and `FONT_FACES` in `styles.rs` writes their
 `@font-face` rules. The web build points them at the files, which `dx`
 bundles under a name carrying their content hash (`/assets/{name}-dxh{hash}.woff2`,
 kept a year, [Architecture §4.3](architecture.md#43-versioned-assets)), with
@@ -438,6 +438,58 @@ density scales both together.
   controls or impair repeated use.
 - Gender cannot be communicated by color alone. Male uses blue, female pink,
   and unknown muted gray only as secondary cues.
+
+### 3.5 The stylesheet
+
+The application's CSS is files, `crates/oxidgene-ui/styles/`, never a string
+in Rust. Its organisation is the one rule for where a style goes:
+
+| Layer (directory) | Holds |
+|---|---|
+| `tokens/` | The `:root` scales derived from the theme (spacing, type, component dimensions, avatar colours): no rule styles an element |
+| `base/` | What every page assumes: the reset, `html` and `body`, the page shells, the scrollbar, reduced motion |
+| `components/` | One file per component, named after the Rust module that draws it (`import_modal.css`); `shared/` holds the building blocks the others restyle — the text fields (`controls.css`), `buttons.css`, `forms.css`, `modal.css`, `context_menu.css`, `pager.css`, `search_person.css` — and comes first |
+| `pages/` | One file per page; a page's sections, which are not routes, are in their page's file |
+| `print/` | The paper |
+
+`styles/layers.css` declares them, in this order, as `@layer tokens, base,
+components, pages, print;`, and each file is one `@layer {directory} { … }`
+block, which the build checks. A rule in a later layer beats one in an earlier
+layer whatever their selectors' specificity, so a page restyles a component
+without matching its specificity, and the paper restyles both; within a layer
+the later rule wins at equal specificity, and the files are concatenated with
+a layer's subdirectories first, then by name, so a rule meant to override
+another of the same layer sits in a file that follows it or has the
+specificity to win: a specialised component's rule over a building block's goes
+in a file outside `shared/`. A rule written for one page that must lose to a
+component's more specific rule (`.kin-person` under `.search-person-result.male`)
+sits with that component, not in the page's layer. Classes are named
+after the component or page that draws them (`dict-`, `stats-`, `pf-`).
+
+The build script (`build.rs`) concatenates the files in that order into one
+stylesheet. The browser build serves it as one hashed, immutable asset,
+`/assets/oxidgene-dxh{hash}.css`
+([Architecture §4.3](architecture.md#43-versioned-assets)), which `dx` links
+from the page's head at build time, so the first paint is already styled. The
+desktop embeds it in the binary and the application shell draws it as one
+`<style>` the first time it renders. What cannot be a file stays small and
+dynamic, and unlayered, so it outranks every layered rule: the theme's palette
+(only custom properties, which no layer declares again), the print palette,
+and the `@font-face` rules, whose addresses depend on the build
+(`styles.rs`). The desktop's archive window embeds `spinner.css` on its own.
+
+Four kinds of declaration stay `!important`: a reader's reduced motion
+(`base/reduced_motion.css`), which must beat every duration whatever its
+selector; the paper (`print/print.css`), which must beat the inline styles the
+charts set and hides what a sheet does not print; three declarations of
+`.btn-danger-outline`, which a more specific `.btn-outline:hover` would
+otherwise repaint; and the pedigree's hover fill and the active sidebar
+button, which override rules of their own layer. In a layer, `!important`
+reverses the layers' order, so a new one is a decision, not a habit.
+
+Two guards read the files: *Dead CSS* (every class a rule styles is a token
+of a string literal of the UI's code, every `var(--x)` is defined) and
+*Select styling* ([Development §2.8](development.md#28-guards)).
 
 ## 4. Shared components
 
@@ -921,7 +973,7 @@ Every element with secondary actions shows one trigger, `MenuButton`
 a light grey (the muted text colour mixed with the card's), darker while the
 pointer or the focus is on its own element or on
 the row, card or tile that holds it (the row rules next to the trigger's style
-in `components/layout.rs`). It is labelled "Actions for <name>" and carries
+in `styles/components/shared/context_menu.css`). It is labelled "Actions for <name>" and carries
 `aria-haspopup="menu"` and `aria-expanded`; `aria-controls` names the menu's
 `role="menu"` element while the menu is open. A click, Enter, Space or
 ArrowDown opens the shared menu right-aligned below it; its first entry takes
@@ -1170,7 +1222,8 @@ and tooltips. Pressing the shown view does nothing.
 
 ### 4.17 Spinner
 
-One spinner, `.spinner` (`SPINNER_STYLES` in `components/layout.rs`), marks
+One spinner, `.spinner` (`styles/components/shared/spinner.css`, the desktop's
+`SPINNER_STYLES`), marks
 work that blocks what is behind it: the homepage's duplication overlay, a tree
 card while its import runs, and the progress overlay of a desktop archive
 window ([Archive Portals §6.1](archives.md#61-desktop)), which draws it over

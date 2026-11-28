@@ -1,0 +1,88 @@
+@layer components {
+    .tree-icon-sidebar {
+        align-self: stretch;
+    }
+
+    .tree-icon-sidebar .isb-btn {
+        text-decoration: none;
+        flex-shrink: 0;
+    }
+
+    /* ── Icon sidebar ────────────────────────────────────────────── */
+
+    .isb {
+        width: var(--sb);
+        min-width: var(--sb);
+        background: var(--bg-panel);
+        border-right: 1px solid var(--border);
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: var(--space-3) 0;
+        gap: var(--space-1);
+        flex-shrink: 0;
+        z-index: 5;
+    }
+
+    .isb-btn {
+        width: 34px;
+        height: 34px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: none;
+        border: none;
+        border-radius: var(--radius);
+        cursor: pointer;
+        font-size: var(--text-110);
+        color: var(--text-secondary);
+        transition: background 0.12s, color 0.12s;
+        line-height: 1;
+        padding: 0;
+    }
+
+    .isb-btn:hover { background: var(--bg-card-hover); color: var(--orange); }
+
+    .isb-btn:active { background: color-mix(in srgb, var(--orange) 12%, transparent); }
+
+    .isb-btn:disabled {
+        color: var(--text-muted);
+        cursor: default;
+        opacity: 0.45;
+    }
+
+    .isb-btn:disabled:hover { background: none; color: var(--text-muted); }
+
+    .isb-hr { width: 28px; height: 1px; background: var(--border); margin: var(--space-2) 0; }
+
+    .isb-zoom-val {
+        font-size: var(--text-65);
+        color: var(--text-muted);
+        text-align: center;
+        line-height: 1;
+        width: 100%;
+        padding: 0 var(--space-1);
+    }
+
+    .pedigree-resize-fit-trigger {
+        display: none;
+    }
+
+    /* ── Active sidebar button ─────────────────────────────────── */
+
+    .isb-btn-active {
+        color: var(--orange) !important;
+        background: color-mix(in srgb, var(--orange) 12%, transparent);
+    }
+
+    .isb-depth-wrap {
+        position: relative;
+    }
+
+    .pedigree-depth-arrow {
+        font-size: var(--text-100);
+        width: 16px;
+        text-align: center;
+        color: var(--text-muted);
+    }
+}

@@ -180,7 +180,6 @@ pub fn InstanceUsersSection() -> Element {
     };
 
     rsx! {
-        style { {INSTANCE_USERS_STYLES} }
         div { class: "settings-section",
             span { class: "settings-section-eyebrow", {i18n.t("instance.title")} }
             h2 { class: "settings-section-title", {i18n.t("instance.users.title")} }
@@ -428,32 +427,6 @@ fn RebindDialog(user: ManagedUser, on_close: EventHandler<()>) -> Element {
         }
     }
 }
-
-const INSTANCE_USERS_STYLES: &str = r#"
-    .instance-users {
-        margin-top: var(--space-8);
-    }
-
-    .instance-user-who {
-        display: flex;
-        align-items: center;
-        gap: var(--space-6);
-        min-width: 0;
-    }
-
-    .instance-user-name {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: var(--space-3);
-    }
-
-    .instance-users-more {
-        display: flex;
-        justify-content: center;
-        margin-top: var(--space-6);
-    }
-"#;
 
 #[cfg(test)]
 mod tests {

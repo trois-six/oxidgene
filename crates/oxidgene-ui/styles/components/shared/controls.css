@@ -1,0 +1,93 @@
+@layer components {
+    /* Text fields, and only those. A bare `input` selector here reaches the
+       checkbox and radio too, and full width plus padding, a border and a
+       panel background turn one into a large empty box with the label it
+       belongs to squeezed beside it — a fault every such control then had to
+       undo for itself, and rediscover when it forgot to. */
+    input:not([type="checkbox"]):not([type="radio"]), select, textarea {
+        font-family: var(--font-sans);
+        font-size: var(--text-90);
+        padding: var(--space-4) var(--space-6);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        width: 100%;
+        transition: border-color 0.15s, box-shadow 0.15s;
+        background: var(--bg-panel);
+        color: var(--text-primary);
+    }
+
+    /* A select is drawn by the page, never by the engine. Drawn natively,
+       it takes the engine's own metrics whatever its padding says — the
+       GTK theme of the desktop's WebKitGTK makes one markedly taller than
+       a text field — and every page that placed one had to rediscover and
+       undo that. With appearance:none it is an ordinary box that obeys its
+       padding and line-height, and the arrow is ours to place. Its line is a
+       text field's, `normal` rather than the 1.6 the body passes down, so
+       the two are exactly as tall side by side and the selected option sits
+       centred. A compact select changes its padding but keeps the arrow's
+       room on the right. */
+    select {
+        appearance: none;
+        -webkit-appearance: none;
+        line-height: normal;
+        padding-right: var(--space-15);
+        /* The arrow is baked into a data URI, which cannot read a custom
+           property, so the theme emits the whole URL with its own secondary
+           text colour already substituted in. */
+        background-image: var(--select-arrow);
+        background-repeat: no-repeat;
+        background-position: right 11px center;
+        background-size: 10px 6px;
+    }
+
+    /* What they are instead, in one place. Sized rather than left to the
+       engine's default so a row can reserve a column for one. */
+    input[type="checkbox"],
+    input[type="radio"] {
+        width: 16px;
+        height: 16px;
+        margin: 0;
+        accent-color: var(--orange);
+        cursor: pointer;
+    }
+
+    /* A search field is drawn by the page too: left to the engine, the
+       desktop's WebKitGTK gives it the GTK theme's entry, taller than any
+       other field whatever its padding says. */
+    input[type="search"] {
+        appearance: none;
+        -webkit-appearance: none;
+    }
+
+    input[type="search"]::-webkit-search-decoration {
+        -webkit-appearance: none;
+    }
+
+    input::placeholder,
+    textarea::placeholder {
+        color: var(--text-muted);
+    }
+
+    input:not([type="checkbox"]):not([type="radio"]):focus, select:focus, textarea:focus {
+        outline: none;
+        border-color: var(--orange);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--orange) 15%, transparent);
+    }
+
+    select option {
+        background: var(--bg-panel);
+        color: var(--text-primary);
+    }
+
+    label {
+        display: block;
+        font-size: var(--text-80);
+        font-weight: 500;
+        margin-bottom: var(--space-2);
+        color: var(--text-secondary);
+    }
+
+    textarea.copy-field-value {
+        line-height: 1.4;
+    }
+}

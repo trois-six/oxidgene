@@ -1,0 +1,49 @@
+@layer components {
+    .media-viewer-stage {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: var(--space-6);
+        overflow: auto;
+        background: var(--bg-deep);
+    }
+
+    /* The viewer borrows the pedigree's compact controls but keeps them in a
+       horizontal row above the document, where they never obscure a scan. */
+    .media-viewer-controls {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        flex-wrap: wrap;
+        gap: var(--space-2);
+        padding: var(--space-3) var(--space-6) 0;
+    }
+
+    .media-viewer-controls .isb-btn { width: 30px; height: 30px; }
+
+    .media-viewer-stage.is-image { cursor: grab; }
+
+    .media-viewer-stage.is-image.is-dragging { cursor: grabbing; user-select: none; }
+
+    .media-viewer-stage .media-viewer-static-image {
+        pointer-events: none;
+        user-select: none;
+        -webkit-user-drag: none;
+    }
+
+    /* Stop centring only on an axis that actually overflows. Otherwise a
+         portrait that grows beyond the stage height needlessly jumps left. */
+    .media-viewer-stage.is-overflow-x { justify-content: flex-start; }
+
+    .media-viewer-stage.is-overflow-y { align-items: flex-start; }
+
+    .media-viewer-stage.is-zoomed .media-viewer-image { flex: 0 0 auto; }
+
+    .media-viewer-image-frame {
+        position: relative;
+        display: inline-block;
+        line-height: 0;
+    }
+}

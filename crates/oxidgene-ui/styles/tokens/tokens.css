@@ -1,0 +1,81 @@
+@layer tokens {
+    /* The theme, which `AppShell` emits as its own `:root` block ahead of
+       this stylesheet (see `crate::theme`), sets every colour, the
+       typefaces (`--font-sans`, `--font-heading`), the radius scale
+       (`--radius-xs` to `--radius-lg`), the shadow scale (`--shadow-sm` to
+       `--shadow-lg`) and the density (`--space-unit`, `--text-scale`). What
+       follows derives the scales the rules use from them, and the geometry
+       a theme does not change. Rules use these tokens rather than literal
+       sizes, radii, shadows or families. */
+    :root {
+        /* ── Component dimensions ──────────────────────────────────── */
+        --sb:   46px;   /* icon sidebar width */
+        --evw:  275px;  /* event panel width */
+
+        /* ── Semantic aliases (used by shared components) ─────────── */
+        --white:              var(--on-accent);
+        --shadow-black:       var(--shadow);
+        --nav-bg:     color-mix(in srgb, var(--nav-surface) 92%, transparent);
+
+        --radius-pill: 999px;
+
+        /* ── Avatar colours: a user's generated avatar draws their initials
+           in one of these pairs, chosen from their id
+           (`components/user_avatar.rs`). The same under every theme, so a
+           user has one colour everywhere; each text colour keeps a contrast
+           of at least 4.5:1 on its background. ─────────────────────── */
+        --avatar-0-bg: #1f5f8b; --avatar-0-fg: #ffffff;
+        --avatar-1-bg: #8a3b12; --avatar-1-fg: #ffffff;
+        --avatar-2-bg: #2e6b3a; --avatar-2-fg: #ffffff;
+        --avatar-3-bg: #6b3fa0; --avatar-3-fg: #ffffff;
+        --avatar-4-bg: #9b2c4a; --avatar-4-fg: #ffffff;
+        --avatar-5-bg: #0f6466; --avatar-5-fg: #ffffff;
+        --avatar-6-bg: #f2c14e; --avatar-6-fg: #3a2a00;
+        --avatar-7-bg: #4a5568; --avatar-7-fg: #ffffff;
+        --font-mono: ui-monospace, "SFMono-Regular", "Cascadia Code", Menlo, Consolas, monospace;
+
+        /* ── Spacing: --space-N is N steps of the theme's unit, 2px at
+           regular density, so --space-6 is 12px. ──────────────────── */
+        --space-1:  var(--space-unit);
+        --space-2:  calc(2 * var(--space-unit));
+        --space-3:  calc(3 * var(--space-unit));
+        --space-4:  calc(4 * var(--space-unit));
+        --space-5:  calc(5 * var(--space-unit));
+        --space-6:  calc(6 * var(--space-unit));
+        --space-7:  calc(7 * var(--space-unit));
+        --space-8:  calc(8 * var(--space-unit));
+        --space-9:  calc(9 * var(--space-unit));
+        --space-10: calc(10 * var(--space-unit));
+        --space-11: calc(11 * var(--space-unit));
+        --space-12: calc(12 * var(--space-unit));
+        --space-13: calc(13 * var(--space-unit));
+        --space-14: calc(14 * var(--space-unit));
+        --space-15: calc(15 * var(--space-unit));
+        --space-16: calc(16 * var(--space-unit));
+        --space-17: calc(17 * var(--space-unit));
+        --space-18: calc(18 * var(--space-unit));
+        --space-20: calc(20 * var(--space-unit));
+        --space-23: calc(23 * var(--space-unit));
+        --space-24: calc(24 * var(--space-unit));
+        --space-26: calc(26 * var(--space-unit));
+        --space-32: calc(32 * var(--space-unit));
+        --space-40: calc(40 * var(--space-unit));
+
+        /* ── Type scale: --text-N is N hundredths of a rem at regular
+           density, scaled by the theme. ───────────────────────────── */
+        --text-65:  calc(0.65rem * var(--text-scale));
+        --text-70:  calc(0.7rem * var(--text-scale));
+        --text-75:  calc(0.75rem * var(--text-scale));
+        --text-80:  calc(0.8rem * var(--text-scale));
+        --text-85:  calc(0.85rem * var(--text-scale));
+        --text-90:  calc(0.9rem * var(--text-scale));
+        --text-95:  calc(0.95rem * var(--text-scale));
+        --text-100: calc(1rem * var(--text-scale));
+        --text-110: calc(1.1rem * var(--text-scale));
+        --text-120: calc(1.2rem * var(--text-scale));
+        --text-130: calc(1.3rem * var(--text-scale));
+        --text-150: calc(1.5rem * var(--text-scale));
+        --text-200: calc(2rem * var(--text-scale));
+        --text-300: calc(3rem * var(--text-scale));
+    }
+}

@@ -1,0 +1,39 @@
+@layer components {
+    /* ── Copy field (components/copy_field.rs) ───────────────────── */
+
+    .copy-field {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+    }
+
+    .copy-field-row {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--space-5);
+    }
+
+    .copy-field-value {
+        flex: 1;
+        min-width: 0;
+        font-family: var(--font-mono);
+        font-size: var(--text-80);
+        resize: none;
+        background: var(--bg-deep);
+        color: var(--text-secondary);
+    }
+
+    .copy-field-btn {
+        flex: none;
+        /* Lines up with the first row of a multi-line field instead of
+           stretching or centering across its full height. */
+        align-self: flex-start;
+    }
+
+    @media (max-width: 640px) {
+        .copy-field-row {
+            flex-direction: column;
+            align-items: stretch;
+        }
+    }
+}

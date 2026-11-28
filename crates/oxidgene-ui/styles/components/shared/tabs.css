@@ -1,0 +1,47 @@
+@layer components {
+    /* ── Dictionary page ──────────────────────────────────────────── */
+
+    .dict-tabs {
+        display: flex;
+        gap: var(--space-2);
+        margin-bottom: var(--space-6);
+        border-bottom: 1px solid var(--border);
+    }
+
+    .dict-tab {
+        background: none;
+        border: none;
+        font-family: inherit;
+        padding: var(--space-4) var(--space-7);
+        font-size: var(--text-90);
+        color: var(--text-muted);
+        cursor: pointer;
+        border-bottom: 2px solid transparent;
+    }
+
+    .dict-tab.active {
+        color: var(--orange);
+        border-bottom-color: var(--orange);
+        font-weight: 600;
+    }
+
+    .dict-tab:hover:not(.active) {
+        color: var(--text-primary);
+    }
+
+    @media (max-width: 640px) {
+        /* Tabs that do not fit scroll sideways rather than squeeze into
+           each other's labels. */
+        .dict-tabs {
+            gap: 0;
+            overflow-x: auto;
+            scrollbar-width: none;
+        }
+        .dict-tab {
+            flex: 1 0 auto;
+            padding: var(--space-4) 5px;
+            font-size: var(--text-80);
+            white-space: nowrap;
+        }
+    }
+}

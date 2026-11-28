@@ -1,0 +1,250 @@
+@layer pages {
+    .settings-layout {
+        display: flex;
+        gap: var(--space-12);
+        min-height: 0;
+    }
+
+    .settings-nav {
+        width: 200px;
+        min-width: 200px;
+        flex-shrink: 0;
+    }
+
+    .settings-nav-group {
+        margin-bottom: var(--space-10);
+    }
+
+    .settings-nav-group-label {
+        font-size: var(--text-70);
+        font-weight: 700;
+        color: var(--orange);
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        margin-bottom: var(--space-3);
+        padding: 0 var(--space-4);
+    }
+
+    .settings-nav-item {
+        display: block;
+        width: 100%;
+        padding: var(--space-3) var(--space-4);
+        text-align: left;
+        background: none;
+        border: none;
+        border-radius: var(--radius-sm);
+        font-size: var(--text-85);
+        color: var(--text-secondary);
+        cursor: pointer;
+        transition: background 0.12s, color 0.12s;
+        font-family: var(--font-sans);
+    }
+
+    .settings-nav-item:hover {
+        background: var(--bg-card-hover);
+        color: var(--text-primary);
+    }
+
+    .settings-nav-item.active {
+        background: var(--sel-bg);
+        color: var(--text-primary);
+        font-weight: 600;
+    }
+
+    .settings-content {
+        flex: 1;
+        min-width: 0;
+        max-width: 860px;
+    }
+
+    .settings-section-eyebrow {
+        font-size: var(--text-70);
+        font-weight: 700;
+        color: var(--orange);
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+        margin-bottom: var(--space-2);
+    }
+
+    .settings-section-title {
+        font-family: var(--font-heading);
+        font-size: var(--text-120);
+        font-weight: 600;
+        color: var(--text-primary);
+        margin-bottom: var(--space-2);
+    }
+
+    .settings-section-subtitle {
+        font-size: var(--text-85);
+        color: var(--text-secondary);
+    }
+
+    .settings-section + .settings-section {
+        margin-top: var(--space-10);
+    }
+
+    /* A dropdown of the settings pages, as wide as its options, also in a
+       stacked option, whose column would otherwise stretch it. */
+    .settings-date-select {
+        width: auto;
+        max-width: 100%;
+        align-self: flex-start;
+    }
+
+    @media (max-width: 768px) {
+        .settings-layout {
+            flex-direction: column;
+        }
+        .settings-nav {
+            width: 100%;
+            min-width: 0;
+            display: flex;
+            flex-wrap: nowrap;
+            align-items: center;
+            gap: var(--space-6);
+            overflow-x: auto;
+            padding-bottom: var(--space-2);
+        }
+        .settings-nav-group {
+            display: flex;
+            flex: none;
+            align-items: center;
+            flex-wrap: nowrap;
+            gap: var(--space-2);
+            margin-bottom: 0;
+        }
+        .settings-nav-group-label {
+            width: auto;
+            margin: 0 var(--space-2) 0 0;
+            padding: 0 var(--space-4) 0 0;
+            border-right: 1px solid var(--border);
+            white-space: nowrap;
+        }
+        .settings-nav-item {
+            width: auto;
+            flex: none;
+            white-space: nowrap;
+        }
+    }
+
+    .settings-card { margin-top: var(--space-8); }
+    .settings-card-title {
+        font-size: var(--text-95);
+        margin-bottom: var(--space-3);
+        color: var(--text-primary);
+    }
+    .settings-card-desc {
+        font-size: var(--text-80);
+        color: var(--text-secondary);
+        margin-bottom: var(--space-6);
+    }
+    .settings-export-row .settings-card-desc { margin-bottom: 0; }
+    .settings-feedback,
+    .settings-choices { margin-top: var(--space-6); }
+    .settings-export-info { flex: 1; }
+    .settings-check {
+        display: grid;
+        grid-template-columns: 20px 1fr;
+        column-gap: var(--space-4);
+        align-items: start;
+        margin-top: var(--space-6);
+        cursor: pointer;
+    }
+    .settings-check-first {
+        margin-top: var(--space-8);
+        padding-top: var(--space-8);
+        border-top: 1px solid var(--border);
+    }
+    .settings-check input { margin: 3px 0 0 0; }
+    .settings-check-label {
+        font-size: var(--text-85);
+        color: var(--text-primary);
+    }
+    .settings-check-desc {
+        font-size: var(--text-80);
+        color: var(--text-secondary);
+        margin-top: var(--space-1);
+    }
+    .settings-tree-name-form {
+        display: flex;
+        gap: var(--space-4);
+    }
+    .settings-tree-name-form input {
+        min-width: 0;
+        flex: 1;
+    }
+    .settings-tree-name-save {
+        width: 38px;
+        height: 38px;
+        flex: 0 0 38px;
+        padding: 0;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+    .settings-tree-name-save svg {
+        display: block;
+    }
+    .settings-export-row {
+        display: flex;
+        align-items: center;
+        gap: var(--space-8);
+    }
+    .settings-hosts {
+        list-style: none;
+        margin: 0 0 var(--space-6);
+        padding: 0;
+    }
+    .settings-host {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-4);
+        padding: var(--space-2) 0;
+        border-bottom: 1px solid var(--border);
+        font-size: var(--text-85);
+    }
+    .settings-host-name {
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+    .settings-export-format {
+        width: auto;
+        flex-shrink: 0;
+    }
+    .settings-destination-select {
+        display: block;
+        margin-top: var(--space-3);
+    }
+
+    @media (max-width: 768px) {
+        .settings-export-row {
+            flex-direction: column;
+            align-items: stretch;
+        }
+        .settings-export-format {
+            width: 100%;
+        }
+    }
+
+    .sharing-scope {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-4);
+        margin-bottom: var(--space-6);
+    }
+
+    .sharing-row-actions {
+        display: flex;
+        align-items: center;
+        gap: var(--space-4);
+        flex-shrink: 0;
+    }
+
+    .sharing-invited {
+        margin-top: var(--space-6);
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+    }
+}

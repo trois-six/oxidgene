@@ -303,7 +303,7 @@ mod tests {
         for shape in shapes {
             assert!(shape.bars() > 0);
             assert!(
-                crate::components::layout::LAYOUT_STYLES.contains(&format!(".{}", shape.class())),
+                crate::styles::STYLESHEET.contains(&format!(".{}", shape.class())),
                 "{shape:?} is styled"
             );
         }

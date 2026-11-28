@@ -1,0 +1,89 @@
+@layer components {
+    .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-3);
+        padding: var(--space-4) var(--space-8);
+        border: none;
+        border-radius: var(--radius);
+        font-size: var(--text-90);
+        font-weight: 500;
+        cursor: pointer;
+        transition: background 0.15s, box-shadow 0.15s, opacity 0.15s;
+        font-family: var(--font-sans);
+    }
+
+    .btn-primary {
+        background: linear-gradient(135deg, var(--orange), var(--orange-light));
+        color: var(--on-accent);
+        box-shadow: 0 2px 8px color-mix(in srgb, var(--orange) 30%, transparent);
+    }
+
+    .btn-primary:hover {
+        opacity: 0.9;
+        box-shadow: 0 4px 16px color-mix(in srgb, var(--orange) 40%, transparent);
+    }
+
+    .btn-danger {
+        background: var(--danger);
+        color: var(--on-accent);
+    }
+
+    .btn-danger:hover {
+        opacity: 0.9;
+    }
+
+    .btn-outline {
+        background: transparent;
+        border: 1px solid var(--border);
+        color: var(--text-secondary);
+    }
+
+    .btn-outline:hover {
+        background: var(--bg-card-hover);
+        color: var(--text-primary);
+        border-color: var(--text-secondary);
+    }
+
+    .btn-danger-outline {
+        color: var(--red) !important;
+        border-color: var(--red) !important;
+    }
+
+    .btn-danger-outline:hover {
+        background: color-mix(in srgb, var(--red) 10%, transparent) !important;
+    }
+
+    .btn-sm {
+        padding: var(--space-2) var(--space-5);
+        font-size: var(--text-80);
+    }
+
+    /* The overlay's spinner is the canonical `.spinner` (`SPINNER_STYLES`). */
+    /* ── In-button spinner (ConfirmDialog `busy`) ─────────────────── */
+
+    .btn-spinner {
+        display: inline-block;
+        width: 0.85em;
+        height: 0.85em;
+        margin-right: 0.5em;
+        vertical-align: -0.1em;
+        border: 2px solid currentColor;
+        /* Transparent top edge is what makes the ring read as spinning. */
+        border-top-color: transparent;
+        border-radius: 50%;
+        animation: spin 0.7s linear infinite;
+    }
+
+    .modal-actions .btn:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
+    .import-overlay-text {
+        font-family: var(--font-heading);
+        font-size: var(--text-110);
+        color: var(--text-primary);
+        letter-spacing: 0.04em;
+    }
+}

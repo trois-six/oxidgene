@@ -1,0 +1,55 @@
+@layer components {
+    /* ── Account (web build, oidc mode): docs/authentication.md §10 ── */
+
+    .nav-end {
+        display: flex;
+        align-items: center;
+        gap: var(--space-6);
+        flex-shrink: 0;
+    }
+
+    .btn.nav-sign-in {
+        padding: var(--space-3) var(--space-8);
+    }
+
+    .menu-button.account-menu-trigger {
+        padding: var(--space-1);
+        border-radius: var(--radius-pill);
+    }
+
+    .account-menu-who {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-1);
+    }
+
+    .account-menu-name {
+        color: var(--text-primary);
+        font-size: var(--text-90);
+    }
+
+    .account-menu-email {
+        font-weight: 400;
+        color: var(--text-muted);
+        overflow-wrap: anywhere;
+    }
+
+    .sign-in-required {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    /* Over a tree's pages when the viewer is one of its Visitors. */
+    .visitor-banner {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: var(--space-6);
+        padding: var(--space-3) var(--space-8);
+        font-size: var(--text-80);
+        color: var(--text-secondary);
+        background: var(--bg-panel);
+        border-bottom: 1px solid var(--border);
+    }
+}

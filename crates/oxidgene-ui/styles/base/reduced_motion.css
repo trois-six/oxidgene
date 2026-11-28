@@ -1,0 +1,20 @@
+@layer base {
+    /* ── Reduced motion ──────────────────────────────────────────────
+       One rule for the whole application: a reader who asks for reduced
+       motion gets every transition and entrance at once, and no smooth
+       scrolling. The two spinners are the exception: a ring that stopped
+       would read as a frozen page, so they keep turning, slower
+       (SPINNER_STYLES). The declarations are important because they must
+       win over every rule that sets a duration, whatever its selector. */
+
+    @media (prefers-reduced-motion: reduce) {
+        *:not(.spinner):not(.btn-spinner),
+        *::before,
+        *::after {
+            animation-duration: 0.01ms !important;
+            animation-iteration-count: 1 !important;
+            transition-duration: 0.01ms !important;
+            scroll-behavior: auto !important;
+        }
+    }
+}

@@ -17,7 +17,7 @@ use std::time::Duration;
 
 use oxidgene_archives::transport::{ANTI_BOT_JSON, TIMEOUT};
 use oxidgene_archives::{Method, Viewer};
-use oxidgene_ui::components::layout::SPINNER_STYLES;
+use oxidgene_ui::styles::SPINNER_STYLES;
 
 use super::transport::{Progress, Stage, Texts};
 

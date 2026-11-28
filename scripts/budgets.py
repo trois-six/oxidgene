@@ -15,7 +15,8 @@ duplicates an alignment can remove.
 budgets` builds before running it, and counts the crates each one links; it
 fails when one grows past its budget plus the margin. The web bundle is
 also checked file by file (`web_files`: the WebAssembly, the script, a
-language's locale file, a language's year words, the lexicon, the fonts, pdf.js),
+language's locale file, a language's year words, the lexicon, the fonts, the
+stylesheet, pdf.js),
 so that the part that grew is named. `--update` writes the measured values
 as the new budgets, after a growth that was intended — say why in the commit.
 """
@@ -59,6 +60,7 @@ WEB_FILES = [
     ("dates", "largest", lambda path: path.name.startswith("dates-")),
     ("lexicon", "total", lambda path: path.name.startswith("lexicon-")),
     ("fonts", "total", lambda path: path.suffix == ".woff2"),
+    ("stylesheet", "total", lambda path: path.suffix == ".css"),
 ]
 
 

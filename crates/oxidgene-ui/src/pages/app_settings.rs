@@ -24,7 +24,7 @@ use crate::i18n::{
     use_i18n,
 };
 use crate::pages::account_settings::{
-    AccountSection, NotificationsSection, PROFILE_STYLES, ProfileSection, SessionsSection,
+    AccountSection, NotificationsSection, ProfileSection, SessionsSection,
 };
 use crate::prefs::{
     EntryOptions, PedigreeDefaults, SortParticles, set_date_style, set_entry_options,
@@ -212,11 +212,6 @@ fn SettingsPage(section: Option<String>) -> Element {
     };
 
     rsx! {
-        style { {APP_SETTINGS_STYLES} }
-        if me.is_some() {
-            style { {PROFILE_STYLES} }
-        }
-
         div { class: "sub-page",
             div { class: "td-topbar",
                 TreeBreadcrumb {
@@ -1265,72 +1260,6 @@ pub fn EntryOptionsSection() -> Element {
         }
     }
 }
-
-const APP_SETTINGS_STYLES: &str = r#"
-    .api-endpoints {
-        padding: 0;
-        overflow: hidden;
-    }
-
-    .api-endpoint {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: var(--space-8);
-        padding: var(--space-8) var(--space-10);
-        border-bottom: 1px solid var(--border);
-        color: inherit;
-        text-decoration: none;
-        transition: background 0.15s;
-    }
-
-    .api-endpoint:last-child {
-        border-bottom: none;
-    }
-
-    .api-endpoint:hover {
-        background: var(--bg-card-hover);
-    }
-
-    .api-endpoint-info {
-        display: flex;
-        min-width: 0;
-        flex-direction: column;
-        gap: var(--space-2);
-    }
-
-    .api-endpoint-url {
-        margin-top: var(--space-2);
-        color: var(--orange);
-        font-size: var(--text-80);
-        overflow-wrap: anywhere;
-    }
-
-    .api-external-icon {
-        flex: none;
-        color: var(--text-muted);
-    }
-
-    @media (max-width: 640px) {
-        .api-endpoint {
-            align-items: flex-start;
-            flex-direction: column;
-        }
-    }
-
-    /* ── Connection details and AI assistant (MCP) ─────────────────
-       Cards below the endpoint list rather than rows inside it: the
-       endpoints are one link each, while connecting a client or the
-       assistant takes a warning plus several whole fields, and folding
-       them into the same list would make its shortest rows the tallest. */
-    .copy-card {
-        margin-top: var(--space-8);
-        display: flex;
-        flex-direction: column;
-        gap: var(--space-7);
-    }
-
-"#;
 
 #[cfg(test)]
 mod tests {

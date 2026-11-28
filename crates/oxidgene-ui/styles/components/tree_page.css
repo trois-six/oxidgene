@@ -1,0 +1,10 @@
+@layer components {
+    /* ── Person detail page shell ────────────────────────────────── */
+
+    .pd-page-shell {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        overflow: hidden;
+    }
+}

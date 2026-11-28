@@ -1,0 +1,21 @@
+@layer components {
+    .spinner {
+        --spinner-size: 48px;
+        box-sizing: border-box;
+        width: var(--spinner-size);
+        height: var(--spinner-size);
+        border: max(3px, calc(var(--spinner-size) / 12)) solid var(--border);
+        border-top-color: var(--orange);
+        border-radius: 50%;
+        animation: spin 0.8s linear infinite;
+    }
+
+    @keyframes spin {
+        to { transform: rotate(360deg); }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .spinner { animation-duration: 2.4s; }
+        .btn-spinner { animation-duration: 2.1s; }
+    }
+}

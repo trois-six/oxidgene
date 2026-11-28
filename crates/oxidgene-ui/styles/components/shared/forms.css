@@ -1,0 +1,31 @@
+@layer components {
+    .form-group {
+        margin-bottom: var(--space-8);
+    }
+
+    .form-row {
+        display: flex;
+        gap: var(--space-8);
+        flex-wrap: wrap;
+    }
+
+    .form-row .form-group {
+        flex: 1;
+        min-width: 140px;
+    }
+
+    /* Secondary text under an input: what the app derived from what was
+       typed, subordinate to the field itself. */
+    .field-hint {
+        display: block;
+        margin-top: var(--space-2);
+        font-size: var(--text-80);
+        color: var(--text-secondary);
+    }
+
+    /* A particle that could not be applied: informational, not an error —
+       nothing was lost, the cut simply did not happen. */
+    .field-hint-warn {
+        color: var(--orange);
+    }
+}

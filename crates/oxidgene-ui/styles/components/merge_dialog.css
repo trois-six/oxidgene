@@ -1,0 +1,120 @@
+@layer components {
+    /* ── Merge wizard (`docs/ui-merge.md`) ─────────────────────── */
+
+    .modal-card.merge-card {
+        width: 100%;
+        min-width: 0;
+        max-width: min(760px, calc(100vw - 32px));
+        max-height: 90vh;
+        overflow-y: auto;
+    }
+
+    .merge-step {
+        margin: -4px 0 var(--space-6);
+        color: var(--text-muted);
+        font-size: var(--text-80);
+    }
+
+    .merge-persons {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: var(--space-4);
+        margin-bottom: var(--space-6);
+    }
+
+    .merge-person {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-3);
+        cursor: pointer;
+    }
+
+    .merge-person > input { position: absolute; opacity: 0; pointer-events: none; }
+
+    .merge-person-keep {
+        display: inline-flex;
+        align-items: center;
+        gap: var(--space-3);
+        font-size: var(--text-80);
+        color: var(--text-muted);
+    }
+
+    .merge-person-keep::before {
+        content: "";
+        width: 12px;
+        height: 12px;
+        border-radius: 50%;
+        border: 2px solid var(--border);
+    }
+
+    .merge-person > input:checked ~ .merge-person-keep { color: var(--orange); font-weight: 600; }
+
+    .merge-person > input:checked ~ .merge-person-keep::before {
+        border-color: var(--orange);
+        background: radial-gradient(var(--orange) 40%, transparent 45%);
+    }
+
+    .merge-person > input:focus-visible ~ .merge-person-keep { outline: 2px solid var(--orange); outline-offset: 2px; }
+
+    /* Nested: `.search-person-result:last-child`, declared further down,
+       drops the bottom border a list's last row does not need. */
+    .merge-person .search-person-result.merge-person-card {
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+    }
+
+    .merge-person > input:checked ~ .search-person-result.merge-person-card {
+        border-color: var(--orange);
+    }
+
+    .merge-compare-table th { width: 26%; }
+
+    .merge-compare-table td { width: 37%; overflow-wrap: anywhere; }
+
+    .merge-compare-table tr.merge-differs td { color: var(--orange); }
+
+    .merge-pick {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--space-3);
+        cursor: pointer;
+    }
+
+    .merge-pick > input { flex: none; margin: 3px 0 0; }
+
+    .merge-compare-table tr.merge-differs .merge-pick { color: var(--orange); }
+
+    .merge-list-title { margin: var(--space-8) 0 var(--space-2); font-size: var(--text-90); }
+
+    .merge-list {
+        display: flex;
+        flex-direction: column;
+        gap: var(--space-2);
+    }
+
+    .merge-list-item {
+        display: flex;
+        align-items: baseline;
+        flex-wrap: wrap;
+        gap: var(--space-4);
+        padding: var(--space-2) 0;
+        cursor: pointer;
+        overflow-wrap: anywhere;
+    }
+
+    .merge-already {
+        color: var(--text-muted);
+        font-size: var(--text-75);
+        font-style: italic;
+    }
+
+    .merge-summary {
+        margin: 0;
+        padding-left: var(--space-9);
+        line-height: 1.7;
+    }
+
+    @media (max-width: 640px) {
+        .merge-persons { grid-template-columns: minmax(0, 1fr); }
+    }
+}

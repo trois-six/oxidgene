@@ -1,0 +1,210 @@
+@layer components {
+    .context-menu.account-menu {
+        min-width: 220px;
+    }
+
+    .context-menu.notification-panel {
+        width: min(360px, calc(100vw - 2 * var(--space-6)));
+    }
+
+    /* ── Topbar search suggestions ─────────────────────────────────
+       A fixed overlay rather than a panel inside `.td-search-group`:
+       `.td-topbar` clips its overflow, so anything positioned within it would
+       be cut off. The surface chrome (background, shadow, border, radius,
+       z-index) comes from `.context-menu`; only the sizing is here.
+       One width whatever it lists, so the panel does not jump as the names
+       and persons change under the typing; rows truncate their long lines.
+       Doubled class to override `.context-menu`'s `max-content`, declared
+       further down. */
+
+    .context-menu.td-suggest {
+        width: min(520px, calc(100vw - 32px));
+        max-height: 60vh;
+        overflow-y: auto;
+        padding: 0;
+    }
+
+    /* The name, its count and the sheet badge, spaced on one line; the
+       badge keeps to the right edge. Doubled class to outrank
+       `.context-menu-item`'s `display: block`, declared further down. */
+    .context-menu-item.suggest-input-row {
+        display: flex;
+        align-items: baseline;
+        gap: var(--space-3);
+    }
+
+    /* ── Context menu ─────────────────────────────────────────────── */
+
+    .context-menu-backdrop {
+        position: fixed;
+        inset: 0;
+        z-index: 300;
+    }
+
+    .context-menu {
+        position: fixed;
+        z-index: 310;
+        background: var(--bg-panel);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-md);
+        width: max-content;
+        max-width: calc(100vw - 16px);
+        padding: var(--space-2) 0;
+    }
+
+    .context-menu-header {
+        padding: var(--space-4) var(--space-7);
+        font-size: var(--text-80);
+        font-weight: 600;
+        color: var(--text-secondary);
+        border-bottom: 1px solid var(--border);
+    }
+
+    /* A heading inside a menu's list, as "Spouses" above the spouses. */
+    .context-menu-subheader {
+        padding: var(--space-3) var(--space-7) var(--space-1);
+        font-size: var(--text-70);
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--text-muted);
+    }
+
+    .context-menu-item {
+        display: block;
+        width: 100%;
+        padding: var(--space-4) var(--space-7);
+        text-align: left;
+        background: none;
+        border: none;
+        font-size: var(--text-85);
+        cursor: pointer;
+        transition: background 0.1s;
+        font-family: var(--font-sans);
+        color: var(--text-primary);
+        text-decoration: none;
+    }
+
+    .context-menu-item:hover {
+        background: var(--bg-card-hover);
+    }
+
+    .context-menu-item.context-menu-danger {
+        color: var(--danger-text);
+    }
+
+    .context-menu-item.context-menu-danger:hover {
+        background: color-mix(in srgb, var(--danger) 10%, transparent);
+    }
+
+    .context-menu-divider {
+        border: none;
+        border-top: 1px solid var(--border);
+        margin: var(--space-2) 0;
+    }
+
+    .context-menu-back {
+        font-weight: 600;
+        color: var(--text-secondary);
+    }
+
+    /* Grow leftwards from the anchor point instead of rightwards, so a menu
+       opened from a control on the right edge stays aligned with it whatever
+       its own width is. */
+    .context-menu-anchor-right { transform: translateX(-100%); }
+
+    /* The ⋮ trigger of every element with secondary actions (MenuButton). It
+       is always shown, muted, and stronger on the hover or focus of its own
+       element or of the row, card or tile that holds it. */
+    .menu-button-wrap {
+        position: relative;
+        display: inline-flex;
+        flex-shrink: 0;
+    }
+
+    .menu-button {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        background: none;
+        border: none;
+        /* Light by default, so that a page of rows is not a column of
+           dots; it darkens with its row (below) and on itself. */
+        color: color-mix(in srgb, var(--text-muted) 55%, var(--bg-card));
+        font-size: var(--text-120);
+        cursor: pointer;
+        padding: var(--space-1) var(--space-3);
+        border-radius: var(--radius-sm);
+        line-height: 1;
+        transition: background 0.15s, color 0.15s;
+    }
+
+    .menu-button-icon { fill: currentColor; }
+
+    .menu-button:hover,
+    .menu-button:focus-visible,
+    .menu-button[aria-expanded="true"] {
+        background: var(--bg-card-hover);
+        color: var(--text-primary);
+    }
+
+    /* The rows, cards and tiles that hold a MenuButton raise its colour when
+       the pointer or the focus is anywhere in them. */
+    .dict-row:hover .menu-button,
+    .dict-row:focus-within .menu-button,
+    .media-tile:hover .menu-button,
+    .media-tile:focus-within .menu-button,
+    .note-entry:hover .menu-button,
+    .note-entry:focus-within .menu-button,
+    .pd-ev-row:hover .menu-button,
+    .pd-ev-row:focus-within .menu-button,
+    .nav-history-item:hover .menu-button,
+    .nav-history-item:focus-within .menu-button,
+    .tree-card:hover .menu-button,
+    .tree-card:focus-within .menu-button {
+        color: var(--text-secondary);
+    }
+
+    /* The trigger itself, pointed at, focused or open, is the darkest. */
+    .menu-button-wrap > .menu-button:hover,
+    .menu-button-wrap > .menu-button:focus-visible,
+    .menu-button-wrap > .menu-button[aria-expanded="true"] {
+        color: var(--text-primary);
+    }
+
+    /* The "⋮" of a selected chart element, drawn in the chart's own SVG
+       (context_menu.rs, ChartMenuButton): a round target on the element. */
+    .chart-menu-button { cursor: pointer; outline: none; }
+
+    .chart-menu-disc {
+        fill: var(--pn-root-bg, var(--bg-card));
+        stroke: var(--white);
+        stroke-width: 2;
+    }
+
+    .chart-menu-dot { fill: var(--white); }
+
+    .chart-menu-button:focus-visible .chart-menu-disc,
+    .chart-menu-button[aria-expanded="true"] .chart-menu-disc {
+        stroke: var(--orange);
+        stroke-width: 2;
+    }
+
+    /* A chart element reached from the keyboard (chart_keys.js): a card, a
+       segment, an empty slot. The halo follows the element's own shape,
+       which an outline does not on every engine for a group of an SVG. */
+    [data-chart-item] { outline: none; }
+
+    [data-chart-item]:focus-visible {
+        filter: drop-shadow(0 0 1px var(--orange)) drop-shadow(0 0 3px var(--orange));
+    }
+
+    /* The other elements made controls by a role rather than by their tag. */
+    .ev-item-clickable:focus-visible,
+    .tree-card-add:focus-visible,
+    .media-thumb:focus-visible {
+        outline: 2px solid var(--orange);
+        outline-offset: 2px;
+    }
+}

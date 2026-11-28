@@ -1,0 +1,374 @@
+@layer components {
+    /* ── Pedigree outer container ────────────────────────────────── */
+
+    .pedigree-outer {
+        position: relative;
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        flex-direction: row;
+        overflow: hidden;
+    }
+
+    /* ── Gesture listeners ─────────────────────────────────────────
+       The element a drag's move listeners are spread on, around the one
+       pressed (crate::listeners::while_active): no box of its own. */
+
+    .gesture-listeners { display: contents; }
+
+    /* ── Pedigree canvas viewport ────────────────────────────────── */
+
+    .pedigree-viewport {
+        position: relative;
+        overflow: hidden;
+        flex: 1;
+        min-height: 0;
+        cursor: grab;
+        background: var(--bg-deep);
+        /* The chart owns every touch on it: one finger pans, two pinch. */
+        touch-action: none;
+        -webkit-user-select: none;
+        user-select: none;
+    }
+
+    .pedigree-viewport:active { cursor: grabbing; }
+
+    /* ── Wheel and fan charts, ancestor and descendant ───────────────
+       A segment is tinted by sex from the same tokens as a card's rule, a
+       direct ancestor's inner edge carries the SOSA colour, and a missing
+       parent is a dashed outline, as the empty card is. */
+
+    .fan-seg { cursor: pointer; }
+
+    .fan-seg-shape {
+        fill: var(--pn-bg);
+        stroke: var(--pn-border);
+        stroke-width: 1;
+    }
+
+    .fan-seg-male .fan-seg-shape { fill: color-mix(in srgb, var(--pn-male-line) 16%, var(--pn-bg)); }
+
+    .fan-seg-female .fan-seg-shape { fill: color-mix(in srgb, var(--pn-female-line) 16%, var(--pn-bg)); }
+
+    .fan-seg:hover .fan-seg-shape { fill: var(--pn-hover-bg); stroke: var(--pn-root-bg); }
+
+    .fan-root .fan-seg-shape { fill: var(--pn-root-bg); }
+
+    .fan-root:hover .fan-seg-shape { fill: var(--pn-root-bg); stroke: var(--pn-border); }
+
+    .fan-seg-band { fill: none; stroke-width: 3; pointer-events: none; }
+
+    .fan-root-ring { fill: none; stroke-width: 3; pointer-events: none; }
+
+    .fan-seg-label { pointer-events: none; }
+
+    .fan-slot { cursor: pointer; }
+
+    .fan-slot-shape {
+        fill: var(--pn-bg);
+        fill-opacity: 0.35;
+        stroke: var(--pn-border);
+        stroke-width: 1;
+        stroke-dasharray: 4 4;
+    }
+
+    .fan-slot:hover .fan-slot-shape { fill-opacity: 1; fill: var(--pn-hover-bg); }
+
+    .fan-slot-plus {
+        fill: var(--pn-root-bg);
+        font: 700 16px sans-serif;
+        text-anchor: middle;
+        pointer-events: none;
+    }
+
+    /* A union of a descendant chart: a neutral band between two
+       generations, naming the spouse. */
+    .fan-union { cursor: pointer; }
+
+    .fan-union-shape {
+        fill: color-mix(in srgb, var(--pn-border) 18%, var(--pn-bg));
+        stroke: var(--pn-border);
+        stroke-width: 1;
+    }
+
+    .fan-union:hover .fan-union-shape { fill: var(--pn-hover-bg); stroke: var(--pn-root-bg); }
+
+    /* ── Lineage view (Gramps' Pedigree) ─────────────────────────────
+       A non-birth link is dashed, as Gramps draws it; the button left of
+       the root lists its children, those with children of their own in
+       bold. */
+
+    .lineage-link-non-birth { stroke-dasharray: 5 4; }
+
+    /* A union's spouse under a person, in the descendant lineage and the
+       hourglass: a slim box lighter than a card. */
+    .lineage-spouse { cursor: pointer; }
+
+    .lineage-spouse-unknown { cursor: default; }
+
+    .lineage-spouse-rect {
+        fill: color-mix(in srgb, var(--pn-border) 12%, var(--pn-bg));
+        stroke: var(--pn-border);
+        stroke-width: 1;
+        stroke-dasharray: none;
+    }
+
+    .lineage-spouse-unknown .lineage-spouse-rect { stroke-dasharray: 3 3; }
+
+    .lineage-spouse:hover:not(.lineage-spouse-unknown) .lineage-spouse-rect { fill: var(--pn-hover-bg); }
+
+    .lineage-children { cursor: pointer; }
+
+    .lineage-children circle {
+        fill: var(--pn-bg);
+        stroke: var(--pn-border);
+        stroke-width: 1;
+    }
+
+    .lineage-children:hover circle { fill: var(--pn-hover-bg); stroke: var(--pn-root-bg); }
+
+    .lineage-children text {
+        fill: var(--pn-text);
+        font: 700 18px sans-serif;
+        text-anchor: middle;
+        pointer-events: none;
+    }
+
+    .context-menu-item.lineage-child-with-children { font-weight: 700; font-style: italic; }
+
+    .pedigree-inner {
+        position: absolute;
+        top: 0;
+        left: 0;
+        width: 100%;
+        height: 100%;
+        transform-origin: 0 0;
+    }
+
+    .pedigree-tree {
+        position: relative;
+        display: flex;
+        flex-direction: column;
+        align-items: stretch;
+        min-width: 320px;
+        padding: 0;
+    }
+
+    /* ── Depth popover (from isb) ────────────────────────────────── */
+
+    .pedigree-depth-popover {
+        position: absolute;
+        top: 0;
+        left: calc(100% + 4px);
+        background: var(--bg-panel);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        box-shadow: var(--shadow-md);
+        padding: var(--space-6) var(--space-7);
+        z-index: 20;
+        min-width: 170px;
+        pointer-events: all;
+    }
+
+    .pedigree-depth-row { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-4); }
+
+    .pedigree-depth-row:last-child { margin-bottom: 0; }
+
+    .pedigree-depth-btn {
+        width: 24px;
+        height: 24px;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        background: var(--bg-card);
+        border: 1px solid var(--border);
+        border-radius: var(--radius-sm);
+        cursor: pointer;
+        font-size: var(--text-100);
+        font-weight: 600;
+        color: var(--text-primary);
+        padding: 0;
+        line-height: 1;
+        transition: background 0.1s;
+    }
+
+    .pedigree-depth-btn:hover { background: var(--orange); color: white; border-color: var(--orange); }
+
+    .pedigree-depth-val { width: 20px; text-align: center; font-size: var(--text-90); font-weight: 600; }
+
+    /* ── SVG pedigree connector paths ─────────────────────────────── */
+
+    .pedigree-connector-path {
+        fill: none;
+        stroke: var(--pn-border);
+        stroke-width: 1;
+    }
+
+    /* ── Medieval pedigree theme ──────────────────────────────────────
+         The cards and connectors keep their engraved palette while the
+         canvas continues to use the application's own background. */
+
+    .ped-theme-medieval {
+        --parchment:      #efe2c4;
+        --parchment-deep: #e3d2ac;
+        --ink:            #43331f;
+        --ink-soft:       #6d5838;
+        --gilt:           #9c7b32;
+
+        --pn-bg:          #f6ecd5;
+        --pn-spouse-bg:   #f1e4c8;
+        --pn-root-bg:     #7c3f2a;
+        --pn-border:      var(--ink-soft);
+        --pn-male-line:   #4a5f7a;
+        --pn-female-line: #8c4a52;
+        --pn-text:        var(--ink);
+        --pn-text-muted:  var(--ink-soft);
+        --pn-hover-bg:    #e8d7ae;
+        --pn-sosa:        #6b7c3a;
+        --pn-sosa-root:   var(--gilt);
+        --pn-self:        #7c3f2a;
+        /* The mat behind a portrait: aged paper, never a white chip. */
+        --pn-mat:         var(--parchment-deep);
+
+    }
+
+    /* Ruled connectors are drawn with a pen, so they carry the ink colour
+       and a little more weight than the hairline the classic theme uses. */
+    .ped-theme-medieval .pedigree-connector-path {
+        stroke: var(--ink);
+        stroke-width: 4;
+        stroke-linejoin: miter;
+        stroke-linecap: square;
+    }
+
+    /* The lighter core that turns the band above into a double rule. */
+    .ped-theme-medieval .pedigree-connector-core {
+        stroke: var(--parchment);
+        stroke-width: 1.6;
+        stroke-linejoin: miter;
+        stroke-linecap: square;
+        fill: none;
+    }
+
+    /* The cartouche's second rule sits inside the frame in a lighter ink,
+       the way an engraver would cut it. */
+    .ped-theme-medieval .ped-card-inner-rule {
+        stroke: var(--gilt);
+        stroke-opacity: 0.75;
+    }
+
+    .ped-theme-medieval .ped-card-rect {
+        stroke-linejoin: miter;
+    }
+
+    /* The portrait medallion gets its own ring rather than sitting flush. */
+    .ped-theme-medieval .ped-card-mat {
+        stroke: var(--gilt);
+        stroke-width: 1.2;
+    }
+
+    .ped-theme-medieval .ped-card:hover .ped-card-rect {
+        fill: var(--pn-hover-bg) !important;
+        stroke: var(--gilt) !important;
+    }
+
+    /* ── Mini pedigree (person detail: ancestors/descendants) ────────
+         Static viewport with an automatically fitted scale. ───────────── */
+
+    .mini-pedigree {
+        position: relative;
+        overflow: hidden;
+        height: 280px;
+        border-radius: var(--radius);
+        background: var(--bg-deep);
+        -webkit-user-select: none;
+        user-select: none;
+    }
+
+    .mini-pedigree-inner {
+        position: absolute;
+        top: 0;
+        left: 0;
+        transform-origin: 0 0;
+    }
+
+    .mini-pedigree-pending .mini-pedigree-inner { visibility: hidden; }
+
+    .mini-pedigree-tooltip {
+        position: absolute;
+        left: 50%;
+        top: 8px;
+        z-index: 3;
+        max-width: calc(100% - 16px);
+        transform: translateX(-50%);
+        padding: 6px 10px;
+        border: 1px solid var(--border);
+        border-radius: 6px;
+        background: var(--bg-panel);
+        color: var(--text-primary);
+        box-shadow: var(--shadow);
+        pointer-events: none;
+        text-align: center;
+        white-space: nowrap;
+    }
+
+    .mini-pedigree-tooltip-pointer {
+        position: fixed;
+        left: var(--mini-tooltip-x);
+        top: var(--mini-tooltip-y);
+        overflow: hidden;
+    }
+
+    .mini-pedigree-tooltip-right {
+        max-width: calc(100% - var(--mini-tooltip-x) - 18px);
+        transform: translateX(10px);
+    }
+
+    .mini-pedigree-tooltip-left {
+        max-width: calc(var(--mini-tooltip-x) - 18px);
+        transform: translateX(calc(-100% - 10px));
+    }
+
+    .mini-pedigree-tooltip-above {
+        margin-top: -10px;
+        translate: 0 -100%;
+    }
+
+    .mini-pedigree-tooltip-below {
+        margin-top: 10px;
+    }
+
+    .mini-pedigree-tooltip-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        font-size: 0.86rem;
+        font-weight: 700;
+    }
+
+    .mini-pedigree-tooltip-dates {
+        margin-top: 1px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        color: var(--text-secondary);
+        font-size: 0.74rem;
+    }
+
+    /* ── Animated transitions ──────────────────────────────────── */
+
+    .pedigree-animated .pedigree-inner {
+        transition: transform 0.3s ease;
+    }
+
+    /* Highlighting a tag in the tree views (docs/ui-genealogy-tree.md): the dimmed cards
+       keep their marks, and printing shows every card at full strength. */
+    .ped-tag-dim { opacity: 0.45; }
+
+    /* The swatch carries the theme's own variables and uses the same ground
+       as the pedigree canvas. */
+    .ped-theme-swatch {
+        border-radius: var(--radius-sm);
+        border: 1px solid var(--border);
+        /* The ground is painted by the rect inside. */
+        --pn-swatch-bg: var(--bg-deep);
+    }
+}

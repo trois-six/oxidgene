@@ -1,0 +1,35 @@
+@layer components {
+    /* The persons a parent being created may already be
+       (components/parent_suggestions.rs). */
+    .pf-parent-suggestions {
+        margin-bottom: var(--space-6);
+        padding: var(--space-5) var(--space-6);
+        border: 1px solid var(--orange);
+        border-radius: var(--radius);
+        background: color-mix(in srgb, var(--orange) 6%, transparent);
+    }
+
+    .pf-parent-suggestions-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-4);
+        margin-bottom: var(--space-3);
+        font-size: var(--text-85);
+        color: var(--text-primary);
+    }
+
+    .pf-parent-suggestion {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--space-6);
+        padding: var(--space-3) 0;
+        border-top: 1px solid var(--border);
+    }
+
+    .pf-parent-suggestions-foot {
+        margin: var(--space-3) 0 0;
+        font-size: var(--text-80);
+    }
+}

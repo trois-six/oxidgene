@@ -174,7 +174,7 @@ pub(crate) enum PagerSlot {
 /// The widths a numbered pager adapts to, widest first: the most slots its
 /// strip holds there, and the class of that strip. The stylesheet's container
 /// queries on the pager's own width show the strip of the width it has
-/// (`.pager` in `layout.rs`, whose breakpoints are the widths of
+/// (`.pager` in `styles/components/shared/pager.css`, whose breakpoints are the widths of
 /// these slot counts).
 const WIDTHS: [(usize, &str); 3] = [(9, "fits-wide"), (7, "fits-medium"), (5, "fits-narrow")];
 

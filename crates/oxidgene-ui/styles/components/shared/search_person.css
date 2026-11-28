@@ -1,0 +1,133 @@
+@layer components {
+    .search-person-empty { padding: var(--space-4); }
+
+    /* ── Search person (typeahead) ────────────────────────────────── */
+
+    .search-person {
+        margin-top: var(--space-4);
+    }
+
+    .search-person-input-row {
+        display: flex;
+        gap: var(--space-4);
+        align-items: center;
+        margin-bottom: var(--space-4);
+    }
+
+    .search-person-input-row input {
+        flex: 1;
+    }
+
+    .search-person-results {
+        max-height: 300px;
+        overflow-y: auto;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+    }
+
+    .search-person-result {
+        display: flex;
+        align-items: center;
+        gap: var(--space-4);
+        width: 100%;
+        padding: var(--space-2) var(--space-4);
+        background: none;
+        border: none;
+        border-bottom: 1px solid var(--border);
+        cursor: pointer;
+        font-family: var(--font-sans);
+        font-size: var(--text-85);
+        text-align: left;
+        transition: background 0.1s;
+        color: var(--text-primary);
+    }
+
+    .search-person-result:last-child {
+        border-bottom: none;
+    }
+
+    .search-person-result:hover {
+        background: var(--bg-card-hover);
+    }
+
+    .sp-result-photo {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        width: 36px;
+        height: 36px;
+        flex-shrink: 0;
+    }
+
+    .sp-result-portrait {
+        display: block;
+        width: 36px;
+        height: 36px;
+        object-fit: cover;
+        border-radius: 50%;
+    }
+
+    .sp-result-info {
+        flex: 1;
+        min-width: 0;
+    }
+
+    .sp-result-name {
+        font-weight: 600;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .sp-surname { text-transform: uppercase; font-size: var(--text-80); }
+
+    .sp-given { font-weight: 400; font-size: var(--text-80); }
+
+    .sp-result-dates {
+        display: flex;
+        gap: var(--space-4);
+        font-size: var(--text-75);
+        color: var(--text-secondary);
+        margin-top: 1px;
+    }
+
+    .sp-birth { color: var(--green); }
+
+    .sp-death { color: var(--blue); }
+
+    /* Who the person is, not just what they are called: the spouse, or the
+       parents when there is no spouse. One line, truncated — it identifies a
+       result, it is not the result. */
+    .sp-result-rel {
+        font-size: var(--text-75);
+        color: var(--text-secondary);
+        margin-top: 1px;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
+
+    .sp-result-meta {
+        font-size: var(--text-75);
+        color: var(--text-muted);
+        margin-top: 1px;
+    }
+
+    .search-person-result.male { border-left: 3px solid color-mix(in srgb, var(--blue) 40%, transparent); }
+
+    .search-person-result.female { border-left: 3px solid color-mix(in srgb, var(--pink) 40%, transparent); }
+
+    a.search-person-result {
+        text-decoration: none;
+        color: inherit;
+        cursor: pointer;
+    }
+
+    .kin-person {
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--bg-card);
+    }
+
+    .kin-person.kin-end { border-color: var(--orange); }
+}
