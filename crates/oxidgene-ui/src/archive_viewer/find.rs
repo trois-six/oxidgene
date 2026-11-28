@@ -111,8 +111,12 @@ pub(super) fn FindInArchives(
             };
             match find.complete(find.changes(supplied), i18n.0.code()) {
                 Some((link, written)) => {
-                    error.set(None);
+                    // Before any write: the handler opens a tab, and an
+                    // engine may render the page inside that call, which
+                    // Dioxus refuses while an event is being delivered to
+                    // a component with a pending update.
                     on_find.call((link, written.filter(|_| keep() && can_keep)));
+                    error.set(None);
                 }
                 None => error.set(Some(i18n.t("archive_viewer.find_missing"))),
             }

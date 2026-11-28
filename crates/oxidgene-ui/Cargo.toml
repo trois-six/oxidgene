@@ -54,6 +54,8 @@ tokio = { workspace = true, features = ["time", "fs", "io-util"] }
 tempfile = { workspace = true }
 
 [dev-dependencies]
+# The serialized events a test sends to a component, as a window would.
+dioxus-html = { version = "0.7.10", default-features = false, features = ["serialize"] }
 tracing-subscriber = { workspace = true }
 
 # The page-trace test runs a real client span pipeline against a one-shot

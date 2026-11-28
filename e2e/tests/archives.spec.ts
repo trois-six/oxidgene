@@ -75,8 +75,7 @@ async function citeTheArchive(page: Page, request: APIRequestContext, treeId: st
     return asked;
 }
 
-test("a cited register opens on the portal, with no offer to attach its views", async ({ page, request, tree, browserName }) => {
-    test.fixme(browserName === "webkit", WEBKIT_REENTRANT_CLICK);
+test("a cited register opens on the portal, with no offer to attach its views", async ({ page, request, tree }) => {
     const asked = await citeTheArchive(page, request, tree.treeId);
 
     await page.goto(`/trees/${tree.treeId}/persons/${tree.anchorId}`);
@@ -143,9 +142,7 @@ test("a citation missing its locality opens the Find in the archives dialog, whi
     page,
     request,
     tree,
-    browserName,
 }) => {
-    test.fixme(browserName === "webkit", WEBKIT_REENTRANT_CLICK);
     // A baptism without a place, cited from the short form of a catalogued
     // archive: the archive, the kind, the year and the view are known, the
     // locality is not.

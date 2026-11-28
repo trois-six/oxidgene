@@ -70,10 +70,18 @@ pub fn ArchiveSourceLink(
 
     // Opens a register during the reader's click: the browser opens a tab
     // only then.
+    //
+    // A plain closure, not a `use_callback`, and it writes no signal before
+    // the tab is open. Opening a tab can run the page's pending tasks inside
+    // the call, a render among them (WebKit does). Dioxus panics on a render
+    // that replaces a callback being called (a `use_callback` running this
+    // very call, or the `EventHandler` of the dialog calling it) and on one
+    // that creates elements while an event is being delivered. Nothing is
+    // borrowed here, and nothing has marked a component for rendering yet.
     let open = {
         let (bridge, api) = (bridge.clone(), api.clone());
-        use_callback(move |link: ArchiveLink| {
-            notice.set(None);
+        move |link: ArchiveLink| {
+            let mut notice = notice;
             if let Some(bridge) = &bridge {
                 let attach = offers_attach(link.archive, ATTACH_OFFERED)
                     .then(|| AttachSender::new(received.tx()));
@@ -82,16 +90,17 @@ pub fn ArchiveSourceLink(
                     messages: ArchiveViewerMessages::new(&i18n, &active_theme(theme)),
                     attach,
                 });
+                notice.set(None);
                 return;
             }
             open_in_tab(&api, tree_id, link, notice, i18n);
-        })
+        }
     };
 
     let on_click = {
-        let (offer, bridge) = (offer.clone(), bridge.clone());
+        let (offer, bridge, open) = (offer.clone(), bridge.clone(), open.clone());
         move |_| match &offer {
-            ArchiveOffer::Register(link) => open.call(link.clone()),
+            ArchiveOffer::Register(link) => open(link.clone()),
             ArchiveOffer::Address(address) => {
                 open_address(bridge.as_ref(), address, &i18n, &active_theme(theme));
             }
@@ -117,6 +126,26 @@ pub fn ArchiveSourceLink(
         }
     };
 
+    // The reader completed the parts of a citation: the register opens
+    // first, then the dialog closes and the parts are kept.
+    let on_found = {
+        let (api, open) = (api.clone(), open);
+        move |(link, written): (ArchiveLink, Option<String>)| {
+            let kept = written
+                .zip(link.citation_id)
+                .filter(|_| edits)
+                .map(|(written, citation_id)| (citation_id, link.evidence.page.clone(), written));
+            open(link);
+            finding.set(false);
+            if let Some((citation_id, page, written)) = kept {
+                let api = api.clone();
+                spawn(async move {
+                    keep_parts(&api, tree_id, citation_id, page, written).await;
+                });
+            }
+        }
+    };
+
     rsx! {
         button {
             class: "pd-ev-source-link",
@@ -138,16 +167,7 @@ pub fn ArchiveSourceLink(
         if let (ArchiveOffer::Find(find), true) = (&offer, finding()) {
             FindInArchives {
                 find: find.clone(),
-                on_find: move |(link, written): (ArchiveLink, Option<String>)| {
-                    finding.set(false);
-                    if let (Some(written), Some(citation_id), true) = (written, link.citation_id, edits) {
-                        let (api, page) = (api.clone(), link.evidence.page.clone());
-                        spawn(async move {
-                            keep_parts(&api, tree_id, citation_id, page, written).await;
-                        });
-                    }
-                    open.call(link);
-                },
+                on_find: on_found,
                 on_close: move |()| finding.set(false),
             }
         }
@@ -201,6 +221,8 @@ fn open_in_tab(
 ) {
     // Opened now, during the click: see `archive_tab.js`.
     let tab = ArchiveTab::open(&i18n.t("archive_viewer.searching"));
+    let mut notice = notice;
+    notice.set(None);
     let api = api.clone();
     // The lookup outlives a reader navigating on, so that the tab it opened
     // still reaches its page.
@@ -337,5 +359,116 @@ impl ArchiveTab {
         // A tab the browser refused, or the reader closed, has nothing to
         // load; the script answers nothing either way.
         let _ = self.eval.send(url);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::any::Any;
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+
+    use dioxus::core::{ElementId, Mutation, NoOpMutations};
+    use dioxus::document::{Document, Eval, NoOpDocument};
+    use dioxus_html::{PlatformEventData, SerializedHtmlEventConverter, SerializedMouseData};
+    use oxidgene_archives::CitationEvidence;
+
+    use super::*;
+    use crate::i18n::Language;
+
+    /// The virtual DOM a test drives, shared with the document below.
+    type SharedDom = Rc<RefCell<Option<Rc<RefCell<VirtualDom>>>>>;
+
+    /// A document whose scripts, like WebKit's `window.open`, run the page's
+    /// pending work before they return: the virtual DOM renders in the
+    /// middle of the script, as it does inside the click that opened the tab.
+    struct RenderingDocument {
+        dom: SharedDom,
+        scripts: Rc<Cell<u32>>,
+    }
+
+    impl Document for RenderingDocument {
+        fn eval(&self, js: String) -> Eval {
+            self.scripts.set(self.scripts.get() + 1);
+            let dom = self.dom.borrow().clone();
+            if let Some(dom) = dom {
+                dom.borrow_mut().render_immediate(&mut NoOpMutations);
+            }
+            NoOpDocument.eval(js)
+        }
+    }
+
+    thread_local! {
+        /// The panics of this thread, which Dioxus catches in a component and
+        /// shows as an error, so that a test cannot see them otherwise.
+        static PANICS: Cell<u32> = const { Cell::new(0) };
+    }
+
+    fn panics() -> u32 {
+        PANICS.with(Cell::get)
+    }
+
+    fn count_panics() {
+        let previous = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            PANICS.with(|count| count.set(count.get() + 1));
+            previous(info);
+        }));
+    }
+
+    fn host() -> Element {
+        use_context_provider(|| Signal::new(Language::english()));
+        use_context_provider(|| ApiClient::new("http://127.0.0.1:9"));
+        let evidence = CitationEvidence {
+            title: "AD37 - Exampleville - (aucun) - N - 1900 - 3E1/2 - vue 5d/13".to_owned(),
+            ..CitationEvidence::default()
+        };
+        let offer = ArchiveOffer::of(Uuid::nil(), None, evidence).expect("a register");
+        rsx! {
+            ArchiveSourceLink {
+                tree_id: Uuid::nil(),
+                offer,
+                text: "Register".to_owned(),
+                event_id: Uuid::nil(),
+                event_label: String::new(),
+            }
+        }
+    }
+
+    /// Opening a register's tab renders the component while the click is
+    /// still running (WebKit runs the page's tasks inside `window.open`).
+    /// Neither the callback running the click nor a handler it was called
+    /// from may be borrowed then: Dioxus panics on replacing one that is,
+    /// which stopped the application in Safari and the macOS window.
+    #[tokio::test]
+    async fn a_register_opens_though_the_page_renders_while_its_tab_opens() {
+        dioxus_html::set_event_converter(Box::new(SerializedHtmlEventConverter));
+        let scripts = Rc::new(Cell::new(0));
+        count_panics();
+        let slot: SharedDom = Rc::new(RefCell::new(None));
+        let mut dom = VirtualDom::new(host);
+        dom.insert_any_root_context(Box::new(Rc::new(RenderingDocument {
+            dom: slot.clone(),
+            scripts: scripts.clone(),
+        }) as Rc<dyn Document>));
+        let mutations = dom.rebuild_to_vec();
+        let button = mutations
+            .edits
+            .iter()
+            .find_map(|edit| match edit {
+                Mutation::NewEventListener { name, id } if *name == "click" => Some(*id),
+                _ => None,
+            })
+            .expect("a button listening to the click");
+        let runtime = dom.runtime();
+        *slot.borrow_mut() = Some(Rc::new(RefCell::new(dom)));
+
+        let click: Rc<dyn Any> = Rc::new(PlatformEventData::new(Box::new(
+            SerializedMouseData::default(),
+        )));
+        runtime.handle_event("click", Event::new(click, true), ElementId(button.0));
+
+        assert_eq!(scripts.get(), 1, "the tab was opened by the click");
+        assert_eq!(panics(), 0, "the page rendered while the tab opened");
     }
 }

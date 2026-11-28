@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Archive Portals — Resolving a Cited Source to Its Image"
 description: "The oxidgene-archives crate, which resolves a cited source to the archive portal page showing its image: the per-country catalogue of national, regional, departmental, cantonal and municipal archives, one adapter per portal platform shared by every archive running it, citation recognition in any convention — the normalized form, the words of the source and citation read with vocabularies kept as data per language, repository records, the cited event and portal addresses — for acts, tables and other series (censuses, military registers, conscription lists, succession tables), the cited person's surname sent only to an index of persons searched by name, the "Find in the archives" dialog completing a partial citation, the resolution contract, display in the portal's own viewer for every archive — a desktop archive window or a web tab —, attaching cited views over IIIF as a remote multi-page document that can be cropped, built but not offered until the archives can be browsed freely, caching, access etiquette, testing, delivery phases, and a survey of the platforms behind French departmental portals."
 tags: [oxidgene, specification, archives, sources, integration]
-generated: { by: human:maintainer, at: 2026-11-28T16:00:00Z }
+generated: { by: human:maintainer, at: 2026-11-28T18:47:00Z }
 sources:
   - id: arkotheque
     title: "Arkothèque, publishing software for archive services (1 égal 2)"
@@ -2779,6 +2779,14 @@ the address when it arrives, through a link of the tab's own document marked
 `noopener noreferrer`. When the browser refuses even that tab, the address
 is opened in a new tab once known, which a strict popup blocker may refuse
 too. A reader who closes the blank tab meanwhile is not sent another.
+
+Opening the tab is the first thing the click does, before any write to the
+interface's state, and it holds no borrowed callback: some engines (WebKit,
+so Safari and the macOS window) run the page's pending work, a render
+included, inside the call that opens a tab. Dioxus refuses a render that
+replaces a callback being called or creates elements while an event is
+delivered, and stops the application. A test renders the page inside the
+script that opens the tab.
 
 The tab cannot carry a banner over the portal's page, so what the window's
 banner says (§6.1) appears in the application, beside the source: no

@@ -5656,6 +5656,7 @@ dependencies = [
  "brotli-decompressor 6.3.2",
  "chrono",
  "dioxus",
+ "dioxus-html",
  "futures-channel",
  "futures-util",
  "gloo-timers",
