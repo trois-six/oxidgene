@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-11-27T21:24:19Z }
+generated: { by: human:maintainer, at: 2026-11-28T12:57:25Z }
 ---
 
 # Development Environment and Workflows
@@ -186,11 +186,19 @@ Algorithmic complexity is tested at three levels.
   (`tests/common/population.rs`). The run prints every figure and fails
   over the budgets its `BUDGETS` table holds for the size (§2.8).
   `just scale-large 1000000` runs a million persons, or any other number,
-  without a budget: it reports. An import holds its parsed file, about
-  1 GiB of resident memory per 100,000 persons, and a tree-wide page of a
-  tree too large to keep decodes its projections, about 0.8 GiB per
-  100,000 ([Architecture §4.1, §6.1](architecture.md#41-tree-cache)), so a
-  million persons want a machine with 16 GB to spare and a few hours.
+  without a budget: it reports. An import is streamed: measured in a
+  release build (full LTO, the `release` profile), it peaks at 125 MiB of
+  resident memory for 100,000 persons and 257 MiB for 300,000, where it
+  held its parsed file before, 1,018 and 3,008 MiB. An export still reads
+  the tree's records whole, though it writes its file and its media
+  without holding them: 1,461 MiB for 100,000 persons and 3,480 MiB for
+  300,000 (1,501 and 3,443 before), in 19 and 32 s. The import took 123
+  and 378 s (93 and 312 s before): its rows go in batches interleaving the
+  tables, and its projections, built in the same transaction, took 81 s
+  for 100,000 persons where they took 55. A tree-wide page of a tree too
+  large to keep decodes its projections, about 0.8 GiB per 100,000
+  ([Architecture §4.1, §6.1](architecture.md#41-tree-cache)), so a million
+  persons want a machine with 16 GB to spare and a few hours.
 
 ### 2.2 Backend and Database
 

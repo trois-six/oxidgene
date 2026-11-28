@@ -63,34 +63,43 @@ struct Budget {
 /// times it, since a shared runner is slower than the machine measured on
 /// and a time budget only has to catch a change of order — the place
 /// renamed took 28 s before its refresh stopped reading the tree. A size
-/// without an entry is reported only.
-const BUDGETS: &[Budget] = &[Budget {
-    persons: 100_000,
-    steps: &[
-        ("import", 250.0, 1_300),
-        ("rebuild", 210.0, 160),
-        ("statistics (cold)", 20.0, 1_100),
-        ("statistics (warm)", 10.0, 0),
-        ("statistics (after an edit)", 10.0, 0),
-        ("statistics (after ten edits)", 10.0, 0),
-        ("anomalies", 10.0, 0),
-        ("duplicates", 3.0, 0),
-        ("ancestry", 1.0, 0),
-        ("search", 1.0, 0),
-        ("search (surname prefix)", 1.0, 0),
-        ("search (given name and surname)", 1.0, 0),
-        ("search (surname prefix and birth years)", 1.0, 0),
-        ("search (free text)", 1.0, 0),
-        ("search (browse)", 1.0, 0),
-        ("kinship (cousins)", 7.0, 0),
-        ("kinship (through unions)", 6.0, 0),
-        ("pedigree (10 generations down)", 2.0, 0),
-        ("pedigree (10 generations up)", 1.0, 0),
-        ("place renamed (60 births)", 1.0, 0),
-        ("place renamed (2,000 births)", 8.0, 0),
-        ("export", 80.0, 1_950),
-    ],
-}];
+/// without an entry is reported only. The import is streamed, and peaked at
+/// 125 MiB for 100,000 persons and 257 MiB for 300,000 where it held its
+/// parsed file, 1,018 and 3,008 MiB; the export at 1,461 and 3,480 MiB,
+/// reading the records whole.
+const BUDGETS: &[Budget] = &[
+    Budget {
+        persons: 100_000,
+        steps: &[
+            ("import", 250.0, 160),
+            ("rebuild", 210.0, 160),
+            ("statistics (cold)", 20.0, 1_100),
+            ("statistics (warm)", 10.0, 0),
+            ("statistics (after an edit)", 10.0, 0),
+            ("statistics (after ten edits)", 10.0, 0),
+            ("anomalies", 10.0, 0),
+            ("duplicates", 3.0, 0),
+            ("ancestry", 1.0, 0),
+            ("search", 1.0, 0),
+            ("search (surname prefix)", 1.0, 0),
+            ("search (given name and surname)", 1.0, 0),
+            ("search (surname prefix and birth years)", 1.0, 0),
+            ("search (free text)", 1.0, 0),
+            ("search (browse)", 1.0, 0),
+            ("kinship (cousins)", 7.0, 0),
+            ("kinship (through unions)", 6.0, 0),
+            ("pedigree (10 generations down)", 2.0, 0),
+            ("pedigree (10 generations up)", 1.0, 0),
+            ("place renamed (60 births)", 1.0, 0),
+            ("place renamed (2,000 births)", 8.0, 0),
+            ("export", 80.0, 1_850),
+        ],
+    },
+    Budget {
+        persons: 300_000,
+        steps: &[("import", 1_500.0, 325), ("export", 130.0, 4_350)],
+    },
+];
 
 /// The person searches the search page, its suggestions and the pickers
 /// send, by the name each is reported under: a surname typed, a given name
