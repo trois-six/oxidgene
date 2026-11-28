@@ -26,6 +26,7 @@ use crate::i18n::use_i18n;
 use crate::permissions::{Permission, use_tree_permissions};
 use crate::router::{Route, person_route, push_tree_route};
 use crate::ui_observability::{UiPage, use_traced_resource, use_ui_load_trace};
+use crate::writes::use_write_generations;
 use oxidgene_core::types::RecordKind;
 
 /// Page rendered at `/trees/:tree_id/persons/:person_id`.
@@ -36,7 +37,7 @@ pub fn PersonDetail(tree_id: String, person_id: String) -> Element {
     let nav = use_navigator();
     let tree_cache = use_tree_cache();
     let load_trace = use_ui_load_trace(UiPage::PersonDetail);
-    let mut refresh = use_signal(|| 0u32);
+    let writes = use_write_generations();
 
     // Reactive IDs: signals kept in sync with the props so resources re-run
     // when navigating to a different person (the router reuses this component
@@ -65,7 +66,6 @@ pub fn PersonDetail(tree_id: String, person_id: String) -> Element {
     // Person edit modal (names are managed there — see PersonForm).
     let mut show_edit_person = use_signal(|| false);
     let mut show_create_person = use_signal(|| false);
-    let mut media_revision = use_signal(|| 0_u32);
     let record_menu = use_record_menu();
     let permissions = use_tree_permissions();
 
@@ -76,9 +76,8 @@ pub fn PersonDetail(tree_id: String, person_id: String) -> Element {
     let api_detail = api.clone();
     let detail_resource = use_traced_resource(load_trace.clone(), "person_detail", move || {
         let api = api_detail.clone();
-        let _tick = refresh();
-        let _media_tick = media_revision();
         let tid = tree_id_parsed();
+        let _written = writes.tree_of(tid);
         let pid = person_id_parsed();
         async move {
             let (Some(tid), Some(pid)) = (tid, pid) else {
@@ -97,8 +96,8 @@ pub fn PersonDetail(tree_id: String, person_id: String) -> Element {
     let api_notes = api.clone();
     let notes_resource = use_traced_resource(load_trace.clone(), "notes", move || {
         let api = api_notes.clone();
-        let _tick = refresh();
         let tid = tree_id_parsed();
+        let _written = writes.tree_of(tid);
         let pid = person_id_parsed();
         async move {
             let (Some(tid), Some(pid)) = (tid, pid) else {
@@ -108,7 +107,7 @@ pub fn PersonDetail(tree_id: String, person_id: String) -> Element {
         }
     });
 
-    let tree_resource = use_tree_resource(load_trace.clone(), api.clone(), tree_id_parsed, refresh);
+    let tree_resource = use_tree_resource(load_trace.clone(), api.clone(), tree_id_parsed);
     // The gallery's pictures and this person's portrait — reused by the
     // header and the mini pedigree — once the bundle is in.
     let wanted_pictures = use_memo(move || {
@@ -226,7 +225,6 @@ pub fn PersonDetail(tree_id: String, person_id: String) -> Element {
         i18n,
         tree_id,
         sosa_ancestors: &sosa_ancestors,
-        media_revision,
         record_menu,
         gallery: page_gallery(&pictures_resource),
     });
@@ -257,10 +255,6 @@ pub fn PersonDetail(tree_id: String, person_id: String) -> Element {
             RecordTagMenu {
                 tree_id: tid,
                 menu: record_menu,
-                on_changed: move |()| {
-                    media_revision += 1;
-                    refresh += 1;
-                },
             }
         }
         if let (true, Some(tid)) = (show_edit_person(), tree_id_parsed()) {
@@ -268,12 +262,10 @@ pub fn PersonDetail(tree_id: String, person_id: String) -> Element {
                 tree_id: tid,
                 person_id: person_id_parsed(),
                 on_close: move |_| show_edit_person.set(false),
-                on_saved: move |_| refresh += 1,
                 // This page's person was merged away: show the one kept.
                 on_merged: {
                     let tree_id = tree_id.clone();
                     move |kept: Uuid| {
-                        tree_cache.invalidate();
                         nav.replace(Route::PersonDetail {
                             tree_id: tree_id.clone(),
                             person_id: kept.to_string(),
@@ -288,10 +280,6 @@ pub fn PersonDetail(tree_id: String, person_id: String) -> Element {
                 tree_id: tid,
                 create_context: PersonFormCreateContext::Standalone,
                 on_close: move |_| show_create_person.set(false),
-                on_saved: move |_| {
-                    tree_cache.invalidate();
-                    refresh += 1;
-                },
             }
         }
 
@@ -305,10 +293,7 @@ pub fn PersonDetail(tree_id: String, person_id: String) -> Element {
                     let tree_id = tree_id.clone();
                     move |kept: Uuid| {
                         merging.set(false);
-                        tree_cache.invalidate();
-                        if kept == pid {
-                            refresh += 1;
-                        } else {
+                        if kept != pid {
                             nav.replace(Route::PersonDetail {
                                 tree_id: tree_id.clone(),
                                 person_id: kept.to_string(),
@@ -372,14 +357,16 @@ pub fn PersonDetail(tree_id: String, person_id: String) -> Element {
                                     });
                                 }
                             }),
-                            move || refresh += 1,
+                            {
+                                let (api, tree_id) = (api.clone(), ctx.tree_id);
+                                move || api.invalidate_tree(tree_id)
+                            },
                             rsx! {
                                 TagsButton {
                                     tree_id: ctx.tree_id,
                                     kind: RecordKind::Person,
                                     record_id: profile.person_id,
                                     tags: profile.person.as_ref().map(|person| person.tags.clone()).unwrap_or_default(),
-                                    on_changed: move |()| refresh += 1,
                                 }
                             },
                         ),
@@ -398,8 +385,6 @@ pub fn PersonDetail(tree_id: String, person_id: String) -> Element {
                             person.portrait_vignette_id,
                         )),
                         preloaded_vignettes: Some(profile.bundle.profile_vignettes.clone()),
-                        revision: media_revision(),
-                        on_changed: move |()| media_revision += 1,
                     }
                     {family_section(ctx, profile, None)}
                     {timeline_section(ctx, profile, i18n.t("person.events_section"), &events)}

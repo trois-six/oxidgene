@@ -152,21 +152,24 @@ impl TreePermissions {
 #[derive(Clone, Copy)]
 struct TreePermissionsContext {
     permissions: Memo<TreePermissions>,
-    access: Resource<Option<ViewerAccess>>,
 }
 
 /// Provides what the viewer may do with tree `tree_id` to `children`: the
 /// layout renders it around every routed page, keyed by the tree, so the
-/// tree's access is read once per page from the cached tree read.
+/// tree's access is read once per page from the cached tree read, and again
+/// after each write to the tree — an ownership transferred changes the
+/// viewer's own role.
 #[component]
 pub fn TreePermissionsProvider(tree_id: Option<Uuid>, children: Element) -> Element {
     let api = use_context::<ApiClient>();
     let account = crate::account::use_account();
+    let writes = crate::writes::use_write_generations();
     // What an earlier page already read of the tree: a navigation draws its
     // first frame with it rather than with nothing.
     let seed = use_hook(|| tree_id.and_then(|tree| api.cached_viewer_access(tree)));
     let access = crate::ui_observability::use_ui_resource("viewer_access", move || {
         let api = api.clone();
+        let _written = writes.tree_of(tree_id);
         let surfaces = crate::sharing::offered(&account.read());
         async move {
             match tree_id.filter(|_| surfaces) {
@@ -183,10 +186,7 @@ pub fn TreePermissionsProvider(tree_id: Option<Uuid>, children: Element) -> Elem
         };
         TreePermissions::resolve(&account.read(), known)
     });
-    use_context_provider(|| TreePermissionsContext {
-        permissions,
-        access,
-    });
+    use_context_provider(|| TreePermissionsContext { permissions });
     children
 }
 
@@ -278,17 +278,6 @@ pub fn RequirePermission(permission: Permission, children: Element) -> Element {
 /// refuses.
 pub fn deletes_shared_records(access: Option<&ViewerAccess>) -> bool {
     access.is_none_or(|access| TreePermissions::of(access).can_shared(Permission::Delete))
-}
-
-/// Asks the tree's access again, after a change to the viewer's own role
-/// on it: an ownership transferred.
-pub fn use_refresh_tree_permissions() -> Callback<()> {
-    let context = try_use_context::<TreePermissionsContext>();
-    use_callback(move |()| {
-        if let Some(mut context) = context {
-            context.access.restart();
-        }
-    })
 }
 
 #[cfg(test)]

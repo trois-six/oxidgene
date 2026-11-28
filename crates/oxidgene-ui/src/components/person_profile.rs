@@ -44,6 +44,7 @@ use crate::router::{Route, push_tree_route};
 use crate::shared::Shared;
 use crate::ui_observability::{UiLoadTrace, use_traced_resource};
 use crate::utils::{event_type_label_key, note_html_for_display, opt_str, resolve_name};
+use crate::writes::use_write_generations;
 
 // ── Derived model ────────────────────────────────────────────────────────
 
@@ -1137,19 +1138,19 @@ fn age_span(birth: NaiveDate, end: NaiveDate) -> AgeSpan {
 
 // ── Shared page resources ────────────────────────────────────────────────
 
-/// The tree, for the breadcrumb and the identity badges (cache-backed).
+/// The tree, for the breadcrumb and the identity badges (cache-backed),
+/// read again after each write to it.
 pub(crate) fn use_tree_resource(
     load_trace: UiLoadTrace,
     api: ApiClient,
     tree_id: Signal<Option<Uuid>>,
-    refresh: Signal<u32>,
 ) -> Resource<Result<Tree, ApiError>> {
     let tree_cache = use_tree_cache();
+    let writes = use_write_generations();
     use_traced_resource(load_trace, "tree", move || {
         let api = api.clone();
-        let _tick = refresh();
-        let _gen = tree_cache.generation();
         let tid = tree_id();
+        let _written = writes.tree_of(tid);
         async move {
             let Some(tid) = tid else {
                 return Err(ApiError::invalid_tree_id());
@@ -1214,9 +1215,11 @@ pub(crate) fn use_ancestor_pedigree(
     tree_id: Signal<Option<Uuid>>,
     person_id: ReadSignal<Option<Uuid>>,
 ) -> Resource<Result<Option<Pedigree>, ApiError>> {
+    let writes = use_write_generations();
     use_traced_resource(load_trace, "ancestor_pedigree", move || {
         let api = api.clone();
         let tid = tree_id();
+        let _written = writes.tree_of(tid);
         let pid = person_id();
         async move {
             let (Some(tid), Some(pid)) = (tid, pid) else {
@@ -1274,8 +1277,6 @@ pub(crate) struct SectionContext<'a> {
     pub i18n: I18n,
     pub tree_id: Uuid,
     pub sosa_ancestors: &'a HashSet<Uuid>,
-    /// Bumped when a gallery or a tag changes what is attached, so the page reloads.
-    pub media_revision: Signal<u32>,
     /// The menu of the timeline's rows, rendered once by the page.
     pub record_menu: RecordMenu,
     /// The page's pictures, every gallery of it reading the same one; empty
@@ -1614,8 +1615,6 @@ pub(crate) fn ProfileMediaCard(
     #[props(default)] preloaded_bundle: Option<Arc<GalleryBundle>>,
     #[props(default)] preloaded_portrait: Option<(Option<Uuid>, Option<Uuid>)>,
     #[props(default)] preloaded_vignettes: Option<Vec<Vignette>>,
-    revision: u32,
-    on_changed: EventHandler<()>,
 ) -> Element {
     let i18n = crate::i18n::use_i18n();
     let mut document_form_open = use_signal(|| false);
@@ -1650,8 +1649,6 @@ pub(crate) fn ProfileMediaCard(
                 preloaded_bundle,
                 preloaded_portrait,
                 preloaded_vignettes,
-                external_revision: revision,
-                on_changed: move |()| on_changed.call(()),
             }
         }
         if document_form_open() {
@@ -1662,7 +1659,6 @@ pub(crate) fn ProfileMediaCard(
                 // evidence for the event it proves while it is being added
                 // rather than in a second pass.
                 events: upload_events,
-                on_created: move |_| on_changed.call(()),
                 on_close: move |()| document_form_open.set(false),
             }
         }
@@ -1877,7 +1873,6 @@ pub(crate) fn timeline_section(
 ) -> Element {
     let i18n = ctx.i18n;
     let tree_id = ctx.tree_id;
-    let mut media_revision = ctx.media_revision;
     let menu = ctx.record_menu;
     rsx! {
         div { class: "card pd-section",
@@ -2026,7 +2021,6 @@ pub(crate) fn timeline_section(
                                                                             text: source.text.clone(),
                                                                             event_id: eid,
                                                                             event_label: event_type_label.clone(),
-                                                                            on_attached: move |()| media_revision += 1,
                                                                         }
                                                                     } else {
                                                                         "{source.text}"
@@ -2058,7 +2052,6 @@ pub(crate) fn timeline_section(
                                                     preloaded_tiles: Some(evidence.tiles),
                                                     preloaded_vignettes: Some(evidence.vignettes),
                                                     preloaded_bundle: Some(Arc::clone(&ctx.gallery)),
-                                                    on_changed: move |()| media_revision += 1,
                                                 }
                                             }
                                         }

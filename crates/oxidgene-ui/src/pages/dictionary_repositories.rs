@@ -19,6 +19,7 @@ use crate::i18n::{I18n, use_i18n};
 use crate::pages::dictionary::{TAB, reveal_row};
 use crate::permissions::{IfCan, Permission};
 use crate::ui_observability::use_ui_resource;
+use crate::writes::use_write_generations;
 use oxidgene_core::types::RecordKind;
 
 /// Which editor is open: a repository's, or the one creating a repository.
@@ -118,8 +119,10 @@ pub fn DictionaryRepositories(tree_id: Uuid, open: Option<Uuid>) -> Element {
     let record_menu = use_record_menu();
 
     let api_list = api.clone();
-    let mut repositories = use_ui_resource("repositories", move || {
+    let writes = use_write_generations();
+    let repositories = use_ui_resource("repositories", move || {
         let api = api_list.clone();
+        let _written = writes.tree(tree_id);
         async move { api.list_all_repositories(tree_id).await }
     });
     let api_held = api.clone();
@@ -264,7 +267,6 @@ pub fn DictionaryRepositories(tree_id: Uuid, open: Option<Uuid>) -> Element {
         RecordTagMenu {
             tree_id,
             menu: record_menu,
-            on_changed: move |()| repositories.restart(),
             edits: vec![RecordKind::Repository],
             on_edit: move |target: MenuTarget| {
                 open_editor_of(editing, &repositories.read(), target.record_id);
@@ -280,10 +282,7 @@ pub fn DictionaryRepositories(tree_id: Uuid, open: Option<Uuid>) -> Element {
                 },
                 others: listed_repositories(&repositories.read()),
                 on_close: move |()| editing.set(None),
-                on_saved: move |()| {
-                    editing.set(None);
-                    repositories.restart();
-                },
+                on_saved: move |()| editing.set(None),
             }
         }
     }

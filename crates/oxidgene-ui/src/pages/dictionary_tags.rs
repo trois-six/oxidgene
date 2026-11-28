@@ -30,6 +30,7 @@ use crate::permissions::{Permission, use_tree_permissions};
 use crate::router::Route;
 use crate::ui_observability::use_ui_resource;
 use crate::utils::event_type_label_key;
+use crate::writes::use_write_generations;
 
 /// Records a kind shows per page, in the unfolded row.
 const RECORDS_PAGE: u64 = 25;
@@ -150,8 +151,10 @@ pub fn DictionaryTags(tree_id: Uuid, open_tag: Option<Uuid>) -> Element {
     let permissions = use_tree_permissions();
 
     let api_list = api.clone();
-    let mut vocabulary = use_ui_resource("tags_vocabulary", move || {
+    let writes = use_write_generations();
+    let vocabulary = use_ui_resource("tags_vocabulary", move || {
         let api = api_list.clone();
+        let _written = writes.tree(tree_id);
         async move { api.list_tags(tree_id).await }
     });
 
@@ -190,7 +193,6 @@ pub fn DictionaryTags(tree_id: Uuid, open_tag: Option<Uuid>) -> Element {
                     if expanded() == Some(tag.id) {
                         expanded.set(None);
                     }
-                    vocabulary.restart();
                     crate::components::toast::success(i18n.t("toast.deleted"));
                 }
                 Err(err) => delete_error.set(Some(error_message(&i18n, &err))),
@@ -234,7 +236,6 @@ pub fn DictionaryTags(tree_id: Uuid, open_tag: Option<Uuid>) -> Element {
                                 delete_error.set(None);
                                 deleting.set(Some(tag));
                             },
-                            on_untagged: move |()| vocabulary.restart(),
                         }
                     }
                 }
@@ -251,10 +252,7 @@ pub fn DictionaryTags(tree_id: Uuid, open_tag: Option<Uuid>) -> Element {
                 },
                 vocabulary: all_tags.clone(),
                 on_close: move |()| editing.set(None),
-                on_saved: move |()| {
-                    editing.set(None);
-                    vocabulary.restart();
-                },
+                on_saved: move |()| editing.set(None),
             }
         }
         if let Some(tag) = deleting() {
@@ -289,7 +287,6 @@ fn TagRow(
     on_toggle: EventHandler<Uuid>,
     on_edit: EventHandler<TagSummary>,
     on_delete: EventHandler<TagSummary>,
-    on_untagged: EventHandler<()>,
 ) -> Element {
     let i18n = use_i18n();
     let id = tag.id;
@@ -391,7 +388,6 @@ fn TagRow(
                     tag_id: id,
                     tag_label: tag.label.clone(),
                     counts: tag.counts.clone(),
-                    on_untagged,
                 }
             }
         }
@@ -409,13 +405,7 @@ fn edit_key(edit: &Editing) -> String {
 /// The records carrying a tag, grouped by kind, once the row is unfolded. A
 /// kind whose count is spent drops out of the list.
 #[component]
-fn TagRecords(
-    tree_id: Uuid,
-    tag_id: Uuid,
-    tag_label: String,
-    counts: TagCounts,
-    on_untagged: EventHandler<()>,
-) -> Element {
+fn TagRecords(tree_id: Uuid, tag_id: Uuid, tag_label: String, counts: TagCounts) -> Element {
     let i18n = use_i18n();
     let kinds: Vec<RecordKind> = kind_counts(&counts)
         .into_iter()
@@ -438,7 +428,6 @@ fn TagRecords(
                     tag_id,
                     tag_label: tag_label.clone(),
                     kind,
-                    on_untagged,
                 }
             }
         }
@@ -449,27 +438,25 @@ fn TagRecords(
 /// button that takes its record off the tag at once; a line that fails to
 /// go comes back with the error shown.
 #[component]
-fn TaggedKind(
-    tree_id: Uuid,
-    tag_id: Uuid,
-    tag_label: String,
-    kind: RecordKind,
-    on_untagged: EventHandler<()>,
-) -> Element {
+fn TaggedKind(tree_id: Uuid, tag_id: Uuid, tag_label: String, kind: RecordKind) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
     // Taking a record off the tag is editing the record.
     let untags = use_tree_permissions().tags_records();
     let api_page = api.clone();
+    // Read again after each write to the tree, a removal from here among
+    // them; the vocabulary's counts follow the same write.
+    let writes = use_write_generations();
     let records = use_paged_list("tag_records", move |cursor: Option<String>| {
         let api = api_page.clone();
+        let _written = writes.tree(tree_id);
         async move {
             api.list_tagged_records(tree_id, tag_id, kind, RECORDS_PAGE, cursor.as_deref())
                 .await
                 .map_err(|err| err.message(&i18n))
         }
     });
-    let mut first = records.first;
+    let first = records.first;
     // The lines taken off the tag, hidden until the list is read again: a
     // successful removal reads the list, and a line the list no longer
     // carries leaves this set, so a record put back shows again.
@@ -550,17 +537,10 @@ fn TaggedKind(
                                         // failure brings the line back and the focus with it.
                                         refocus.set(Some(focus_on.clone()));
                                         spawn(async move {
-                                            match api.untag_record(tree_id, tag_id, kind, record_id).await {
-                                                Ok(()) => {
-                                                    // Read again before the counts, which may drop this kind's group.
-                                                    first.restart();
-                                                    on_untagged.call(());
-                                                }
-                                                Err(err) => {
-                                                    taken.with_mut(|ids| ids.retain(|id| *id != record_id));
-                                                    untag_error.set(Some(error_message(&i18n, &err)));
-                                                    refocus.set(Some(untag_button_id(record_id)));
-                                                }
+                                            if let Err(err) = api.untag_record(tree_id, tag_id, kind, record_id).await {
+                                                taken.with_mut(|ids| ids.retain(|id| *id != record_id));
+                                                untag_error.set(Some(error_message(&i18n, &err)));
+                                                refocus.set(Some(untag_button_id(record_id)));
                                             }
                                         });
                                     },

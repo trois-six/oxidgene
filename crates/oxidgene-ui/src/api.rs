@@ -6,6 +6,7 @@
 //! `Serialize` / `Deserialize`.
 
 pub mod account;
+mod cache;
 mod history;
 pub mod notification;
 pub mod sharing;
@@ -2765,155 +2766,15 @@ pub struct EventVignette {
 
 // ── Response Cache ───────────────────────────────────────────────────
 
-const CACHE_TTL_SECS: i64 = 30;
-
-/// In-memory GET response cache with a fixed TTL.
-///
-/// Keyed by the request URL (path + serialised query string).
-/// Values are raw JSON bytes + the Unix timestamp when they were stored.
-type CacheInner =
-    std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, (Vec<u8>, i64)>>>;
-
-/// One in-flight request per cache key. Losers of the race wait on the gate
-/// rather than issuing the same request again.
-///
-/// `futures_util`'s mutex rather than tokio's: this crate compiles to WASM,
-/// where tokio is not a dependency at all.
-type Gate = std::sync::Arc<futures_util::lock::Mutex<()>>;
-type GateInner = std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, Gate>>>;
-
-/// The most responses the cache holds. Inserting past it drops the oldest.
-const CACHE_MAX_ENTRIES: usize = 256;
-
-/// How many times the cache was invalidated: once per tree for the
-/// invalidations scoped to one, and overall for the others.
-///
-/// A response is stored only if no invalidation covering it happened while
-/// it was in flight: a read sent before a write and answered after it may
-/// predate the write, and storing it would serve the old data for a TTL.
-#[derive(Default)]
-struct Generations {
-    all: u64,
-    trees: std::collections::HashMap<Uuid, u64>,
+/// Whether the pages of a list are read through the cache or never stored.
+#[derive(Clone, Copy)]
+enum PageReads {
+    Cached,
+    Fresh,
 }
 
-/// The generation a response under `key` must still match to be stored.
-type Generation = (u64, u64);
-
-#[derive(Clone, Default)]
-struct ResponseCache {
-    entries: CacheInner,
-    gates: GateInner,
-    generations: std::sync::Arc<std::sync::Mutex<Generations>>,
-}
-
-/// The tree a request path is about: the id after `/api/v1/trees/`, or
-/// `None` for a path outside any one tree.
-fn tree_of_path(path: &str) -> Option<Uuid> {
-    let rest = path.strip_prefix("/api/v1/trees/")?;
-    let id = rest.split(['/', '?']).next()?;
-    Uuid::parse_str(id).ok()
-}
-
-impl std::fmt::Debug for ResponseCache {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "ResponseCache({})",
-            self.entries.lock().map(|c| c.len()).unwrap_or(0)
-        )
-    }
-}
-
-impl ResponseCache {
-    fn get(&self, key: &str) -> Option<Vec<u8>> {
-        let cache = self.entries.lock().ok()?;
-        let (data, ts) = cache.get(key)?;
-        let age = chrono::Utc::now().timestamp() - ts;
-        if age < CACHE_TTL_SECS {
-            Some(data.clone())
-        } else {
-            None
-        }
-    }
-
-    /// Stores `data` under `key`, first dropping the expired entries and,
-    /// at the size limit, the oldest ones.
-    fn set(&self, key: String, data: Vec<u8>) {
-        let Ok(mut cache) = self.entries.lock() else {
-            return;
-        };
-        let now = chrono::Utc::now().timestamp();
-        cache.retain(|_, (_, stored)| now - *stored < CACHE_TTL_SECS);
-        cache.remove(&key);
-        while cache.len() >= CACHE_MAX_ENTRIES {
-            let Some(oldest) = cache
-                .iter()
-                .min_by_key(|(_, (_, stored))| *stored)
-                .map(|(key, _)| key.clone())
-            else {
-                break;
-            };
-            cache.remove(&oldest);
-        }
-        cache.insert(key, (data, now));
-    }
-
-    /// The invalidation count a response for `key` is fetched under.
-    fn generation(&self, key: &str) -> Generation {
-        let Ok(generations) = self.generations.lock() else {
-            return (u64::MAX, u64::MAX);
-        };
-        let tree = tree_of_path(key)
-            .and_then(|tree| generations.trees.get(&tree).copied())
-            .unwrap_or_default();
-        (generations.all, tree)
-    }
-
-    /// Stores `data` under `key` unless the cache was invalidated for it
-    /// since `generation` was read.
-    fn set_if_current(&self, key: String, data: Vec<u8>, generation: Generation) {
-        if self.generation(&key) == generation {
-            self.set(key, data);
-        }
-    }
-
-    /// Remove all entries whose key starts with `prefix`.
-    fn invalidate_prefix(&self, prefix: &str) {
-        if let Ok(mut generations) = self.generations.lock() {
-            match tree_of_path(prefix) {
-                Some(tree) => *generations.trees.entry(tree).or_default() += 1,
-                None => generations.all += 1,
-            }
-        }
-        if let Ok(mut cache) = self.entries.lock() {
-            cache.retain(|k, _| !k.starts_with(prefix));
-        }
-    }
-
-    /// The gate guarding network access for `key`, created on first use.
-    fn gate(&self, key: &str) -> Gate {
-        let Ok(mut gates) = self.gates.lock() else {
-            // A poisoned gate map costs a duplicate request, never a wrong
-            // answer: fall back to an ungated lock nobody else holds.
-            return std::sync::Arc::default();
-        };
-        gates.entry(key.to_string()).or_default().clone()
-    }
-
-    /// Drops the gate for `key` once nothing is waiting on it. Callers must
-    /// have released their own handle first, so a remaining reference means
-    /// another request is still queued behind this key.
-    fn release_gate(&self, key: &str) {
-        if let Ok(mut gates) = self.gates.lock()
-            && gates
-                .get(key)
-                .is_some_and(|gate| std::sync::Arc::strong_count(gate) == 1)
-        {
-            gates.remove(key);
-        }
-    }
-}
+use cache::{GateTicket, ResponseCache};
+pub use cache::{WriteWatch, Written};
 
 /// Where the batch of several trees' recent persons is read from.
 const RECENT_PERSONS_PATH: &str = "/api/v1/trees/recent-persons";
@@ -3206,9 +3067,10 @@ fn route_template(path: &str) -> String {
 /// Takes `gate`, inside a span when another request for `cache_key` holds
 /// it: that wait is where a coalesced request spends its time.
 async fn wait_for_gate<'a>(
-    gate: &'a futures_util::lock::Mutex<()>,
+    ticket: &'a GateTicket,
     cache_key: &str,
 ) -> futures_util::lock::MutexGuard<'a, ()> {
+    let gate = ticket.gate();
     if let Some(guard) = gate.try_lock() {
         return guard;
     }
@@ -3504,20 +3366,31 @@ impl ApiClient {
         Ok(response)
     }
 
-    /// Invalidate all cached responses for a given tree.
+    /// Tell the client that tree `tree_id` changed on the server by other
+    /// means than its own writes — an import that ran there, a reader's
+    /// reload: as after a write to the tree, its cached reads are dropped
+    /// and every view of it reads again.
     pub fn invalidate_tree(&self, tree_id: Uuid) {
-        self.cache
-            .invalidate_prefix(&format!("/api/v1/trees/{tree_id}"));
-        // The batch of several trees' recent persons names no single tree.
-        self.cache.invalidate_prefix(RECENT_PERSONS_PATH);
+        self.cache.written(Written::Tree(tree_id));
+    }
+
+    /// The number of writes tree `tree_id` has seen through this client: a
+    /// copy of its data taken at another number may predate one of them.
+    pub fn tree_generation(&self, tree_id: Uuid) -> u64 {
+        self.cache.tree_generation(tree_id)
+    }
+
+    /// A watcher of the writes landing through this client and its clones
+    /// from now on (docs/architecture.md §5.1).
+    pub fn watch_writes(&self) -> WriteWatch {
+        self.cache.watch()
     }
 
     /// The exclusions from sharing of tree `tree_id`, oldest first. Read
     /// fresh each time: the persons they cover follow the family links.
     pub async fn list_exclusions(&self, tree_id: Uuid) -> Result<Vec<Exclusion>, ApiError> {
-        let path = format!("/api/v1/trees/{tree_id}/exclusions");
-        self.cache.invalidate_prefix(&path);
-        self.get(&path).await
+        self.get_fresh(&format!("/api/v1/trees/{tree_id}/exclusions"))
+            .await
     }
 
     /// Exclude what `body` names from sharing in tree `tree_id`.
@@ -3526,10 +3399,8 @@ impl ApiClient {
         tree_id: Uuid,
         body: &CreateExclusionBody,
     ) -> Result<Exclusion, ApiError> {
-        let path = format!("/api/v1/trees/{tree_id}/exclusions");
-        let created = self.post(&path, body).await?;
-        self.cache.invalidate_prefix(&path);
-        Ok(created)
+        self.post(&format!("/api/v1/trees/{tree_id}/exclusions"), body)
+            .await
     }
 
     /// Remove exclusion `exclusion_id` of tree `tree_id`.
@@ -3541,10 +3412,7 @@ impl ApiClient {
         self.delete_no_content(&format!(
             "/api/v1/trees/{tree_id}/exclusions/{exclusion_id}"
         ))
-        .await?;
-        self.cache
-            .invalidate_prefix(&format!("/api/v1/trees/{tree_id}/exclusions"));
-        Ok(())
+        .await
     }
 
     /// Helper: send a cached GET request and deserialize JSON response.
@@ -3568,16 +3436,13 @@ impl ApiClient {
         if let Some(val) = self.cached(cache_key, false) {
             return Ok(val);
         }
-        let result = {
-            let gate = self.cache.gate(cache_key);
-            let _guard = wait_for_gate(&gate, cache_key).await;
-            match self.cached(cache_key, true) {
-                Some(val) => Ok(val),
-                None => self.fetch_and_cache(cache_key, &request).await,
-            }
-        };
-        self.cache.release_gate(cache_key);
-        result
+        // Released by its drop, also when this future is abandoned midway.
+        let ticket = self.cache.gate(cache_key);
+        let _guard = wait_for_gate(&ticket, cache_key).await;
+        match self.cached(cache_key, true) {
+            Some(val) => Ok(val),
+            None => self.fetch_and_cache(cache_key, &request).await,
+        }
     }
 
     /// The warm cache entry under `cache_key`, deserialized, logging the hit.
@@ -3694,6 +3559,19 @@ impl ApiClient {
         page_size: u64,
         filters: Vec<(&'static str, String)>,
     ) -> Result<Vec<T>, ApiError> {
+        self.walk_pages(path, page_size, filters, PageReads::Cached)
+            .await
+    }
+
+    /// Every page of the list at `path`, as [`Self::collect_pages`], read
+    /// through the cache or around it as `reads` says.
+    async fn walk_pages<T: serde::de::DeserializeOwned>(
+        &self,
+        path: &str,
+        page_size: u64,
+        filters: Vec<(&'static str, String)>,
+        reads: PageReads,
+    ) -> Result<Vec<T>, ApiError> {
         let mut all = Vec::new();
         let mut cursor: Option<String> = None;
         loop {
@@ -3702,7 +3580,14 @@ impl ApiClient {
             if let Some(after) = cursor.take() {
                 params.push(("after", after));
             }
-            let page: PaginatedResponse<T> = self.get_with_query(path, &params).await?;
+            let page: PaginatedResponse<T> = match reads {
+                PageReads::Cached => self.get_with_query(path, &params).await?,
+                PageReads::Fresh => {
+                    let request = self.client.get(self.url(path)).query(&params);
+                    let response = self.send_request("GET", request).await?;
+                    Self::handle_response("GET", response).await?
+                }
+            };
             all.extend(page.edges.into_iter().map(|edge| edge.node));
             match page.page_info.end_cursor {
                 Some(next) if page.page_info.has_next_page => cursor = Some(next),
@@ -3711,23 +3596,28 @@ impl ApiClient {
         }
     }
 
-    /// Sends a request that writes at `path`. Once the server accepted it,
-    /// the cached reads of the tree `path` names are dropped, so no caller
-    /// has to remember to; a path outside any one tree drops nothing (the
-    /// tree list is invalidated by the tree methods themselves).
+    /// Sends a request that writes at `path` and reads the body of its
+    /// successful answer.
+    ///
+    /// Once the server accepted it, the client records the write where
+    /// `path` lands (docs/architecture.md §5.1): the cached reads it may have
+    /// changed are dropped and the views reading them are told, so no
+    /// caller has to remember to. The write is in flight until its answer
+    /// is read: the views are told of a sequence of writes once.
     async fn send_write(
         &self,
         method: &'static str,
         path: &str,
         request: reqwest::RequestBuilder,
-    ) -> Result<reqwest::Response, ApiError> {
+    ) -> Result<(reqwest::StatusCode, Vec<u8>), ApiError> {
+        let _in_flight = self.cache.begin_write();
         let resp = self.send_request(method, request).await?;
-        if resp.status().is_success()
-            && let Some(tree_id) = tree_of_path(path)
-        {
-            self.invalidate_tree(tree_id);
+        let status = resp.status();
+        let body = Self::successful_body(method, resp).await;
+        if status.is_success() {
+            self.cache.written(Written::at(path));
         }
-        Ok(resp)
+        Ok((status, body?))
     }
 
     /// Helper: send a POST request with a JSON body, as a write.
@@ -3737,10 +3627,10 @@ impl ApiClient {
         body: &B,
     ) -> Result<T, ApiError> {
         let url = self.url(path);
-        let resp = self
+        let (_, bytes) = self
             .send_write("POST", path, self.client.post(&url).json(body))
             .await?;
-        Self::handle_response("POST", resp).await
+        Ok(Self::deserialize(&bytes)?)
     }
 
     /// Helper: send a POST request that only reads — a query too large for
@@ -3798,10 +3688,10 @@ impl ApiClient {
         body: &B,
     ) -> Result<T, ApiError> {
         let url = self.url(path);
-        let resp = self
+        let (_, bytes) = self
             .send_write("PUT", path, self.client.put(&url).json(body))
             .await?;
-        Self::handle_response("PUT", resp).await
+        Ok(Self::deserialize(&bytes)?)
     }
 
     /// Helper: send a PATCH request with a JSON body.
@@ -3811,23 +3701,18 @@ impl ApiClient {
         body: &B,
     ) -> Result<T, ApiError> {
         let url = self.url(path);
-        let resp = self
+        let (_, bytes) = self
             .send_write("PATCH", path, self.client.patch(&url).json(body))
             .await?;
-        Self::handle_response("PATCH", resp).await
+        Ok(Self::deserialize(&bytes)?)
     }
 
     /// Send a DELETE request and return its successful status code.
     async fn delete_status(&self, path: &str) -> Result<u16, ApiError> {
         let url = self.url(path);
-        let resp = self
+        let (status, _) = self
             .send_write("DELETE", path, self.client.delete(&url))
             .await?;
-        let status = resp.status();
-        Self::require_success(resp).await.inspect_err(|_| {
-            tracing::debug!(method = "DELETE", path = route_template(path), %status, "API request failed");
-        })?;
-        tracing::debug!(method = "DELETE", path = route_template(path), %status, "API request completed");
         Ok(status.as_u16())
     }
 
@@ -3838,18 +3723,15 @@ impl ApiClient {
     /// Send a PUT request with no body whose success carries none (`204`).
     async fn put_no_content(&self, path: &str) -> Result<(), ApiError> {
         let url = self.url(path);
-        let resp = self.send_write("PUT", path, self.client.put(&url)).await?;
-        Self::require_success(resp).await?;
+        self.send_write("PUT", path, self.client.put(&url)).await?;
         Ok(())
     }
 
     /// Send a POST request whose success carries no body (`204`).
     async fn post_no_content<B: Serialize>(&self, path: &str, body: &B) -> Result<(), ApiError> {
         let url = self.url(path);
-        let resp = self
-            .send_write("POST", path, self.client.post(&url).json(body))
+        self.send_write("POST", path, self.client.post(&url).json(body))
             .await?;
-        Self::require_success(resp).await?;
         Ok(())
     }
 
@@ -3894,9 +3776,12 @@ impl ApiClient {
         self.collect_pages("/api/v1/trees", 100, Vec::new()).await
     }
 
-    /// Force the next home-page tree list request to observe live job state.
+    /// Tell the client that the tree list changed on the server by other
+    /// means than its own writes — an import that ended: as after a write
+    /// outside any one tree, the reads about several trees are dropped and
+    /// their views read again.
     pub fn invalidate_tree_list(&self) {
-        self.cache.invalidate_prefix("/api/v1/trees");
+        self.cache.written(Written::Elsewhere);
     }
 
     pub async fn get_tree(&self, id: Uuid) -> Result<Tree, ApiError> {
@@ -3921,26 +3806,19 @@ impl ApiClient {
     }
 
     pub async fn create_tree(&self, body: &CreateTreeBody) -> Result<Tree, ApiError> {
-        let result = self.post("/api/v1/trees", body).await?;
-        self.cache.invalidate_prefix("/api/v1/trees");
-        Ok(result)
+        self.post("/api/v1/trees", body).await
     }
 
     pub async fn update_tree(&self, id: Uuid, body: &UpdateTreeBody) -> Result<Tree, ApiError> {
-        let result = self.put(&format!("/api/v1/trees/{id}"), body).await?;
-        self.cache.invalidate_prefix("/api/v1/trees");
-        Ok(result)
+        self.put(&format!("/api/v1/trees/{id}"), body).await
     }
 
     /// Add `host` to the hosts whose pictures the readers of tree `id` load
     /// without being asked; the tree as it is now.
     pub async fn trust_media_host(&self, id: Uuid, host: &str) -> Result<Tree, ApiError> {
         let body = serde_json::json!({ "host": host });
-        let result = self
-            .post(&format!("/api/v1/trees/{id}/trusted-media-hosts"), &body)
-            .await?;
-        self.cache.invalidate_prefix("/api/v1/trees");
-        Ok(result)
+        self.post(&format!("/api/v1/trees/{id}/trusted-media-hosts"), &body)
+            .await
     }
 
     pub async fn duplicate_tree(
@@ -3948,18 +3826,12 @@ impl ApiClient {
         id: Uuid,
         body: &DuplicateTreeBody,
     ) -> Result<Tree, ApiError> {
-        let result = self
-            .post(&format!("/api/v1/trees/{id}/duplicate"), body)
-            .await?;
-        self.cache.invalidate_prefix("/api/v1/trees");
-        Ok(result)
+        self.post(&format!("/api/v1/trees/{id}/duplicate"), body)
+            .await
     }
 
     pub async fn delete_tree(&self, id: Uuid) -> Result<(), ApiError> {
-        self.delete_no_content(&format!("/api/v1/trees/{id}"))
-            .await?;
-        self.cache.invalidate_prefix("/api/v1/trees");
-        Ok(())
+        self.delete_no_content(&format!("/api/v1/trees/{id}")).await
     }
 
     pub async fn get_person_detail_bundle(
@@ -5368,7 +5240,7 @@ impl ApiClient {
         let resp = self
             .send_write("POST", &path, self.client.post(&url).multipart(form))
             .await?;
-        Self::handle_response("POST", resp).await
+        Ok(Self::deserialize(&resp.1)?)
     }
 
     /// Add a page that names a file without holding its bytes.
@@ -5609,7 +5481,7 @@ impl ApiClient {
         tree_id: Uuid,
         target: &TagTarget,
     ) -> Result<TargetCounts, ApiError> {
-        self.post(
+        self.post_read(
             &format!("/api/v1/trees/{tree_id}/tags/target"),
             &TargetBody { target },
         )
@@ -5891,7 +5763,7 @@ impl ApiClient {
         let response = self
             .send_write("POST", &path, self.client.post(self.url(&path)))
             .await?;
-        Self::handle_response("POST", response).await
+        Ok(Self::deserialize(&response.1)?)
     }
 
     // ── Geneanet import wizard ──────────────────────────────────────
@@ -7037,77 +6909,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_path_names_the_tree_it_writes_to() {
-        let tree = Uuid::from_u128(7);
-        let cases: [(String, Option<Uuid>); 7] = [
-            (format!("/api/v1/trees/{tree}"), Some(tree)),
-            (format!("/api/v1/trees/{tree}/persons"), Some(tree)),
-            (format!("/api/v1/trees/{tree}?q=x"), Some(tree)),
-            (
-                format!("/api/v1/trees/{tree}/media/{tree}/pages"),
-                Some(tree),
-            ),
-            ("/api/v1/trees".to_string(), None),
-            ("/api/v1/trees/not-an-id/persons".to_string(), None),
-            ("/api/v1/reference/basemap".to_string(), None),
-        ];
-        for (path, expected) in cases {
-            assert_eq!(tree_of_path(&path), expected, "{path}");
-        }
-    }
-
-    #[test]
-    fn a_response_fetched_across_a_write_to_its_tree_is_not_stored() {
-        let cache = ResponseCache::default();
-        let (written, other) = (Uuid::from_u128(1), Uuid::from_u128(2));
-        let key = format!("/api/v1/trees/{written}/persons/p");
-        let other_key = format!("/api/v1/trees/{other}/persons/p");
-        let (before, other_before) = (cache.generation(&key), cache.generation(&other_key));
-
-        cache.invalidate_prefix(&format!("/api/v1/trees/{written}"));
-        cache.set_if_current(key.clone(), b"stale".to_vec(), before);
-        cache.set_if_current(other_key.clone(), b"fresh".to_vec(), other_before);
-
-        assert!(cache.get(&key).is_none(), "may predate the write");
-        assert!(
-            cache.get(&other_key).is_some(),
-            "another tree was not written"
-        );
-
-        // Invalidating the tree list covers every tree.
-        let after = cache.generation(&other_key);
-        cache.invalidate_prefix("/api/v1/trees");
-        cache.set_if_current(other_key.clone(), b"stale".to_vec(), after);
-        assert!(cache.get(&other_key).is_none());
-    }
-
-    #[test]
-    fn the_cache_drops_expired_and_then_oldest_entries_on_insert() {
-        let cache = ResponseCache::default();
-        let now = chrono::Utc::now().timestamp();
-        cache.entries.lock().unwrap().extend([
-            ("expired".to_string(), (Vec::new(), now - CACHE_TTL_SECS)),
-            ("oldest".to_string(), (Vec::new(), now - 2)),
-        ]);
-        for index in 0..CACHE_MAX_ENTRIES - 1 {
-            cache.set(format!("k{index}"), Vec::new());
-        }
-        {
-            let entries = cache.entries.lock().unwrap();
-            assert!(!entries.contains_key("expired"));
-            assert!(entries.contains_key("oldest"));
-            assert_eq!(entries.len(), CACHE_MAX_ENTRIES);
-        }
-
-        cache.set("newest".to_string(), Vec::new());
-
-        let entries = cache.entries.lock().unwrap();
-        assert_eq!(entries.len(), CACHE_MAX_ENTRIES);
-        assert!(!entries.contains_key("oldest"));
-        assert!(entries.contains_key("newest"));
-    }
-
     /// A write invalidates its tree's cached reads by itself; a POST that
     /// only reads leaves them.
     #[cfg(not(target_arch = "wasm32"))]
@@ -7120,6 +6921,7 @@ mod tests {
         let tree = Uuid::now_v7();
         let cache_key = format!("/api/v1/trees/{tree}/persons");
         api.cache.set(cache_key.clone(), b"cached".to_vec());
+        let mut watch = api.watch_writes();
         let server = async {
             for body in [r#"{"names":[],"spouses":[]}"#, "{}"] {
                 let (mut socket, _) = listener.accept().await.unwrap();
@@ -7154,6 +6956,7 @@ mod tests {
                 api.cache.get(&cache_key).is_some(),
                 "a read POST keeps the cache"
             );
+            assert_eq!(api.tree_generation(tree), 0, "a read POST is no write");
             let _: serde_json::Value = api
                 .post(
                     &format!("/api/v1/trees/{tree}/notes"),
@@ -7162,8 +6965,40 @@ mod tests {
                 .await
                 .unwrap();
             assert!(api.cache.get(&cache_key).is_none(), "a write drops it");
+            assert_eq!(api.tree_generation(tree), 1, "and counts in its tree");
+            let told = futures_util::FutureExt::now_or_never(watch.next());
+            assert_eq!(
+                told,
+                Some(Some(std::collections::HashSet::from([Written::Tree(tree)]))),
+                "the views are told"
+            );
         };
         tokio::join!(server, client);
+    }
+
+    /// A read abandoned while it waits for its answer — a resource whose
+    /// future is dropped — leaves no gate behind its key, and the next read
+    /// of the key goes out.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn an_abandoned_read_leaves_no_gate_behind() {
+        let (listener, address) = test_server::listen().await;
+        let api = ApiClient::new(&address);
+        let path = "/api/v1/trees/recent-persons";
+        let silent = async {
+            // Accepted and never answered.
+            let (_socket, _) = listener.accept().await.unwrap();
+            std::future::pending::<()>().await;
+        };
+        let abandoned = tokio::time::timeout(
+            std::time::Duration::from_millis(100),
+            api.get::<serde_json::Value>(path),
+        );
+        tokio::select! {
+            result = abandoned => assert!(result.is_err(), "the read is still waiting"),
+            () = silent => unreachable!(),
+        }
+        assert_eq!(api.cache.gate_count(), 0);
     }
 
     #[test]
@@ -7244,7 +7079,7 @@ mod tests {
         );
         assert_eq!(result.unwrap().gedcom, "0 HEAD\n0 TRLR\n");
         assert!(requests[0].starts_with(&format!("GET /api/v1/trees/{tree}/gedcom/export")));
-        assert!(api.cache.entries.lock().unwrap().is_empty());
+        assert_eq!(api.cache.entry_count(), 0);
     }
 
     /// A person's events past the first page reach the edit form: a Birth

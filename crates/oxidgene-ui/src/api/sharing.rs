@@ -215,9 +215,7 @@ impl ApiClient {
     /// Ends a membership: the owner removes a member, a member leaves.
     pub async fn remove_member(&self, tree_id: Uuid, user_id: Uuid) -> Result<(), ApiError> {
         self.delete_no_content(&format!("/api/v1/trees/{tree_id}/members/{user_id}"))
-            .await?;
-        self.invalidate_tree_list();
-        Ok(())
+            .await
     }
 
     pub async fn transfer_ownership(
@@ -225,14 +223,11 @@ impl ApiClient {
         tree_id: Uuid,
         user_id: Uuid,
     ) -> Result<Member, ApiError> {
-        let member = self
-            .post(
-                &format!("/api/v1/trees/{tree_id}/ownership"),
-                &OwnershipBody { user_id },
-            )
-            .await?;
-        self.invalidate_tree_list();
-        Ok(member)
+        self.post(
+            &format!("/api/v1/trees/{tree_id}/ownership"),
+            &OwnershipBody { user_id },
+        )
+        .await
     }
 
     pub async fn share_candidates(&self, tree_id: Uuid) -> Result<Vec<ShareCandidate>, ApiError> {
@@ -278,9 +273,7 @@ impl ApiClient {
             &format!("/api/v1/me/invitations/{invitation_id}/accept"),
             &serde_json::json!({}),
         )
-        .await?;
-        self.invalidate_tree_list();
-        Ok(())
+        .await
     }
 
     pub async fn decline_invitation(&self, invitation_id: Uuid) -> Result<(), ApiError> {
@@ -316,7 +309,7 @@ impl ApiClient {
         tree_id: Uuid,
         scope: Option<&ScopeDefinition>,
     ) -> Result<ScopePreview, ApiError> {
-        self.post(
+        self.post_read(
             &format!("/api/v1/trees/{tree_id}/access-scopes/preview"),
             &PreviewBody { scope },
         )
@@ -335,9 +328,6 @@ impl ApiClient {
         body: &VisibilityBody,
     ) -> Result<(), ApiError> {
         let _: serde_json::Value = self.put(&format!("/api/v1/trees/{tree_id}"), body).await?;
-        self.cache
-            .invalidate_prefix(&format!("/api/v1/trees/{tree_id}"));
-        self.invalidate_tree_list();
         Ok(())
     }
 
@@ -347,7 +337,7 @@ impl ApiClient {
         path: &str,
         page_size: u64,
     ) -> Result<Vec<T>, ApiError> {
-        self.cache.invalidate_prefix(path);
-        self.collect_pages(path, page_size, Vec::new()).await
+        self.walk_pages(path, page_size, Vec::new(), super::PageReads::Fresh)
+            .await
     }
 }

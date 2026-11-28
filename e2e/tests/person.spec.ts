@@ -21,6 +21,26 @@ test("editing a given name updates the profile, the breadcrumb and the pedigree"
     await expect(page.locator("g.ped-card").filter({ hasText: /Anchor\s*ASHDOWN/ })).toHaveCount(0);
 });
 
+test("a write reaches every reader mounted on the page, without a reload", async ({ page, tree }) => {
+    await page.goto(`/trees/${tree.treeId}/persons/${tree.anchorId}`);
+    await expect(page.getByRole("heading", { level: 1, name: "Anchor Ashdown" })).toBeVisible();
+    // Two readers of the person beside the profile itself: the Ancestors
+    // section's chart, read by a load of its own, and the breadcrumb.
+    const ancestors = page.locator(".pd-section", { has: page.getByRole("heading", { name: "Ancestors" }) });
+    await expect(ancestors.locator("g.ped-card").filter({ hasText: /Anchor\s*ASHDOWN/ }).first()).toBeVisible();
+
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    const form = page.locator(".person-form-modal");
+    await form.locator(".form-group", { hasText: "Given Names *" }).locator("input").fill("Keystone");
+    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await expect(form).toBeHidden();
+
+    await expect(page.getByRole("heading", { level: 1, name: "Keystone Ashdown" })).toBeVisible();
+    await expect(page.locator("nav.td-bc").getByText("Keystone Ashdown")).toBeVisible();
+    await expect(ancestors.locator("g.ped-card").filter({ hasText: /Keystone\s*ASHDOWN/ }).first()).toBeVisible();
+    await expect(ancestors.locator("g.ped-card").filter({ hasText: /Anchor\s*ASHDOWN/ })).toHaveCount(0);
+});
+
 test("the history page compares a person's recorded versions", async ({ page, request, tree }) => {
     const names = await (await request.get(`${apiUrl}/api/v1/trees/${tree.treeId}/persons/${tree.anchorId}/names`)).json();
     const primary = (Array.isArray(names) ? names : names.edges.map((e: { node: unknown }) => e.node)).find(

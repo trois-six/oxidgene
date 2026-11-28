@@ -23,6 +23,7 @@ use crate::components::text_field::TextInput;
 use crate::components::user_avatar::{AvatarSize, UserAvatar};
 use crate::i18n::{I18n, use_i18n};
 use crate::ui_observability::use_ui_resource;
+use crate::writes::use_write_generations;
 
 /// How a card of the account settings shows its own load.
 const CARD: ResourceView = ResourceView::section(SkeletonShape::Lines);
@@ -476,13 +477,14 @@ pub(crate) fn SessionsSection() -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
     let accounts = use_accounts();
-    let mut refresh = use_signal(|| 0_u32);
+    // Read again after every write, an ended session among them.
+    let writes = use_write_generations();
     let mut error = use_signal(|| None::<String>);
     let sessions = use_ui_resource("my_sessions", {
         let api = api.clone();
         move || {
             let api = api.clone();
-            let _ = refresh();
+            let _written = writes.global();
             async move { api.my_sessions().await }
         }
     });
@@ -500,7 +502,7 @@ pub(crate) fn SessionsSection() -> Element {
                             accounts.navigate("/");
                         }
                     }
-                    Ok(()) => refresh += 1,
+                    Ok(()) => {}
                     Err(_) => error.set(Some(i18n.t("profile.session_end_failed"))),
                 }
             });

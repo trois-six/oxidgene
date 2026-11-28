@@ -22,8 +22,10 @@ use oxidgene_core::types::Tree;
 pub struct TreeCache {
     tree_tid: Signal<Option<Uuid>>,
     tree: Signal<Option<Tree>>,
-    /// Monotonically increasing counter — bump to force a re-fetch.
-    generation: Signal<u64>,
+    /// The client's write generation of the tree held when it was read
+    /// (docs/architecture.md §5.1): a copy read at another one may predate
+    /// a write, and is read again rather than served.
+    read_at: CopyValue<u64>,
 }
 
 impl TreeCache {
@@ -43,36 +45,37 @@ impl TreeCache {
         loaded.cloned().or_else(|| self.tree(tid?))
     }
 
-    /// Return the cached tree without subscribing the current reactive scope.
-    fn tree_untracked(&self, tid: Uuid) -> Option<Tree> {
-        if *self.tree_tid.peek() == Some(tid) {
+    /// The cached tree `tid` if no write reached it since it was read at
+    /// `generation`, without subscribing the current reactive scope.
+    fn current_untracked(&self, tid: Uuid, generation: u64) -> Option<Tree> {
+        if *self.tree_tid.peek() == Some(tid) && *self.read_at.peek() == generation {
             self.tree.peek().clone()
         } else {
             None
         }
     }
 
-    /// Store freshly fetched data into the cache.
-    pub fn store_tree(&self, tid: Uuid, tree: Tree) {
+    /// Store tree `tid` as read at write generation `generation`.
+    fn store_tree(&self, tid: Uuid, generation: u64, tree: Tree) {
         let mut id = self.tree_tid;
         let mut t = self.tree;
+        let mut read_at = self.read_at;
         id.set(Some(tid));
         t.set(Some(tree));
+        read_at.set(generation);
     }
 
     /// Refresh the cached metadata for `tid` with a value the caller already
-    /// has — typically the `Tree` a mutation just returned.
+    /// has — the `Tree` a write just returned, current as of that write — so
+    /// the readers the write wakes are served it without a request.
     ///
     /// A no-op when another tree is cached: it would evict that entry to store
-    /// something the next reader can fetch for itself. The generation counter
-    /// is deliberately left alone — the entry is now current, not invalid, so
-    /// there is nothing for dependent resources to re-fetch.
-    pub fn refresh_tree(&self, tid: Uuid, tree: Tree) {
+    /// something the next reader can fetch for itself.
+    pub fn refresh_tree(&self, api: &ApiClient, tid: Uuid, tree: Tree) {
         if *self.tree_tid.peek() != Some(tid) {
             return;
         }
-        let mut t = self.tree;
-        t.set(Some(tree));
+        self.store_tree(tid, api.tree_generation(tid), tree);
     }
 
     /// Whether tree `tid`, when it is the one held, trusts the pictures of
@@ -106,33 +109,6 @@ impl TreeCache {
                 .any(|trusted| trusted == host)
         })
     }
-
-    /// Drop the cached metadata for `tid` if it is the one held, e.g. once the
-    /// tree is deleted. Leaves another tree's entry in place.
-    pub fn forget(&self, tid: Uuid) {
-        if *self.tree_tid.peek() != Some(tid) {
-            return;
-        }
-        self.invalidate();
-    }
-
-    /// Invalidate the cache and bump the generation counter so that
-    /// any reactive `use_resource` that reads `generation()` will re-run.
-    pub fn invalidate(&self) {
-        let mut tid = self.tree_tid;
-        let mut t = self.tree;
-        let mut generation = self.generation;
-        tid.set(None);
-        t.set(None);
-        let next = *generation.peek() + 1;
-        generation.set(next);
-    }
-
-    /// Current generation — include this in `use_resource` dependencies
-    /// so the resource re-runs after [`Self::invalidate`].
-    pub fn generation(&self) -> u64 {
-        *self.generation.read()
-    }
 }
 
 // ─── Hooks ──────────────────────────────────────────────────────────
@@ -142,7 +118,7 @@ pub fn use_init_tree_cache() -> TreeCache {
     let cache = TreeCache {
         tree_tid: use_context_provider(|| Signal::new(None)),
         tree: use_context_provider(|| Signal::new(None)),
-        generation: use_context_provider(|| Signal::new(0u64)),
+        read_at: use_hook(|| CopyValue::new(0)),
     };
     use_context_provider(|| cache);
     cache
@@ -308,10 +284,11 @@ pub async fn fetch_tree_cached(
     cache: &TreeCache,
     tid: Uuid,
 ) -> Result<Tree, ApiError> {
-    if let Some(t) = cache.tree_untracked(tid) {
+    let generation = api.tree_generation(tid);
+    if let Some(t) = cache.current_untracked(tid, generation) {
         return Ok(t);
     }
     let t = api.get_tree(tid).await?;
-    cache.store_tree(tid, t.clone());
+    cache.store_tree(tid, generation, t.clone());
     Ok(t)
 }

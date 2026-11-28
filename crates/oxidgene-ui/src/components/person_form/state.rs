@@ -172,14 +172,10 @@ impl FormLoads {
     }
 }
 
-/// The person form's loads, read again whenever `refresh` changes.
-pub(super) fn use_form_data(
-    api: &ApiClient,
-    tid: Uuid,
-    pid: Uuid,
-    is_create: bool,
-    refresh: Signal<u32>,
-) -> FormLoads {
+/// The person form's loads, read again after each write to the tree — the
+/// form's own, and any other.
+pub(super) fn use_form_data(api: &ApiClient, tid: Uuid, pid: Uuid, is_create: bool) -> FormLoads {
+    let writes = crate::writes::use_write_generations();
     // Nothing is stored for a person being created: each load answers as
     // for a person without records, and none reaches the server.
     let stored = move || (!is_create).then_some(pid);
@@ -187,7 +183,7 @@ pub(super) fn use_form_data(
     let person = use_ui_resource("form_person", {
         let api = api.clone();
         move || {
-            let (api, _tick) = (api.clone(), refresh());
+            let (api, _written) = (api.clone(), writes.tree(tid));
             async move {
                 match stored() {
                     Some(pid) => api.get_person(tid, pid).await.map(Some),
@@ -199,7 +195,7 @@ pub(super) fn use_form_data(
     let names = use_ui_resource("form_names", {
         let api = api.clone();
         move || {
-            let (api, _tick) = (api.clone(), refresh());
+            let (api, _written) = (api.clone(), writes.tree(tid));
             async move {
                 match stored() {
                     Some(pid) => api.list_person_names(tid, pid).await,
@@ -211,7 +207,7 @@ pub(super) fn use_form_data(
     let events = use_ui_resource("form_events", {
         let api = api.clone();
         move || {
-            let (api, _tick) = (api.clone(), refresh());
+            let (api, _written) = (api.clone(), writes.tree(tid));
             async move {
                 match stored() {
                     Some(pid) => api.list_events(tid, Some(pid), None).await,
@@ -236,7 +232,7 @@ pub(super) fn use_form_data(
     let notes = use_ui_resource("form_notes", {
         let api = api.clone();
         move || {
-            let (api, _tick) = (api.clone(), refresh());
+            let (api, _written) = (api.clone(), writes.tree(tid));
             async move {
                 match stored() {
                     Some(pid) => api.list_notes(tid, Some(pid), None, None, None, None).await,
@@ -248,7 +244,7 @@ pub(super) fn use_form_data(
     let vital_sources = use_ui_resource("form_vital_sources", {
         let api = api.clone();
         move || {
-            let (api, _tick) = (api.clone(), refresh());
+            let (api, _written) = (api.clone(), writes.tree(tid));
             async move {
                 match stored() {
                     Some(pid) => load_vital_sources(&api, tid, pid).await,
@@ -260,7 +256,7 @@ pub(super) fn use_form_data(
     let person_source = use_ui_resource("form_person_source", {
         let api = api.clone();
         move || {
-            let (api, _tick) = (api.clone(), refresh());
+            let (api, _written) = (api.clone(), writes.tree(tid));
             async move {
                 match stored() {
                     Some(pid) => load_notes_source(&api, tid, Some(pid), None).await,
@@ -316,7 +312,7 @@ pub(super) fn vital_ids(events: &[CoreEvent]) -> [Option<Uuid>; 2] {
 ///
 /// Effects, not writes in the body: a write while rendering schedules a
 /// second render, and the flags read with `peek` keep a reload (after a
-/// save's `refresh`) from overwriting what the user typed since.
+/// write to the tree) from overwriting what the user typed since.
 ///
 /// A person being created has nothing stored to seed from; its sources are
 /// left as the user types them.

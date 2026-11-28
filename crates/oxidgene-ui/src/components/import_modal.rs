@@ -160,24 +160,15 @@ enum Connecting {
     },
 }
 
-/// What an import produced, so the caller can refresh and route.
-#[derive(Clone, PartialEq)]
-pub enum ImportOutcome {
-    File(ImportResult),
-    Geneanet(GeneanetImportResult),
-}
-
 /// The modal.
 ///
 /// `tree_id` is the tree everything lands in. The modal never creates one:
 /// it is opened from a tree's own menu, so the target is already chosen.
+/// Once an import ends, the client is told the tree changed
+/// ([`ApiClient::invalidate_tree`]): every view of it, the tree list
+/// among them, reads again by itself.
 #[component]
-pub fn ImportModal(
-    tree_id: Uuid,
-    tree_name: String,
-    on_close: EventHandler<()>,
-    on_imported: EventHandler<ImportOutcome>,
-) -> Element {
+pub fn ImportModal(tree_id: Uuid, tree_name: String, on_close: EventHandler<()>) -> Element {
     let i18n = use_i18n();
     let mut tab = use_signal(|| Tab::File);
 
@@ -265,10 +256,10 @@ pub fn ImportModal(
             div { class: "import-modal-body",
                 match tab() {
                     Tab::File => rsx! {
-                        FileTab { tree_id, busy, on_imported }
+                        FileTab { tree_id, busy }
                     },
                     Tab::Geneanet => rsx! {
-                        GeneanetTab { tree_id, busy, on_imported }
+                        GeneanetTab { tree_id, busy }
                     },
                 }
             }
@@ -290,7 +281,7 @@ pub fn ImportModal(
 /// browser at all, so the old `path()` + `tokio::fs::read` made this
 /// desktop-only without anything saying so.
 #[component]
-fn FileTab(tree_id: Uuid, busy: Signal<bool>, on_imported: EventHandler<ImportOutcome>) -> Element {
+fn FileTab(tree_id: Uuid, busy: Signal<bool>) -> Element {
     let api = use_context::<ApiClient>();
     let i18n = use_i18n();
 
@@ -340,8 +331,7 @@ fn FileTab(tree_id: Uuid, busy: Signal<bool>, on_imported: EventHandler<ImportOu
             match outcome {
                 Ok(Some(imported)) => {
                     api.invalidate_tree(tree_id);
-                    result.set(Some(imported.clone()));
-                    on_imported.call(ImportOutcome::File(imported));
+                    result.set(Some(imported));
                 }
                 // Rolled back whole: the tree reads as it did before.
                 Ok(None) => {
@@ -709,11 +699,7 @@ fn Stat(value: usize, label: String) -> Element {
 // ═══════════════════════════════════════════════════════════════════
 
 #[component]
-fn GeneanetTab(
-    tree_id: Uuid,
-    busy: Signal<bool>,
-    on_imported: EventHandler<ImportOutcome>,
-) -> Element {
+fn GeneanetTab(tree_id: Uuid, busy: Signal<bool>) -> Element {
     let api = use_context::<ApiClient>();
     let i18n = use_i18n();
     let bridge = use_geneanet_bridge();
@@ -1035,7 +1021,6 @@ fn GeneanetTab(
                     error: import_error,
                     cancelled: import_cancelled,
                 },
-                on_imported,
             );
             // The assistant is over either way: closing the trace here rather
             // than waiting for the tab to unmount keeps the receipt the user
@@ -1606,21 +1591,19 @@ struct ImportEndSignals {
     cancelled: Signal<bool>,
 }
 
-/// Shows the import's receipt and tells the caller, says it was cancelled,
-/// or shows why it failed.
+/// Shows the import's receipt, says it was cancelled, or shows why it
+/// failed.
 fn settle_import(
     i18n: &I18n,
     outcome: Result<Option<GeneanetImportResult>, ApiError>,
     api: &ApiClient,
     tree_id: Uuid,
     mut end: ImportEndSignals,
-    on_imported: EventHandler<ImportOutcome>,
 ) {
     match outcome {
         Ok(Some(result)) => {
             api.invalidate_tree(tree_id);
-            end.result.set(Some(result.clone()));
-            on_imported.call(ImportOutcome::Geneanet(result));
+            end.result.set(Some(result));
         }
         // Rolled back whole: the tree reads as it did before.
         Ok(None) => {

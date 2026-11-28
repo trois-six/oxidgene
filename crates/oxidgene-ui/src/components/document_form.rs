@@ -229,9 +229,8 @@ pub struct DocumentFormProps {
     /// What the form opens with, when its caller assembled the document.
     #[props(default)]
     pub draft: Option<DocumentDraft>,
-    /// Fired with the document after it and everything in it has been
-    /// written.
-    pub on_created: EventHandler<Uuid>,
+    /// Fired once the form is done with, the document written or not: the
+    /// views showing it read again by themselves (docs/architecture.md §5.1).
     pub on_close: EventHandler<()>,
 }
 
@@ -245,7 +244,6 @@ pub fn DocumentForm(props: DocumentFormProps) -> Element {
     let tree_id = props.tree_id;
     let owner = props.owner;
     let events = props.events.clone();
-    let on_created = props.on_created;
     let on_close = props.on_close;
 
     let draft = props.draft.clone().unwrap_or_default();
@@ -337,13 +335,12 @@ pub fn DocumentForm(props: DocumentFormProps) -> Element {
                 progress.set(None);
                 saving.set(false);
                 match created {
-                    Ok(document_id) => {
+                    Ok(_) => {
                         // The server trusts the hosts of the addresses it
                         // was just given; the tree on screen follows.
                         for address in pages.peek().iter().flat_map(PendingPage::addresses) {
                             gate.trusted(&address);
                         }
-                        on_created.call(document_id);
                         on_close.call(());
                     }
                     Err(message) => error.set(Some(message)),

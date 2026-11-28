@@ -20,10 +20,10 @@ use crate::api::{ApiClient, UpdateTreeBody};
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::resource_view::{Skeleton, retry_of};
 use crate::components::text_field::TextInput;
-use crate::components::tree_cache::{TreeCache, use_tree_cache};
 use crate::i18n::{I18n, use_i18n};
 use crate::sharing::use_sharing_surfaces;
 use crate::ui_observability::use_ui_resource;
+use crate::writes::use_write_generations;
 
 /// The tree read the settings page shares.
 type TreeResource = Resource<Option<Result<Tree, crate::api::ApiError>>>;
@@ -32,7 +32,6 @@ type TreeResource = Resource<Option<Result<Tree, crate::api::ApiError>>>;
 fn save(
     api: &ApiClient,
     i18n: I18n,
-    tree_cache: TreeCache,
     mut error: Signal<Option<String>>,
     tree_id: Option<Uuid>,
     body: UpdateTreeBody,
@@ -41,10 +40,7 @@ fn save(
     let Some(tree_id) = tree_id else { return };
     spawn(async move {
         match api.update_tree(tree_id, &body).await {
-            Ok(_) => {
-                error.set(None);
-                tree_cache.invalidate();
-            }
+            Ok(_) => error.set(None),
             Err(e) => error.set(Some(e.message(&i18n))),
         }
     });
@@ -55,7 +51,6 @@ fn save(
 pub fn PrivacySection(tree_id: String, tree_resource: TreeResource) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
-    let tree_cache = use_tree_cache();
     let tree_id_parsed = tree_id.parse::<Uuid>().ok();
     let sharing = use_sharing_surfaces();
 
@@ -105,7 +100,6 @@ pub fn PrivacySection(tree_id: String, tree_resource: TreeResource) -> Element {
                                     save(
                                         &api,
                                         i18n,
-                                        tree_cache,
                                         save_error,
                                         tree_id_parsed,
                                         UpdateTreeBody {
@@ -142,7 +136,6 @@ pub fn PrivacySection(tree_id: String, tree_resource: TreeResource) -> Element {
 fn MediaHostsCard(tree_id: Uuid, hosts: Vec<String>) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
-    let tree_cache = use_tree_cache();
     let mut entry = use_signal(String::new);
     let mut error = use_signal(|| None::<String>);
     let mut adding = use_signal(|| false);
@@ -161,7 +154,6 @@ fn MediaHostsCard(tree_id: Uuid, hosts: Vec<String>) -> Element {
                     Ok(_) => {
                         entry.set(String::new());
                         error.set(None);
-                        tree_cache.invalidate();
                     }
                     Err(e) => error.set(Some(e.message(&i18n))),
                 }
@@ -194,7 +186,6 @@ fn MediaHostsCard(tree_id: Uuid, hosts: Vec<String>) -> Element {
                                         save(
                                             &api,
                                             i18n,
-                                            tree_cache,
                                             error,
                                             Some(tree_id),
                                             UpdateTreeBody {
@@ -238,7 +229,6 @@ fn MediaHostsCard(tree_id: Uuid, hosts: Vec<String>) -> Element {
 fn ContemporaryCard(tree_id: Uuid, settings: PrivacySettings) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
-    let tree_cache = use_tree_cache();
     let sharing = use_sharing_surfaces();
     let error = use_signal(|| None::<String>);
     // What the controls show: the stored settings, then each change made.
@@ -255,7 +245,7 @@ fn ContemporaryCard(tree_id: Uuid, settings: PrivacySettings) -> Element {
         let api = api.clone();
         move |next: PrivacySettings, body: UpdateTreeBody| {
             shown.set(next);
-            save(&api, i18n, tree_cache, error, Some(tree_id), body);
+            save(&api, i18n, error, Some(tree_id), body);
         }
     };
     let (desc, off_message) = if sharing {
@@ -413,10 +403,12 @@ fn ExclusionsCard(tree_id: Uuid) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
     let mut error = use_signal(|| None::<String>);
-    let mut exclusions = use_ui_resource("exclusions", {
+    let writes = use_write_generations();
+    let exclusions = use_ui_resource("exclusions", {
         let api = api.clone();
         move || {
             let api = api.clone();
+            let _written = writes.tree(tree_id);
             async move { api.list_exclusions(tree_id).await }
         }
     });
@@ -450,9 +442,8 @@ fn ExclusionsCard(tree_id: Uuid) -> Element {
                             move |_| {
                                 let api = api.clone();
                                 spawn(async move {
-                                    match api.delete_exclusion(tree_id, row.id).await {
-                                        Ok(()) => exclusions.restart(),
-                                        Err(e) => error.set(Some(e.message(&i18n))),
+                                    if let Err(e) = api.delete_exclusion(tree_id, row.id).await {
+                                        error.set(Some(e.message(&i18n)));
                                     }
                                 });
                             }

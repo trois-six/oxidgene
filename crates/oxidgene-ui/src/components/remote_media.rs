@@ -405,7 +405,7 @@ pub fn RemotePlaceholder(blocked: Blocked, #[props(default)] size: PlaceholderSi
                     Ok(tree) => {
                         gate.load(&host);
                         if let Some(cache) = gate.tree_cache {
-                            cache.refresh_tree(tree_id, tree);
+                            cache.refresh_tree(&api, tree_id, tree);
                         }
                         toasts.success(
                             i18n.t_args("media.remote_trusted", &[("host", host.as_str())]),

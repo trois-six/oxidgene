@@ -32,6 +32,7 @@ pub mod sharing;
 pub mod theme;
 pub mod ui_observability;
 pub mod utils;
+pub mod writes;
 
 use dioxus::prelude::*;
 

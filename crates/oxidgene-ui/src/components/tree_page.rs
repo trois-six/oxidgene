@@ -14,6 +14,7 @@ use crate::components::tree_icon_sidebar::ToolPageSidebar;
 use crate::nav_history::use_history_subject;
 use crate::ui_observability::use_ui_resource;
 use crate::utils::use_synced;
+use crate::writes::use_write_generations;
 
 /// The tree a page is about, as [`use_tree_page`] loads it.
 #[derive(Clone)]
@@ -41,17 +42,18 @@ impl TreePage {
 }
 
 /// Loads the tree named by the route's `tree_id` through the tree cache,
-/// again whenever the cache is invalidated or the route names another tree
+/// again after every write to the tree or when the route names another tree
 /// — the router reuses a page's instance across navigations.
 pub fn use_tree_page(tree_id: &str) -> TreePage {
     let api = use_context::<ApiClient>();
     let tree_cache = use_tree_cache();
+    let writes = use_write_generations();
     let current_person = use_current_person();
     let tid = use_synced(tree_id.parse::<Uuid>().ok());
     let resource = use_ui_resource("tree", move || {
         let api = api.clone();
-        let _generation = tree_cache.generation();
         let tid = tid();
+        let _written = writes.tree_of(tid);
         async move { Some(fetch_tree_cached(&api, &tree_cache, tid?).await) }
     });
     let tree = {

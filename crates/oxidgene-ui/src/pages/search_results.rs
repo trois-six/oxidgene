@@ -39,6 +39,7 @@ use crate::ui_observability::{
     UiLoadTrace, UiPage, use_traced_resource, use_ui_load_trace, use_ui_resource,
 };
 use crate::utils::event_type_label_key;
+use crate::writes::use_write_generations;
 
 const RESULTS_PER_PAGE: usize = 25;
 
@@ -469,12 +470,13 @@ pub fn SearchResults(props: SearchResultsProps) -> Element {
     // ── Search state ──
     let filters = use_search_filters(&props.last, &props.first);
     let mut show_filters = use_signal(|| false);
-    // "Tag the results…" is open, and bumped after each change so the
-    // results and their tags are searched again.
+    // "Tag the results…" is open.
     let mut tagging_results = use_signal(|| false);
     // Tagging the results in bulk is never a scoped Editor's (docs/authorization.md §3.3).
     let bulk_tags = use_tree_permissions().can_shared(Permission::Merge);
-    let tag_revision = use_signal(|| 0_u32);
+    // The results and their tags are searched again after each write to the
+    // tree, a change of their tags among them.
+    let writes = use_write_generations();
     let sections_open = [
         use_signal(|| true),
         use_signal(|| true),
@@ -509,7 +511,7 @@ pub fn SearchResults(props: SearchResultsProps) -> Element {
     let api_search = api.clone();
     let search_resource = use_traced_resource(load_trace.clone(), "person_search", move || {
         let api = api_search.clone();
-        let _ = tag_revision();
+        let _written = writes.tree_of(tree_id);
         let typed = filters.typed().map(|field| field());
         let still_typing = typed_filters
             .replace(Some(typed.clone()))
@@ -641,7 +643,7 @@ pub fn SearchResults(props: SearchResultsProps) -> Element {
         }
 
         {toolbar(&i18n, total_filtered, filters, bulk_tags.then(|| EventHandler::new(move |()| tagging_results.set(true))))}
-        {tag_results_picker(tree_id, filters, tagging_results, tag_revision)}
+        {tag_results_picker(tree_id, filters, tagging_results)}
 
         // ── Results ──
         match body {
@@ -660,19 +662,16 @@ pub fn SearchResults(props: SearchResultsProps) -> Element {
 }
 
 /// "Tag the results…": the bulk picker over the search's current criteria,
-/// shown while it is open. Each change bumps `revision`, so the results and
-/// their tags are searched again.
+/// shown while it is open.
 fn tag_results_picker(
     tree_id: Option<Uuid>,
     filters: SearchFilters,
     open: Signal<bool>,
-    revision: Signal<u32>,
 ) -> Element {
     let (Some(tid), true) = (tree_id, open()) else {
         return rsx! {};
     };
     let mut open = open;
-    let mut revision = revision;
     rsx! {
         BulkTagPicker {
             tree_id: tid,
@@ -680,7 +679,6 @@ fn tag_results_picker(
                 search: Box::new(SearchTargetBody::from(&filters.params())),
             },
             on_close: move |()| open.set(false),
-            on_changed: move |()| revision += 1,
         }
     }
 }

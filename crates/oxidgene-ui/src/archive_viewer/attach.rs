@@ -43,7 +43,6 @@ pub(super) fn AttachForm(
     register: ArchiveRegister,
     pages: Vec<ViewPage>,
     event: (Uuid, String),
-    on_created: EventHandler<Uuid>,
     on_close: EventHandler<()>,
 ) -> Element {
     let i18n = use_i18n();
@@ -55,7 +54,6 @@ pub(super) fn AttachForm(
             owner: MediaOwner::Event(event.0),
             events: vec![event.clone()],
             draft: Some(draft),
-            on_created: move |document_id: Uuid| on_created.call(document_id),
             on_close,
         }
     }

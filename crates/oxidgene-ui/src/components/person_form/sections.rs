@@ -4,8 +4,10 @@
 //! ride the footer Save.
 //!
 //! [`FormScope`] is what every section shares with the form: the person,
-//! how a write that landed is announced, and the create form's way of
-//! creating the person before a part that needs its id.
+//! where a failed write is said, and the create form's way of creating the
+//! person before a part that needs its id. A write that landed needs no
+//! announcing: the form's lists and the views behind it read again by
+//! themselves (docs/architecture.md §5.1).
 
 use dioxus::prelude::*;
 use oxidgene_core::EventType;
@@ -42,11 +44,8 @@ pub(super) struct FormScope {
     /// The person edited; the nil id while it is being created.
     pub pid: Uuid,
     pub is_create: bool,
-    /// Bumped once a write lands, to reload the form's lists.
-    pub refresh: Signal<u32>,
     /// The footer's error, where a row's failed deletion is said.
     pub save_error: Signal<Option<String>>,
-    pub on_saved: EventHandler<()>,
     /// Create mode: creates the person, then opens this part of its edit
     /// form.
     pub promote: Callback<FormOpening>,
@@ -56,12 +55,6 @@ pub(super) struct FormScope {
 }
 
 impl FormScope {
-    /// A write landed: the host refreshes, the form reloads its lists.
-    fn landed(mut self) {
-        self.on_saved.call(());
-        self.refresh += 1;
-    }
-
     /// An event was added, but not its notes and source: said in the
     /// footer, as the sub-form closes on the event, which exists — adding
     /// it again would make two.
@@ -91,9 +84,8 @@ impl FormScope {
             let api = api.clone();
             let mut save_error = self.save_error;
             spawn(async move {
-                match api.delete_event(self.tid, event_id).await {
-                    Ok(_) => self.landed(),
-                    Err(e) => save_error.set(Some(e.message(&self.i18n))),
+                if let Err(e) = api.delete_event(self.tid, event_id).await {
+                    save_error.set(Some(e.message(&self.i18n)));
                 }
             });
         }
@@ -306,7 +298,6 @@ impl ProfessionDraft {
                         .await;
                         show.set(false);
                         self.clear();
-                        scope.landed();
                         if let Err(e) = notes_saved {
                             scope.notes_not_saved(&e);
                         }
@@ -422,7 +413,7 @@ pub(super) fn ProfessionsBlock(
                                     event: ev.clone(),
                                     description_label: i18n.t("person_form.profession"),
                                     place_options: place_options.clone(),
-                                    on_saved: move |_| { open_event_notes.set(None); scope.landed(); },
+                                    on_saved: move |_| open_event_notes.set(None),
                                 }
                             }
                         }
@@ -527,7 +518,6 @@ impl NameEdit {
             match api.update_person_name(tid, pid, nid, &body).await {
                 Ok(_) => {
                     self.close();
-                    scope.landed();
                 }
                 Err(e) => error.set(Some(e.message(&i18n))),
             }
@@ -599,7 +589,6 @@ pub(super) fn InformationBlock(
                         form_particle_override.set(None);
                         form_type.set("Married".to_string());
                         form_error.set(None);
-                        scope.landed();
                     }
                     Err(e) => form_error.set(Some(e.message(&i18n))),
                 }
@@ -709,9 +698,8 @@ fn name_row(scope: FormScope, api: ApiClient, edit: NameEdit, name: PersonName) 
                     onclick: move |_| {
                         let api = api.clone();
                         spawn(async move {
-                            match api.delete_person_name(tid, pid, nid).await {
-                                Ok(_) => scope.landed(),
-                                Err(e) => save_error.set(Some(e.message(&i18n))),
+                            if let Err(e) = api.delete_person_name(tid, pid, nid).await {
+                                save_error.set(Some(e.message(&i18n)));
                             }
                         });
                     },
@@ -902,7 +890,6 @@ pub(super) fn PersonNotesBlock(
                                                             Ok(_) => {
                                                                 editing.set(None);
                                                                 edit_error.set(None);
-                                                                scope.landed();
                                                             }
                                                             Err(e) => edit_error.set(Some(e.message(&i18n))),
                                                         }
@@ -952,9 +939,8 @@ pub(super) fn PersonNotesBlock(
                                                 move |_| {
                                                     let api = api.clone();
                                                     spawn(async move {
-                                                        match api.delete_note(tid, nid).await {
-                                                            Ok(_) => scope.landed(),
-                                                            Err(e) => save_error.set(Some(e.message(&i18n))),
+                                                        if let Err(e) = api.delete_note(tid, nid).await {
+                                                            save_error.set(Some(e.message(&i18n)));
                                                         }
                                                     });
                                                 }
@@ -1022,7 +1008,6 @@ fn NewPersonNote(scope: FormScope, show: Signal<bool>) -> Element {
                         form_text.set(String::new());
                         form_confidential.set(false);
                         form_error.set(None);
-                        scope.landed();
                     }
                     Err(e) => form_error.set(Some(e.message(&i18n))),
                 }
@@ -1185,7 +1170,6 @@ impl EventDraft {
                         .await;
                         show.set(false);
                         self.clear();
-                        scope.landed();
                         if let Err(e) = notes_saved {
                             scope.notes_not_saved(&e);
                         }
@@ -1339,7 +1323,7 @@ pub(super) fn OtherEventsSection(
                                     event: ev.clone(),
                                     description_label: i18n.t("person_form.description"),
                                     place_options: place_options.clone(),
-                                    on_saved: move |_| { open_event_notes.set(None); scope.landed(); },
+                                    on_saved: move |_| open_event_notes.set(None),
                                 }
                             }
                         }

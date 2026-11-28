@@ -33,9 +33,9 @@ type Attaching = (ArchiveRegister, Vec<ViewPage>);
 /// while [`ATTACH_OFFERED`] is on, the reader may attach the cited views as
 /// a document of event `event_id`: from the archive window on the desktop,
 /// which sends its target back here, and from a button beside the source on
-/// the web. `on_attached`
-/// fires once something is written: a document saved, or the parts the
-/// reader completed written into the citation's page.
+/// the web. What it writes — a document saved, the parts the reader
+/// completed written into the citation's page — the views showing the
+/// event read again by themselves (docs/architecture.md §5.1).
 #[component]
 pub fn ArchiveSourceLink(
     tree_id: Uuid,
@@ -43,7 +43,6 @@ pub fn ArchiveSourceLink(
     text: String,
     event_id: Uuid,
     event_label: String,
-    #[props(default)] on_attached: EventHandler<()>,
 ) -> Element {
     let i18n = use_i18n();
     let theme = try_use_context::<Signal<ThemeState>>();
@@ -144,9 +143,7 @@ pub fn ArchiveSourceLink(
                     if let (Some(written), Some(citation_id), true) = (written, link.citation_id, edits) {
                         let (api, page) = (api.clone(), link.evidence.page.clone());
                         spawn(async move {
-                            if keep_parts(&api, tree_id, citation_id, page, written).await {
-                                on_attached.call(());
-                            }
+                            keep_parts(&api, tree_id, citation_id, page, written).await;
                         });
                     }
                     open.call(link);
@@ -159,10 +156,6 @@ pub fn ArchiveSourceLink(
                 register,
                 pages,
                 event: (event_id, event_label.clone()),
-                on_created: move |_| {
-                    attaching.set(None);
-                    on_attached.call(());
-                },
                 on_close: move |()| attaching.set(None),
             }
         }
@@ -297,15 +290,15 @@ fn open_address(
 }
 
 /// Adds the parts the reader completed, `written`, to the end of the
-/// citation's `page`, at the reader's request (docs/archives.md §6.5);
-/// whether the citation was saved.
+/// citation's `page`, at the reader's request (docs/archives.md §6.5). A
+/// failure leaves the citation as it was, the register opened all the same.
 async fn keep_parts(
     api: &ApiClient,
     tree_id: Uuid,
     citation_id: Uuid,
     page: Option<String>,
     written: String,
-) -> bool {
+) {
     let page = match page.as_deref().map(str::trim) {
         Some(page) if !page.is_empty() => format!("{page}, {written}"),
         _ => written,
@@ -314,9 +307,13 @@ async fn keep_parts(
         page: Some(Some(page)),
         ..UpdateCitationBody::default()
     };
-    api.update_citation(tree_id, citation_id, &body)
+    if api
+        .update_citation(tree_id, citation_id, &body)
         .await
-        .is_ok()
+        .is_err()
+    {
+        tracing::debug!("the completed parts of a citation were not saved");
+    }
 }
 
 /// A browser tab opened during the reader's click, which the lookup then

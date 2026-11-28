@@ -89,6 +89,7 @@ pub fn AppShell() -> Element {
     let _entry_options = crate::prefs::use_init_entry_options();
     let theme = crate::theme::use_init_theme();
     use_init_textarea_resize_clamp();
+    let _writes = crate::writes::use_init_write_generations();
     let _tree_cache = tree_cache::use_init_tree_cache();
     let _view_cache = tree_cache::use_init_view_state_cache();
     let _current_person = tree_cache::use_init_current_person();

@@ -891,7 +891,7 @@ fn TreeNameCard(tree_id: Uuid, name: String) -> Element {
                 match api.update_tree(tree_id, &body).await {
                     Ok(tree) => {
                         local_name.set(Some(tree.name.clone()));
-                        tree_cache.refresh_tree(tree_id, tree);
+                        tree_cache.refresh_tree(&api, tree_id, tree);
                         toasts.success(i18n.t("settings.tree_name_saved"));
                     }
                     Err(e) => error.set(Some(e.message(&i18n))),
@@ -1008,7 +1008,6 @@ impl TreePerson {
 fn TreePersonCard(tree_id: Uuid, setting: TreePerson, stored: Option<Uuid>) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
-    let tree_cache = use_tree_cache();
     let load_trace = use_context::<UiLoadTrace>();
     let [title, description, search, change, clear, none, saved] = setting.keys();
     let toasts = use_toasts();
@@ -1045,7 +1044,6 @@ fn TreePersonCard(tree_id: Uuid, setting: TreePerson, stored: Option<Uuid>) -> E
         spawn(async move {
             match api.update_tree(tree_id, &setting.update(person)).await {
                 Ok(_) => {
-                    tree_cache.invalidate();
                     local.set(Some(person));
                     toasts.success(i18n.t(saved));
                 }
@@ -1225,7 +1223,7 @@ fn ThresholdsForm(tree_id: Uuid, thresholds: oxidgene_core::types::AnomalyThresh
         spawn(async move {
             match api.update_tree(tree_id, &body).await {
                 Ok(tree) => {
-                    tree_cache.refresh_tree(tree_id, tree);
+                    tree_cache.refresh_tree(&api, tree_id, tree);
                     toasts.success(i18n.t("settings.thresholds_saved"));
                 }
                 Err(e) => error.set(Some(e.message(&i18n))),
@@ -2014,7 +2012,7 @@ fn SubmitterCard(tree_id: Uuid, tree: oxidgene_core::types::Tree) -> Element {
         spawn(async move {
             match api.update_tree(tree_id, &body).await {
                 Ok(tree) => {
-                    tree_cache.refresh_tree(tree_id, tree);
+                    tree_cache.refresh_tree(&api, tree_id, tree);
                     toasts.success(i18n.t("settings.submitter_saved"));
                 }
                 Err(e) => error.set(Some(e.message(&i18n))),

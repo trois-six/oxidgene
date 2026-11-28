@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Person Profile"
 description: "Full person detail view with identity, timeline, family connections, media, and notes."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-11-21T14:00:00Z }
+generated: { by: human:maintainer, at: 2026-11-27T21:39:25Z }
 ---
 
 
@@ -160,8 +160,11 @@ at every width, each named by its tooltip and accessible label, in this order:
   other record of this person; after the merge the page shows the record kept
 - **History** — opens the person's [history](ui-person-history.md): every
   recorded version, compared side by side, and the restore of an earlier one
-- **Refresh** — web build only: reloads the page's data. The desktop reloads
-  on its own and does not show it
+- **Refresh** — web build only: reads the tree's data again from the server,
+  what another tab or another user changed included: the client forgets what
+  it kept of the tree, and every view of it reads again
+  ([Architecture §5.1](architecture.md#51-client-response-cache)). The
+  desktop reloads on its own and does not show it
 
 ---
 

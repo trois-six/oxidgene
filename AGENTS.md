@@ -152,7 +152,8 @@ before adding a crate or a dependency between crates.
   desktop login window because direct clients are rejected by Cloudflare.
 - Durable read models live in `person_denorm`, `person_search` (with its
   words, `person_search_token`) and `sosa_ancestor`; pedigrees are assembled per request from family links and
-  denormalized profiles. The only cache of tree data is the in-process tree cache
+  denormalized profiles. The only cache of tree data, the UI client's answers
+  aside (`architecture.md` §5.1), is the in-process tree cache
   (`oxidgene-api::tree_cache`, `architecture.md` §4.1), which holds per tree
   the place dictionary's reading of each place label the tree uses — a value
   of the label alone, which no write makes wrong — and the tree's decoded

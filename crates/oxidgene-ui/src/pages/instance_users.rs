@@ -23,6 +23,7 @@ use crate::components::resource_view::{ResourceView, SkeletonShape, retry_of};
 use crate::components::text_field::TextInput;
 use crate::components::user_avatar::UserAvatar;
 use crate::i18n::{I18n, use_i18n};
+use crate::writes::use_write_generations;
 
 /// An action an administrator takes on a user, from the user's menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -128,7 +129,9 @@ pub fn InstanceUsersSection() -> Element {
     let api = use_context::<ApiClient>();
     let account = use_account();
     let me = account.read().me().map(|me| me.id);
-    let mut refresh = use_signal(|| 0_u32);
+    // Read again after every write, this section's own among them
+    // (docs/architecture.md §5.1).
+    let writes = use_write_generations();
     let mut error = use_signal(|| None::<String>);
     let mut rebinding = use_signal(|| None::<ManagedUser>);
     let mut erasing = use_signal(|| None::<ManagedUser>);
@@ -138,7 +141,7 @@ pub fn InstanceUsersSection() -> Element {
         let api = api.clone();
         move |cursor: Option<String>| {
             let api = api.clone();
-            let _ = refresh();
+            let _written = writes.global();
             async move {
                 api.admin_users(cursor.as_deref())
                     .await
@@ -153,9 +156,8 @@ pub fn InstanceUsersSection() -> Element {
             let api = api.clone();
             spawn(async move {
                 error.set(None);
-                match api.update_user(user_id, &action.patch()).await {
-                    Ok(_) => refresh += 1,
-                    Err(failed) => error.set(Some(failure(&i18n, &failed))),
+                if let Err(failed) = api.update_user(user_id, &action.patch()).await {
+                    error.set(Some(failure(&i18n, &failed)));
                 }
             });
         }
@@ -169,10 +171,7 @@ pub fn InstanceUsersSection() -> Element {
                 busy.set(true);
                 error.set(None);
                 match api.erase_user(user.id).await {
-                    Ok(()) => {
-                        erasing.set(None);
-                        refresh += 1;
-                    }
+                    Ok(()) => erasing.set(None),
                     Err(failed) => error.set(Some(failure(&i18n, &failed))),
                 }
                 busy.set(false);
@@ -227,12 +226,7 @@ pub fn InstanceUsersSection() -> Element {
         if let Some(user) = rebinding() {
             RebindDialog {
                 user,
-                on_close: move |changed: bool| {
-                    rebinding.set(None);
-                    if changed {
-                        refresh += 1;
-                    }
-                },
+                on_close: move |()| rebinding.set(None),
             }
         }
         if let Some(user) = erasing() {
@@ -359,7 +353,7 @@ fn UserRow(
 /// Binds a user to another identity at the provider: its issuer and
 /// subject (docs/authentication.md §6.4).
 #[component]
-fn RebindDialog(user: ManagedUser, on_close: EventHandler<bool>) -> Element {
+fn RebindDialog(user: ManagedUser, on_close: EventHandler<()>) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
     let mut issuer = use_signal(|| user.issuer.clone().unwrap_or_default());
@@ -378,7 +372,7 @@ fn RebindDialog(user: ManagedUser, on_close: EventHandler<bool>) -> Element {
                 .rebind_user_identity(user_id, issuer().trim(), subject().trim())
                 .await
             {
-                Ok(_) => on_close.call(true),
+                Ok(_) => on_close.call(()),
                 Err(failed) => error.set(Some(failure(&i18n, &failed))),
             }
             busy.set(false);
@@ -390,7 +384,7 @@ fn RebindDialog(user: ManagedUser, on_close: EventHandler<bool>) -> Element {
         Modal {
             label: i18n.t("instance.users.rebind_title"),
             busy: busy(),
-            on_close: move |()| on_close.call(false),
+            on_close: move |()| on_close.call(()),
             h3 { {i18n.t("instance.users.rebind_title")} }
             p { class: "confirm-message", {i18n.t("instance.users.rebind_hint")} }
             form { onsubmit: save,
@@ -420,7 +414,7 @@ fn RebindDialog(user: ManagedUser, on_close: EventHandler<bool>) -> Element {
                         class: "btn btn-outline",
                         r#type: "button",
                         disabled: busy(),
-                        onclick: move |_| on_close.call(false),
+                        onclick: move |_| on_close.call(()),
                         {i18n.t("common.cancel")}
                     }
                     button {

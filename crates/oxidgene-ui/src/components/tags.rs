@@ -21,6 +21,7 @@ use crate::nav_history::{use_restored_view, use_saved_view};
 use crate::permissions::{Permission, use_tree_permissions};
 use crate::router::Route;
 use crate::ui_observability::use_ui_resource;
+use crate::writes::use_write_generations;
 
 /// Badges a list row shows before the `+n` that counts the rest.
 pub(crate) const ROW_BADGE_BUDGET: usize = 3;
@@ -175,9 +176,9 @@ pub struct TagPickerProps {
     /// Where the menu opens, in client coordinates.
     pub x: f64,
     pub y: f64,
+    /// Called when the picker closes. The views showing the record read its
+    /// tags again by themselves after each write (docs/architecture.md §5.1).
     pub on_close: EventHandler<()>,
-    /// The record's tags after each write, in vocabulary order.
-    pub on_changed: EventHandler<Vec<TagRef>>,
 }
 
 /// The tag picker: a filter over the tree's vocabulary, a checkbox per tag
@@ -189,15 +190,14 @@ pub fn TagPicker(props: TagPickerProps) -> Element {
     let tree_id = props.tree_id;
     let kind = props.kind;
     let record_id = props.record_id;
-    let on_changed = props.on_changed;
 
-    // Bumped when a tag is created, so the vocabulary is read again.
-    let mut revision = use_signal(|| 0_u32);
+    // Read again after each write to the tree: a tag created here among them.
+    let writes = use_write_generations();
     let vocabulary = {
         let api = api.clone();
         use_ui_resource("tag_vocabulary", move || {
             let api = api.clone();
-            let _ = revision();
+            let _written = writes.tree(tree_id);
             async move { api.list_tags(tree_id).await }
         })
     };
@@ -244,10 +244,7 @@ pub fn TagPicker(props: TagPickerProps) -> Element {
                 api.untag_record(tree_id, tag.id, kind, record_id).await
             };
             match written {
-                Ok(()) => {
-                    error.set(None);
-                    on_changed.call(carried.read().clone());
-                }
+                Ok(()) => error.set(None),
                 Err(err) => {
                     carried.with_mut(|list| {
                         if on {
@@ -274,7 +271,6 @@ pub fn TagPicker(props: TagPickerProps) -> Element {
                     return;
                 }
             };
-            revision += 1;
             let tag = TagRef {
                 id: summary.id,
                 label: summary.label,
@@ -291,7 +287,6 @@ pub fn TagPicker(props: TagPickerProps) -> Element {
                     query.set(String::new());
                     active.set(0);
                     error.set(None);
-                    on_changed.call(carried.read().clone());
                 }
                 Err(err) => error.set(Some(error_message(&i18n, &err))),
             }
@@ -570,9 +565,9 @@ pub struct BulkTagPickerProps {
     pub tree_id: Uuid,
     /// The persons the picker acts on. Fixed when the picker opens.
     pub target: TagTarget,
+    /// Called when the picker closes. The views showing the tags read them
+    /// again by themselves after each change (docs/architecture.md §5.1).
     pub on_close: EventHandler<()>,
-    /// After each change, so the views that show the tags read them again.
-    pub on_changed: EventHandler<()>,
 }
 
 /// The picker in bulk mode (docs/ui-common.md §4.18). For each tag of the tree it
@@ -584,11 +579,10 @@ pub fn BulkTagPicker(props: BulkTagPickerProps) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
     let tree_id = props.tree_id;
-    let on_changed = props.on_changed;
     let target = use_hook(|| props.target.clone());
 
-    // Bumped after each change, so the counts are read again.
-    let mut revision = use_signal(|| 0_u32);
+    // Read again after each write to the tree, so the counts follow a change.
+    let writes = use_write_generations();
     let vocabulary = {
         let api = api.clone();
         use_ui_resource("tag_vocabulary", move || {
@@ -602,7 +596,7 @@ pub fn BulkTagPicker(props: BulkTagPickerProps) -> Element {
         use_ui_resource("tag_bulk_counts", move || {
             let api = api.clone();
             let target = target.clone();
-            let _ = revision();
+            let _written = writes.tree(tree_id);
             async move { read_counts(&api, tree_id, &target).await }
         })
     };
@@ -645,8 +639,6 @@ pub fn BulkTagPicker(props: BulkTagPickerProps) -> Element {
                 Ok(_) => error.set(None),
                 Err(err) => error.set(Some(error_message(&i18n, &err))),
             }
-            revision += 1;
-            on_changed.call(());
         });
     });
 
@@ -858,12 +850,7 @@ fn parse_depth(text: &str) -> Option<Option<u8>> {
 /// the scope, the depth and the two inclusions, then the bulk picker on the
 /// persons they name.
 #[component]
-pub fn TagBranchDialog(
-    tree_id: Uuid,
-    person_id: Uuid,
-    on_close: EventHandler<()>,
-    on_changed: EventHandler<()>,
-) -> Element {
+pub fn TagBranchDialog(tree_id: Uuid, person_id: Uuid, on_close: EventHandler<()>) -> Element {
     let i18n = use_i18n();
     let mut scope = use_signal(|| BranchScope::Ancestors);
     let mut depth = use_signal(String::new);
@@ -874,7 +861,7 @@ pub fn TagBranchDialog(
 
     if let Some(target) = chosen() {
         return rsx! {
-            BulkTagPicker { tree_id, target, on_close, on_changed }
+            BulkTagPicker { tree_id, target, on_close }
         };
     }
 
@@ -984,13 +971,7 @@ pub fn TagBranchDialog(
 /// The icon button that opens the picker on a record, drawn among the
 /// record's header actions. The picker opens beside the button.
 #[component]
-pub fn TagsButton(
-    tree_id: Uuid,
-    kind: RecordKind,
-    record_id: Uuid,
-    tags: Vec<TagRef>,
-    on_changed: EventHandler<()>,
-) -> Element {
+pub fn TagsButton(tree_id: Uuid, kind: RecordKind, record_id: Uuid, tags: Vec<TagRef>) -> Element {
     let i18n = use_i18n();
     let mut picker_at = use_signal(|| None::<(f64, f64)>);
     // Only to whom may tag the record (docs/authorization.md §11).
@@ -1024,7 +1005,6 @@ pub fn TagsButton(
                 x,
                 y,
                 on_close: move |_| picker_at.set(None),
-                on_changed: move |_now: Vec<TagRef>| on_changed.call(()),
             }
         }
     }
@@ -1571,7 +1551,6 @@ pub(crate) fn stop_row_press(event: Event<PointerData>) {
 pub fn RecordTagMenu(
     tree_id: Uuid,
     menu: RecordMenu,
-    on_changed: EventHandler<()>,
     /// Opens the editor of the record the menu is open for, for the kinds in
     /// `edits`: a kind the page does not edit gets no Edit entry.
     #[props(default)]
@@ -1678,7 +1657,6 @@ pub fn RecordTagMenu(
                     picker_at.set(None);
                     target.set(None);
                 },
-                on_changed: move |_: Vec<TagRef>| on_changed.call(()),
             }
         }
     }

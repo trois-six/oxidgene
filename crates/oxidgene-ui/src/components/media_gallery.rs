@@ -24,7 +24,7 @@ use std::rc::Rc;
 use chrono::NaiveDate;
 use dioxus::prelude::*;
 use oxidgene_core::enums::{DocumentCategory, Privacy, Sex, SourceMediaType};
-use oxidgene_core::types::{PersonName, RecordKind, TagRef, Vignette};
+use oxidgene_core::types::{PersonName, RecordKind, Vignette};
 use uuid::Uuid;
 
 use crate::api::{
@@ -61,6 +61,7 @@ use crate::router::Route;
 use crate::ui_observability::{UiCommand, measure_ui, trace_ui_action, use_ui_resource};
 use crate::utils::parse_privacy;
 use crate::utils::use_synced;
+use crate::writes::use_write_generations;
 
 /// What the gallery's media are attached to.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -266,15 +267,6 @@ pub struct MediaGalleryProps {
     /// the regions cut for an event.
     #[props(default)]
     pub preloaded_vignettes: Option<Vec<Vignette>>,
-    /// Bumped by a host that uploads media outside the gallery itself.
-    #[props(default)]
-    pub external_revision: u32,
-    /// Fired after any change to what is attached here — an upload, a detach,
-    /// a retitle, a portrait being chosen.
-    ///
-    /// Notify the host so related views, including portraits, refresh too.
-    #[props(default)]
-    pub on_changed: Option<EventHandler<()>>,
 }
 
 /// Whether a reader's full gallery, loaded, holds neither a medium nor a
@@ -379,13 +371,12 @@ pub fn MediaGallery(props: MediaGalleryProps) -> Element {
     let preloaded_bundle = use_synced(props.preloaded_bundle.clone());
     let preloaded_portrait = use_synced(props.preloaded_portrait);
     let preloaded_vignettes = use_synced(props.preloaded_vignettes.clone());
-    let external_revision = use_synced(props.external_revision);
 
-    // Bumped after every write; the resource re-runs when it changes. Cheaper
-    // and less error-prone than mutating a local list in eight handlers and
-    // hoping they all agree with the server.
-    let mut revision = use_signal(|| 0_u32);
-    let on_changed = props.on_changed;
+    // Read again after every write to the tree, from here or elsewhere
+    // (docs/architecture.md §5.1). Cheaper and less error-prone than
+    // mutating a local list in eight handlers and hoping they all agree with
+    // the server; a preloaded gallery follows its host's props instead.
+    let writes = use_write_generations();
     // Which media (or crop) represents this person, if the gallery belongs to
     // one. Portrait assignment is stored on the person.
     let portrait_owner = owner.person();
@@ -393,7 +384,7 @@ pub fn MediaGallery(props: MediaGalleryProps) -> Element {
         let api = api.clone();
         move || {
             let api = api.clone();
-            let _ = revision();
+            let _written = writes.tree(tree_id);
             let preloaded = preloaded_portrait();
             async move { or_load(preloaded, load_portrait(&api, tree_id, portrait_owner)).await }
         }
@@ -409,7 +400,7 @@ pub fn MediaGallery(props: MediaGalleryProps) -> Element {
         let api = api.clone();
         move || {
             let api = api.clone();
-            let _ = revision();
+            let _written = writes.tree(tree_id);
             let preloaded = preloaded_vignettes();
             async move {
                 or_load(
@@ -426,12 +417,6 @@ pub fn MediaGallery(props: MediaGalleryProps) -> Element {
         .and_then(|v| v.clone())
         .unwrap_or_default();
 
-    let changed = use_callback(move |()| {
-        revision += 1;
-        if let Some(handler) = on_changed {
-            handler.call(());
-        }
-    });
     let mut editing = use_signal(|| None::<Uuid>);
     let mut creating = use_signal(|| false);
     let mut cropping = use_signal(|| None::<MediaWithLink>);
@@ -449,9 +434,8 @@ pub fn MediaGallery(props: MediaGalleryProps) -> Element {
         let api = api.clone();
         move || {
             let api = api.clone();
-            let _ = revision();
-            let _ = external_revision();
             let (tree_id, owner, related_family_ids) = showing();
+            let _written = writes.tree(tree_id);
             let preloaded = preloaded_tiles();
             async move {
                 match preloaded {
@@ -554,7 +538,6 @@ pub fn MediaGallery(props: MediaGalleryProps) -> Element {
                     },
                     on_crop: move |tile: MediaWithLink| cropping.set(Some(tile)),
                     on_view: move |tile: MediaWithLink| viewing.set(Some(MediaOpening::of(&tile))),
-                    on_changed: move |_| changed.call(()),
                 }
             }
             for vignette in person_vignettes.iter().cloned() {
@@ -566,7 +549,6 @@ pub fn MediaGallery(props: MediaGalleryProps) -> Element {
                     person_id: portrait_owner,
                     is_portrait: portrait_vignette_id == Some(vignette.id),
                     on_view: move |opening| viewing.set(Some(opening)),
-                    on_changed: move |()| changed.call(()),
                 }
             }
             if !compact && !read_only {
@@ -601,13 +583,12 @@ pub fn MediaGallery(props: MediaGalleryProps) -> Element {
             editing,
             viewing,
             cropping,
-            changed,
         }
     }
 }
 
 /// The gallery's dialogs: a new document, the edit panel of the open tile,
-/// the viewer, and the cropper. Each change reaches `changed`.
+/// the viewer, and the cropper.
 #[component]
 fn GalleryDialogs(
     tree_id: Uuid,
@@ -619,7 +600,6 @@ fn GalleryDialogs(
     editing: Signal<Option<Uuid>>,
     viewing: Signal<Option<MediaOpening>>,
     cropping: Signal<Option<MediaWithLink>>,
-    changed: Callback<()>,
 ) -> Element {
     rsx! {
         if creating() {
@@ -627,7 +607,6 @@ fn GalleryDialogs(
                 tree_id,
                 owner,
                 events: events.clone(),
-                on_created: move |_| changed.call(()),
                 on_close: move |()| creating.set(false),
             }
         }
@@ -637,7 +616,6 @@ fn GalleryDialogs(
                 tree_id,
                 tile,
                 events: events.clone(),
-                on_changed: move |_| changed.call(()),
                 on_close: move |_| editing.set(None),
             }
         }
@@ -648,7 +626,6 @@ fn GalleryDialogs(
                 opening,
                 events: events.clone(),
                 read_only,
-                on_changed: move |()| changed.call(()),
                 on_close: move |_| viewing.set(None),
             }
         }
@@ -659,10 +636,7 @@ fn GalleryDialogs(
                 tile,
                 owner,
                 events: events.clone(),
-                on_close: move |_| {
-                    cropping.set(None);
-                    changed.call(());
-                },
+                on_close: move |_| cropping.set(None),
             }
         }
     }
@@ -686,11 +660,7 @@ pub struct MediaLibraryTile {
 /// document's own id as the link it may ignore — an id no link has — so it
 /// only ever removes a document nothing references.
 #[component]
-pub fn MediaLibraryGrid(
-    tree_id: Uuid,
-    tiles: Vec<MediaLibraryTile>,
-    on_changed: EventHandler<()>,
-) -> Element {
+pub fn MediaLibraryGrid(tree_id: Uuid, tiles: Vec<MediaLibraryTile>) -> Element {
     let api = use_context::<ApiClient>();
     let mut viewing = use_signal(|| None::<MediaOpening>);
 
@@ -745,7 +715,6 @@ pub fn MediaLibraryGrid(
                             on_edit: move |_| {},
                             on_crop: move |_| {},
                             on_view: move |tile: MediaWithLink| viewing.set(Some(MediaOpening::of(&tile))),
-                            on_changed: move |()| on_changed.call(()),
                             footnotes: item.footnotes,
                         }
                     }
@@ -759,7 +728,6 @@ pub fn MediaLibraryGrid(
                 opening,
                 events: Vec::new(),
                 read_only: true,
-                on_changed: move |()| on_changed.call(()),
                 on_close: move |_| viewing.set(None),
             }
         }
@@ -777,7 +745,6 @@ pub fn MediaRouteViewer(tree_id: Uuid, media_id: Uuid, on_close: EventHandler<()
             opening: MediaOpening { media_id, link_id: media_id },
             events: Vec::new(),
             read_only: true,
-            on_changed: move |()| {},
             on_close,
         }
     }
@@ -811,7 +778,6 @@ fn MediaTile(
     on_edit: EventHandler<Uuid>,
     on_crop: EventHandler<MediaWithLink>,
     on_view: EventHandler<MediaWithLink>,
-    on_changed: EventHandler<()>,
     /// Short lines under the caption, for a listing that says more about a
     /// file than a gallery does — what kind of record it is, how often used.
     #[props(default)]
@@ -866,7 +832,7 @@ fn MediaTile(
                 media_id: (!is_portrait).then_some(media_id),
                 vignette_id: None,
             };
-            spawn(tile_action(i18n, busy, error, on_changed, async move {
+            spawn(tile_action(i18n, busy, error, async move {
                 api.set_person_portrait(tree_id, person_id, body)
                     .await
                     .map(|_| ())
@@ -890,9 +856,7 @@ fn MediaTile(
                     Ok(deleted) => {
                         delete_confirming.set(false);
                         menu_at.set(None);
-                        if deleted {
-                            on_changed.call(());
-                        } else {
+                        if !deleted {
                             error.set(Some(retained_message.clone()));
                         }
                     }
@@ -933,7 +897,7 @@ fn MediaTile(
         let api = api.clone();
         move |(event_id, attach): (Uuid, bool)| {
             let api = api.clone();
-            spawn(tile_action(i18n, busy, error, on_changed, async move {
+            spawn(tile_action(i18n, busy, error, async move {
                 set_event_link(&api, tree_id, media_id, event_id, attach).await
             }));
         }
@@ -1117,7 +1081,6 @@ fn MediaTile(
                     x,
                     y,
                     on_close: move |_| tags_at.set(None),
-                    on_changed: move |_now: Vec<TagRef>| on_changed.call(()),
                 }
             }
             if confirming() {
@@ -1133,7 +1096,7 @@ fn MediaTile(
                         move |()| {
                             let api = api.clone();
                             let mut confirming = confirming;
-                            spawn(tile_action(i18n, busy, error, on_changed, async move {
+                            spawn(tile_action(i18n, busy, error, async move {
                                 api.delete_media_link(tree_id, link_id).await?;
                                 confirming.set(false);
                                 Ok(())
@@ -1217,19 +1180,17 @@ fn TileCaption(
     }
 }
 
-/// Runs a tile's `action` with the tile marked busy: `on_changed` once it
-/// succeeds, its error shown when it fails.
+/// Runs a tile's `action` with the tile marked busy, its error shown when
+/// it fails.
 async fn tile_action(
     i18n: I18n,
     mut busy: Signal<bool>,
     mut error: Signal<Option<String>>,
-    on_changed: EventHandler<()>,
     action: impl Future<Output = Result<(), ApiError>>,
 ) {
     busy.set(true);
-    match action.await {
-        Ok(()) => on_changed.call(()),
-        Err(e) => error.set(Some(e.message(&i18n))),
+    if let Err(e) = action.await {
+        error.set(Some(e.message(&i18n)));
     }
     busy.set(false);
 }
@@ -1596,7 +1557,6 @@ fn VignetteTile(
     person_id: Option<Uuid>,
     is_portrait: bool,
     on_view: EventHandler<MediaOpening>,
-    on_changed: EventHandler<()>,
 ) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
@@ -1637,9 +1597,8 @@ fn VignetteTile(
                         vignette_id: Some(vignette_id),
                     }
                 };
-                match api.set_person_portrait(tree_id, person_id, body).await {
-                    Ok(_) => on_changed.call(()),
-                    Err(e) => error.set(Some(e.message(&i18n))),
+                if let Err(e) = api.set_person_portrait(tree_id, person_id, body).await {
+                    error.set(Some(e.message(&i18n)));
                 }
                 busy.set(false);
             });
@@ -1654,10 +1613,7 @@ fn VignetteTile(
                 busy.set(true);
                 error.set(None);
                 match api.delete_vignette(tree_id, vignette_id).await {
-                    Ok(()) => {
-                        menu_at.set(None);
-                        on_changed.call(());
-                    }
+                    Ok(()) => menu_at.set(None),
                     Err(err) => error.set(Some(err.message(&i18n))),
                 }
                 busy.set(false);
@@ -1853,7 +1809,6 @@ fn MediaEditPanel(
     /// a second close button for the same thing.
     #[props(default)]
     embedded: bool,
-    on_changed: EventHandler<()>,
     on_close: EventHandler<()>,
 ) -> Element {
     let i18n = use_i18n();
@@ -1896,7 +1851,7 @@ fn MediaEditPanel(
     let mut loaded_page_note = use_signal(|| false);
     let mut saving = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    let mut link_revision = use_signal(|| 0_u32);
+    let writes = use_write_generations();
 
     // The name of the place the medium is filed under, the only place the
     // panel shows without being asked; suggestions come from the server.
@@ -1943,7 +1898,7 @@ fn MediaEditPanel(
         let api = api.clone();
         move || {
             let api = api.clone();
-            let _ = link_revision();
+            let _written = writes.tree(tree_id);
             async move { api.list_media_links_of(tree_id, media_id).await }
         }
     });
@@ -2028,7 +1983,6 @@ fn MediaEditPanel(
                         // An address the reader gave themselves: its host
                         // is trusted from now on, as the server recorded.
                         gate.added(&given_url);
-                        on_changed.call(());
                         on_close.call(());
                     }
                     Err(e) => error.set(Some(e.message(&i18n))),
@@ -2049,7 +2003,6 @@ fn MediaEditPanel(
                 if let Err(e) = result {
                     error.set(Some(e.message(&i18n)));
                 }
-                link_revision += 1;
             });
         }
     });
@@ -2466,10 +2419,10 @@ pub(crate) fn MediaEventsChecklist(
 /// this shows them, lets them be moved and deleted, and nothing
 /// here duplicates the upload or thumbnail machinery.
 #[component]
-fn DocumentPages(tree_id: Uuid, document_id: Uuid, on_changed: EventHandler<()>) -> Element {
+fn DocumentPages(tree_id: Uuid, document_id: Uuid) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
-    let mut revision = use_signal(|| 0_u32);
+    let writes = use_write_generations();
     let mut error = use_signal(|| None::<String>);
     let mut pending_delete = use_signal(|| None::<Uuid>);
     let mut deleting = use_signal(|| false);
@@ -2478,7 +2431,7 @@ fn DocumentPages(tree_id: Uuid, document_id: Uuid, on_changed: EventHandler<()>)
         let api = api.clone();
         move || {
             let api = api.clone();
-            let _ = revision();
+            let _written = writes.tree(tree_id);
             async move { api.list_media_pages(tree_id, document_id).await }
         }
     });
@@ -2507,12 +2460,8 @@ fn DocumentPages(tree_id: Uuid, document_id: Uuid, on_changed: EventHandler<()>)
             }
             ids.swap(index, target as usize);
             spawn(async move {
-                match api.reorder_media_pages(tree_id, document_id, &ids).await {
-                    Ok(_) => {
-                        revision += 1;
-                        on_changed.call(());
-                    }
-                    Err(e) => error.set(Some(e.message(&i18n))),
+                if let Err(e) = api.reorder_media_pages(tree_id, document_id, &ids).await {
+                    error.set(Some(e.message(&i18n)));
                 }
             });
         }
@@ -2529,11 +2478,7 @@ fn DocumentPages(tree_id: Uuid, document_id: Uuid, on_changed: EventHandler<()>)
                 deleting.set(true);
                 error.set(None);
                 match api.delete_media_page(tree_id, document_id, page_id).await {
-                    Ok(_) => {
-                        pending_delete.set(None);
-                        revision += 1;
-                        on_changed.call(());
-                    }
+                    Ok(_) => pending_delete.set(None),
                     Err(e) => error.set(Some(e.message(&i18n))),
                 }
                 deleting.set(false);
@@ -2602,10 +2547,6 @@ fn DocumentPages(tree_id: Uuid, document_id: Uuid, on_changed: EventHandler<()>)
                 tree_id,
                 document_id,
                 label: i18n.t("media.add_pages"),
-                on_batch_done: move |_| {
-                    revision += 1;
-                    on_changed.call(());
-                },
             }
         }
         if let Some(err) = error() {
@@ -2665,8 +2606,6 @@ fn MediaFacts(
     facts: ViewerFacts,
     events: Vec<(Uuid, String)>,
     on_vignette_hover: EventHandler<Option<Uuid>>,
-    /// Something the column shows was changed from it.
-    on_changed: EventHandler<()>,
 ) -> Element {
     let i18n = use_i18n();
     let file_media = page.clone().unwrap_or_else(|| media.clone());
@@ -2740,7 +2679,6 @@ fn MediaFacts(
                 // whether they can be cut for us or have to be cut here.
                 source_media: file_media.clone(),
                 facts: facts.clone(),
-                on_changed,
                 on_identification_hover: on_vignette_hover,
             }
 
@@ -2750,7 +2688,6 @@ fn MediaFacts(
                     media_id: media.id,
                     events,
                     attached: facts.linked_events.clone(),
-                    on_changed,
                 }
             }
 
@@ -2956,8 +2893,6 @@ fn MediaRelations(
     /// The page every listed crop is a region of.
     source_media: oxidgene_core::types::Media,
     facts: ViewerFacts,
-    /// An attachment or an identification was removed.
-    on_changed: EventHandler<()>,
     on_identification_hover: EventHandler<Option<Uuid>>,
 ) -> Element {
     let i18n = use_i18n();
@@ -2988,9 +2923,8 @@ fn MediaRelations(
             spawn(async move {
                 busy.set(true);
                 error.set(None);
-                match api.delete_media_link(tree_id, link_id).await {
-                    Ok(()) => on_changed.call(()),
-                    Err(err) => error.set(Some(err.message(&i18n))),
+                if let Err(err) = api.delete_media_link(tree_id, link_id).await {
+                    error.set(Some(err.message(&i18n)));
                 }
                 busy.set(false);
             });
@@ -3004,9 +2938,8 @@ fn MediaRelations(
             spawn(async move {
                 busy.set(true);
                 error.set(None);
-                match api.delete_vignette(tree_id, vignette_id).await {
-                    Ok(_) => on_changed.call(()),
-                    Err(err) => error.set(Some(err.message(&i18n))),
+                if let Err(err) = api.delete_vignette(tree_id, vignette_id).await {
+                    error.set(Some(err.message(&i18n)));
                 }
                 busy.set(false);
             });
@@ -3320,7 +3253,6 @@ fn MediaEventLinks(
     events: Vec<(Uuid, String)>,
     /// The events the media is linked to.
     attached: Vec<Uuid>,
-    on_changed: EventHandler<()>,
 ) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
@@ -3333,9 +3265,8 @@ fn MediaEventLinks(
             let api = api.clone();
             spawn(async move {
                 let result = set_event_link(&api, tree_id, media_id, event_id, attach).await;
-                match result {
-                    Ok(()) => on_changed.call(()),
-                    Err(err) => error.set(Some(err.message(&i18n))),
+                if let Err(err) = result {
+                    error.set(Some(err.message(&i18n)));
                 }
             });
         }
@@ -3593,7 +3524,6 @@ fn MediaViewer(
     opening: MediaOpening,
     events: Vec<(Uuid, String)>,
     read_only: bool,
-    on_changed: EventHandler<()>,
     on_close: EventHandler<()>,
 ) -> Element {
     let i18n = use_i18n();
@@ -3614,8 +3544,9 @@ fn MediaViewer(
     let mut attachment_error = use_signal(|| None::<String>);
     let mut attachment_notice = use_signal(|| None::<String>);
     let mut family_choices = use_signal(Vec::<MediaFamilyChoice>::new);
-    // Bumped after every change made from the viewer: the bundle reloads.
-    let mut revision = use_signal(|| 0_u32);
+    // Read again after every write to the tree, a change made from the
+    // viewer among them.
+    let writes = use_write_generations();
     // The page turned to, from 0; until the reader turns one, the page the
     // opened media names, which the bundle says.
     let page = use_signal(|| None::<usize>);
@@ -3639,7 +3570,7 @@ fn MediaViewer(
         move || {
             let api = api.clone();
             let requested = page();
-            let _ = revision();
+            let _written = writes.tree(tree_id);
             async move {
                 api.media_viewer_bundle(tree_id, opening.media_id, requested)
                     .await
@@ -3669,11 +3600,6 @@ fn MediaViewer(
         attachment_busy.set(false);
         attachment_error.set(None);
         family_choices.set(Vec::new());
-    });
-    // A change made here: the viewer reloads, and its host refreshes.
-    let changed = use_callback(move |()| {
-        revision += 1;
-        on_changed.call(());
     });
 
     let loaded = viewer.read_unchecked().as_ref().cloned();
@@ -3807,7 +3733,6 @@ fn MediaViewer(
                         tree_id,
                         media: current_media.clone(),
                         at: tags_menu_at,
-                        on_changed: changed,
                     }
                     MediaAttachmentPicker {
                         tree_id,
@@ -3818,7 +3743,6 @@ fn MediaViewer(
                         notice: attachment_notice,
                         family_choices,
                         on_close: close_attachment,
-                        on_changed: changed,
                     }
                     if let Some(message) = attachment_notice() {
                         div { class: "media-attachment-notice", "{message}" }
@@ -3860,7 +3784,6 @@ fn MediaViewer(
                         // The panel may have repointed the page at
                         // another URL, and the page list is what the
                         // image on screen is read from.
-                        on_changed: changed,
                         on_close: move |()| editing.set(false),
                     }
                 } else if managing_pages() {
@@ -3871,7 +3794,6 @@ fn MediaViewer(
                             DocumentPages {
                                 tree_id,
                                 document_id: current_media.id,
-                                on_changed: changed,
                             }
                         }
                         div { class: "media-panel-actions",
@@ -3893,7 +3815,6 @@ fn MediaViewer(
                         facts: facts.clone(),
                         events: events.clone(),
                         on_vignette_hover: move |vignette_id| highlighted_vignette.set(vignette_id),
-                        on_changed: changed,
                     }
                     // Not gated on `read_only`. That flag governs the
                     // *gallery* — uploading, cropping, detaching — which
@@ -3925,10 +3846,7 @@ fn MediaViewer(
                                 tree_id,
                                 media_id: current_media.id,
                                 link_id: opening.link_id,
-                                on_deleted: move |()| {
-                                    on_changed.call(());
-                                    on_close.call(());
-                                },
+                                on_deleted: move |()| on_close.call(()),
                             }
                         }
                     }
@@ -4020,7 +3938,6 @@ fn MediaViewer(
                 // placed against that size: the reload brings both.
                 on_complete: move |_| {
                     identifying.set(false);
-                    changed.call(());
                 },
             }
         }
@@ -4163,7 +4080,6 @@ fn DocumentTagPicker(
     tree_id: Uuid,
     media: oxidgene_core::types::Media,
     at: Signal<Option<(f64, f64)>>,
-    on_changed: EventHandler<()>,
 ) -> Element {
     let Some((x, y)) = at() else {
         return rsx! {};
@@ -4177,7 +4093,6 @@ fn DocumentTagPicker(
             x,
             y,
             on_close: move |()| at.set(None),
-            on_changed: move |_now: Vec<TagRef>| on_changed.call(()),
         }
     }
 }
@@ -4479,7 +4394,6 @@ fn MediaAttachmentPicker(
     notice: Signal<Option<String>>,
     family_choices: Signal<Vec<MediaFamilyChoice>>,
     on_close: Callback<()>,
-    on_changed: EventHandler<()>,
 ) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
@@ -4511,7 +4425,6 @@ fn MediaAttachmentPicker(
                     Ok(created) => {
                         attachment_notice.set(Some(if created { success } else { duplicate }));
                         attachment_mode.set(None);
-                        on_changed.call(());
                     }
                     Err(error) => attachment_error.set(Some(error.message(&i18n))),
                 }
@@ -4582,7 +4495,6 @@ fn MediaAttachmentPicker(
                     Ok(created) => {
                         attachment_notice.set(Some(if created { success } else { duplicate }));
                         attachment_mode.set(None);
-                        on_changed.call(());
                     }
                     Err(error) => attachment_error.set(Some(error.message(&i18n))),
                 }
@@ -4832,13 +4744,13 @@ fn CropperHost(
 ) -> Element {
     let api = use_context::<ApiClient>();
     let media_id = tile.media.id;
-    let mut revision = use_signal(|| 0_u32);
+    let writes = use_write_generations();
 
     let existing = use_ui_resource("existing_media_link", {
         let api = api.clone();
         move || {
             let api = api.clone();
-            let _ = revision();
+            let _written = writes.tree(tree_id);
             async move { api.list_media_vignettes(tree_id, media_id).await }
         }
     });
@@ -4858,7 +4770,6 @@ fn CropperHost(
                 MediaOwner::Family(_) | MediaOwner::Event(_) => None,
             },
             events,
-            on_saved: move |_| revision += 1,
             on_close: move |_| on_close.call(()),
         }
     }

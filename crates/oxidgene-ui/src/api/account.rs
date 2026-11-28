@@ -254,7 +254,7 @@ impl ApiClient {
         let response = self
             .send_write("PUT", path, self.client.put(self.url(path)).multipart(form))
             .await?;
-        Self::handle_response("PUT", response).await
+        Ok(Self::deserialize(&response.1)?)
     }
 
     /// Back to the generated avatar.

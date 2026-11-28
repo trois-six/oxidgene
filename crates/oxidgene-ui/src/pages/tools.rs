@@ -26,7 +26,6 @@ use crate::components::search_person::{PersonSearchSummary, render_person_search
 use crate::components::tabs::{Tab, Tabs, use_stored_tab};
 use crate::components::tags::{TagSelect, Vocabulary, use_tag_filter};
 use crate::components::text_field::TextInput;
-use crate::components::tree_cache::use_tree_cache;
 use crate::components::tree_page::{ToolPageFrame, use_tree_page};
 use crate::date_words::{self, Form, Style, YearStart, Ymd};
 use crate::i18n::{I18n, Language, use_i18n};
@@ -36,6 +35,7 @@ use crate::router::Route;
 use crate::ui_observability::{
     UiCommand, UiPage, trace_ui_action, use_ui_load_trace, use_ui_resource,
 };
+use crate::writes::use_write_generations;
 use oxidgene_core::enums::EventType;
 
 /// How a tool shows the load of what it lists.
@@ -488,8 +488,10 @@ fn Anomalies(tree_id: Uuid, tree_route: String) -> Element {
     let mut category = use_signal(|| None::<&'static str>);
     // The tag whose persons the anomalies name, all persons when none is chosen.
     let mut tag = use_tag_filter(Some(tree_id));
+    let writes = use_write_generations();
     let anomalies = use_ui_resource("tools_anomalies", move || {
         let api = api.clone();
+        let _written = writes.tree(tree_id);
         let chosen = tag.chosen();
         async move { api.tree_anomalies(tree_id, chosen).await }
     });
@@ -571,8 +573,10 @@ fn UnlocatedPlaces(tree_id: Uuid, tree_route: String) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
     let api_places = api.clone();
-    let mut places = use_ui_resource("tools_unlocated_places", move || {
+    let writes = use_write_generations();
+    let places = use_ui_resource("tools_unlocated_places", move || {
         let api = api_places.clone();
+        let _written = writes.tree(tree_id);
         async move { api.unlocated_places(tree_id).await }
     });
     let mut opened = use_signal(|| None::<Uuid>);
@@ -627,10 +631,7 @@ fn UnlocatedPlaces(tree_id: Uuid, tree_route: String) -> Element {
                 longitude: known.as_ref().map(|s| s.longitude),
             };
             match api.update_place(tree_id, place.place_id, &body).await {
-                Ok(_) => {
-                    editing.set(None);
-                    places.restart();
-                }
+                Ok(_) => editing.set(None),
                 Err(_) => error.set(Some(i18n.t("tools.places.save_failed"))),
             }
             saving.set(false);
@@ -829,8 +830,10 @@ fn Ancestry(tree_id: Uuid, tree_route: String) -> Element {
         });
     });
     let mut only_missing = use_signal(|| false);
+    let writes = use_write_generations();
     let ancestry = use_ui_resource("tools_ancestry", move || {
         let api = api.clone();
+        let _written = writes.tree(tree_id);
         let depth = generations();
         async move { Some(api.ancestry_completeness(tree_id, depth?).await) }
     });
@@ -1060,24 +1063,19 @@ fn confidence(score: i64) -> &'static str {
 fn Duplicates(tree_id: Uuid, tree_route: String) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
-    let tree_cache = use_tree_cache();
+    let writes = use_write_generations();
     let api_pairs = api.clone();
-    let mut duplicates = use_ui_resource("tools_duplicates", move || {
+    let duplicates = use_ui_resource("tools_duplicates", move || {
         let api = api_pairs.clone();
+        let _written = writes.tree(tree_id);
         async move { api.potential_duplicates(tree_id).await }
     });
     let mut comparing = use_signal(|| None::<DuplicatePair>);
     let mut busy = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
 
-    // Settled pairs leave the list; a merge also changes the tree.
-    let mut settled = move |merged: bool| {
-        comparing.set(None);
-        if merged {
-            tree_cache.invalidate();
-        }
-        duplicates.restart();
-    };
+    // A settled pair leaves the list, which the write reads again.
+    let mut settled = move || comparing.set(None);
     let keep_apart = move |pair: DuplicatePair| {
         let api = api.clone();
         spawn(async move {
@@ -1086,7 +1084,7 @@ fn Duplicates(tree_id: Uuid, tree_route: String) -> Element {
             let apart = [pair.second.person_id];
             let marked = api.mark_persons_distinct(tree_id, pair.first.person_id, &apart);
             match trace_ui_action(UiCommand::MarkDistinct, marked).await {
-                Ok(()) => settled(false),
+                Ok(()) => settled(),
                 Err(_) => error.set(Some(i18n.t("homonym.distinct_failed"))),
             }
             busy.set(false);
@@ -1173,8 +1171,8 @@ fn Duplicates(tree_id: Uuid, tree_route: String) -> Element {
                 person_id: pair.first.person_id,
                 other_id: Some(pair.second.person_id),
                 on_close: move |_| comparing.set(None),
-                on_merged: move |_| settled(true),
-                on_distinct: move |_| settled(false),
+                on_merged: move |_| settled(),
+                on_distinct: move |_| settled(),
             }
         }
     }

@@ -25,6 +25,7 @@ use crate::components::year_range::YearRange;
 use crate::i18n::{I18n, use_i18n};
 use crate::pages::dictionary::TAB;
 use crate::ui_observability::use_ui_resource;
+use crate::writes::use_write_generations;
 
 /// How long typing pauses before the list is asked again.
 const DEBOUNCE_MS: u32 = 250;
@@ -127,7 +128,7 @@ pub fn DictionaryMedia(tree_id: Uuid) -> Element {
     let mut page_size = use_signal(|| PageSize::Fixed(DEFAULT_PER_PAGE));
     // The page shown, from 1, as the other tabs count it.
     let mut current_page = use_signal(|| 1_usize);
-    let mut revision = use_signal(|| 0_u32);
+    let writes = use_write_generations();
     let mut show_filters = use_signal(|| false);
 
     // Props are not reactive; mirrored so the resources follow a tree change.
@@ -160,15 +161,15 @@ pub fn DictionaryMedia(tree_id: Uuid) -> Element {
     let api_facets = api.clone();
     let facets = use_ui_resource("media_facets", move || {
         let api = api_facets.clone();
-        let _ = revision();
         let tree_id = tree();
+        let _written = writes.tree(tree_id);
         let with_tags = selected_tags();
         async move { api.media_facets(tree_id, &with_tags).await }
     });
     let list = use_ui_resource("media_list", move || {
         let api = api.clone();
-        let _ = revision();
         let tree_id = tree();
+        let _written = writes.tree(tree_id);
         let filters = applied();
         // The server pages at most 100 at a time: this list offers no "All".
         let first = page_size().as_option().unwrap_or(DEFAULT_PER_PAGE) as u64;
@@ -269,7 +270,6 @@ pub fn DictionaryMedia(tree_id: Uuid) -> Element {
             MediaLibraryGrid {
                 tree_id,
                 tiles,
-                on_changed: move |()| revision += 1,
             }
         }
 

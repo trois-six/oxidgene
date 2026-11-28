@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-11-21T18:29:03Z }
+generated: { by: human:maintainer, at: 2026-11-27T21:39:25Z }
 ---
 
 
@@ -676,6 +676,85 @@ so the browser's copies go the next time that browser reaches the server
 
 The UI specifications — [Common UI](ui-common.md), then one per page, modal
 and flow — are listed in the [specification index](index.md).
+
+### 5.1 Client response cache
+
+The UI's `ApiClient` (`oxidgene_ui::api`, its cache in `api/cache.rs`)
+keeps the answers of the reads it sends, so that the second component of a
+page asking what the first asked, or the next page asking it again, does not
+wait for the network. Like the tree cache ([§4.1](#41-tree-cache)) it holds
+nothing the server does not: dropping any of it changes no answer, only the
+time of the next one.
+
+**What it holds.** The body of each successful `GET` the client sends
+through its cached reads — a tree's records, projections, dictionaries and
+settings, the tree list, the recent persons of several trees, the reference
+data, the export destinations — keyed by the request: its path, then `?` and
+its serialised query when it has one. An error is never stored. Around it go
+the reads of what changes without the client's writes or must be current
+when shown — the session, the account and its sessions, notifications,
+invitations, a tree's members, share links, share candidates, exclusions,
+an export — every `POST` that only reads, and every write.
+
+**Bounds and lifetime.** An answer is served for 30 seconds after it was
+stored and no longer (`CACHE_TTL_SECS`), and the cache holds 256 answers at
+most (`CACHE_MAX_ENTRIES`): storing one first drops the expired ones, then,
+at the limit, the oldest. It has no byte budget beyond those 256 answers. It
+lives as long as the client — the browser tab, the desktop window — in its
+memory only.
+
+**One request per key.** While a read of a key is in flight, the others
+asking it wait for it, then take the answer it stored: a page whose
+components mount together sends each read once. The key's gate goes with
+the last request holding it, when it ends or when its future is abandoned
+— a resource re-run or unmounted midway — so the gates never outnumber the
+reads in flight. A read the network failed is asked again under the same
+gate ([Cross-cutting Rules §6.4](cross-cutting.md#64-connectivity)).
+
+**Invalidation.** Each key is about one tree (a path under
+`/api/v1/trees/{tree_id}`), about several trees or none in particular (the
+tree list and the recent persons of several trees), or fixed (everything
+else). Every write the client sends — a `POST`, `PUT`, `PATCH` or `DELETE`
+the server accepted — is recorded in one place, where its path lands:
+
+| Write | Answers dropped |
+|---|---|
+| To a tree (`/api/v1/trees/{tree_id}/…`) | That tree's, and those about several trees |
+| Elsewhere (a tree created, the account, the instance's users, an invitation answered) | Those about several trees |
+| Any | Never the fixed ones, which only their lifetime ends |
+
+An answer fetched across a write to what it reads is not stored: it may
+predate the write. The client is told of a change it did not send by
+`invalidate_tree` — an import that ran in the tree, the reader's Refresh —
+and by `invalidate_tree_list` — an importing card's job that ended — which
+count as a write there.
+
+**Write generations.** Every recorded write counts in the global
+generation, and a write to a tree in that tree's too. The views read them
+as signals (`oxidgene_ui::writes`, provided by the application shell): a
+resource reading the generation of the tree it draws runs again after each
+write to it, whichever component sent the write, and one drawing what lies
+outside any tree — the home page's list, the account's sessions, the
+instance's users, the invitations — reads the global one. No component
+hands another a callback to say it wrote. The views are told from a task,
+never while a component renders, and only once no write is in flight: a
+form saving its fields one request after the other refreshes them once, at
+its end. A view keeps what it shows while it reads again
+([Cross-cutting Rules §6.2](cross-cutting.md#62-loading)); a form seeds its
+fields once, so what the user typed survives a reload of its lists. The
+tree metadata the pages share (`components/tree_cache.rs`) is kept with the
+generation of its tree when it was read, and read again once that moved.
+
+**Another client's writes.** A write the client did not send — another
+tab, another user, a worker, the desktop's assistant — reaches it only once
+the answers it changed expire: they are stale for 30 seconds at most, or
+until the reader's Refresh on the web drops the tree's answers. Revalidation
+by the server would enter at two places: the one read that fetches and
+stores an answer (`fetch_and_cache`), which would keep an expired answer
+with its validator — an `ETag`, the tree's projection generation — and ask
+for it conditionally, a `304` renewing its lifetime; and a server's notice
+that a tree changed, which would be recorded as `invalidate_tree` records
+it.
 
 ---
 

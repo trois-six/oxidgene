@@ -32,6 +32,7 @@ use crate::components::search_person::PersonSearchSummary;
 use crate::components::text_field::TextInput;
 use crate::i18n::{I18n, use_i18n};
 use crate::ui_observability::use_ui_resource;
+use crate::writes::use_write_generations;
 
 // ── Scopes ──────────────────────────────────────────────────────────────
 
@@ -357,21 +358,22 @@ fn expiry_text(i18n: &I18n, expires_at: Option<DateTime<Utc>>) -> String {
 pub fn MembersSection(tree_id: Uuid) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
-    let mut refresh = use_signal(|| 0u32);
+    // Read again after each write to the tree, this section's own among them
+    // (docs/architecture.md §5.1).
+    let writes = use_write_generations();
     let error = use_signal(|| None::<String>);
     let api_members = api.clone();
     let members = use_ui_resource("members", move || {
         let api = api_members.clone();
-        let _tick = refresh();
+        let _written = writes.tree(tree_id);
         async move { api.tree_members(tree_id).await }
     });
     let api_invitations = api.clone();
     let invitations = use_ui_resource("invitations", move || {
         let api = api_invitations.clone();
-        let _tick = refresh();
+        let _written = writes.tree(tree_id);
         async move { api.tree_invitations(tree_id).await }
     });
-    let changed = move |()| refresh += 1;
     let member_list = Listed::of(&members.read(), &i18n);
     let invitation_list = Listed::of(&invitations.read(), &i18n);
     rsx! {
@@ -380,12 +382,12 @@ pub fn MembersSection(tree_id: Uuid) -> Element {
             h2 { class: "settings-section-title", {i18n.t("sharing.members.title")} }
             p { class: "settings-section-subtitle", {i18n.t("sharing.members.subtitle")} }
 
-            ShareForm { tree_id, on_shared: changed }
+            ShareForm { tree_id }
 
             div { class: "card settings-card",
                 h3 { class: "settings-card-title", {i18n.t("sharing.members.list")} }
                 for member in member_list.rows {
-                    MemberRow { key: "{member.user_id}", tree_id, member, error, on_change: changed }
+                    MemberRow { key: "{member.user_id}", tree_id, member, error }
                 }
                 if member_list.loading {
                     Skeleton {}
@@ -401,7 +403,7 @@ pub fn MembersSection(tree_id: Uuid) -> Element {
                     p { class: "settings-check-desc", {i18n.t("sharing.invitations.none")} }
                 }
                 for invitation in invitation_list.rows {
-                    InvitationRow { key: "{invitation.id}", tree_id, invitation, error, on_change: changed }
+                    InvitationRow { key: "{invitation.id}", tree_id, invitation, error }
                 }
                 if invitation_list.loading {
                     Skeleton {}
@@ -422,7 +424,7 @@ pub fn MembersSection(tree_id: Uuid) -> Element {
 /// address without an account becomes an invitation, whose link the owner
 /// sends themselves while OxidGene mails nothing.
 #[component]
-fn ShareForm(tree_id: Uuid, on_shared: EventHandler<()>) -> Element {
+fn ShareForm(tree_id: Uuid) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
     let mut target = use_signal(String::new);
@@ -474,7 +476,6 @@ fn ShareForm(tree_id: Uuid, on_shared: EventHandler<()>) -> Element {
                     target.set(String::new());
                     candidate.set(None);
                     invited.set(outcome.invitation);
-                    on_shared.call(());
                 }
                 Err(e) => error.set(Some(e.message(&i18n))),
             }
@@ -572,12 +573,7 @@ fn role_hint(role: TreeRole) -> &'static str {
 /// One member: their name, role, scope and expiry; the owner changes the
 /// role of another member, removes them, or hands them the tree.
 #[component]
-fn MemberRow(
-    tree_id: Uuid,
-    member: Member,
-    error: Signal<Option<String>>,
-    on_change: EventHandler<()>,
-) -> Element {
+fn MemberRow(tree_id: Uuid, member: Member, error: Signal<Option<String>>) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
     let mut confirm = use_signal(|| None::<&'static str>);
@@ -605,15 +601,14 @@ fn MemberRow(
             ..MemberPatchBody::default()
         };
         spawn(async move {
-            match api.update_member(tree_id, user_id, &body).await {
-                Ok(_) => on_change.call(()),
-                Err(e) => error.set(Some(e.message(&i18n))),
+            if let Err(e) = api.update_member(tree_id, user_id, &body).await {
+                error.set(Some(e.message(&i18n)));
             }
         });
     };
     let api_act = api.clone();
-    // A transfer makes the viewer an Editor: what the pages offer follows.
-    let refresh_access = crate::permissions::use_refresh_tree_permissions();
+    // A transfer makes the viewer an Editor: what the pages offer follows,
+    // the viewer's access read again after the write like the rest.
     let act = move |_| {
         let api = api_act.clone();
         let Some(action) = confirm() else { return };
@@ -625,14 +620,8 @@ fn MemberRow(
             } else {
                 api.remove_member(tree_id, user_id).await
             };
-            match result {
-                Ok(()) => {
-                    on_change.call(());
-                    if transfer {
-                        refresh_access.call(());
-                    }
-                }
-                Err(e) => error.set(Some(e.message(&i18n))),
+            if let Err(e) = result {
+                error.set(Some(e.message(&i18n)));
             }
         });
     };
@@ -687,12 +676,7 @@ fn MemberRow(
 /// One pending invitation: its address, role, scope and expiry, the link
 /// to send by hand, **Resend** and **Revoke**.
 #[component]
-fn InvitationRow(
-    tree_id: Uuid,
-    invitation: Invitation,
-    error: Signal<Option<String>>,
-    on_change: EventHandler<()>,
-) -> Element {
+fn InvitationRow(tree_id: Uuid, invitation: Invitation, error: Signal<Option<String>>) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
     let id = invitation.id;
@@ -725,9 +709,8 @@ fn InvitationRow(
                     onclick: move |_| {
                         let api = api_resend.clone();
                         spawn(async move {
-                            match api.resend_invitation(tree_id, id).await {
-                                Ok(_) => on_change.call(()),
-                                Err(e) => error.set(Some(e.message(&i18n))),
+                            if let Err(e) = api.resend_invitation(tree_id, id).await {
+                                error.set(Some(e.message(&i18n)));
                             }
                         });
                     },
@@ -739,9 +722,8 @@ fn InvitationRow(
                     onclick: move |_| {
                         let api = api.clone();
                         spawn(async move {
-                            match api.revoke_invitation(tree_id, id).await {
-                                Ok(()) => on_change.call(()),
-                                Err(e) => error.set(Some(e.message(&i18n))),
+                            if let Err(e) = api.revoke_invitation(tree_id, id).await {
+                                error.set(Some(e.message(&i18n)));
                             }
                         });
                     },
@@ -922,7 +904,7 @@ fn visibility_hint(visibility: TreeVisibility) -> &'static str {
 fn ShareLinksCard(tree_id: Uuid) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
-    let mut refresh = use_signal(|| 0u32);
+    let writes = use_write_generations();
     let mut label = use_signal(String::new);
     let mut expiry = use_signal(String::new);
     let draft = use_signal(ScopeDraft::default);
@@ -931,7 +913,7 @@ fn ShareLinksCard(tree_id: Uuid) -> Element {
     let api_links = api.clone();
     let links = use_ui_resource("share_links", move || {
         let api = api_links.clone();
-        let _tick = refresh();
+        let _written = writes.tree(tree_id);
         async move { api.share_links(tree_id).await }
     });
     let listed = Listed::of(&links.read(), &i18n);
@@ -956,7 +938,6 @@ fn ShareLinksCard(tree_id: Uuid) -> Element {
                     error.set(None);
                     label.set(String::new());
                     created.set(Some(link.url));
-                    refresh += 1;
                 }
                 Err(e) => error.set(Some(e.message(&i18n))),
             }
@@ -965,9 +946,8 @@ fn ShareLinksCard(tree_id: Uuid) -> Element {
     let revoke = move |id: Uuid| {
         let api = api.clone();
         spawn(async move {
-            match api.revoke_share_link(tree_id, id).await {
-                Ok(()) => refresh += 1,
-                Err(e) => error.set(Some(e.message(&i18n))),
+            if let Err(e) = api.revoke_share_link(tree_id, id).await {
+                error.set(Some(e.message(&i18n)));
             }
         });
     };

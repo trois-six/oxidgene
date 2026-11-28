@@ -18,6 +18,7 @@ use crate::components::resource_view::retry_of;
 use crate::i18n::use_i18n;
 use crate::sharing::use_sharing_surfaces;
 use crate::ui_observability::use_ui_resource;
+use crate::writes::use_write_generations;
 
 /// Which trees the homepage lists.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,19 +98,20 @@ pub fn RoleBadge(role: TreeRole) -> Element {
 }
 
 /// The invitations addressed to the signed-in user, above the cards, each
-/// with **Accept** and **Decline**. `on_accepted` reads the tree list
-/// again: an accepted invitation is a tree of the user's.
+/// with **Accept** and **Decline**. An answer is a write outside any tree:
+/// the list and the tree list read again by themselves, an accepted
+/// invitation being a tree of the user's (docs/architecture.md §5.1).
 #[component]
-pub fn HomeInvitations(on_accepted: EventHandler<()>) -> Element {
+pub fn HomeInvitations() -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
     let account = use_account();
-    let mut refresh = use_signal(|| 0u32);
+    let writes = use_write_generations();
     let mut error = use_signal(|| None::<String>);
     let api_list = api.clone();
     let invitations = use_ui_resource("my_invitations", move || {
         let api = api_list.clone();
-        let _tick = refresh();
+        let _written = writes.global();
         // Read here, so the list is asked once the server has answered who
         // is signed in and that it shares.
         let ready = matches!(*account.read(), crate::account::AccountState::SignedIn(_));
@@ -135,13 +137,7 @@ pub fn HomeInvitations(on_accepted: EventHandler<()>) -> Element {
                 api.decline_invitation(id).await
             };
             match result {
-                Ok(()) => {
-                    error.set(None);
-                    refresh += 1;
-                    if accept {
-                        on_accepted.call(());
-                    }
-                }
+                Ok(()) => error.set(None),
                 Err(e) => error.set(Some(e.message(&i18n))),
             }
         });

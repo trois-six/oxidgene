@@ -6,7 +6,7 @@
 
 use dioxus::prelude::*;
 use oxidgene_core::projection::Pedigree;
-use oxidgene_core::types::{RecordKind, TagRef, Tree};
+use oxidgene_core::types::{RecordKind, Tree};
 use oxidgene_core::{ChildType, SpouseRole};
 use uuid::Uuid;
 
@@ -22,9 +22,7 @@ use crate::components::resource_view::{ResourceView, SkeletonShape, retry_of};
 use crate::components::search_person::SearchPerson;
 use crate::components::tags::{TagBranchDialog, TagPicker};
 use crate::components::topbar_search::TopbarSearch;
-use crate::components::tree_cache::{
-    TreeCache, fetch_tree_cached, use_tree_cache, use_view_state_cache,
-};
+use crate::components::tree_cache::{fetch_tree_cached, use_tree_cache, use_view_state_cache};
 use crate::components::union_form::UnionForm;
 use crate::i18n::{I18n, use_i18n};
 use crate::nav_history::use_history_subject;
@@ -37,6 +35,7 @@ use crate::ui_observability::{
     UiLoadTrace, UiPage, use_traced_resource, use_ui_load_trace, use_ui_resource,
 };
 use crate::utils::resolve_name;
+use crate::writes::use_write_generations;
 
 /// Describes which linking flow is active.
 #[derive(Debug, Clone, PartialEq)]
@@ -269,14 +268,14 @@ impl Overlays {
     }
 }
 
-/// What the page's writes need: the API, the tree, the cache to invalidate
-/// once they land, and the entry options their forms follow.
+/// What the page's writes need: the API, the tree and the entry options
+/// their forms follow. The chart reads the tree again by itself once they
+/// land (docs/architecture.md §5.1).
 #[derive(Clone)]
 struct TreeWrites {
     api: ApiClient,
     i18n: I18n,
     tree_id: Signal<Option<Uuid>>,
-    tree_cache: TreeCache,
     overlays: Overlays,
     selected_root: Signal<Option<Uuid>>,
     entry_options: Signal<crate::prefs::EntryOptions>,
@@ -290,12 +289,10 @@ impl TreeWrites {
             return;
         };
         let family = relation.existing_family(data);
-        let (api, tree_cache, mut linking) =
-            (self.api.clone(), self.tree_cache, self.overlays.linking);
+        let (api, mut linking) = (self.api.clone(), self.overlays.linking);
         spawn(async move {
             if relation.add(&api, tid, family, relative).await.is_some() {
                 linking.set(None);
-                tree_cache.invalidate();
             }
         });
     }
@@ -309,7 +306,6 @@ impl TreeWrites {
         let Self {
             api,
             i18n,
-            tree_cache,
             overlays,
             mut selected_root,
             ..
@@ -327,7 +323,6 @@ impl TreeWrites {
                     if selected_root() == Some(pid) {
                         selected_root.set(None);
                     }
-                    tree_cache.invalidate();
                     crate::components::toast::success(i18n.t("toast.person_deleted"));
                 }
                 Err(e) => delete_error.set(Some(e.message(&i18n))),
@@ -338,15 +333,10 @@ impl TreeWrites {
     /// Creates the tree's first person and opens them for editing.
     fn add_first_person(&self) {
         let Some(tid) = (self.tree_id)() else { return };
-        let (api, tree_cache, mut editing) = (
-            self.api.clone(),
-            self.tree_cache,
-            self.overlays.editing_person,
-        );
+        let (api, mut editing) = (self.api.clone(), self.overlays.editing_person);
         spawn(async move {
             if let Some(person) = new_person(&api, tid).await {
                 editing.set(Some(person));
-                tree_cache.invalidate();
             }
         });
     }
@@ -515,6 +505,7 @@ pub fn TreeDetail(tree_id: String, person: Option<String>) -> Element {
 
     // ── Global caches ──
     let tree_cache = use_tree_cache();
+    let written = use_write_generations();
     let view_cache = use_view_state_cache();
     let pedigree_defaults = use_context::<Signal<Option<PedigreeDefaults>>>();
 
@@ -538,8 +529,8 @@ pub fn TreeDetail(tree_id: String, person: Option<String>) -> Element {
     let api_tree = api.clone();
     let mut tree_resource = use_traced_resource(load_trace.clone(), "tree", move || {
         let api = api_tree.clone();
-        let _gen = tree_cache.generation();
         let tid = tree_id_parsed();
+        let _written = written.tree_of(tid);
         async move {
             let Some(tid) = tid else {
                 return Err(ApiError::invalid_tree_id());
@@ -556,8 +547,8 @@ pub fn TreeDetail(tree_id: String, person: Option<String>) -> Element {
     let api_pedigree = api.clone();
     let mut pedigree_resource = use_traced_resource(load_trace.clone(), "pedigree", move || {
         let api = api_pedigree.clone();
-        let _gen = tree_cache.generation();
         let tid = tree_id_parsed();
+        let _written = written.tree_of(tid);
         let sel_root = selected_root();
         let _depth_gen = view_cache.depth_generation();
         let vs = tid.and_then(|t| view_cache.get_untracked(t));
@@ -630,7 +621,6 @@ pub fn TreeDetail(tree_id: String, person: Option<String>) -> Element {
         api: api.clone(),
         i18n,
         tree_id: tree_id_parsed,
-        tree_cache,
         overlays,
         selected_root,
         entry_options: crate::prefs::use_entry_options(),
@@ -768,7 +758,6 @@ fn TreeTagPicker(
                 x,
                 y,
                 on_close,
-                on_changed: move |_now: Vec<TagRef>| {},
             }
         },
         _ => rsx! {},
@@ -777,11 +766,7 @@ fn TreeTagPicker(
 
 /// The "Tag a branch…" dialog, opened from a person's menu. Each change to the
 /// tags is followed by a new read of the tree, so the chart shows it.
-fn branch_tagging(
-    tree_id: Uuid,
-    tagging_branch: Signal<Option<Uuid>>,
-    tree_cache: TreeCache,
-) -> Element {
+fn branch_tagging(tree_id: Uuid, tagging_branch: Signal<Option<Uuid>>) -> Element {
     let mut tagging_branch = tagging_branch;
     match tagging_branch() {
         Some(person_id) => rsx! {
@@ -789,7 +774,6 @@ fn branch_tagging(
                 tree_id,
                 person_id,
                 on_close: move |()| tagging_branch.set(None),
-                on_changed: move |()| tree_cache.invalidate(),
             }
         },
         None => rsx! {},
@@ -858,7 +842,6 @@ fn overlay_dialogs(i18n: &I18n, writes: &TreeWrites, tree_id: &str) -> Element {
     let Some(tid) = (writes.tree_id)() else {
         return rsx! {};
     };
-    let tree_cache = writes.tree_cache;
     let mut selected_root = writes.selected_root;
     let Overlays {
         mut editing_person,
@@ -885,7 +868,7 @@ fn overlay_dialogs(i18n: &I18n, writes: &TreeWrites, tree_id: &str) -> Element {
                 on_close: move |()| tagging.set(None),
             }
         }
-        {branch_tagging(tid, tagging_branch, tree_cache)}
+        {branch_tagging(tid, tagging_branch)}
         // "Merge with…": the wizard, from the search for the other record.
         if let Some(pid) = merging() {
             MergeDialog {
@@ -897,7 +880,6 @@ fn overlay_dialogs(i18n: &I18n, writes: &TreeWrites, tree_id: &str) -> Element {
                     if selected_root() == Some(pid) && kept != pid {
                         selected_root.set(Some(kept));
                     }
-                    tree_cache.invalidate();
                 },
             }
         }
@@ -924,7 +906,6 @@ fn overlay_dialogs(i18n: &I18n, writes: &TreeWrites, tree_id: &str) -> Element {
                 tree_id: tid,
                 person_id: Some(edit_pid),
                 on_close: move |_| editing_person.set(None),
-                on_saved: move |_| tree_cache.invalidate(),
                 // The edited person may be the chart's root, and no longer
                 // exists: centre the chart on the one they were merged into.
                 on_merged: replace_tree_route(tree_id, |tree_id, kept: Uuid| {
@@ -939,7 +920,6 @@ fn overlay_dialogs(i18n: &I18n, writes: &TreeWrites, tree_id: &str) -> Element {
                 tree_id: tid,
                 create_context: ctx,
                 on_close: move |_| creating_person.set(None),
-                on_saved: move |_| tree_cache.invalidate(),
             }
         }
 
@@ -949,7 +929,6 @@ fn overlay_dialogs(i18n: &I18n, writes: &TreeWrites, tree_id: &str) -> Element {
                 tree_id: tid,
                 family_id: union_fid,
                 on_close: move |_| editing_union.set(None),
-                on_saved: move |_| tree_cache.invalidate(),
             }
         }
     }

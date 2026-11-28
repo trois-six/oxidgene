@@ -31,6 +31,7 @@ use crate::router::Route;
 use crate::ui_observability::{
     UiCommand, UiPage, trace_ui_action, use_traced_resource, use_ui_load_trace, use_ui_resource,
 };
+use crate::writes::use_write_generations;
 
 /// How many recently modified persons a tree card lists.
 const RECENT_PERSONS: usize = 5;
@@ -55,17 +56,15 @@ pub fn Invitations() -> Element {
 fn HomeBody() -> Element {
     let load_trace = use_context::<crate::ui_observability::UiLoadTrace>();
     let api = use_context::<ApiClient>();
-    let mut refresh_counter = use_signal(|| 0u32);
-    // Mutating a tree from here must also reach the shared `TreeCache`: it is
-    // keyed by tree id alone, so a snapshot loaded before the change survives
-    // it, and the tree pages would go on rendering stale metadata (the old
-    // name in the breadcrumb) from that snapshot.
-    let tree_cache = use_tree_cache();
+    // Any write may change the list — a tree created, renamed, duplicated,
+    // deleted, imported into, an invitation accepted: it is read again after
+    // each (docs/architecture.md §5.1).
+    let writes = use_write_generations();
 
     let api_res = api.clone();
     let trees_resource = use_traced_resource(load_trace.clone(), "trees", move || {
         let api = api_res.clone();
-        let _tick = refresh_counter();
+        let _written = writes.global();
         async move { api.list_trees().await }
     });
     // Every card's recent persons, in one request once the list is in.
@@ -88,10 +87,7 @@ fn HomeBody() -> Element {
     // An importing card follows its own job (`ImportOverlay`) and asks for
     // the list again once the job is over: the list is what uncovers it.
     let api_over = api.clone();
-    let on_import_over = move |()| {
-        api_over.invalidate_tree_list();
-        refresh_counter += 1;
-    };
+    let on_import_over = move |()| api_over.invalidate_tree_list();
 
     let mut show_create = use_signal(|| false);
     // Delete confirmation state: the tree and its name.
@@ -136,8 +132,6 @@ fn HomeBody() -> Element {
                 Ok(_) => {
                     confirm_delete.set(None);
                     delete_error.set(None);
-                    tree_cache.forget(id);
-                    refresh_counter += 1;
                     toasts.success(i18n.t("toast.tree_deleted"));
                 }
                 Err(e) => delete_error.set(Some(e.message(&i18n))),
@@ -153,7 +147,6 @@ fn HomeBody() -> Element {
             tid,
             name,
             duplicating_tree_id,
-            refresh_counter,
             toasts,
         ));
     };
@@ -167,12 +160,7 @@ fn HomeBody() -> Element {
             div { class: "home-main",
                 HomeHeader {}
                 HomeToolbar { search_query, sort_mode, list_view, ownership, show_create, creates }
-                HomeInvitations {
-                    on_accepted: move |()| {
-                        api.invalidate_tree_list();
-                        refresh_counter += 1;
-                    },
-                }
+                HomeInvitations {}
 
                 // ── Trees grid ───────────────────────────────────────
                 // The list of trees is where a page's error leads back to:
@@ -211,7 +199,6 @@ fn HomeBody() -> Element {
                 on_close: move |_| show_create.set(false),
                 on_created: move |_| {
                     show_create.set(false);
-                    refresh_counter += 1;
                     toasts.success(i18n.t("toast.tree_created"));
                 },
             }
@@ -241,7 +228,6 @@ fn HomeBody() -> Element {
                 on_close: move |_| renaming.set(None),
                 on_renamed: move |_| {
                     renaming.set(None);
-                    refresh_counter += 1;
                     toasts.success(i18n.t("toast.saved"));
                 },
             }
@@ -261,13 +247,6 @@ fn HomeBody() -> Element {
                 tree_id: tid,
                 tree_name: name,
                 on_close: move |_| importing.set(None),
-                // The modal stays open on its result screen; what Home has to
-                // do is forget the stale snapshot and re-read the list, since
-                // an import changes the tree's counts and its updated_at.
-                on_imported: move |_| {
-                    tree_cache.invalidate();
-                    refresh_counter += 1;
-                },
             }
         }
 
@@ -283,7 +262,6 @@ async fn duplicate_tree(
     tid: Uuid,
     name: String,
     mut duplicating: Signal<Option<Uuid>>,
-    mut refresh_counter: Signal<u32>,
     toasts: Toasts,
 ) {
     duplicating.set(Some(tid));
@@ -291,10 +269,7 @@ async fn duplicate_tree(
     let result = trace_ui_action(UiCommand::DuplicateTree, api.duplicate_tree(tid, &body)).await;
     duplicating.set(None);
     match result {
-        Ok(_) => {
-            refresh_counter += 1;
-            toasts.success(i18n.t("toast.tree_duplicated"));
-        }
+        Ok(_) => toasts.success(i18n.t("toast.tree_duplicated")),
         Err(e) => toasts.error(e.message(&i18n)),
     }
 }
@@ -784,7 +759,7 @@ fn RenameTreeModal(
             };
             match api.update_tree(tree_id, &body).await {
                 Ok(tree) => {
-                    tree_cache.refresh_tree(tree_id, tree);
+                    tree_cache.refresh_tree(&api, tree_id, tree);
                     on_renamed.call(());
                 }
                 Err(e) => rename_error.set(Some(e.message(&i18n))),

@@ -186,8 +186,9 @@ pub struct PersonFormProps {
     /// fields inside another modal (e.g. the couple edit modal).
     #[props(default)]
     pub embedded: bool,
+    /// Called when the form is closed. What it wrote, the views showing the
+    /// person read again by themselves (docs/architecture.md §5.1).
     pub on_close: EventHandler<()>,
-    pub on_saved: EventHandler<()>,
     /// Called with the kept person's ID when the saved person was merged into
     /// a homonym — the record this form edited no longer exists, so a page
     /// showing it has somewhere else to go. The form closes either way.
@@ -301,12 +302,11 @@ fn PersonFormBody(
     let props = form;
     let api = use_context::<ApiClient>();
     let i18n = use_i18n();
-    let refresh = use_signal(|| 0u32);
     let is_create = props.create_context.is_some();
     let (tid, pid) = (props.tree_id, props.person_id.unwrap_or_default());
 
     let fields = HeldFields::use_new(props.create_context.as_ref());
-    let data = use_form_data(&api, tid, pid, is_create, refresh);
+    let data = use_form_data(&api, tid, pid, is_create);
     let seeded = use_seeded_fields(data, fields, is_create);
 
     let save = SaveState {
@@ -322,7 +322,7 @@ fn PersonFormBody(
     // is created first, from what the form holds, then the edit form opens
     // with that part (see `PersonForm`).
     let promote = use_callback({
-        let (api, context, on_saved) = (api.clone(), props.create_context.clone(), props.on_saved);
+        let (api, context) = (api.clone(), props.create_context.clone());
         move |opening: FormOpening| {
             let (Some(context), Some(on_created)) = (context.clone(), on_created) else {
                 return;
@@ -334,10 +334,7 @@ fn PersonFormBody(
                 context,
                 fields,
                 save,
-                move |person_id| {
-                    on_saved.call(());
-                    on_created.call((person_id, opening));
-                },
+                move |person_id| on_created.call((person_id, opening)),
             ));
         }
     });
@@ -347,9 +344,7 @@ fn PersonFormBody(
         tid,
         pid,
         is_create,
-        refresh,
         save_error: save.error,
-        on_saved: props.on_saved,
         promote,
         open_event_notes: use_signal(|| None::<Uuid>),
     };
@@ -511,7 +506,7 @@ fn footer_save(
     fields: HeldFields,
     save: SaveState,
 ) -> impl FnMut(Event<MouseData>) + 'static {
-    let (on_saved, on_close) = (props.on_saved, props.on_close);
+    let on_close = props.on_close;
     let context = props.create_context.clone();
     move |_| {
         let api = api.clone();
@@ -569,7 +564,6 @@ fn footer_save(
                 }));
                 return;
             }
-            on_saved.call(());
             on_close.call(());
         });
     }
@@ -589,7 +583,7 @@ fn form_body(
     let place_options = sections::place_options(&data.places);
     // Adding a parent: the persons of the tree this one may already be.
     let parent_link = props.create_context.as_ref().and_then(ParentLink::of);
-    let (on_saved, on_close) = (props.on_saved, props.on_close);
+    let on_close = props.on_close;
     rsx! {
         div { class: "person-form-body",
             if let Some(link) = parent_link {
@@ -600,7 +594,6 @@ fn form_body(
                     given_names: fields.given,
                     on_linked: move |()| {
                         crate::components::toast::success(i18n.t("toast.saved"));
-                        on_saved.call(());
                         on_close.call(());
                     },
                 }
@@ -750,7 +743,6 @@ fn media_section(scope: FormScope, data: FormLoads, open: Signal<bool>) -> Eleme
             }
         };
     }
-    let on_saved = scope.on_saved;
     rsx! {
         FormSection {
             title: i18n.t("media.section"),
@@ -759,12 +751,6 @@ fn media_section(scope: FormScope, data: FormLoads, open: Signal<bool>) -> Eleme
                 tree_id: scope.tid,
                 owner: MediaOwner::Person(scope.pid),
                 events: event_choices(&i18n, &data.events),
-                // Choosing a portrait writes immediately and is not part of
-                // this form's save, so a user who picks one and then closes
-                // without saving must still see the card behind the modal
-                // change. Every host treats `on_saved` as "refresh", never
-                // as "close", so this is safe to call.
-                on_changed: move |()| on_saved.call(()),
             }
         }
     }
@@ -785,7 +771,6 @@ fn PersonDeletion(scope: FormScope, display_name: String, on_close: EventHandler
             match api.delete_person(scope.tid, scope.pid).await {
                 Ok(_) => {
                     crate::components::toast::success(i18n.t("toast.person_deleted"));
-                    scope.on_saved.call(());
                     on_close.call(());
                 }
                 Err(e) => {
@@ -873,7 +858,7 @@ fn render_homonym_dialog(
     let Some(check) = homonym_check() else {
         return rsx! {};
     };
-    let (on_saved, on_close, on_merged) = (props.on_saved, props.on_close, props.on_merged);
+    let (on_close, on_merged) = (props.on_close, props.on_merged);
     rsx! {
         HomonymDialog {
             tree_id: props.tree_id,
@@ -882,12 +867,10 @@ fn render_homonym_dialog(
             homonyms: check.homonyms,
             on_later: move |()| {
                 homonym_check.set(None);
-                on_saved.call(());
                 on_close.call(());
             },
             on_decided: move |decision: HomonymDecision| {
                 homonym_check.set(None);
-                on_saved.call(());
                 if let (HomonymDecision::Merged(kept), Some(on_merged)) = (decision, on_merged) {
                     on_merged.call(kept);
                 }
@@ -1730,15 +1713,16 @@ async fn load_witnesses(
     (witnesses, names)
 }
 
-/// What `load` answers for event `event_id`, loaded again when `tick`
-/// moves and when the event id changes — the default while there is none.
+/// What `load` answers for event `event_id` of tree `tree_id`, loaded again
+/// after each write to the tree and when the event id changes — the default
+/// while there is none.
 ///
 /// The id is a prop the birth and death sections fill once the events load,
 /// after the first render: read as a signal, so the load runs again when it
 /// arrives, instead of keeping what it answered for no event.
 fn use_event_load<T, F>(
+    tree_id: Uuid,
     event_id: Option<Uuid>,
-    tick: Signal<u32>,
     mut load: impl FnMut(Uuid) -> F + 'static,
 ) -> Resource<T>
 where
@@ -1746,8 +1730,9 @@ where
     F: Future<Output = T> + 'static,
 {
     let event_id = crate::utils::use_synced(event_id);
+    let writes = crate::writes::use_write_generations();
     use_ui_resource("event_witnesses", move || {
-        let _tick = tick();
+        let _written = writes.tree(tree_id);
         let pending = event_id().map(&mut load);
         async move {
             match pending {
@@ -1801,11 +1786,10 @@ fn EventWitnesses(tree_id: Uuid, event_id: Option<Uuid>) -> Element {
 
     let mut adding = use_signal(|| false);
     let mut relation_input = use_signal(String::new);
-    let mut refresh_tick = use_signal(|| 0u32);
     let mut error = use_signal(|| None::<String>);
 
     let api_list = api.clone();
-    let witnesses_resource = use_event_load(event_id, refresh_tick, move |event_id| {
+    let witnesses_resource = use_event_load(tree_id, event_id, move |event_id| {
         let api = api_list.clone();
         async move { load_witnesses(&api, tree_id, event_id).await }
     });
@@ -1846,7 +1830,6 @@ fn EventWitnesses(tree_id: Uuid, event_id: Option<Uuid>) -> Element {
                                 spawn(async move {
                                     let removed = api.remove_event_witness(tree_id, event_id, witness_id).await;
                                     error.set(removed.err().map(|e| e.message(&i18n)));
-                                    refresh_tick.set(refresh_tick() + 1);
                                 });
                             }
                         },
@@ -1879,7 +1862,6 @@ fn EventWitnesses(tree_id: Uuid, event_id: Option<Uuid>) -> Element {
                                 };
                                 let added = api.add_event_witness(tree_id, event_id, &body).await;
                                 error.set(added.err().map(|e| e.message(&i18n)));
-                                refresh_tick.set(refresh_tick() + 1);
                             });
                             adding.set(false);
                             relation_input.set(String::new());
@@ -3153,13 +3135,13 @@ mod information_form_tests {
 
     #[component]
     fn EventLoadProbe(event_id: Option<Uuid>, probe: LoadProbe) -> Element {
-        let tick = use_signal(|| 0u32);
-        let loaded = use_event_load(event_id, tick, |id| async move { Some(id) });
+        let loaded = use_event_load(Uuid::from_u128(1), event_id, |id| async move { Some(id) });
         probe.0.borrow_mut().push(*loaded.read());
         rsx! {}
     }
 
     fn event_load_host(probe: LoadProbe) -> Element {
+        crate::writes::use_detached_write_generations();
         let mut event_id = use_signal(|| None::<Uuid>);
         // The birth's id arrives once the events load, after the first
         // render, as the birth section's prop.

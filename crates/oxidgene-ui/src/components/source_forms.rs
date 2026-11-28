@@ -26,6 +26,7 @@ use crate::components::text_field::{TextArea, TextInput};
 use crate::i18n::{I18n, use_i18n};
 use crate::ui_observability::use_ui_resource;
 use crate::utils::opt_str;
+use crate::writes::use_write_generations;
 
 /// The value of the repository picker's "new repository" choice.
 const NEW_REPOSITORY: &str = "new";
@@ -99,8 +100,12 @@ pub fn SourceEditor(
     let mut error = use_signal(|| None::<String>);
 
     let api_load = api.clone();
-    let mut state = use_ui_resource("source_editor", move || {
+    // Read again after each write to the tree, its repositories' among them;
+    // the fields are seeded once, so what the user typed stays.
+    let writes = use_write_generations();
+    let state = use_ui_resource("source_editor", move || {
         let api = api_load.clone();
+        let _written = writes.tree(tree_id);
         async move { load_source_state(&api, tree_id, source_id).await }
     });
 
@@ -213,7 +218,6 @@ pub fn SourceEditor(
                             source_id,
                             links: loaded_state.links.clone(),
                             repositories: loaded_state.repositories.clone(),
-                            on_changed: move |()| state.restart(),
                         }
                     }
                 },
@@ -242,7 +246,6 @@ fn SourceRepositories(
     source_id: Uuid,
     links: Vec<SourceRepository>,
     repositories: Vec<Repository>,
-    on_changed: EventHandler<()>,
 ) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
@@ -290,7 +293,6 @@ fn SourceRepositories(
                     new_name.set(String::new());
                     call_number.set(String::new());
                     medium.set(None);
-                    on_changed.call(());
                 }
                 Err(e) => error.set(Some(e.message(&i18n))),
             }
@@ -327,9 +329,8 @@ fn SourceRepositories(
                                         busy.set(true);
                                         let result = api.remove_source_repository(tree_id, source_id, link_id).await;
                                         busy.set(false);
-                                        match result {
-                                            Ok(()) => on_changed.call(()),
-                                            Err(e) => error.set(Some(e.message(&i18n))),
+                                        if let Err(e) = result {
+                                            error.set(Some(e.message(&i18n)));
                                         }
                                     });
                                 },

@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Common UI"
 description: "Shared layout, navigation, design tokens, components, accessibility, and responsive behavior."
 tags: [oxidgene, specification, ui, ux, design-system]
-generated: { by: human:maintainer, at: 2026-11-21T20:30:00Z }
+generated: { by: human:maintainer, at: 2026-11-27T21:39:25Z }
 ---
 
 # Visual & Functional Specifications — Common UI
@@ -1025,7 +1025,8 @@ pages use the sidebar acting on their selected person; the person and couple
 pages bring theirs, with their active view and their add-person action.
 
 The tool pages load their tree through one hook, `use_tree_page`, which reads
-it through the tree cache again whenever the cache is invalidated or the
+it through the tree cache again after every write to the tree
+([Architecture §5.1](architecture.md#51-client-response-cache)) or when the
 route names another tree. While the tree loads, its cached copy names it, so
 the breadcrumb never flashes empty. The person the sidebar acts on is the one
 last shown in this tree during the session, else the tree's SOSA root.

@@ -16,10 +16,10 @@ use crate::components::history_diff::{
 };
 use crate::components::paged_list::{PagedList, use_paged_list};
 use crate::components::resource_view::{ResourceView, SkeletonShape, retry_of};
-use crate::components::tree_cache::use_tree_cache;
 use crate::i18n::{I18n, use_i18n};
 use crate::router::Route;
 use crate::ui_observability::{UiCommand, trace_ui_action};
+use crate::writes::use_write_generations;
 
 /// How the log and a change's records show their own load.
 const LIST: ResourceView = ResourceView::section(SkeletonShape::Rows);
@@ -30,11 +30,11 @@ pub fn AuditLogSection(tree_id: Uuid) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
     let mut category = use_signal(|| None::<AuditCategory>);
-    let refresh = use_signal(|| 0u32);
+    let writes = use_write_generations();
     let entries = use_paged_list("audit_entries", move |cursor: Option<String>| {
         let api = api.clone();
         let category = category();
-        let _tick = refresh();
+        let _written = writes.tree(tree_id);
         async move {
             api.list_audit(tree_id, category, cursor.as_deref())
                 .await
@@ -84,7 +84,7 @@ pub fn AuditLogSection(tree_id: Uuid) -> Element {
                         }
                         ol { class: "al-entries",
                             for entry in loaded {
-                                AuditEntryRow { key: "{entry.id}", entry, refresh }
+                                AuditEntryRow { key: "{entry.id}", entry }
                             }
                         }
                         {load_more_button(&i18n, &entries)}
@@ -97,7 +97,7 @@ pub fn AuditLogSection(tree_id: Uuid) -> Element {
 
 /// One line of the log, opening onto the states it replaced.
 #[component]
-fn AuditEntryRow(entry: AuditEntry, refresh: Signal<u32>) -> Element {
+fn AuditEntryRow(entry: AuditEntry) -> Element {
     let i18n = use_i18n();
     let mut open = use_signal(|| false);
     let tree_id = entry.tree_id.to_string();
@@ -146,7 +146,7 @@ fn AuditEntryRow(entry: AuditEntry, refresh: Signal<u32>) -> Element {
                 div { class: "al-details", "{details}" }
             }
             if open() {
-                EntryChanges { tree_id: entry.tree_id, entry_id: entry.id, refresh }
+                EntryChanges { tree_id: entry.tree_id, entry_id: entry.id }
             }
         }
     }
@@ -154,10 +154,9 @@ fn AuditEntryRow(entry: AuditEntry, refresh: Signal<u32>) -> Element {
 
 /// The states one write replaced, each compared with the state it produced.
 #[component]
-fn EntryChanges(tree_id: Uuid, entry_id: Uuid, refresh: Signal<u32>) -> Element {
+fn EntryChanges(tree_id: Uuid, entry_id: Uuid) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
-    let tree_cache = use_tree_cache();
     let mut restoring = use_signal(|| None::<VersionChange>);
     let mut restore_error = use_signal(|| None::<String>);
     // Restoring a version is the viewer's to do when the whole tree is
@@ -192,8 +191,6 @@ fn EntryChanges(tree_id: Uuid, entry_id: Uuid, refresh: Signal<u32>) -> Element 
                     Ok(_) => {
                         restoring.set(None);
                         restore_error.set(None);
-                        tree_cache.invalidate();
-                        refresh += 1;
                         crate::components::toast::success(i18n.t("toast.restored"));
                     }
                     Err(error) => restore_error.set(Some(error.message(&i18n))),

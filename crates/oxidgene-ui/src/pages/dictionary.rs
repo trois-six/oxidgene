@@ -41,6 +41,7 @@ use crate::router::Route;
 use crate::ui_observability::{
     UiLoadTrace, UiPage, use_traced_resource, use_ui_load_trace, use_ui_trace,
 };
+use crate::writes::use_write_generations;
 
 /// Above this many filtered entries, selecting the "All" page size shows a
 /// perf warning instead of silently rendering everything.
@@ -818,6 +819,7 @@ fn DictionaryPage(
     // ── Data fetching (one aggregation call per tab) ──
     let page = use_tree_page(&tree_id);
 
+    let writes = use_write_generations();
     let api_fn = api.clone();
     let sort_particles = use_sort_particles();
     let mut family_name_edit = use_signal(|| None::<FamilyNameEdit>);
@@ -833,6 +835,7 @@ fn DictionaryPage(
         use_traced_resource(load_trace.clone(), "family_names", move || {
             let api = api_fn.clone();
             let tid = tree_id_parsed();
+            let _written = writes.tree_of(tid);
             let wanted = opened.family_names();
             async move {
                 if !wanted {
@@ -850,6 +853,7 @@ fn DictionaryPage(
         use_traced_resource(load_trace.clone(), "occupations", move || {
             let api = api_occ.clone();
             let tid = tree_id_parsed();
+            let _written = writes.tree_of(tid);
             let wanted = opened.occupations();
             async move {
                 if !wanted {
@@ -866,6 +870,7 @@ fn DictionaryPage(
     let mut sources_view_resource = use_traced_resource(load_trace.clone(), "sources", move || {
         let api = api_src.clone();
         let tid = tree_id_parsed();
+        let _written = writes.tree_of(tid);
         let step = source_history().last().cloned();
         let wanted = opened.sources() && source_of(pending()).is_none();
         async move {
@@ -887,6 +892,7 @@ fn DictionaryPage(
     let mut places_resource = use_traced_resource(load_trace.clone(), "places", move || {
         let api = api_place.clone();
         let tid = tree_id_parsed();
+        let _written = writes.tree_of(tid);
         let wanted = opened.places();
         async move {
             if !wanted {
@@ -921,6 +927,7 @@ fn DictionaryPage(
         let api = api_usage.clone();
         let key = expanded();
         let tid = tree_id_parsed();
+        let _written = writes.tree_of(tid);
         let listed = lists_usage(key.as_ref(), alphabetical());
         async move {
             let (Some(key), Some(tid), true) = (key.clone(), tid, listed) else {
@@ -1049,10 +1056,6 @@ fn DictionaryPage(
                 RecordTagMenu {
                     tree_id: tid,
                     menu: record_menu,
-                    on_changed: move |()| {
-                        sources_view_resource.restart();
-                        places_resource.restart();
-                    },
                     edits: vec![RecordKind::Source, RecordKind::Place],
                     on_edit: move |target: MenuTarget| match target.kind {
                         RecordKind::Place => place_edit.set(Some(target.record_id)),
@@ -1067,10 +1070,7 @@ fn DictionaryPage(
                     tree_id: tid,
                     source_id,
                     on_close: move |()| source_edit.set(None),
-                    on_saved: move |()| {
-                        source_edit.set(None);
-                        sources_view_resource.restart();
-                    },
+                    on_saved: move |()| source_edit.set(None),
                 }
             }
 
@@ -1080,8 +1080,6 @@ fn DictionaryPage(
                     place: place_edit,
                     occupations: filed_occupations,
                     places: filed_places,
-                    occupations_resource,
-                    places_resource,
                 })}
             }
 
@@ -1092,10 +1090,7 @@ fn DictionaryPage(
                     edit,
                     known: filed_family_names,
                     on_close: move |()| family_name_edit.set(None),
-                    on_saved: move |()| {
-                        family_name_edit.set(None);
-                        family_names_resource.restart();
-                    },
+                    on_saved: move |()| family_name_edit.set(None),
                 }
             }
         }
@@ -1108,20 +1103,16 @@ struct BulkEditors {
     place: Signal<Option<Uuid>>,
     occupations: Memo<FiledEntries<DictionaryEntry>>,
     places: Memo<FiledEntries<PlaceDictionaryEntry>>,
-    occupations_resource: TabResource<Vec<DictionaryEntry>>,
-    places_resource: TabResource<Vec<PlaceDictionaryEntry>>,
 }
 
 /// The occupation editor (§10.1) or the place editor (§9.1), when one is
-/// open; saving reloads its tab.
+/// open; its tab reads again by itself once it saved.
 fn render_bulk_editors(tree_id: Uuid, editors: BulkEditors) -> Element {
     let BulkEditors {
         occupation: mut occupation_edit,
         place: mut place_edit,
         occupations,
         places,
-        mut occupations_resource,
-        mut places_resource,
     } = editors;
     let place = place_edit().and_then(|id| {
         places
@@ -1139,10 +1130,7 @@ fn render_bulk_editors(tree_id: Uuid, editors: BulkEditors) -> Element {
                 entry,
                 known: occupations.read().entries.clone(),
                 on_close: move |()| occupation_edit.set(None),
-                on_saved: move |()| {
-                    occupation_edit.set(None);
-                    occupations_resource.restart();
-                },
+                on_saved: move |()| occupation_edit.set(None),
             }
         }
         if let Some(place) = place {
@@ -1152,10 +1140,7 @@ fn render_bulk_editors(tree_id: Uuid, editors: BulkEditors) -> Element {
                 place,
                 known: places.read().entries.clone(),
                 on_close: move |()| place_edit.set(None),
-                on_saved: move |()| {
-                    place_edit.set(None);
-                    places_resource.restart();
-                },
+                on_saved: move |()| place_edit.set(None),
             }
         }
     }

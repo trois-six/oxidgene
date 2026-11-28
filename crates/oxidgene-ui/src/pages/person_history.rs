@@ -14,13 +14,14 @@ use crate::components::history_diff::{
 };
 use crate::components::paged_list::use_paged_list;
 use crate::components::resource_view::{ResourceView, SkeletonShape, retry_of};
-use crate::components::tree_cache::{use_track_current_person, use_tree_cache};
+use crate::components::tree_cache::use_track_current_person;
 use crate::components::tree_page::{ToolPageFrame, use_tree_page};
 use crate::i18n::use_i18n;
 use crate::router::Route;
 use crate::ui_observability::{
     UiCommand, UiPage, trace_ui_action, use_traced_resource, use_ui_load_trace,
 };
+use crate::writes::use_write_generations;
 
 /// Page rendered at `/trees/:tree_id/persons/:person_id/history`: for whom
 /// reads the history (`history_read`), the forbidden page for the others
@@ -41,7 +42,7 @@ fn HistoryPage(tree_id: String, person_id: String) -> Element {
     let load_trace = use_context::<crate::ui_observability::UiLoadTrace>();
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
-    let tree_cache = use_tree_cache();
+    let writes = use_write_generations();
 
     // Kept in step with the props: the router reuses this component when
     // navigating from one person's history to another's.
@@ -49,7 +50,6 @@ fn HistoryPage(tree_id: String, person_id: String) -> Element {
     let ids = crate::utils::use_synced(parsed);
     use_track_current_person(parsed.0, parsed.1);
 
-    let mut refresh = use_signal(|| 0u32);
     // The version shown, and the one it is compared with; `None` follows the
     // current one and its predecessor.
     let mut selected = use_signal(|| None::<i32>);
@@ -63,7 +63,7 @@ fn HistoryPage(tree_id: String, person_id: String) -> Element {
     let list = use_paged_list("versions", move |cursor: Option<String>| {
         let api = api_versions.clone();
         let (tid, pid) = ids();
-        let _tick = refresh();
+        let _written = writes.tree_of(tid);
         async move {
             let (Some(tid), Some(pid)) = (tid, pid) else {
                 return Err(i18n.t("common.invalid_ids"));
@@ -125,8 +125,6 @@ fn HistoryPage(tree_id: String, person_id: String) -> Element {
                         restore_error.set(None);
                         selected.set(None);
                         compare_with.set(None);
-                        tree_cache.invalidate();
-                        refresh += 1;
                         crate::components::toast::success(i18n.t("toast.restored"));
                     }
                     Err(error) => restore_error.set(Some(error.message(&i18n))),

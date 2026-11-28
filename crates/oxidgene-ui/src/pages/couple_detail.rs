@@ -32,6 +32,7 @@ use crate::i18n::{I18n, use_i18n};
 use crate::router::{Route, person_route, push_tree_route};
 use crate::shared::Shared;
 use crate::ui_observability::{UiLoadTrace, UiPage, use_traced_resource, use_ui_load_trace};
+use crate::writes::use_write_generations;
 
 /// The couple's bundle, arranged for the page: each spouse's person bundle
 /// and notes by person.
@@ -121,8 +122,7 @@ pub fn CoupleDetail(tree_id: String, family_id: String) -> Element {
     let nav = use_navigator();
     let tree_cache = use_tree_cache();
     let load_trace = use_ui_load_trace(UiPage::CoupleDetail);
-    let mut refresh = use_signal(|| 0u32);
-    let media_revision = use_signal(|| 0_u32);
+    let writes = use_write_generations();
     let record_menu = use_record_menu();
     let mut show_edit_couple = use_signal(|| false);
     // Editing the couple is offered to whom may (docs/authorization.md §11).
@@ -148,9 +148,8 @@ pub fn CoupleDetail(tree_id: String, family_id: String) -> Element {
     let api_couple = api.clone();
     let couple_resource = use_traced_resource(load_trace.clone(), "couple", move || {
         let api = api_couple.clone();
-        let _tick = refresh();
-        let _media_tick = media_revision();
         let (tid, fid) = (tree_id_parsed(), family_id_parsed());
+        let _written = writes.tree_of(tid);
         async move {
             let (Some(tid), Some(fid)) = (tid, fid) else {
                 return Err(ApiError::invalid_ids());
@@ -168,7 +167,7 @@ pub fn CoupleDetail(tree_id: String, family_id: String) -> Element {
     let right_id = use_memo(move || sides().1);
     use_back_to_tree_when_deleted(&tree_id, couple_resource, left_id, right_id);
 
-    let tree_resource = use_tree_resource(load_trace.clone(), api.clone(), tree_id_parsed, refresh);
+    let tree_resource = use_tree_resource(load_trace.clone(), api.clone(), tree_id_parsed);
 
     // Every picture of the page — the three galleries and both portraits —
     // in one request once the couple is in.
@@ -187,8 +186,8 @@ pub fn CoupleDetail(tree_id: String, family_id: String) -> Element {
     let api_pedigrees = api.clone();
     let pedigrees = use_traced_resource(load_trace.clone(), "ancestor_pedigrees", move || {
         let api = api_pedigrees.clone();
-        let _tick = refresh();
         let tid = tree_id_parsed();
+        let _written = writes.tree_of(tid);
         let ids: Vec<Uuid> = [left_id(), right_id()].into_iter().flatten().collect();
         async move {
             match tid {
@@ -257,16 +256,11 @@ pub fn CoupleDetail(tree_id: String, family_id: String) -> Element {
         i18n,
         tree_id,
         sosa_ancestors: &sosa_ancestors,
-        media_revision,
         record_menu,
         gallery: page_gallery(&pictures),
     });
     let selected_person_id = left_id().or(right_id());
     use_track_current_person(tree_id_parsed(), selected_person_id);
-    let on_saved = move |_| {
-        tree_cache.invalidate();
-        refresh += 1;
-    };
 
     rsx! {
         ToolPageFrame {
@@ -292,10 +286,6 @@ pub fn CoupleDetail(tree_id: String, family_id: String) -> Element {
             RecordTagMenu {
                 tree_id: tid,
                 menu: record_menu,
-                on_changed: move |()| {
-                    let mut revision = media_revision;
-                    revision += 1;
-                },
             }
         }
         // The existing couple edit modal: both spouses, the union's events,
@@ -305,7 +295,6 @@ pub fn CoupleDetail(tree_id: String, family_id: String) -> Element {
                 tree_id: tid,
                 family_id: fid,
                 on_close: move |_| show_edit_couple.set(false),
-                on_saved,
             }
         }
 
@@ -314,7 +303,6 @@ pub fn CoupleDetail(tree_id: String, family_id: String) -> Element {
                 tree_id: tid,
                 create_context: PersonFormCreateContext::Standalone,
                 on_close: move |_| show_create_person.set(false),
-                on_saved,
             }
         }
 
@@ -333,7 +321,7 @@ pub fn CoupleDetail(tree_id: String, family_id: String) -> Element {
                     unknown: &unknown,
                 };
                 rsx! {
-                    {couple_actions(&i18n, edits, show_edit_couple, refresh, CoupleTags {
+                    {couple_actions(&i18n, edits, show_edit_couple, api.clone(), CoupleTags {
                         tree_id: ctx.tree_id,
                         family_id,
                         tags: data.family_tags.clone(),
@@ -472,9 +460,10 @@ fn couple_actions(
     i18n: &I18n,
     edits: bool,
     mut show_edit: Signal<bool>,
-    mut refresh: Signal<u32>,
+    api: ApiClient,
     tags: CoupleTags,
 ) -> Element {
+    let tree_id = tags.tree_id;
     rsx! {
         div { class: "cp-actions",
             TagBadges { tree_id: tags.tree_id.to_string(), tags: tags.tags.clone(), header: true }
@@ -483,7 +472,6 @@ fn couple_actions(
                 kind: RecordKind::Family,
                 record_id: tags.family_id,
                 tags: tags.tags.clone(),
-                on_changed: move |()| refresh += 1,
             }
             if edits {
                 button {
@@ -501,7 +489,7 @@ fn couple_actions(
                 }
             }
             if SHOW_MANUAL_REFRESH {
-                {refresh_button(i18n, move || refresh += 1)}
+                {refresh_button(i18n, move || api.invalidate_tree(tree_id))}
             }
         }
     }
@@ -661,7 +649,6 @@ impl CoupleView<'_> {
 
     fn media_rows(&self, couple_events: &[EnrichedEvent]) -> Element {
         let i18n = &self.ctx.i18n;
-        let mut media_revision = self.ctx.media_revision;
         rsx! {
             div { class: "cp-span",
                 ProfileMediaCard {
@@ -671,8 +658,6 @@ impl CoupleView<'_> {
                     event_links: media_event_links(couple_events.iter(), i18n),
                     preloaded_tiles: Some(self.data.media.clone()),
                     preloaded_bundle: Some(Arc::clone(&self.ctx.gallery)),
-                    revision: media_revision(),
-                    on_changed: move |()| media_revision += 1,
                 }
             }
             for profile in self.profiles() {
@@ -691,8 +676,6 @@ impl CoupleView<'_> {
                                 person.portrait_vignette_id,
                             )),
                             preloaded_vignettes: Some(profile.bundle.profile_vignettes.clone()),
-                            revision: media_revision(),
-                            on_changed: move |()| media_revision += 1,
                         }
                     }
                 }

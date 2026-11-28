@@ -56,9 +56,6 @@ pub struct MediaInputProps {
     /// slowest file finishes.
     #[props(default)]
     pub on_uploaded: Option<EventHandler<Uuid>>,
-    /// Called when the whole batch is done, successfully or not.
-    #[props(default)]
-    pub on_batch_done: Option<EventHandler<()>>,
     /// Take the chosen files instead of uploading them.
     ///
     /// When set, nothing is sent: the picker and the drop target still behave
@@ -85,7 +82,6 @@ pub fn MediaInput(props: MediaInputProps) -> Element {
         .unwrap_or_else(|| i18n.t("media.upload"));
     let compact = props.compact;
     let on_uploaded = props.on_uploaded;
-    let on_batch_done = props.on_batch_done;
     let on_files = props.on_files;
 
     let batch = BatchUpload {
@@ -95,7 +91,6 @@ pub fn MediaInput(props: MediaInputProps) -> Element {
         progress,
         error,
         on_uploaded,
-        on_batch_done,
         i18n,
     };
 
@@ -227,7 +222,6 @@ struct BatchUpload {
     progress: Signal<Option<UploadProgress>>,
     error: Signal<Option<String>>,
     on_uploaded: Option<EventHandler<Uuid>>,
-    on_batch_done: Option<EventHandler<()>>,
     i18n: crate::i18n::I18n,
 }
 
@@ -245,7 +239,6 @@ impl BatchUpload {
             mut progress,
             mut error,
             on_uploaded,
-            on_batch_done,
             i18n,
         } = self;
         let total = files.len();
@@ -279,9 +272,6 @@ impl BatchUpload {
         progress.set(None);
         if !failures.is_empty() {
             error.set(Some(failures.join("\n")));
-        }
-        if let Some(done) = on_batch_done {
-            done.call(());
         }
     }
 }

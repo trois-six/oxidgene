@@ -64,7 +64,10 @@ pub struct ImageCropperProps {
     /// Events the crop may be attached to, as (id, label) pairs.
     #[props(default)]
     pub events: Vec<(Uuid, String)>,
-    /// Called with the saved vignette once it is stored.
+    /// Called with the saved vignette once it is stored, for a host that
+    /// goes on with it; the views showing the crops read them again by
+    /// themselves (docs/architecture.md §5.1).
+    #[props(default)]
     pub on_saved: EventHandler<Vignette>,
     pub on_close: EventHandler<()>,
 }

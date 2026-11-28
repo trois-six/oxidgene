@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Couple Profile"
 description: "Side-by-side view of both spouses of a couple, with the union, its events, media, and notes shared across the two."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-11-21T14:00:00Z }
+generated: { by: human:maintainer, at: 2026-11-27T21:39:25Z }
 ---
 
 
@@ -132,7 +132,8 @@ column, and the ⚭ sign is centered in the gutter between the two.
   only when there are some. Two badges show, wrapping onto a second line when
   the header is narrow; beyond two, a *+n more* toggle expands the rest. Each badge opens the Dictionary's Tags tab
   on its tag.
-- **Refresh**, on the web build only, reloads the page's data.
+- **Refresh**, on the web build only, reads the tree's data again from the
+  server, as on the [person profile](ui-person-profile.md).
 
 At 1080px and below, as the columns collapse, each selector takes its own line
 and the ⚭ sign is hidden. The actions are icon-only buttons at every width,

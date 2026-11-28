@@ -33,6 +33,7 @@ use crate::utils::{
     child_type_label_key, event_type_label_key, event_type_value, opt_str, parse_event_type,
     resolve_name,
 };
+use crate::writes::use_write_generations;
 use oxidgene_core::types::SpouseAge;
 use oxidgene_core::types::{Event as StoredEvent, Family, FamilyChild, FamilySpouse, PersonName};
 use oxidgene_core::{ChildType, EventType, Privacy};
@@ -45,10 +46,9 @@ pub struct UnionFormProps {
     pub tree_id: Uuid,
     /// Family ID to edit.
     pub family_id: Uuid,
-    /// Called when the form is closed.
+    /// Called when the form is closed. What it wrote, the views showing the
+    /// couple read again by themselves (docs/architecture.md §5.1).
     pub on_close: EventHandler<()>,
-    /// Called when data is saved (so parent can refresh).
-    pub on_saved: EventHandler<()>,
 }
 
 // ── Component ────────────────────────────────────────────────────────────
@@ -58,7 +58,7 @@ pub struct UnionFormProps {
 pub fn UnionForm(props: UnionFormProps) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
-    let refresh = use_signal(|| 0u32);
+    let written = use_write_generations();
 
     let tid = props.tree_id;
     let fid = props.family_id;
@@ -114,7 +114,7 @@ pub fn UnionForm(props: UnionFormProps) -> Element {
         let api = api.clone();
         move || {
             let api = api.clone();
-            let _tick = refresh();
+            let _written = written.tree(tid);
             async move { api.list_family_spouses(tid, fid).await }
         }
     });
@@ -122,7 +122,7 @@ pub fn UnionForm(props: UnionFormProps) -> Element {
         let api = api.clone();
         move || {
             let api = api.clone();
-            let _tick = refresh();
+            let _written = written.tree(tid);
             async move { api.list_family_children(tid, fid).await }
         }
     });
@@ -130,7 +130,7 @@ pub fn UnionForm(props: UnionFormProps) -> Element {
         let api = api.clone();
         move || {
             let api = api.clone();
-            let _tick = refresh();
+            let _written = written.tree(tid);
             async move { api.list_events(tid, None, Some(fid)).await }
         }
     });
@@ -155,6 +155,7 @@ pub fn UnionForm(props: UnionFormProps) -> Element {
         let api = api.clone();
         move || {
             let api = api.clone();
+            let _written = written.tree(tid);
             let members = family_members(&spouses_resource.read(), &children_resource.read());
             async move {
                 match members {
@@ -203,11 +204,7 @@ pub fn UnionForm(props: UnionFormProps) -> Element {
         i18n,
         tid,
         fid,
-        writes: Writes {
-            save_error,
-            refresh,
-            on_saved: props.on_saved,
-        },
+        writes: Writes { save_error },
     };
     let spouse_names: Vec<(Uuid, String)> = spouses
         .iter()
@@ -314,11 +311,6 @@ pub fn UnionForm(props: UnionFormProps) -> Element {
                         tree_id: tid,
                         owner: MediaOwner::Family(fid),
                         events: union_event_choices,
-                        // Media writes land immediately and are not part of
-                        // this form's save, so the card behind the modal
-                        // must refresh even if the user then cancels.
-                        // Every host treats `on_saved` as "refresh".
-                        on_changed: move |()| props.on_saved.call(()),
                     }
                 }
 
@@ -493,12 +485,11 @@ fn union_event_choices(events: &[StoredEvent], i18n: &I18n) -> Vec<(Uuid, String
 }
 
 /// What every write in the form does once it lands: clear or show the
-/// error, tell the host, and reload the form's lists.
+/// error. The form's lists and the views behind it read again by
+/// themselves (docs/architecture.md §5.1).
 #[derive(Clone, Copy)]
 struct Writes {
     save_error: Signal<Option<String>>,
-    refresh: Signal<u32>,
-    on_saved: EventHandler<()>,
 }
 
 impl Writes {
@@ -507,8 +498,6 @@ impl Writes {
         match result {
             Ok(value) => {
                 self.save_error.set(None);
-                self.on_saved.call(());
-                self.refresh += 1;
                 Some(value)
             }
             Err(error) => {
@@ -604,7 +593,6 @@ impl FormScope {
                 }
                 saving.set(false);
                 crate::components::toast::success(scope.i18n.t("toast.saved"));
-                scope.writes.on_saved.call(());
                 on_close.call(());
             });
         }
@@ -626,7 +614,6 @@ impl FormScope {
                 match scope.api.delete_family(scope.tid, scope.fid).await {
                     Ok(_) => {
                         crate::components::toast::success(scope.i18n.t("toast.couple_deleted"));
-                        scope.writes.on_saved.call(());
                         on_close.call(());
                     }
                     Err(e) => {
@@ -652,7 +639,6 @@ fn spouse_section(
     };
     let i18n = scope.i18n;
     let name = resolve_name(spouse_id, names, &i18n);
-    let mut refresh = scope.writes.refresh;
     rsx! {
         FormSection { title: i18n.t_args(key, &[("name", &name)]), open,
             PersonForm {
@@ -660,7 +646,6 @@ fn spouse_section(
                 person_id: Some(spouse_id),
                 embedded: true,
                 on_close: move |_| {},
-                on_saved: move |_| refresh += 1,
             }
         }
     }
