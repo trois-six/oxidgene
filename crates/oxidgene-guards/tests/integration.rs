@@ -10,6 +10,7 @@ mod continuous_listeners;
 mod dead_css;
 mod docker_assets;
 mod html_injection;
+mod inline_scripts;
 mod layering;
 mod lint_discipline;
 mod menu_buttons;

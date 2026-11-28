@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-11-28T13:44:00Z }
+generated: { by: human:maintainer, at: 2026-11-28T16:10:00Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -695,8 +695,7 @@ of the whole application called for, ticked once delivered:
 - [ ] Compute statistics, anomalies and duplicates over pages of rows for a
   tree above the cache budget, instead of decoding it whole per request.
 - [ ] Frontend: WebKit and touch Playwright projects; the CSS in files;
-  tests of the browser glue; `pedigree_chart.rs` and `media_gallery.rs`
-  split.
+  `pedigree_chart.rs` and `media_gallery.rs` split.
 - [ ] A warning style for toasts, beside the error one, among the design
   tokens: the dangling-reference notice reuses the error's red today.
 - [ ] Re-baseline the desktop, server and worker size budgets once (`just

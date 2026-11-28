@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-11-28T12:57:25Z }
+generated: { by: human:maintainer, at: 2026-11-28T16:10:00Z }
 ---
 
 # Development Environment and Workflows
@@ -404,7 +404,7 @@ an update, open a text PDF and a scanned PDF on the web and the desktop.
 |----------|------|---------|--------|------------|
 | Unit | The `#[cfg(test)]` modules of every library and binary, then the documentation examples, which nextest does not run | `just test-unit` | Unit tests | Yes |
 | Functional | The integration test targets under `crates/*/tests` and `apps/*/tests`: REST and GraphQL scenarios against an in-memory SQLite database (on PostgreSQL under `just test-postgres`), repositories, migrations — on an empty database, and on one where every table of the schema, read from the schema itself, holds a row (`populated_migration_test.rs`) — GEDCOM, MCP, and the SQL statement counts of `query_scaling_test.rs` | `just test-functional` | Functional tests | Yes |
-| Browser JavaScript | The dependency-free Node.js tests of the browser glue under `crates/oxidgene-ui/tests/*.test.mjs` — downloads, history keys, the archive tab, the PDF viewer's transfer, preview queue and page names, the modal dialog's opening, closing and focus, the charts' arrow keys, the crash screen — and of the desktop archive window's scripts — page classification, cookie consent, progress overlay, banner and the go-to-view driver — under `apps/oxidgene-desktop/tests/*.test.mjs` | `just ui-js` | UI JavaScript tests | Yes |
+| Browser JavaScript | The dependency-free Node.js tests of the browser glue under `crates/oxidgene-ui/tests/*.test.mjs` — downloads, history keys, the archive tab, the PDF viewer's transfer, preview queue and page names, the modal dialog's opening, closing and focus, the charts' arrow keys, the crash screen, the browser storage, the page helpers (focus, scroll, measures, waits), the print snapshot and sheet plan, the pedigree canvas's measure and drag, the events panel's width, the media stage's fit and zoom, the import dialog's uploads, the scroll clamps, the home page's fold, the wheel and network listeners — and of the desktop archive window's scripts — page classification, cookie consent, progress overlay, banner and the go-to-view driver — under `apps/oxidgene-desktop/tests/*.test.mjs` | `just ui-js` | UI JavaScript tests | Yes |
 | Performance | The `#[ignore]`d timing tests of `algorithm_scaling_test.rs`, in release mode (§2.1) | `just scaling` | Weekly: Scaling and import memory | No |
 | Memory | The `#[ignore]`d `import_memory_test.rs`: a Geneanet import of a generated tree, in release mode, against its memory budgets (§2.8) | `just import-memory` | Weekly: Scaling and import memory | No |
 | Large trees | The `#[ignore]`d `large_tree_test.rs`: a generated tree of 100,000 persons imported, rebuilt, read, edited and exported, in release mode, against its time and memory budgets (§2.1) | `just scale-large` | Weekly: Large trees | No |
@@ -420,6 +420,23 @@ an update, open a text PDF and a scanned PDF on the web and the desktop.
 
 `just test`, and through it `just check`, runs the unit and functional tests;
 `just check` also runs the browser JavaScript ones.
+
+**Browser glue.** What the interface asks of the page it runs in — focus,
+scroll, storage, a measure, a listener, an upload — is a `.js` file beside
+the component it serves, never logic inside a Rust string. Two shapes, both
+run by `crate::browser`: a module building one object per page
+(`window.oxidgeneX ??= (() => { … })()`, called by `Module::call`, the
+values handed over as JSON arguments), and a script run as the body of an
+async function that answers with `dioxus.send` (`browser::script`, the values
+handed over as constants). A value never reaches a script by being pasted into
+its text. Each file is tested on Node.js with hand-made fakes of `window` and
+`document` (no jsdom), and what only a real DOM settles is left to the
+Playwright suite. An inline `document::eval` is a one-line question of at
+most 80 characters of script with no control flow, timer, listener or
+`await`, such as `history.go(-1)`; the `inline_scripts` guard (§2.8) fails
+on anything larger and on a script file no Node test names. The desktop
+archive window's scripts (`apps/oxidgene-desktop/src/archives/*.js`) follow
+the same rule with their own tests.
 The selection is by Cargo target (`--lib --bins`, `--doc`, `--test '*'`)
 rather than by a nextest filter, so each category builds only its own test
 binaries. Other `#[ignore]`d tests need private data, PostgreSQL or RustFS, or
@@ -714,6 +731,7 @@ failing).
 | Dead CSS | 1 | `just test` (`oxidgene-guards`) | Repository guards | Every class of the `*_STYLES` sheets is produced by the markup; every `var(--x)` is defined |
 | Select styling | 1 | `just test` (`oxidgene-guards`) | Repository guards | One global rule draws every select without its native appearance; no rule restyling a select erases its arrow (`background` shorthand) or takes back the arrow's room (`padding`) |
 | Raw HTML | 1 | `just test` (`oxidgene-guards`) | Repository guards | Every `dangerous_inner_html` is declared with its sanitizer |
+| Inline scripts | 1 | `just test` (`oxidgene-guards`) | Repository guards | No `document::eval` holds more than 80 characters of script or any control flow, timer, listener or `await`: logic is a `.js` file run through `crate::browser`; every script file is named by a Node.js test (§2.7) |
 | UI tracing coverage | 1 | `just test` (`oxidgene-guards`) | Repository guards | Every route opens its page's load trace; no plain `use_resource` |
 | Docker image assets | 1 | `just test` (`oxidgene-guards`) | Repository guards | Every file under `assets/` that a crate of the server's, the worker's or the web frontend's image embeds or reads at build time is copied into that image's builder stage; the server's and the worker's images are the `server` and `worker` targets of `docker/Dockerfile.backend`, which Compose and the release build, and are built with the `server` Cargo profile, which unwinds on a panic |
 | Vendored pdf.js | 1 | `just test` (`oxidgene-guards`) | Repository guards | `assets/public/pdfjs/` holds one release of pdf.js's legacy build, in the directory named after the release its `VERSION` names, holding every file the PDF viewer loads and its licences (§2.6) |

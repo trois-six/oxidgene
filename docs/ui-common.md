@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Common UI"
 description: "Shared layout, navigation, design tokens, components, accessibility, and responsive behavior."
 tags: [oxidgene, specification, ui, ux, design-system]
-generated: { by: human:maintainer, at: 2026-11-28T13:44:30Z }
+generated: { by: human:maintainer, at: 2026-11-28T16:10:00Z }
 ---
 
 # Visual & Functional Specifications — Common UI
@@ -1111,7 +1111,8 @@ drawn inside it, since nothing outside an open dialog can be reached.
 
 The element's native side — opening, the refusal of the engine's own
 closing, the focus — is `components/modal.js`, tested under Node
-(`just ui-js`). `showModal()` is supported by every engine the application
+(`just ui-js`), as is every script the interface runs in the page
+([Development §2.7](development.md#27-test-categories)). `showModal()` is supported by every engine the application
 runs in: Chromium and Firefox on the web, WebKitGTK, WKWebView and WebView2
 on the desktop.
 
@@ -1585,8 +1586,9 @@ scrolls. No element keeps one while nothing needs it:
   would, once a drag ended, leave it deaf to presses on whatever inside it has
   no listener of its own: the chart's background between the cards, a
   picture.
-- A wheel that zooms is read by a listener of the page's own, which sends each
-  turn on without waiting (`listeners::forward_wheel`).
+- A wheel that zooms is read by a listener of the page's own
+  (`listeners.js`), which sends each turn on without waiting
+  (`listeners::forward_wheel`).
 - A hover card opens beside the point where the pointer entered its target and
   stays there; it does not follow the pointer.
 
