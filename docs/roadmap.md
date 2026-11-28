@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-11-28T12:49:45Z }
+generated: { by: human:maintainer, at: 2026-11-28T13:44:00Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -689,12 +689,16 @@ of the whole application called for, ticked once delivered:
   streams of `oxidged` 0.3.5 (`open_media_file`, `add_media_file_from`),
   bumping the dependency, and drop the synchronous `.ged` export: every
   export is a job ([Architecture §6.1, §6.2](architecture.md#61-import-job-flow)).
+- [ ] Stream exports too: read the tree a page of rows at a time while the
+  GEDCOM is written, instead of loading it whole (1.5 GiB at 100,000
+  persons, 3.5 GiB at 300,000).
 - [ ] Compute statistics, anomalies and duplicates over pages of rows for a
   tree above the cache budget, instead of decoding it whole per request.
-- [ ] Frontend: one client-cache specification with a write signal instead
-  of hand-threaded refreshes; WebKit and touch Playwright projects; the CSS
-  in files; tests of the browser glue; `pedigree_chart.rs` and
-  `media_gallery.rs` split.
+- [ ] Frontend: WebKit and touch Playwright projects; the CSS in files;
+  tests of the browser glue; `pedigree_chart.rs` and `media_gallery.rs`
+  split.
+- [ ] A warning style for toasts, beside the error one, among the design
+  tokens: the dangling-reference notice reuses the error's red today.
 - [ ] Re-baseline the desktop, server and worker size budgets once (`just
   budgets --update`); the web bundle's are file by file since its locales
   and fonts became versioned files.
