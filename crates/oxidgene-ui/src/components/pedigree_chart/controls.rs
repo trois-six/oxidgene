@@ -7,9 +7,10 @@ use uuid::Uuid;
 
 use super::{
     EVENT_PANEL_AUTO_COLLAPSE_WIDTH, FitTarget, PedigreeView, PedigreeViewState, PedigreeZoomValue,
-    VIEWPORT_DEFAULT_W, ViewStateCache, ViewportRect, ViewportTransform,
-    WAIT_FOR_EVENT_PANEL_TRANSITION_JS, ZOOM_FACTOR, fit_graph_in_viewport, zoom_about, zoom_step,
+    ViewStateCache, ViewportRect, ViewportTransform, ZOOM_FACTOR, fit_graph_in_viewport,
+    zoom_about, zoom_step,
 };
+use crate::browser::Module;
 use crate::components::context_menu::opens_menu;
 use crate::i18n::use_i18n;
 
@@ -251,11 +252,7 @@ pub(super) async fn refit_after_resize(
     mut panel_collapsed: Signal<bool>,
     mut needs_fit: Signal<bool>,
 ) {
-    let width =
-        document::eval("return window.innerWidth || document.documentElement.clientWidth || 1024")
-            .await
-            .ok()
-            .map(|val| val.as_f64().unwrap_or(VIEWPORT_DEFAULT_W));
+    let width = crate::browser::page::window_width().await;
     if let Some(width) = width {
         let narrowed = last_viewport_width() > EVENT_PANEL_AUTO_COLLAPSE_WIDTH
             && width <= EVENT_PANEL_AUTO_COLLAPSE_WIDTH;
@@ -265,7 +262,7 @@ pub(super) async fn refit_after_resize(
         }
         last_viewport_width.set(width);
         if panel_changed {
-            let _ = document::eval(WAIT_FOR_EVENT_PANEL_TRANSITION_JS).await;
+            super::event_panel::wait_for_transition().await;
         }
     }
     needs_fit.set(true);
@@ -383,13 +380,10 @@ pub(super) fn PanZoomViewport(
 
 /// The arrow keys' travel between the chart's elements, read by the page's
 /// own listener on the canvas `id` (docs/ui-common.md §5).
-const CHART_KEYS_JS: &str = include_str!("chart_keys.js");
+const CHART_KEYS: Module = Module::new("oxidgeneChartKeys", include_str!("chart_keys.js"));
 
 fn attach_chart_keys(id: &str) {
-    let id = serde_json::to_string(id).unwrap_or_default();
-    document::eval(&format!(
-        "{CHART_KEYS_JS}\nwindow.oxidgeneChartKeys.attach({id});"
-    ));
+    let _ = CHART_KEYS.call("attach", &[serde_json::json!(id)]);
 }
 
 /// Zooms a step about the cursor, in or out as the wheel turns.

@@ -52,9 +52,7 @@ pub fn PersonDetail(tree_id: String, person_id: String) -> Element {
     // scroll position from the previous person otherwise carries over.
     use_effect(move || {
         person_id_parsed();
-        document::eval(
-            "document.querySelector('.sub-page-content')?.scrollTo({ top: 0, behavior: 'instant' });",
-        );
+        crate::browser::page::scroll_content_to_top();
     });
 
     // Delete confirmation state.

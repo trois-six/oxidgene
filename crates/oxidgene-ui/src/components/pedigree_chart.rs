@@ -17,6 +17,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use crate::api::CroppedSource;
+use crate::browser::Module;
 use crate::components::context_menu::{
     ChartMenuButton, LONG_PRESS_MS, click_element, trigger_point,
 };
@@ -2955,7 +2956,8 @@ fn compute_layout(
 
 // ── Fit to viewport ──────────────────────────────────────────────────────
 
-/// Measures the canvas area actually free of the event panel.
+/// The canvas as the page lays it out (`viewport.js`). Its `measure` gives the
+/// area actually free of the event panel.
 ///
 /// Returns `(width, height, left, pageLeft, pageTop)` in viewport pixels,
 /// where `left` is relative to the viewport's own free area (event-panel
@@ -2965,82 +2967,10 @@ fn compute_layout(
 /// panel overlaps the canvas rather than shrinking it below 900px, where it
 /// is a drawer — so there the whole rect is fair game and only the wider
 /// layout has to carve the panel out.
-const MEASURE_PEDIGREE_VIEWPORT_JS: &str = r#"
-    const viewport = document.querySelector('.pedigree-viewport');
-    if (!viewport) return [800, 600, 0, 0, 0];
-    const rect = viewport.getBoundingClientRect();
-    const panel = document.querySelector('.ev-panel:not(.ev-panel-collapsed)');
-    const isNarrow = window.innerWidth <= 900;
-    let availableLeft = 0;
-    let availableRight = rect.width;
-    if (panel && !isNarrow) {
-        const panelRect = panel.getBoundingClientRect();
-        const overlapsX = panelRect.left < rect.right && panelRect.right > rect.left;
-        if (overlapsX) {
-            availableRight = Math.min(availableRight, panelRect.left - rect.left);
-        }
-    }
-    return [Math.max(1, availableRight - availableLeft), rect.height, availableLeft, rect.left, rect.top];
-"#;
-
-/// A press dragged across the chart pans it; it is not a click.
-///
-/// Installed once per window, in the capture phase on the document: Dioxus
-/// listens for clicks on its root while they bubble, so a click stopped here
-/// never reaches any card, segment or root disc of any chart view — one rule
-/// for every view instead of a check in each handler. A press that moved
-/// less than `DRAG_CLICK_SLOP` pixels is still a click, so a trembling hand
-/// can select a card.
-const DRAG_IS_NOT_A_CLICK_JS: &str = r#"
-    if (!window.__oxDragIsNotAClick) {
-        window.__oxDragIsNotAClick = true;
-        const DRAG_CLICK_SLOP = 5;
-        let start = null;
-        let moved = false;
-        document.addEventListener('pointerdown', event => {
-            start = [event.clientX, event.clientY];
-            moved = false;
-        }, true);
-        document.addEventListener('pointermove', event => {
-            if (start && event.buttons
-                && Math.hypot(event.clientX - start[0], event.clientY - start[1]) > DRAG_CLICK_SLOP) {
-                moved = true;
-            }
-        }, true);
-        document.addEventListener('click', event => {
-            const onChart = event.target instanceof Element
-                && event.target.closest('.pedigree-viewport');
-            if (moved && onChart) {
-                event.stopPropagation();
-                event.preventDefault();
-            }
-            start = null;
-            moved = false;
-        }, true);
-    }
-"#;
-
-const WAIT_FOR_EVENT_PANEL_TRANSITION_JS: &str = r#"
-    const panel = document.querySelector('.ev-panel');
-    if (!panel) return;
-    await new Promise(resolve => {
-        let settled = false;
-        const finish = () => {
-            if (settled) return;
-            settled = true;
-            panel.removeEventListener('transitionend', onEnd);
-            resolve();
-        };
-        const onEnd = event => {
-            if (event.target === panel && (event.propertyName === 'width' || event.propertyName === 'min-width')) {
-                finish();
-            }
-        };
-        panel.addEventListener('transitionend', onEnd);
-        setTimeout(finish, 250);
-    });
-    await new Promise(requestAnimationFrame);
-"#;
+const VIEWPORT: Module = Module::new(
+    "oxidgeneChartViewport",
+    include_str!("pedigree_chart/viewport.js"),
+);
 
 /// Where the free part of the pedigree viewport sits, as last measured.
 ///
@@ -3207,7 +3137,7 @@ async fn fit_graph_in_viewport(
     mut viewport_rect: Signal<ViewportRect>,
     target: FitTarget,
 ) {
-    let Ok(val) = document::eval(MEASURE_PEDIGREE_VIEWPORT_JS).await else {
+    let Ok(val) = VIEWPORT.call("measure", &[]).await else {
         return;
     };
     let vw = val
@@ -3620,9 +3550,7 @@ pub fn MiniPedigree(props: MiniPedigreeProps) -> Element {
         div {
             class: viewport_class,
             onmounted: move |_| async move {
-                if let Ok(width) = document::eval("return window.innerWidth").await
-                    && let Some(width) = width.as_f64()
-                {
+                if let Some(width) = crate::browser::page::window_width().await {
                     window_width.set(width);
                 }
             },
@@ -4900,33 +4828,6 @@ fn PedigreeCanvas(
     }
 }
 
-/// Re-fit the graph when the window is actually resized.
-///
-/// WebKitGTK also fires resize on remapping. Check dimensions to preserve the
-/// reader's pan and zoom when only window focus changes.
-const RESIZE_FIT_JS: &str = r#"
-    if (!window.__oxidgenePedigreeResizeFit) {
-        window.__oxidgenePedigreeResizeFit = {
-            timer: null,
-            w: window.innerWidth,
-            h: window.innerHeight,
-            handler: function () {
-                const state = window.__oxidgenePedigreeResizeFit;
-                clearTimeout(state.timer);
-                state.timer = setTimeout(function () {
-                    if (window.innerWidth === state.w && window.innerHeight === state.h) {
-                        return;
-                    }
-                    state.w = window.innerWidth;
-                    state.h = window.innerHeight;
-                    document.querySelector('.pedigree-resize-fit-trigger')?.click();
-                }, 120);
-            }
-        };
-        window.addEventListener('resize', window.__oxidgenePedigreeResizeFit.handler);
-    }
-"#;
-
 /// Whether `now` differs from what `previous` holds, recording it if so.
 fn changed<T: PartialEq + 'static>(mut previous: Signal<T>, now: T) -> bool {
     if *previous.peek() == now {
@@ -5052,10 +4953,8 @@ pub fn PedigreeChart(props: PedigreeChartProps) -> Element {
     let panel_ready = event_panel::use_restored_event_panel(panel_collapsed, last_viewport_width);
 
     use_effect(|| {
-        document::eval(DRAG_IS_NOT_A_CLICK_JS);
-    });
-    use_effect(|| {
-        document::eval(RESIZE_FIT_JS);
+        let _ = VIEWPORT.call("dragIsNotAClick", &[]);
+        let _ = VIEWPORT.call("resizeFit", &[]);
     });
 
     // ── Disable transition when root changes (avoid flying animation) ──

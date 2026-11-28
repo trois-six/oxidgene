@@ -55,14 +55,8 @@ fn centre_of(crop: AvatarCrop) -> (f64, f64) {
 
 /// The natural size of the picture `id` names, once it has decoded.
 async fn natural_size(id: &str) -> Option<(u32, u32)> {
-    let script = format!(
-        "const image = document.getElementById('{id}');\n\
-         return image ? [image.naturalWidth, image.naturalHeight] : null;"
-    );
-    let value = document::eval(&script).await.ok()?;
-    let side = |index: usize| value.get(index).and_then(serde_json::Value::as_u64);
-    let (width, height) = (side(0)?, side(1)?);
-    (width > 0 && height > 0).then_some((width as u32, height as u32))
+    let (width, height) = crate::browser::page::natural_size(id).await?;
+    (width > 0.0 && height > 0.0).then_some((width as u32, height as u32))
 }
 
 /// The dialog choosing the avatar's square in `image`, a `data:` URL.

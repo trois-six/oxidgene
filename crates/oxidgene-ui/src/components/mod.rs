@@ -6,6 +6,7 @@ pub mod avatar_cropper;
 pub mod breadcrumb;
 pub mod cancel_job;
 pub mod charts;
+pub mod clamp;
 pub mod confirm_dialog;
 pub mod context_menu;
 pub mod copy_field;

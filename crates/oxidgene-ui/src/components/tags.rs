@@ -11,6 +11,7 @@ use oxidgene_core::types::{RecordKind, TAG_COLOR_SLOTS, TagRef};
 use uuid::Uuid;
 
 use crate::api::{ApiClient, ApiError, BulkTagAction, TagSummary, TagTarget};
+use crate::browser::page;
 use crate::components::context_menu::{
     ContextMenuSurface, LONG_PRESS_MS, MenuButton, focus_trigger, trigger_point,
 };
@@ -74,21 +75,10 @@ pub(crate) fn tag_colour(color: i16) -> &'static str {
     TAG_VARS[tag_slot(color)]
 }
 
-/// Remembers the element that has focus before the picker takes it, so
-/// Escape can give the focus back to it.
-const REMEMBER_OPENER_JS: &str = "window.oxgTagOpener = document.activeElement;";
-
-/// Gives the focus back to the element remembered by [`REMEMBER_OPENER_JS`].
-const RESTORE_OPENER_JS: &str = "const opener = window.oxgTagOpener; \
-    window.oxgTagOpener = null; \
-    if (opener && typeof opener.focus === 'function') { opener.focus(); }";
-
 /// Scrolls the option with this DOM id into its listbox, so the keyboard
 /// position stays visible.
 fn scroll_option_into_view(id: &str) {
-    let _ = document::eval(&format!(
-        "document.getElementById('{id}')?.scrollIntoView({{ block: 'nearest' }});"
-    ));
+    page::scroll_into_view(id);
 }
 
 /// The DOM id of the option at `index` in the picker of a record.
@@ -321,7 +311,7 @@ pub fn TagPicker(props: TagPickerProps) -> Element {
             }
             Step::Activate => activate.call(active_index),
             Step::Close => {
-                let _ = document::eval(RESTORE_OPENER_JS);
+                page::restore_opener();
                 props.on_close.call(());
             }
         }
@@ -350,7 +340,8 @@ pub fn TagPicker(props: TagPickerProps) -> Element {
                 spellcheck: false,
                 value: "{query}",
                 on_mounted: move |event: Event<MountedData>| {
-                    let _ = document::eval(REMEMBER_OPENER_JS);
+                    // So Escape can give the focus back to what had it.
+                    page::remember_opener();
                     spawn(async move {
                         let _ = event.set_focus(true).await;
                     });
@@ -1342,29 +1333,10 @@ pub(crate) fn use_tag_filter(tree_id: Option<Uuid>) -> TagFilter {
     }
 }
 
-/// Places the menu beside the row, read from the page: the row's left edge and
-/// its bottom. Sends nothing when neither the row nor one of its controls holds
-/// the focus, so a key pressed outside the row does not open its menu.
-fn anchor_script(row_id: &str) -> String {
-    let id = serde_json::to_string(row_id).unwrap_or_default();
-    format!(
-        "const row = document.getElementById({id});\n\
-         if (row && row.contains(document.activeElement)) {{\n\
-             const rect = row.getBoundingClientRect();\n\
-             dioxus.send([rect.left + 24, rect.bottom]);\n\
-         }} else {{\n\
-             dioxus.send(null);\n\
-         }}"
-    )
-}
-
 /// Gives the focus to the row with this DOM id, when a menu or picker that
 /// the row opened closes without a choice that moves the focus elsewhere.
 fn focus_row(row_id: &str) {
-    let _ = document::eval(&format!(
-        "document.getElementById({})?.focus();",
-        serde_json::to_string(row_id).unwrap_or_default()
-    ));
+    page::focus_id(row_id);
 }
 
 /// The record a menu is open for: its kind and id, the tags it carries now,
@@ -1470,8 +1442,9 @@ impl RecordMenu {
         event.prevent_default();
         event.stop_propagation();
         spawn(async move {
-            let mut anchor = document::eval(&anchor_script(&target.row_id));
-            if let Ok(Some(point)) = anchor.recv::<Option<(f64, f64)>>().await {
+            // Beside the row, and only while the focus is in it, so a key
+            // pressed outside the row does not open its menu.
+            if let Some(point) = page::row_anchor(&target.row_id).await {
                 self.open(target, point);
             }
         });
@@ -1888,12 +1861,5 @@ mod tests {
     fn the_confirmation_threshold_is_more_than_one_hundred_persons() {
         assert!(!needs_confirmation(CONFIRM_ABOVE));
         assert!(needs_confirmation(CONFIRM_ABOVE + 1));
-    }
-
-    #[test]
-    fn a_menu_anchors_on_its_row_while_a_control_in_the_row_has_the_focus() {
-        let script = anchor_script("row-1");
-        assert!(script.contains("row.contains(document.activeElement)"));
-        assert!(script.contains("\"row-1\""));
     }
 }

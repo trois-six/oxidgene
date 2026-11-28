@@ -103,12 +103,10 @@ fn spanned((sx, sy): (f64, f64), (px, py): (f64, f64)) -> (f64, f64, f64, f64) {
     (sx.min(px), sy.min(py), (px - sx).abs(), (py - sy).abs())
 }
 
-/// The natural size of the image `script` finds, once it has decoded.
-async fn natural_size(script: &str) -> Option<(i32, i32)> {
-    let value = document::eval(script).await.ok()?;
-    let side = |index: usize| value.get(index).and_then(|item| item.as_i64());
-    let (width, height) = (side(0)?, side(1)?);
-    (width > 0 && height > 0).then_some((width as i32, height as i32))
+/// The natural size of the image `id` names, once it has decoded.
+async fn natural_size(id: &str) -> Option<(i32, i32)> {
+    let (width, height) = crate::browser::page::natural_size(id).await?;
+    (width > 0.0 && height > 0.0).then_some((width as i32, height as i32))
 }
 
 /// Records the size the browser `learnt` of a remote picture, then saves the
@@ -134,7 +132,7 @@ async fn measure_then_crop(
 
 /// The image, the crops already on it, and the rectangle being dragged,
 /// in displayed pixels — `scale` of them per source pixel. The image's
-/// displayed size is kept in `displayed`; with a `measure` script, its
+/// displayed size is kept in `displayed`; with a `measure` element id, its
 /// natural size is learnt into `measured` once it has decoded.
 #[component]
 fn CropStage(
@@ -204,9 +202,9 @@ fn CropStage(
                         // The only place a remote picture's pixel size can
                         // be learnt: it has just been decoded, right here.
                         onload: move |_| {
-                            let Some(script) = measure.clone() else { return };
+                            let Some(id) = measure.clone() else { return };
                             spawn(async move {
-                                if let Some(size) = natural_size(&script).await {
+                                if let Some(size) = natural_size(&id).await {
                                     measured.set(Some(size));
                                 }
                             });
@@ -348,10 +346,6 @@ pub fn ImageCropper(props: ImageCropperProps) -> Element {
     };
     let record_measured = media.width.is_none() || media.height.is_none();
     let image_element_id = format!("cropper-image-{media_id}");
-    let measure_script = format!(
-        "const image = document.getElementById('{image_element_id}');\n\
-         return image ? [image.naturalWidth, image.naturalHeight] : null;"
-    );
     let on_saved = props.on_saved;
     let on_close = props.on_close;
     let person_id = props.person_id;
@@ -429,13 +423,13 @@ pub fn ImageCropper(props: ImageCropperProps) -> Element {
             }
             CropStage {
                 image_url,
+                measure: record_measured.then(|| image_element_id.clone()),
                 image_element_id,
                 file_name: media.file_name.clone(),
                 existing: props.existing.clone(),
                 scale: s,
                 displayed,
                 drag_rect,
-                measure: record_measured.then_some(measure_script),
                 measured,
             }
 

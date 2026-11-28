@@ -376,9 +376,7 @@ impl RecordTarget {
 /// passes after the first one focus it again, but only when the focus has been
 /// lost to the document, so a focus the reader moved stays where it is.
 pub(crate) fn reveal_row(dom_id: &str) {
-    document::eval(&format!(
-        "(function reveal(left, passes) {{ const row = document.getElementById('{dom_id}'); if (!row) {{ if (left > 0) {{ setTimeout(() => reveal(left - 1, passes), 50); }} return; }} const lost = !document.activeElement || document.activeElement === document.body; if (passes === undefined || lost) {{ row.scrollIntoView({{ block: 'center' }}); row.focus(); }} if (passes === undefined) {{ setTimeout(() => reveal(0, 3), 250); }} else if (passes > 0) {{ setTimeout(() => reveal(0, passes - 1), 250); }} }})(100);"
-    ));
+    crate::browser::page::reveal(dom_id);
 }
 
 /// The most levels a walk down the Sources tab takes: the tab's own levels are
@@ -854,9 +852,7 @@ fn DictionaryPage(
     // and filter toolbar scrolled out of view above the visible area.
     use_effect(move || {
         current_page();
-        document::eval(
-            "document.querySelector('.sub-page-content')?.scrollTo({ top: 0, behavior: 'instant' });",
-        );
+        crate::browser::page::scroll_content_to_top();
     });
 
     // ── Data fetching (one aggregation call per tab) ──

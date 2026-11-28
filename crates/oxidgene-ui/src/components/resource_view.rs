@@ -113,10 +113,7 @@ fn use_network_events(Reconnections(mut reconnections): Reconnections) {
     let toasts = crate::components::toast::use_toasts();
     let language: Signal<crate::i18n::Language> = use_context();
     use_future(move || async move {
-        let mut events = document::eval(
-            "window.addEventListener('online', () => dioxus.send(true));
-             window.addEventListener('offline', () => dioxus.send(false));",
-        );
+        let mut events = crate::browser::script(include_str!("connectivity.js"), &[]);
         while let Ok(online) = events.recv::<bool>().await {
             let i18n = I18n::new(*language.peek());
             if online {

@@ -13,6 +13,7 @@ pub mod api;
 pub mod archive_viewer;
 pub mod assistant;
 pub mod backoff;
+pub mod browser;
 pub mod components;
 pub mod crash;
 pub mod database_check;

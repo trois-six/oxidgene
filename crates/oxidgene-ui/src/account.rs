@@ -22,6 +22,7 @@ use futures_util::StreamExt as _;
 
 use crate::api::ApiClient;
 use crate::api::account::Me;
+use crate::browser::storage::{self, Area};
 use crate::i18n::Language;
 use crate::router::Route;
 
@@ -309,10 +310,8 @@ async fn apply_account_language(locale: Option<&str>, mut language: Signal<Langu
     let Some(account_language) = locale.and_then(Language::try_from_code) else {
         return;
     };
-    let stored = document::eval("return localStorage.getItem('oxidgene-lang');").await;
-    if matches!(stored, Ok(serde_json::Value::Null))
-        && account_language.ensure_loaded().await.is_ok()
-    {
+    let stored = storage::read(Area::Local, "oxidgene-lang").await;
+    if stored.is_none() && account_language.ensure_loaded().await.is_ok() {
         language.set(account_language);
     }
 }

@@ -22,7 +22,9 @@ use std::sync::Arc;
 
 use chrono::NaiveDate;
 use dioxus::prelude::*;
+use serde_json::json;
 
+use crate::browser::Module;
 use crate::components::date_input::format_day;
 use crate::components::modal::Modal;
 use crate::i18n::{I18n, use_i18n};
@@ -293,251 +295,23 @@ pub struct PrintEverything(pub Signal<bool>);
 
 // ── Browser side ────────────────────────────────────────────────────────────
 
-/// Installed once per window: the print hooks every page relies on.
+/// The print hooks every page relies on (`print.js`), installed once per
+/// window:
 ///
-/// - `__oxPreparePrint` snapshots the chart for printing (see below). It runs
-///   on `beforeprint`, which also covers the browser's own menu, and the
-///   action calls it again before a desktop print, whose dialog may not
-///   raise the event.
+/// - `prepare` snapshots the chart for printing. It runs on `beforeprint`,
+///   which also covers the browser's own menu, and the action calls it again
+///   before a desktop print, whose dialog may not raise the event.
 /// - `afterprint` drops the snapshot again.
 /// - Ctrl/Cmd+P presses the page's print button when it has one, and leaves
 ///   the key alone on a page that does not print.
-///
-/// A pedigree view only draws what its viewport reaches, and pans and zooms
-/// it with a transform sized for the screen, so the live chart cannot simply
-/// be reflowed onto paper. The snapshot copies the largest SVG in the
-/// viewport with its `viewBox` narrowed to the area the reader sees, trimmed
-/// to what is drawn, and appends it to `body` as `.print-chart`, which the
-/// print stylesheet scales to the sheet. It works on whichever view is on
-/// screen, since all it reads is the viewport's rectangle and the SVG's own
-/// coordinate system, mapped from the box the SVG is drawn in (not
-/// `getScreenCTM()`, which WebKit computes without the CSS zoom).
-/// Identifiers are prefixed so the copy's references do not resolve into the
-/// hidden original, and custom properties set inline on
-/// the chart's ancestors are carried over. When `beforeprint` arrives with the
-/// page already laid out for paper, the canvas has no area to measure, and
-/// the snapshot the action took on screen a moment earlier is kept.
-const PRINT_HOOKS_JS: &str = r#"
-    if (!window.__oxPrintHooks) {
-        window.__oxPrintHooks = true;
-        const dropSnapshot = () => {
-            document.querySelectorAll('.print-chart').forEach(node => node.remove());
-            window.__oxTiled = false;
-        };
-        window.__oxDropPrintSnapshot = dropSnapshot;
-        // The chart on screen: the largest SVG of the canvas.
-        const chartSvg = () => {
-            const viewport = document.querySelector('.pedigree-viewport');
-            if (!viewport) return null;
-            let svg = null;
-            let largest = 0;
-            viewport.querySelectorAll('svg').forEach(candidate => {
-                const r = candidate.getBoundingClientRect();
-                if (r.width * r.height > largest) {
-                    largest = r.width * r.height;
-                    svg = candidate;
-                }
-            });
-            return svg;
-        };
-        const viewBoxOf = svg => {
-            const base = svg.viewBox && svg.viewBox.baseVal;
-            return base && base.width > 0 && base.height > 0
-                ? base
-                : { x: 0, y: 0, width: svg.width.baseVal.value, height: svg.height.baseVal.value };
-        };
-        // Screen pixels per chart unit, read off the box the SVG is drawn in
-        // rather than `getScreenCTM()`: WebKit (the Linux and macOS desktop)
-        // leaves the CSS zoom of an HTML ancestor out of that matrix, which
-        // framed a zoomed-out chart as if it were at 100 %.
-        const screenScale = svg => {
-            const box = svg.getBoundingClientRect();
-            const vb = viewBoxOf(svg);
-            if (!(box.width > 0 && box.height > 0 && vb.width > 0 && vb.height > 0)) return null;
-            // `preserveAspectRatio` left at its default: meet, centred.
-            return Math.min(box.width / vb.width, box.height / vb.height);
-        };
-        // Screen point to the SVG's own coordinates.
-        const screenToChart = svg => {
-            const scale = screenScale(svg);
-            if (!scale) return null;
-            const box = svg.getBoundingClientRect();
-            const vb = viewBoxOf(svg);
-            const left = box.left + (box.width - vb.width * scale) / 2;
-            const top = box.top + (box.height - vb.height * scale) / 2;
-            return (x, y) => ({ x: vb.x + (x - left) / scale, y: vb.y + (y - top) / scale });
-        };
-        // A copy whose identifiers do not resolve into the hidden original.
-        const renameIds = copy => {
-            const renamed = new Map();
-            copy.querySelectorAll('[id]').forEach(node => {
-                renamed.set(node.id, 'print-' + node.id);
-                node.id = 'print-' + node.id;
-            });
-            if (!renamed.size) return;
-            const rewrite = value => value
-                .replace(/url\(#([^)]+)\)/g, (m, id) => renamed.has(id) ? `url(#${renamed.get(id)})` : m)
-                .replace(/^#(.+)$/, (m, id) => renamed.has(id) ? `#${renamed.get(id)}` : m);
-            copy.querySelectorAll('*').forEach(node => {
-                for (const attr of Array.from(node.attributes)) {
-                    const next = rewrite(attr.value);
-                    if (next !== attr.value) node.setAttribute(attr.name, next);
-                }
-            });
-        };
-        // The host of a printed copy, carrying the custom properties set
-        // inline on the chart's ancestors.
-        const printHost = (svg, className) => {
-            const host = document.createElement('div');
-            host.className = className;
-            host.setAttribute('aria-hidden', 'true');
-            for (let node = svg.parentElement; node && node !== document.body; node = node.parentElement) {
-                for (const name of Array.from(node.style)) {
-                    if (name.startsWith('--') && !host.style.getPropertyValue(name)) {
-                        host.style.setProperty(name, node.style.getPropertyValue(name));
-                    }
-                }
-            }
-            return host;
-        };
-        // The right edge of the canvas the events panel leaves free.
-        const freeRight = rect => {
-            let right = rect.right;
-            const panel = document.querySelector('.ev-panel:not(.ev-panel-collapsed)');
-            if (panel) {
-                const p = panel.getBoundingClientRect();
-                if (p.left > rect.left && p.left < right && p.right > rect.left) right = p.left;
-            }
-            return right;
-        };
-        window.__oxPreparePrint = () => {
-            // A multi-sheet print prepared by the action is what prints.
-            if (window.__oxTiled) return;
-            const viewport = document.querySelector('.pedigree-viewport');
-            if (!viewport) {
-                dropSnapshot();
-                return;
-            }
-            // Laid out for print already, the canvas has no area to measure:
-            // keep the snapshot the action took on screen a moment before.
-            const rect = viewport.getBoundingClientRect();
-            if (rect.width < 1 || rect.height < 1) return;
-            dropSnapshot();
-            const svg = chartSvg();
-            const toChart = svg && screenToChart(svg);
-            if (!toChart) return;
-            const right = freeRight(rect);
-            const a = toChart(rect.left, rect.top);
-            const b = toChart(right, rect.bottom);
-            const drawn = svg.getBBox();
-            const x0 = Math.max(Math.min(a.x, b.x), drawn.x);
-            const y0 = Math.max(Math.min(a.y, b.y), drawn.y);
-            const x1 = Math.min(Math.max(a.x, b.x), drawn.x + drawn.width);
-            const y1 = Math.min(Math.max(a.y, b.y), drawn.y + drawn.height);
-            if (!(x1 > x0 && y1 > y0)) return;
-
-            const copy = svg.cloneNode(true);
-            copy.setAttribute('viewBox', `${x0} ${y0} ${x1 - x0} ${y1 - y0}`);
-            copy.setAttribute('preserveAspectRatio', 'xMidYMin meet');
-            ['width', 'height', 'style'].forEach(name => copy.removeAttribute(name));
-            renameIds(copy);
-            const host = printHost(svg, 'print-chart');
-            host.appendChild(copy);
-            document.body.appendChild(host);
-        };
-        // What the chart draws, the screen's zoom, and whether all of it is
-        // on screen, for the sheet plan. Read once the chart is drawn whole.
-        window.__oxMeasureChart = () => {
-            const svg = chartSvg();
-            const scale = svg && screenScale(svg);
-            if (!scale) return null;
-            const drawn = svg.getBBox();
-            const vb = viewBoxOf(svg);
-            const box = svg.getBoundingClientRect();
-            const left = box.left + (box.width - vb.width * scale) / 2 + (drawn.x - vb.x) * scale;
-            const top = box.top + (box.height - vb.height * scale) / 2 + (drawn.y - vb.y) * scale;
-            const rect = document.querySelector('.pedigree-viewport').getBoundingClientRect();
-            const onScreen = left >= rect.left - 1 && top >= rect.top - 1
-                && left + drawn.width * scale <= freeRight(rect) + 1
-                && top + drawn.height * scale <= rect.bottom + 1;
-            return [drawn.x, drawn.y, drawn.width, drawn.height, scale, onScreen];
-        };
-        // The whole chart over several sheets: one hidden copy, and a sheet
-        // per tile showing its part of it, the dashed lines where the next
-        // sheets overlap, and its caption. `plan` comes from `tile_plan`.
-        window.__oxPrepareTiledPrint = plan => {
-            dropSnapshot();
-            const svg = chartSvg();
-            if (!svg) return 0;
-            const ns = 'http://www.w3.org/2000/svg';
-            const host = printHost(svg, 'print-chart print-tiles');
-            const source = svg.cloneNode(true);
-            renameIds(source);
-            const holder = document.createElementNS(ns, 'svg');
-            holder.setAttribute('class', (svg.getAttribute('class') || '') + ' print-tiles-source');
-            holder.setAttribute('width', '0');
-            holder.setAttribute('height', '0');
-            const defs = document.createElementNS(ns, 'defs');
-            const group = document.createElementNS(ns, 'g');
-            group.id = 'print-tiles-chart';
-            Array.from(source.childNodes).forEach(child => group.appendChild(child));
-            defs.appendChild(group);
-            holder.appendChild(defs);
-            host.appendChild(holder);
-            const title = document.querySelector('.print-header-title');
-            const tree = document.querySelector('.print-header-tree');
-            const heading = [title, tree].filter(Boolean).map(n => n.textContent.trim()).filter(Boolean).join(' · ');
-            plan.tiles.forEach(tile => {
-                const sheet = document.createElement('div');
-                sheet.className = 'print-tile';
-                const caption = document.createElement('div');
-                caption.className = 'print-tile-caption';
-                caption.textContent = heading ? `${heading} — ${tile.caption}` : tile.caption;
-                sheet.appendChild(caption);
-                const part = document.createElementNS(ns, 'svg');
-                part.setAttribute('class', svg.getAttribute('class') || '');
-                part.setAttribute('viewBox', tile.view_box.join(' '));
-                part.setAttribute('preserveAspectRatio', 'xMinYMin meet');
-                part.style.width = `${plan.width_mm}mm`;
-                part.style.height = `${plan.height_mm}mm`;
-                const use = document.createElementNS(ns, 'use');
-                use.setAttribute('href', '#print-tiles-chart');
-                part.appendChild(use);
-                const [x, y, w, h] = tile.view_box;
-                const guide = (x1, y1, x2, y2) => {
-                    const line = document.createElementNS(ns, 'line');
-                    line.setAttribute('class', 'print-tile-guide');
-                    [['x1', x1], ['y1', y1], ['x2', x2], ['y2', y2]].forEach(([k, v]) => line.setAttribute(k, v));
-                    part.appendChild(line);
-                };
-                if (tile.guide_x !== null) guide(tile.guide_x, y, tile.guide_x, y + h);
-                if (tile.guide_y !== null) guide(x, tile.guide_y, x + w, tile.guide_y);
-                sheet.appendChild(part);
-                host.appendChild(sheet);
-            });
-            document.body.appendChild(host);
-            window.__oxTiled = true;
-            return plan.tiles.length;
-        };
-        window.addEventListener('beforeprint', () => window.__oxPreparePrint());
-        window.addEventListener('afterprint', dropSnapshot);
-        document.addEventListener('keydown', event => {
-            if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
-            if ((event.key || '').toLowerCase() !== 'p') return;
-            const button = document.querySelector('.td-print-btn');
-            if (!button) return;
-            event.preventDefault();
-            button.click();
-        });
-    }
-"#;
+const PRINT: Module = Module::new("oxidgenePrint", include_str!("print.js"));
 
 /// Installs the print hooks and provides [`PrintEverything`]. Called once,
 /// by the application shell.
 pub fn use_init_print() {
     use_context_provider(|| PrintEverything(Signal::new(false)));
     use_effect(|| {
-        document::eval(PRINT_HOOKS_JS);
+        let _ = PRINT.call("install", &[]);
     });
 }
 
@@ -566,7 +340,7 @@ async fn print_now(bridge: Option<PrintBridge>) {
         match bridge {
             Some(bridge) => bridge.print(),
             None => {
-                let _ = document::eval("window.print(); return true;").await;
+                let _ = PRINT.call("print", &[]).await;
             }
         }
     })
@@ -578,9 +352,7 @@ async fn print_screen(bridge: Option<PrintBridge>) {
     // Awaited, so the snapshot exists before a native dialog lays the page
     // out.
     trace_ui_action_step(UiActionStep::PrintPrepare, async {
-        let _ =
-            document::eval("window.__oxPreparePrint && window.__oxPreparePrint(); return true;")
-                .await;
+        let _ = PRINT.call("prepare", &[]).await;
     })
     .await;
     print_now(bridge).await;
@@ -596,10 +368,7 @@ async fn draw_whole(everything: Option<PrintEverything>, whole: bool) {
     all.set(whole);
     if whole {
         crate::utils::sleep_ms(150).await;
-        let _ = document::eval(
-            "await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))); return true;",
-        )
-        .await;
+        crate::browser::page::frames(2).await;
     }
 }
 
@@ -610,12 +379,9 @@ async fn print_tiles(
     plan: TilePlan,
     everything: Option<PrintEverything>,
 ) {
-    let script = format!(
-        "return window.__oxPrepareTiledPrint({});",
-        serde_json::to_string(&plan).unwrap_or_else(|_| "{\"tiles\":[]}".to_string())
-    );
+    let plan = serde_json::to_value(&plan).unwrap_or_else(|_| json!({ "tiles": [] }));
     trace_ui_action_step(UiActionStep::PrintPrepare, async {
-        let _ = document::eval(&script).await;
+        let _ = PRINT.call("tiles", &[plan]).await;
         draw_whole(everything, false).await;
     })
     .await;
@@ -624,10 +390,7 @@ async fn print_tiles(
 
 /// The chart on screen, measured, when the page shows one.
 async fn measure_chart() -> Option<ChartMeasure> {
-    let value =
-        document::eval("return window.__oxMeasureChart ? window.__oxMeasureChart() : null;")
-            .await
-            .ok()?;
+    let value = PRINT.call("measure", &[]).await.ok()?;
     let (x, y, width, height, scale, on_screen): (f64, f64, f64, f64, f64, bool) =
         serde_json::from_value(value).ok()?;
     Some(ChartMeasure {
@@ -656,7 +419,7 @@ pub fn PrintAction() -> Element {
     let everything = try_use_context::<PrintEverything>();
     let mut choice = use_signal(|| None::<TilePlan>);
     use_drop(|| {
-        document::eval("window.__oxDropPrintSnapshot && window.__oxDropPrintSnapshot();");
+        let _ = PRINT.call("drop", &[]);
     });
     if !is_printable(&route) {
         return rsx! {};

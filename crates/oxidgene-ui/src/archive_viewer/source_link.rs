@@ -1,6 +1,6 @@
 //! A cited source offered as a link to its archive register.
 
-use dioxus::document::{self, Eval};
+use dioxus::document::Eval;
 use dioxus::prelude::*;
 use futures_util::StreamExt;
 use uuid::Uuid;
@@ -325,12 +325,11 @@ struct ArchiveTab {
 impl ArchiveTab {
     /// Opens the tab, showing `searching` until [`load`](Self::load).
     fn open(searching: &str) -> Self {
-        let searching = serde_json::to_string(searching).expect("a string is serializable");
         Self {
-            eval: document::eval(&format!(
-                "const searching = {searching};\n{}",
-                include_str!("archive_tab.js")
-            )),
+            eval: crate::browser::script(
+                include_str!("archive_tab.js"),
+                &[("searching", serde_json::json!(searching))],
+            ),
         }
     }
 

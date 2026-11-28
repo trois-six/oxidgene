@@ -38,6 +38,8 @@ use std::sync::{Arc, LazyLock};
 use dioxus::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::browser::storage::{self, Area};
+
 /// A colour, in hexadecimal CSS notation.
 ///
 /// Stored normalised to lowercase and kept as a string rather than unpacked
@@ -901,12 +903,7 @@ pub fn use_init_theme() -> Signal<ThemeState> {
         let loader = loader.clone();
         spawn(async move {
             let custom = loader.map(|loader| loader.load()).unwrap_or_default();
-            let stored = document::eval(&format!(
-                "return localStorage.getItem('{THEME_STORAGE_KEY}');"
-            ))
-            .await
-            .ok()
-            .and_then(|value| value.as_str().map(str::to_owned));
+            let stored = storage::read(Area::Local, THEME_STORAGE_KEY).await;
 
             let mut next = ThemeState {
                 selected: stored.unwrap_or_else(|| DEFAULT_THEME_ID.to_owned()),
@@ -915,9 +912,7 @@ pub fn use_init_theme() -> Signal<ThemeState> {
             let selection_was_missing = next.normalize_selection();
             state.set(next);
             if selection_was_missing {
-                document::eval(&format!(
-                    "localStorage.setItem('{THEME_STORAGE_KEY}', '{DEFAULT_THEME_ID}');"
-                ));
+                storage::write(Area::Local, THEME_STORAGE_KEY, DEFAULT_THEME_ID);
             }
         });
     });
@@ -938,11 +933,7 @@ pub fn active_theme(state: Option<Signal<ThemeState>>) -> Theme {
 /// Persist and apply a theme choice.
 pub fn set_theme(mut state: Signal<ThemeState>, id: &str) {
     state.write().selected = id.to_owned();
-    // Ids are slugs, checked at parse time, so this cannot break out of the
-    // string literal.
-    document::eval(&format!(
-        "localStorage.setItem('{THEME_STORAGE_KEY}', '{id}');"
-    ));
+    storage::write(Area::Local, THEME_STORAGE_KEY, id);
 }
 
 /// Re-read the user's theme folder and reset a selection whose file is gone.
@@ -962,9 +953,7 @@ pub fn reload_custom_themes(mut state: Signal<ThemeState>, loader: &CustomThemeL
         state.set(next);
     }
     if selection_was_missing {
-        document::eval(&format!(
-            "localStorage.setItem('{THEME_STORAGE_KEY}', '{DEFAULT_THEME_ID}');"
-        ));
+        storage::write(Area::Local, THEME_STORAGE_KEY, DEFAULT_THEME_ID);
     }
 }
 

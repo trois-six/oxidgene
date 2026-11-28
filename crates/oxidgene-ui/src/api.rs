@@ -2991,12 +2991,11 @@ pub(crate) struct BrowserDownload {
 #[cfg(target_arch = "wasm32")]
 impl BrowserDownload {
     pub fn new(file_name: &str) -> Self {
-        let name = serde_json::to_string(file_name).expect("a string is serializable");
         Self {
-            eval: dioxus::document::eval(&format!(
-                "const fileName = {name};\n{}",
-                include_str!("download.js")
-            )),
+            eval: crate::browser::script(
+                include_str!("download.js"),
+                &[("fileName", serde_json::json!(file_name))],
+            ),
         }
     }
 

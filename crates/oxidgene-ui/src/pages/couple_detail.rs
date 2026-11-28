@@ -136,9 +136,7 @@ pub fn CoupleDetail(tree_id: String, family_id: String) -> Element {
 
     use_effect(move || {
         family_id_parsed();
-        document::eval(
-            "document.querySelector('.sub-page-content')?.scrollTo({ top: 0, behavior: 'instant' });",
-        );
+        crate::browser::page::scroll_content_to_top();
     });
 
     // ── Resources ────────────────────────────────────────────────────

@@ -121,12 +121,6 @@ fn untag_button_id(record_id: Uuid) -> String {
     format!("tag-untag-{record_id}")
 }
 
-/// The script that moves the focus to the element `id`. It runs from an
-/// effect, so the frame that removed or restored the line is already drawn.
-fn focus_script(id: &str) -> String {
-    format!("document.getElementById('{id}')?.focus();")
-}
-
 #[component]
 pub fn DictionaryTags(tree_id: Uuid, open_tag: Option<Uuid>) -> Element {
     let i18n = use_i18n();
@@ -473,7 +467,7 @@ fn TaggedKind(tree_id: Uuid, tag_id: Uuid, tag_label: String, kind: RecordKind) 
         let target = refocus();
         if let Some(id) = target {
             refocus.set(None);
-            document::eval(&focus_script(&id));
+            crate::browser::page::focus_id(&id);
         }
     });
     let loading = first.read().is_none();

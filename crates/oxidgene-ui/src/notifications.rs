@@ -101,21 +101,7 @@ async fn pause_after_failure(failures: &mut u32) {
 
 /// Wait until the page is shown: a hidden tab keeps no request open.
 async fn until_shown() {
-    let _ = document::eval(
-        "if (document.hidden) {
-            await new Promise(resolve => {
-                const shown = () => {
-                    if (!document.hidden) {
-                        document.removeEventListener('visibilitychange', shown);
-                        resolve();
-                    }
-                };
-                document.addEventListener('visibilitychange', shown);
-            });
-        }
-        return true;",
-    )
-    .await;
+    crate::browser::page::when_shown().await;
 }
 
 /// The sentence of `notification` in the language of its reader, `reader`.

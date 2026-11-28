@@ -10,6 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use crate::browser::storage::{self, Area};
 use crate::components::pedigree_theme::PedigreeThemeId;
 use crate::components::pedigree_view::PedigreeView;
 use crate::i18n::DateStyle;
@@ -20,21 +21,13 @@ pub const MAX_PEDIGREE_LEVELS: usize = 10;
 /// a page's own per-viewer choices, such as the tab it was last left on.
 /// Storage that is unavailable or refused reads as nothing stored.
 pub async fn stored(key: &str) -> Option<String> {
-    document::eval(&format!(
-        "try {{ return localStorage.getItem('{key}'); }} catch (e) {{ return null; }}"
-    ))
-    .await
-    .ok()
-    .and_then(|v| v.as_str().map(str::to_string))
+    storage::read(Area::Local, key).await
 }
 
 /// Keeps `value` under `key` for [`stored`]; a refusal is ignored, the
-/// choice then lasting only for the visit. Both are plain identifiers the
-/// page itself chose, never user text.
+/// choice then lasting only for the visit.
 pub fn store(key: &str, value: &str) {
-    document::eval(&format!(
-        "try {{ localStorage.setItem('{key}', '{value}'); }} catch (e) {{}}"
-    ));
+    storage::write(Area::Local, key, value);
 }
 
 /// Default pedigree window for trees that have no saved view state.
@@ -94,12 +87,8 @@ pub fn use_init_pedigree_theme() -> Signal<PedigreeThemeId> {
 
     use_effect(move || {
         spawn(async move {
-            let result = document::eval(&format!(
-                "return localStorage.getItem('{PEDIGREE_THEME_STORAGE_KEY}');"
-            ));
-            if let Ok(value) = result.await
-                && let Some(stored) = value.as_str()
-                && let Ok(id) = serde_json::from_str::<PedigreeThemeId>(stored)
+            if let Some(stored) = stored(PEDIGREE_THEME_STORAGE_KEY).await
+                && let Ok(id) = serde_json::from_str::<PedigreeThemeId>(&stored)
             {
                 // A name we no longer ship leaves the default in place rather
                 // than failing: themes may be renamed or withdrawn, and a
@@ -122,12 +111,8 @@ pub fn use_pedigree_theme() -> PedigreeThemeId {
 /// Persist the pedigree theme and update every chart on screen.
 pub fn set_pedigree_theme(mut pref: Signal<PedigreeThemeId>, id: PedigreeThemeId) {
     pref.set(id);
-    if let Ok(stored) = serde_json::to_string(&id)
-        && let Ok(js_value) = serde_json::to_string(&stored)
-    {
-        document::eval(&format!(
-            "localStorage.setItem('{PEDIGREE_THEME_STORAGE_KEY}', {js_value});"
-        ));
+    if let Ok(stored) = serde_json::to_string(&id) {
+        store(PEDIGREE_THEME_STORAGE_KEY, &stored);
     }
 }
 
@@ -165,11 +150,7 @@ pub fn use_pedigree_view() -> PedigreeView {
 /// Persist the tree view drawing and redraw every tree view on screen.
 pub fn set_pedigree_view(mut pref: Signal<PedigreeView>, view: PedigreeView) {
     pref.set(view);
-    if let Ok(js_value) = serde_json::to_string(&view.to_stored()) {
-        document::eval(&format!(
-            "try {{ localStorage.setItem('{PEDIGREE_VIEW_STORAGE_KEY}', {js_value}); }} catch (e) {{}}"
-        ));
-    }
+    store(PEDIGREE_VIEW_STORAGE_KEY, &view.to_stored());
 }
 
 /// Hook: initialise the surname-sorting preference (call once in `AppShell`).
@@ -178,12 +159,7 @@ pub fn use_init_sort_particles() -> Signal<SortParticles> {
 
     use_effect(move || {
         spawn(async move {
-            let result = document::eval(&format!(
-                "return localStorage.getItem('{SORT_PARTICLES_STORAGE_KEY}');"
-            ));
-            if let Ok(val) = result.await
-                && let Some(stored) = val.as_str()
-            {
+            if let Some(stored) = stored(SORT_PARTICLES_STORAGE_KEY).await {
                 // Anything other than an explicit "false" keeps the default,
                 // so a missing or corrupted entry degrades gracefully.
                 pref.set(SortParticles(stored != "false"));
@@ -205,9 +181,7 @@ pub fn use_sort_particles() -> SortParticles {
 /// Persist the preference and update the signal.
 pub fn set_sort_particles(mut pref: Signal<SortParticles>, include: bool) {
     pref.set(SortParticles(include));
-    document::eval(&format!(
-        "localStorage.setItem('{SORT_PARTICLES_STORAGE_KEY}', '{include}');"
-    ));
+    store(SORT_PARTICLES_STORAGE_KEY, &include.to_string());
 }
 
 /// Initialise pedigree defaults, leaving `None` until localStorage resolves.
@@ -216,13 +190,8 @@ pub fn use_init_pedigree_defaults() -> Signal<Option<PedigreeDefaults>> {
 
     use_effect(move || {
         spawn(async move {
-            let result = document::eval(&format!(
-                "return localStorage.getItem('{PEDIGREE_DEFAULTS_STORAGE_KEY}');"
-            ));
-            let value = result
+            let value = stored(PEDIGREE_DEFAULTS_STORAGE_KEY)
                 .await
-                .ok()
-                .and_then(|value| value.as_str().map(str::to_owned))
                 .and_then(|stored| serde_json::from_str::<PedigreeDefaults>(&stored).ok())
                 .unwrap_or_default()
                 .normalized();
@@ -244,12 +213,8 @@ pub fn use_pedigree_defaults() -> Option<PedigreeDefaults> {
 pub fn set_pedigree_defaults(mut pref: Signal<Option<PedigreeDefaults>>, value: PedigreeDefaults) {
     let value = value.normalized();
     pref.set(Some(value));
-    if let Ok(stored) = serde_json::to_string(&value)
-        && let Ok(js_value) = serde_json::to_string(&stored)
-    {
-        document::eval(&format!(
-            "localStorage.setItem('{PEDIGREE_DEFAULTS_STORAGE_KEY}', {js_value});"
-        ));
+    if let Ok(stored) = serde_json::to_string(&value) {
+        store(PEDIGREE_DEFAULTS_STORAGE_KEY, &stored);
     }
 }
 
@@ -341,16 +306,6 @@ fn field<T: DeserializeOwned>(value: &Value, key: &str) -> Option<T> {
     value.get(key).and_then(|v| T::deserialize(v).ok())
 }
 
-/// Keeps the JSON `stored` under `key`; a refusal is ignored, the choice then
-/// lasting only for the visit.
-fn store_json(key: &str, stored: &str) {
-    if let Ok(js_value) = serde_json::to_string(stored) {
-        document::eval(&format!(
-            "try {{ localStorage.setItem('{key}', {js_value}); }} catch (e) {{}}"
-        ));
-    }
-}
-
 /// Hook: initialise the date style (call once in `AppShell`), which
 /// [`use_i18n`](crate::i18n::use_i18n) hands to every page.
 ///
@@ -376,7 +331,7 @@ pub fn use_init_date_style() -> Signal<DateStyle> {
 /// Persist the date style and rewrite every date on screen.
 pub fn set_date_style(mut pref: Signal<DateStyle>, style: DateStyle) {
     pref.set(style);
-    store_json(DATE_STYLE_STORAGE_KEY, &date_style_to_stored(style));
+    store(DATE_STYLE_STORAGE_KEY, &date_style_to_stored(style));
 }
 
 /// Hook: initialise the entry options (call once in `AppShell`).
@@ -406,7 +361,7 @@ pub fn use_entry_options() -> Signal<EntryOptions> {
 /// Persist the entry options; every form follows them at once.
 pub fn set_entry_options(mut pref: Signal<EntryOptions>, options: EntryOptions) {
     pref.set(options);
-    store_json(ENTRY_OPTIONS_STORAGE_KEY, &options.to_stored());
+    store(ENTRY_OPTIONS_STORAGE_KEY, &options.to_stored());
 }
 
 #[cfg(test)]

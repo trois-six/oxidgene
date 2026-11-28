@@ -105,18 +105,9 @@ fn named(language: &Described) -> CustomLanguage {
 
 /// Fetches `address`, a file of this origin, as text.
 async fn fetch(address: &str) -> Result<String, LoadError> {
-    let address = serde_json::to_string(address).map_err(|error| LoadError(error.to_string()))?;
-    let value = document::eval(&format!(
-        "const response = await fetch({address}); \
-         if (!response.ok) {{ throw new Error('status ' + response.status); }} \
-         return await response.text();"
-    ))
-    .await
-    .map_err(|error| LoadError(format!("{address}: {error}")))?;
-    value
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(|| LoadError(format!("{address}: not text")))
+    crate::browser::page::fetch_text(address)
+        .await
+        .map_err(|error| LoadError(format!("{address}: {error}")))
 }
 
 /// Fetches `language`'s translations and dates, once.

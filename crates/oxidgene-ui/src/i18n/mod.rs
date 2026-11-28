@@ -12,6 +12,8 @@ pub use locale::{
 use dioxus::prelude::*;
 use oxidgene_core::enums::{Calendar, DateDisplayFormat};
 
+use crate::browser::storage::{self, Area};
+
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct CustomLanguages {
     pub languages: Vec<CustomLanguage>,
@@ -231,83 +233,56 @@ pub fn use_init_language() -> (Signal<Language>, LanguageSettled) {
             // guarded — storage can be blocked, and `navigator.languages` is
             // missing on some embedded webviews — so a failure just leaves the
             // list shorter rather than aborting detection.
-            let result = document::eval(
-                r#"
-                const prefs = [];
-                try {
-                    const stored = localStorage.getItem('oxidgene-lang');
-                    if (stored) prefs.push(stored);
-                } catch (e) {}
-                try {
-                    if (navigator.languages && navigator.languages.length) {
-                        prefs.push(...navigator.languages);
-                    } else if (navigator.language || navigator.userLanguage) {
-                        prefs.push(navigator.language || navigator.userLanguage);
+            let preferences = storage::languages().await;
+            let stored = preferences.first().map(String::as_str).unwrap_or_default();
+            if let Some(code) = stored.strip_prefix("custom:") {
+                match loader.as_ref().map(|loader| loader.load_code(code)) {
+                    Some(Ok(Some(custom))) if custom.code == code => {
+                        let options = replace_custom_languages(vec![custom]);
+                        let selected = options.first().copied().unwrap_or(Language::english());
+                        let mut languages = Language::builtins();
+                        languages.extend(options);
+                        catalog.set(LanguageCatalog {
+                            languages,
+                            location: loader.as_ref().map(CustomLanguageLoader::location),
+                            errors: Vec::new(),
+                            revision: 1,
+                        });
+                        lang.set(selected);
                     }
-                } catch (e) {}
-                return prefs;
-                "#,
-            );
-            if let Ok(val) = result.await {
-                let preferences: Vec<String> = val
-                    .as_array()
-                    .map(|items| {
-                        items
-                            .iter()
-                            .filter_map(|value| value.as_str().map(str::to_owned))
-                            .collect()
-                    })
-                    .unwrap_or_default();
-                let stored = preferences.first().map(String::as_str).unwrap_or_default();
-                if let Some(code) = stored.strip_prefix("custom:") {
-                    match loader.as_ref().map(|loader| loader.load_code(code)) {
-                        Some(Ok(Some(custom))) if custom.code == code => {
-                            let options = replace_custom_languages(vec![custom]);
-                            let selected = options.first().copied().unwrap_or(Language::english());
-                            let mut languages = Language::builtins();
-                            languages.extend(options);
-                            catalog.set(LanguageCatalog {
-                                languages,
-                                location: loader.as_ref().map(CustomLanguageLoader::location),
-                                errors: Vec::new(),
-                                revision: 1,
-                            });
-                            lang.set(selected);
-                        }
-                        Some(Err(error)) => {
-                            replace_custom_languages(Vec::new());
-                            let mut next = LanguageCatalog {
-                                location: loader.as_ref().map(CustomLanguageLoader::location),
-                                ..LanguageCatalog::default()
-                            };
-                            next.errors.push(error);
-                            catalog.set(next);
-                            lang.set(Language::english());
-                            persist_language(Language::english());
-                        }
-                        _ => {
-                            replace_custom_languages(Vec::new());
-                            lang.set(Language::english());
-                            persist_language(Language::english());
-                        }
+                    Some(Err(error)) => {
+                        replace_custom_languages(Vec::new());
+                        let mut next = LanguageCatalog {
+                            location: loader.as_ref().map(CustomLanguageLoader::location),
+                            ..LanguageCatalog::default()
+                        };
+                        next.errors.push(error);
+                        catalog.set(next);
+                        lang.set(Language::english());
+                        persist_language(Language::english());
                     }
-                } else {
-                    replace_custom_languages(Vec::new());
-                    let detected =
-                        Language::from_preferences(preferences.iter().map(String::as_str));
-                    // The web build fetches the language: until it has
-                    // arrived the interface is not drawn. One that cannot be
-                    // fetched leaves English, the language the interface
-                    // carries, and says so; the choice stored stays, to be
-                    // tried again at the next start.
-                    match detected.ensure_loaded().await {
-                        Ok(()) => lang.set(detected),
-                        Err(_) => crate::components::toast::error(
-                            I18n::new(Language::english()).t("app_settings.language_load_failed"),
-                        ),
+                    _ => {
+                        replace_custom_languages(Vec::new());
+                        lang.set(Language::english());
+                        persist_language(Language::english());
                     }
                 }
+            } else {
+                replace_custom_languages(Vec::new());
+                let detected = Language::from_preferences(preferences.iter().map(String::as_str));
+                // The web build fetches the language: until it has
+                // arrived the interface is not drawn. One that cannot be
+                // fetched leaves English, the language the interface
+                // carries, and says so; the choice stored stays, to be
+                // tried again at the next start.
+                match detected.ensure_loaded().await {
+                    Ok(()) => lang.set(detected),
+                    Err(_) => crate::components::toast::error(
+                        I18n::new(Language::english()).t("app_settings.language_load_failed"),
+                    ),
+                }
             }
+
             settled.set(true);
         });
     });
@@ -333,8 +308,7 @@ pub fn set_language(mut lang: Signal<Language>, new_lang: Language) {
 }
 
 fn persist_language(language: Language) {
-    let id = language.id();
-    document::eval(&format!("localStorage.setItem('oxidgene-lang', '{id}');"));
+    storage::write(Area::Local, "oxidgene-lang", &language.id());
 }
 
 pub fn reload_custom_languages(

@@ -18,9 +18,9 @@ use crate::components::media_gallery::{MediaGallery, MediaOwner};
 use crate::components::modal::Modal;
 use crate::components::person_form::{
     DeleteSection, EventEditor, EventExtras, EventExtrasPatch, EventOwner, FormSection,
-    NotesSource, PersonForm, create_event_body, focus_next_field_js, render_add_toggle,
-    render_choice_group, render_notes_source_fields, render_spouse_age_fields, save_notes_source,
-    spouse_ages_from_form, typed_spouse_ages, update_event_body,
+    NotesSource, PersonForm, create_event_body, render_add_toggle, render_choice_group,
+    render_notes_source_fields, render_spouse_age_fields, save_notes_source, spouse_ages_from_form,
+    typed_spouse_ages, update_event_body,
 };
 use crate::components::place_input::{render_place_input, resolve_place};
 use crate::components::resource_view::{ResourceView, SkeletonShape, retry_of};
@@ -238,7 +238,7 @@ pub fn UnionForm(props: UnionFormProps) -> Element {
             on_close: props.on_close,
             on_key: move |e: KeyboardEvent| {
                 if e.key() == Key::Enter {
-                    document::eval(&focus_next_field_js("union-form-modal"));
+                    crate::browser::page::focus_next_field("union-form-modal");
                 }
             },
 

@@ -173,7 +173,7 @@ fn use_field_text(id: String, text: &str) -> FieldText {
     let mut shown = field.shown;
     let was = rewrite(&mut shown.write(), text);
     if let Some(was) = was {
-        let _ = document::eval(&rewrite_script(&field.id(), &was, text));
+        crate::browser::page::rewrite(&field.id(), &was, text);
     }
     field
 }
@@ -182,15 +182,6 @@ fn use_field_text(id: String, text: &str) -> FieldText {
 /// it already reads `text` — the echo of a keystroke.
 fn rewrite(shown: &mut String, text: &str) -> Option<String> {
     (shown != text).then(|| std::mem::replace(shown, text.to_owned()))
-}
-
-/// Sets the field `id` to `text` if it still reads `was`.
-fn rewrite_script(id: &str, was: &str, text: &str) -> String {
-    let [id, was, text] = [id, was, text].map(|s| serde_json::to_string(s).unwrap_or_default());
-    format!(
-        "const field = document.getElementById({id});\n\
-         if (field && field.value === {was}) field.value = {text};"
-    )
 }
 
 #[cfg(test)]
@@ -212,14 +203,5 @@ mod tests {
         // A pick returning to an earlier text is still written.
         let mut shown = "Given_".to_owned();
         assert_eq!(rewrite(&mut shown, "Given_a").as_deref(), Some("Given_"));
-    }
-
-    #[test]
-    fn the_field_is_written_only_while_it_reads_what_was_typed() {
-        assert_eq!(
-            rewrite_script("field-3", "a\"b", "A\"B"),
-            "const field = document.getElementById(\"field-3\");\n\
-             if (field && field.value === \"a\\\"b\") field.value = \"A\\\"B\";"
-        );
     }
 }

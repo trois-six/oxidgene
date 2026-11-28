@@ -15,6 +15,7 @@
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use dioxus::prelude::*;
+use serde_json::json;
 
 /// `listeners` while `active`, none otherwise: what a wrapper spreads
 /// (`..while_active(…)`) to listen to moves during a gesture only.
@@ -69,21 +70,10 @@ fn delta_pixels(mode: u32, delta: f64) -> f64 {
 /// engine never stops for Rust. With `prevent_default`, a turn does not
 /// also scroll whatever holds the element.
 pub async fn forward_wheel(id: &str, prevent_default: bool, mut on_turn: impl FnMut(WheelTurn)) {
-    let id = serde_json::to_string(id).unwrap_or_default();
-    let prevent = if prevent_default {
-        "event.preventDefault();"
-    } else {
-        ""
-    };
-    let mut turns = document::eval(&format!(
-        "const element = document.getElementById({id});\n\
-         if (element) element.addEventListener('wheel', event => {{\n\
-             {prevent}\n\
-             dioxus.send([event.deltaMode, event.deltaY, event.clientX, event.clientY]);\n\
-         }}, {{ passive: {passive} }});\n\
-         await new Promise(() => {{}});",
-        passive = !prevent_default,
-    ));
+    let mut turns = crate::browser::script(
+        include_str!("listeners.js"),
+        &[("id", json!(id)), ("prevent", json!(prevent_default))],
+    );
     while let Ok((mode, delta, client_x, client_y)) = turns.recv::<(u32, f64, f64, f64)>().await {
         on_turn(WheelTurn {
             delta_y: delta_pixels(mode, delta),

@@ -73,22 +73,5 @@ pub fn CopyField(label: String, value: String, multiline: bool) -> Element {
 /// only when it actually happened rather than after a write an insecure
 /// context or a denied permission silently dropped.
 pub(crate) async fn copy_to_clipboard(text: &str) -> bool {
-    let Ok(js_text) = serde_json::to_string(text) else {
-        return false;
-    };
-    let script = format!(
-        r#"
-        try {{
-            await navigator.clipboard.writeText({js_text});
-            return true;
-        }} catch (e) {{
-            return false;
-        }}
-        "#
-    );
-    document::eval(&script)
-        .await
-        .ok()
-        .and_then(|value| value.as_bool())
-        .unwrap_or(false)
+    crate::browser::page::copy(text).await
 }

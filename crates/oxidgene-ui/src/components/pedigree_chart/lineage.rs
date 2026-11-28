@@ -526,13 +526,7 @@ fn render_spouse_box(
 /// The bottom right corner of the element that has the focus, in client
 /// coordinates: where a menu asked for from the keyboard opens.
 async fn focused_corner() -> Option<(f64, f64)> {
-    let value = document::eval(
-        "const box = document.activeElement?.getBoundingClientRect();\n\
-         return box ? [box.right, box.bottom] : null;",
-    )
-    .await
-    .ok()?;
-    serde_json::from_value(value).ok()
+    crate::browser::page::focused_corner().await
 }
 
 /// The button beside the root listing its spouses and children.

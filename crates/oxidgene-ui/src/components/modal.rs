@@ -2,14 +2,15 @@
 
 use dioxus::prelude::*;
 
+use crate::browser::Module;
+
 /// The native side of the dialog: `showModal()`, the refusal of the engine's
 /// own closing, and the focus given back to the opener.
-const MODAL_JS: &str = include_str!("modal.js");
+const MODAL: Module = Module::new("oxidgeneModal", include_str!("modal.js"));
 
 /// Runs one call of the page's modal object on the dialog `id`.
 fn modal_call(method: &str, id: &str) {
-    let id = serde_json::to_string(id).unwrap_or_default();
-    document::eval(&format!("{MODAL_JS}\nwindow.oxidgeneModal.{method}({id});"));
+    let _ = MODAL.call(method, &[serde_json::json!(id)]);
 }
 
 /// A modal dialog: the backdrop, and the card holding `children`.

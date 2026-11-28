@@ -563,10 +563,7 @@ span_names! {
 async fn wait_for_render() {
     #[cfg(target_arch = "wasm32")]
     {
-        let _ = dioxus::document::eval(
-            "await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)",
-        )
-        .await;
+        crate::browser::page::frames(2).await;
     }
     #[cfg(not(target_arch = "wasm32"))]
     {

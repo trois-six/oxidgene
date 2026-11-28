@@ -7,7 +7,9 @@
 use dioxus::prelude::*;
 use std::sync::LazyLock;
 
-use crate::components::{account_nav, history_nav, remote_media, resource_view, toast, tree_cache};
+use crate::components::{
+    account_nav, clamp, history_nav, remote_media, resource_view, toast, tree_cache,
+};
 use crate::i18n;
 use crate::router::Route;
 
@@ -37,24 +39,7 @@ pub fn logo_data_url() -> &'static str {
 /// the handful of fields anyone actually edits.
 pub fn use_init_textarea_resize_clamp() {
     use_effect(move || {
-        document::eval(
-            r#"
-            if (!window.__oxTextareaClamp) {
-                window.__oxTextareaClamp = true;
-                document.addEventListener('focusin', function (e) {
-                    var t = e.target;
-                    if (!t || t.tagName !== 'TEXTAREA' || t.dataset.oxClamp) return;
-                    t.dataset.oxClamp = '1';
-                    try {
-                        new ResizeObserver(function () {
-                            var max = Math.max(0, t.scrollHeight - t.clientHeight);
-                            if (t.scrollTop > max) t.scrollTop = max;
-                        }).observe(t);
-                    } catch (err) {}
-                });
-            }
-            "#,
-        );
+        clamp::textareas();
     });
 }
 
@@ -73,8 +58,7 @@ pub fn AppShell() -> Element {
     // The document says which language it is written in, as assistive
     // technology and the engine's own hyphenation and spelling need.
     use_effect(move || {
-        let code = serde_json::to_string(lang_signal().code()).unwrap_or_default();
-        document::eval(&format!("document.documentElement.lang = {code};"));
+        crate::browser::page::set_language(lang_signal().code());
     });
     // The crash message is kept in the reader's language where a panic hook
     // reaches it: nothing can be translated once the application stopped.

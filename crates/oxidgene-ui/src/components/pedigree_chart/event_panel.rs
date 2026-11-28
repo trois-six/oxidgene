@@ -5,15 +5,18 @@
 use dioxus::prelude::*;
 use oxidgene_core::EventType;
 use oxidgene_core::types::Event as DomainEvent;
+use serde_json::{Value, json};
 use uuid::Uuid;
 
 use super::{
     EVENT_PANEL_AUTO_COLLAPSE_WIDTH, EVENT_PANEL_DEFAULT_WIDTH, EVENT_PANEL_KEYBOARD_STEP,
     EVENT_PANEL_MANUAL_STORAGE_KEY, EVENT_PANEL_MAX_RATIO, EVENT_PANEL_MAX_WIDTH,
     EVENT_PANEL_MIN_WIDTH, EVENT_PANEL_RATIO_STORAGE_KEY, SharedPedigree, VIEWPORT_DEFAULT_W,
-    WAIT_FOR_EVENT_PANEL_TRANSITION_JS, chart_portrait, format_lifespan,
+    chart_portrait, format_lifespan,
 };
 use crate::api::CroppedSource;
+use crate::browser::Module;
+use crate::browser::storage::{self, Area};
 use crate::components::cropped_image::CroppedImage;
 use crate::components::date_input::format_event_date;
 use crate::components::event_icon::EventIcon;
@@ -39,7 +42,7 @@ pub(super) fn use_restored_event_panel(
     let mut ready = use_signal(|| false);
     use_hook(move || {
         spawn(async move {
-            if let Ok(val) = document::eval(&restore_panel_js()).await {
+            if let Ok(val) = PANEL.call("restore", &[panel_config()]).await {
                 let manual_collapsed = val
                     .get(0)
                     .and_then(|value| value.as_bool())
@@ -51,45 +54,33 @@ pub(super) fn use_restored_event_panel(
                 last_viewport_width.set(width);
                 collapsed.set(manual_collapsed || width <= EVENT_PANEL_AUTO_COLLAPSE_WIDTH);
             }
-            let _ = document::eval(
-                r#"
-                await new Promise(requestAnimationFrame);
-                await new Promise(requestAnimationFrame);
-                document.getElementById('oxidgene-panel-restore-guard')?.remove();
-                "#,
-            )
-            .await;
+            let _ = PANEL.call("settle", &[]).await;
             ready.set(true);
         });
     });
     ready
 }
 
-/// Reapplies the stored width, without the width transition, and answers
-/// whether the panel was collapsed by hand and how wide the window is.
-fn restore_panel_js() -> String {
-    format!(
-        r#"
-        localStorage.removeItem('oxidgene-ev-panel');
-        const transitionGuard = document.createElement('style');
-        transitionGuard.id = 'oxidgene-panel-restore-guard';
-        transitionGuard.textContent = '.ev-panel {{ transition: none !important; }}';
-        document.head.appendChild(transitionGuard);
-        const storedRatio = Number.parseFloat(localStorage.getItem('{EVENT_PANEL_RATIO_STORAGE_KEY}'));
-        if (Number.isFinite(storedRatio) && storedRatio > 0) {{
-            // Only a panel the reader has dragged is proportional; the
-            // untouched default stays at the fixed width from the CSS.
-            const ratio = Math.min({EVENT_PANEL_MAX_RATIO}, storedRatio);
-            const sidebarWidth = document.querySelector('.pedigree-outer > .isb')?.getBoundingClientRect().width || 46;
-            document.documentElement.style.setProperty(
-                '--evw',
-                `calc(${{ratio * 100}}% - ${{ratio * sidebarWidth}}px)`,
-            );
-        }}
-        const width = window.innerWidth || document.documentElement.clientWidth || 1024;
-        return [localStorage.getItem('{EVENT_PANEL_MANUAL_STORAGE_KEY}') === 'collapsed', width];
-        "#,
-    )
+/// The events panel's width, restored, dragged and stepped by
+/// `event_panel.js`.
+const PANEL: Module = Module::new("oxidgeneEventPanel", include_str!("event_panel.js"));
+
+/// The panel's limits and storage keys, which the script is handed with every
+/// call.
+fn panel_config() -> Value {
+    json!({
+        "min": EVENT_PANEL_MIN_WIDTH,
+        "max": EVENT_PANEL_MAX_WIDTH,
+        "ratio": EVENT_PANEL_MAX_RATIO,
+        "collapseWidth": EVENT_PANEL_AUTO_COLLAPSE_WIDTH,
+        "ratioKey": EVENT_PANEL_RATIO_STORAGE_KEY,
+        "manualKey": EVENT_PANEL_MANUAL_STORAGE_KEY,
+    })
+}
+
+/// Waits for the panel to finish moving, then a frame.
+pub(super) async fn wait_for_transition() {
+    let _ = PANEL.call("transition", &[]).await;
 }
 
 /// The panel, its resize handle when it is open, and its toggle. Toggling it
@@ -128,11 +119,9 @@ fn toggle_panel(mut collapsed: Signal<bool>, mut needs_fit: Signal<bool>) {
     let now_collapsed = !collapsed();
     collapsed.set(now_collapsed);
     let state = if now_collapsed { "collapsed" } else { "open" };
-    document::eval(&format!(
-        "localStorage.setItem('{EVENT_PANEL_MANUAL_STORAGE_KEY}', '{state}')",
-    ));
+    storage::write(Area::Local, EVENT_PANEL_MANUAL_STORAGE_KEY, state);
     spawn(async move {
-        let _ = document::eval(WAIT_FOR_EVENT_PANEL_TRANSITION_JS).await;
+        wait_for_transition().await;
         needs_fit.set(true);
     });
 }
@@ -156,7 +145,7 @@ fn EventPanelResizeHandle() -> Element {
             "aria-label": i18n.t("pedigree.resize_events"),
             title: i18n.t("pedigree.resize_events"),
             onpointerdown: move |evt| {
-                document::eval(&drag_panel_js(evt.client_coordinates().x));
+                let _ = PANEL.call("drag", &[panel_config(), json!(evt.client_coordinates().x)]);
             },
             onkeydown: move |evt| {
                 let delta = match evt.key() {
@@ -165,94 +154,10 @@ fn EventPanelResizeHandle() -> Element {
                     _ => return,
                 };
                 evt.prevent_default();
-                document::eval(&step_panel_js(delta));
+                let _ = PANEL.call("step", &[panel_config(), json!(delta)]);
             },
         }
     }
-}
-
-/// Follows a drag of the resize handle started at `start_x`, then stores the
-/// width as a ratio of the room beside the sidebar.
-fn drag_panel_js(start_x: f64) -> String {
-    format!(
-        r#"
-        const outer = document.querySelector('.pedigree-outer');
-        const panel = document.querySelector('.ev-panel:not(.ev-panel-collapsed)');
-        if (!outer || !panel || window.innerWidth <= {EVENT_PANEL_AUTO_COLLAPSE_WIDTH}) return;
-
-        const sidebarWidth = outer.querySelector(':scope > .isb')?.getBoundingClientRect().width || 46;
-        const availableWidth = Math.max(1, outer.getBoundingClientRect().width - sidebarWidth);
-        const maxWidth = Math.max(
-            {EVENT_PANEL_MIN_WIDTH},
-            Math.min({EVENT_PANEL_MAX_WIDTH}, availableWidth * {EVENT_PANEL_MAX_RATIO}),
-        );
-        const startWidth = panel.getBoundingClientRect().width;
-        const startX = {start_x};
-
-        let width = startWidth;
-        const move = (event) => {{
-            const requested = startWidth + startX - event.clientX;
-            width = Math.min(maxWidth, Math.max({EVENT_PANEL_MIN_WIDTH}, requested));
-            document.documentElement.style.setProperty('--evw', `${{width}}px`);
-        }};
-        const finish = () => {{
-            window.removeEventListener('pointermove', move);
-            window.removeEventListener('pointerup', finish);
-            window.removeEventListener('pointercancel', finish);
-            outer.classList.remove('pedigree-is-resizing');
-            document.body.style.removeProperty('cursor');
-            document.body.style.removeProperty('user-select');
-
-            // Store and re-apply the width as a ratio so it
-            // follows later window resizes.
-            const ratio = width / availableWidth;
-            document.documentElement.style.setProperty(
-                '--evw',
-                `calc(${{ratio * 100}}% - ${{ratio * sidebarWidth}}px)`,
-            );
-            localStorage.setItem('{EVENT_PANEL_RATIO_STORAGE_KEY}', String(ratio));
-            document.querySelector('.evp-resize-handle')?.setAttribute('aria-valuenow', String(Math.round(width)));
-            document.querySelector('.pedigree-resize-fit-trigger')?.click();
-        }};
-
-        outer.classList.add('pedigree-is-resizing');
-        document.body.style.cursor = 'col-resize';
-        document.body.style.userSelect = 'none';
-        window.addEventListener('pointermove', move);
-        window.addEventListener('pointerup', finish);
-        window.addEventListener('pointercancel', finish);
-        "#,
-    )
-}
-
-/// Widens the panel by `delta` pixels, narrows it when negative, within its
-/// bounds, and stores the width as a ratio.
-fn step_panel_js(delta: f64) -> String {
-    format!(
-        r#"
-        const outer = document.querySelector('.pedigree-outer');
-        const panel = document.querySelector('.ev-panel:not(.ev-panel-collapsed)');
-        if (!outer || !panel || window.innerWidth <= {EVENT_PANEL_AUTO_COLLAPSE_WIDTH}) return;
-        const sidebarWidth = outer.querySelector(':scope > .isb')?.getBoundingClientRect().width || 46;
-        const availableWidth = Math.max(1, outer.getBoundingClientRect().width - sidebarWidth);
-        const maxWidth = Math.max(
-            {EVENT_PANEL_MIN_WIDTH},
-            Math.min({EVENT_PANEL_MAX_WIDTH}, availableWidth * {EVENT_PANEL_MAX_RATIO}),
-        );
-        const width = Math.min(
-            maxWidth,
-            Math.max({EVENT_PANEL_MIN_WIDTH}, panel.getBoundingClientRect().width + {delta}),
-        );
-        const ratio = width / availableWidth;
-        document.documentElement.style.setProperty(
-            '--evw',
-            `calc(${{ratio * 100}}% - ${{ratio * sidebarWidth}}px)`,
-        );
-        localStorage.setItem('{EVENT_PANEL_RATIO_STORAGE_KEY}', String(ratio));
-        document.querySelector('.evp-resize-handle')?.setAttribute('aria-valuenow', String(Math.round(width)));
-        document.querySelector('.pedigree-resize-fit-trigger')?.click();
-        "#,
-    )
 }
 
 /// The open panel: who is selected, and their events by year.

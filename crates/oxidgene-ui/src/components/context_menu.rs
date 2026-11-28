@@ -9,6 +9,7 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use uuid::Uuid;
 
+use crate::browser::page;
 use crate::i18n::use_i18n;
 use crate::permissions::{Permission, TreePermissions, use_tree_permissions};
 
@@ -42,23 +43,13 @@ pub fn focus_trigger(trigger: Option<Rc<MountedData>>) {
 /// Focuses the first element matching `selector` once the page has drawn it, for
 /// a menu the page opens without a trigger of its own to move the focus.
 pub fn focus_element(selector: &'static str) {
-    let script = format!("document.querySelector('{selector}')?.focus();");
-    spawn(async move {
-        let _ = document::eval(&script).await;
-    });
+    page::focus(selector);
 }
 
 /// Clicks the first element matching `selector`, for a shortcut that opens a
 /// menu by the same route as a click on its trigger.
 pub fn click_element(selector: &'static str) {
-    // A dispatched click rather than `click()`, which an SVG element lacks:
-    // the chart's own menu trigger is one.
-    let script = format!(
-        "document.querySelector('{selector}')?.dispatchEvent(new MouseEvent('click', {{ bubbles: true }}));"
-    );
-    spawn(async move {
-        let _ = document::eval(&script).await;
-    });
+    page::click(selector);
 }
 
 /// Whether a key asks for a context menu: the context-menu key and Shift+F10.
@@ -480,10 +471,7 @@ fn MenuButtonSurface(
     let focus_first = {
         let id = id.clone();
         move |_| {
-            let script = format!("document.querySelector('#{id} .context-menu-item')?.focus();");
-            spawn(async move {
-                let _ = document::eval(&script).await;
-            });
+            page::focus(&format!("#{id} .context-menu-item"));
         }
     };
     rsx! {
@@ -565,7 +553,7 @@ pub fn ContextMenuSurface(props: ContextMenuSurfaceProps) -> Element {
             // a resize. The first report is the size it opened at.
             onresize: move |_: Event<ResizeData>| {
                 spawn(async move {
-                    let Some(size) = window_size().await else {
+                    let Some(size) = page::window_size().await else {
                         return;
                     };
                     match opened_at() {
@@ -597,7 +585,7 @@ pub fn ContextMenuSurface(props: ContextMenuSurfaceProps) -> Element {
                 let menu = evt.data();
                 let surface = surface_id.clone();
                 spawn(async move {
-                    if let (Ok(rect), Some(area)) = (menu.get_client_rect().await, visible_area(&surface).await) {
+                    if let (Ok(rect), Some(area)) = (menu.get_client_rect().await, page::visible_area(&surface).await) {
                         shift.set(shift_into_window(
                             (rect.origin.x, rect.origin.y, rect.size.width, rect.size.height),
                             area,
@@ -618,42 +606,6 @@ pub fn ContextMenuSurface(props: ContextMenuSurfaceProps) -> Element {
             {props.children}
         }
     }
-}
-
-/// Where the menu `surface` may lie, `(left, top, width, height)` in client
-/// coordinates: the client area (scrollbars left out) of the nearest box
-/// around it that scrolls vertically, within the window's client area.
-async fn visible_area(surface: &str) -> Option<(f64, f64, f64, f64)> {
-    let script = format!(
-        r#"const menu = document.querySelector('[data-menu-surface="{surface}"]');
-        const doc = document.documentElement;
-        let [l, t, r, b] = [0, 0, doc.clientWidth, doc.clientHeight];
-        for (let box = menu && menu.parentElement; box && box !== document.body; box = box.parentElement) {{
-            const style = getComputedStyle(box);
-            // A box with a scrollbar of its own: the menu must clear it.
-            if (/(auto|scroll)/.test(style.overflowY) && box.scrollHeight > box.clientHeight) {{
-                const rect = box.getBoundingClientRect();
-                const left = rect.left + box.clientLeft;
-                const top = rect.top + box.clientTop;
-                l = Math.max(l, left);
-                t = Math.max(t, top);
-                r = Math.min(r, left + box.clientWidth);
-                b = Math.min(b, top + box.clientHeight);
-                break;
-            }}
-        }}
-        return [l, t, r - l, b - t];"#
-    );
-    let value = document::eval(&script).await.ok()?;
-    serde_json::from_value(value).ok()
-}
-
-/// The size of the window's viewport, `(width, height)`.
-async fn window_size() -> Option<(f64, f64)> {
-    let value = document::eval("return [window.innerWidth, window.innerHeight];")
-        .await
-        .ok()?;
-    serde_json::from_value(value).ok()
 }
 
 /// The room a menu keeps from the window's edges.

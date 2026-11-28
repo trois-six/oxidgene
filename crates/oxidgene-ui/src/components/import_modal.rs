@@ -62,6 +62,7 @@ use crate::api::{
     GwInspection, ImportProgress, ImportResult, IndexedArchive, MediaFidelity, follow_job,
 };
 use crate::components::cancel_job::{CancelJobButton, JobKind, can_cancel};
+use crate::components::clamp;
 use crate::components::homonym_picker::{HomonymDecision, HomonymPicker};
 use crate::components::modal::Modal;
 use crate::geneanet::{Collect, GeneanetBridge, GeneanetEvent, WindowStrings, use_geneanet_bridge};
@@ -78,6 +79,10 @@ use crate::ui_observability::{
 /// because they must all agree: a tab that offered the login step but hid the archives step
 /// would strand the user halfway.
 const NATIVE: bool = !cfg!(target_arch = "wasm32");
+
+/// What the web build asks of the browser to send a file (`import_modal.js`).
+const IMPORT: crate::browser::Module =
+    crate::browser::Module::new("oxidgeneImport", include_str!("import_modal.js"));
 
 /// Which half of the modal is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -190,25 +195,7 @@ pub fn ImportModal(tree_id: Uuid, tree_name: String, on_close: EventHandler<()>)
     // import in flight rewrites its progress line continuously, and measuring
     // `scrollHeight` per mutation would force a layout on each one.
     use_effect(|| {
-        document::eval(
-            r#"
-            const body = document.querySelector('.import-modal-body');
-            if (body && !body.dataset.oxClamp) {
-                body.dataset.oxClamp = '1';
-                let queued = false;
-                const clamp = () => {
-                    queued = false;
-                    const max = Math.max(0, body.scrollHeight - body.clientHeight);
-                    if (body.scrollTop > max) body.scrollTop = max;
-                };
-                new MutationObserver(() => {
-                    if (queued) return;
-                    queued = true;
-                    requestAnimationFrame(clamp);
-                }).observe(body, { childList: true, subtree: true, characterData: true });
-            }
-            "#,
-        );
+        clamp::content(IMPORT_BODY);
     });
 
     rsx! {
@@ -543,46 +530,16 @@ async fn start_file_import_upload(
     _file: dioxus::html::FileData,
     progress: &mut Signal<Option<FileImportUiProgress>>,
 ) -> Result<Uuid, crate::api::ApiError> {
-    let endpoint = serde_json::to_string(&api.file_import_upload_url(tree_id))
-        .expect("an endpoint URL is JSON serializable");
-    let format = serde_json::to_string(format.api_name())
-        .expect("a static import format is JSON serializable");
     // The browser sends the file itself, so the session's CSRF token is set
     // here rather than by the API client (docs/authentication.md §4.4).
-    let csrf = serde_json::to_string(&api.csrf_token()).expect("a token is JSON serializable");
-    let script = format!(
-        r#"
-        const input = document.getElementById('oxidgene-file-import-input');
-        const file = input?.files?.[0];
-        if (!file) {{
-            dioxus.send({{ kind: 'error' }});
-            return;
-        }}
-        const params = new URLSearchParams({{ format: {format} }});
-        if ({format} === 'geneweb') params.set('filename', file.name);
-        const xhr = new XMLHttpRequest();
-        xhr.open('POST', {endpoint} + '?' + params.toString());
-        xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-        const csrf = {csrf};
-        if (csrf) xhr.setRequestHeader('X-OxidGene-CSRF', csrf);
-        xhr.responseType = 'json';
-        xhr.upload.onprogress = event => dioxus.send({{
-            kind: 'upload',
-            done: event.loaded,
-            total: event.lengthComputable ? event.total : file.size,
-        }});
-        xhr.onerror = () => dioxus.send({{ kind: 'error' }});
-        xhr.onload = () => {{
-            if (xhr.status !== 202 || !xhr.response?.job_id) {{
-                dioxus.send({{ kind: 'error' }});
-                return;
-            }}
-            dioxus.send({{ kind: 'started', job_id: xhr.response.job_id }});
-        }};
-        xhr.send(file);
-        "#,
+    let mut eval = IMPORT.call_sending(
+        "uploadFile",
+        &[serde_json::json!({
+            "endpoint": api.file_import_upload_url(tree_id),
+            "format": format.api_name(),
+            "csrf": api.csrf_token(),
+        })],
     );
-    let mut eval = document::eval(&script);
     loop {
         match eval.recv::<UploadEvent>().await {
             Ok(UploadEvent::Upload { done, total }) => {
@@ -1460,7 +1417,7 @@ fn forget_gathered_media(
 /// Lets go of the web build's loaded file, which only an import reads.
 fn forget_loaded_file() {
     if !NATIVE {
-        document::eval("delete globalThis.oxidgeneGeneanetSession;");
+        let _ = IMPORT.call("forgetSession", &[]);
     }
 }
 
@@ -1626,44 +1583,18 @@ async fn start_session_import(
     fidelity: MediaFidelity,
     mut import_progress: Signal<Option<ImportProgress>>,
 ) -> Result<crate::api::ImportJobStarted, ApiError> {
-    let json = |value: &str| serde_json::to_string(value).expect("a string is JSON serializable");
-    let endpoint = json(&api.geneanet_session_import_url(tree_id));
-    let gw = json(&encode_gw(&file.bytes));
-    let name = json(&file.name);
-    let fidelity = serde_json::to_string(&fidelity).expect("a media answer is JSON serializable");
     // The browser sends the files itself, so the session's CSRF token is
     // set here rather than by the API client (docs/authentication.md §4.4).
-    let csrf = serde_json::to_string(&api.csrf_token()).expect("a token is JSON serializable");
-    let script = format!(
-        r#"
-        const session = globalThis.oxidgeneGeneanetSession;
-        if (!session) {{
-            dioxus.send({{ kind: 'error' }});
-            return;
-        }}
-        const gw = Uint8Array.from(atob({gw}), c => c.charCodeAt(0));
-        const form = new FormData();
-        form.append('gw', new Blob([gw]), {name});
-        form.append('media_fidelity', {fidelity});
-        form.append('session', session, session.name);
-        const xhr = new XMLHttpRequest();
-        xhr.open('POST', {endpoint});
-        const csrf = {csrf};
-        if (csrf) xhr.setRequestHeader('X-OxidGene-CSRF', csrf);
-        xhr.upload.onprogress = event => dioxus.send({{
-            kind: 'upload',
-            done: event.loaded,
-            total: event.lengthComputable ? event.total : 0,
-        }});
-        xhr.onerror = () => dioxus.send({{ kind: 'error' }});
-        xhr.onload = () => {{
-            const job = xhr.status === 202 ? JSON.parse(xhr.responseText)?.job_id : null;
-            dioxus.send(job ? {{ kind: 'started', job_id: job }} : {{ kind: 'error' }});
-        }};
-        xhr.send(form);
-        "#,
+    let mut eval = IMPORT.call_sending(
+        "uploadSession",
+        &[serde_json::json!({
+            "endpoint": api.geneanet_session_import_url(tree_id),
+            "gw": encode_gw(&file.bytes),
+            "name": file.name,
+            "fidelity": fidelity,
+            "csrf": api.csrf_token(),
+        })],
     );
-    let mut eval = document::eval(&script);
     loop {
         match eval.recv::<UploadEvent>().await {
             Ok(UploadEvent::Upload { done, total }) => {
@@ -2528,45 +2459,15 @@ async fn load_session(
     i18n: I18n,
     mut busy: Signal<bool>,
 ) -> Result<Option<LoadedSession>, String> {
-    let endpoint = serde_json::to_string(&api.geneanet_session_read_url(tree_id))
-        .expect("an endpoint URL is JSON serializable");
     // The browser sends the file itself, so the session's CSRF token is set
     // here rather than by the API client (docs/authentication.md §4.4).
-    let csrf = serde_json::to_string(&api.csrf_token()).expect("a token is JSON serializable");
-    let script = format!(
-        r#"
-        const input = document.createElement('input');
-        input.type = 'file';
-        input.accept = '.zip,.json,application/zip,application/json';
-        input.addEventListener('cancel', () => dioxus.send({{ kind: 'cancelled' }}));
-        input.addEventListener('change', () => {{
-            const file = input.files?.[0];
-            if (!file) {{
-                dioxus.send({{ kind: 'cancelled' }});
-                return;
-            }}
-            dioxus.send({{ kind: 'reading' }});
-            const xhr = new XMLHttpRequest();
-            xhr.open('POST', {endpoint});
-            xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-            const csrf = {csrf};
-            if (csrf) xhr.setRequestHeader('X-OxidGene-CSRF', csrf);
-            xhr.onerror = () => dioxus.send({{ kind: 'failed', status: 0, body: '' }});
-            xhr.onload = () => {{
-                if (xhr.status !== 200) {{
-                    dioxus.send({{ kind: 'failed', status: xhr.status, body: xhr.responseText }});
-                    return;
-                }}
-                // Kept for the import, which sends the same file again.
-                globalThis.oxidgeneGeneanetSession = file;
-                dioxus.send({{ kind: 'read', name: file.name, session: JSON.parse(xhr.responseText) }});
-            }};
-            xhr.send(file);
-        }});
-        input.click();
-        "#,
+    let mut eval = IMPORT.call_sending(
+        "pickSession",
+        &[serde_json::json!({
+            "endpoint": api.geneanet_session_read_url(tree_id),
+            "csrf": api.csrf_token(),
+        })],
     );
-    let mut eval = document::eval(&script);
     let read = async {
         loop {
             match eval.recv::<SessionReadEvent>().await {
@@ -3226,17 +3127,11 @@ fn IsolatedHomonyms(tree_id: Uuid, people: Vec<GeneanetIsolatedPerson>) -> Eleme
 /// first call lands as Dioxus patches the DOM and the second after the webview
 /// has laid the new screen out.
 fn scroll_import_body_to_top() {
-    document::eval(
-        r#"
-        const top = () => {
-            const body = document.querySelector('.import-modal-body');
-            if (body) body.scrollTop = 0;
-        };
-        top();
-        requestAnimationFrame(top);
-        "#,
-    );
+    clamp::top(IMPORT_BODY);
 }
+
+/// The scrolling body of the import modal.
+const IMPORT_BODY: &str = ".import-modal-body";
 
 /// Which reader a picked file goes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

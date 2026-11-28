@@ -33,13 +33,15 @@ use crate::ui_observability::use_ui_trace;
 
 /// The page-side half: the viewer, the previews and the library loader,
 /// told the release of pdf.js its files are under.
-static SCRIPT: std::sync::LazyLock<String> = std::sync::LazyLock::new(|| {
-    format!(
-        "const PDFJS_RELEASE = {:?};\n{}",
-        pdfjs_release(),
-        include_str!("pdf_viewer.js")
+const SCRIPT: &str = include_str!("pdf_viewer.js");
+
+/// Starts the page-side half, which learns the pdf.js release it loads.
+fn start_script() -> dioxus::document::Eval {
+    crate::browser::script(
+        SCRIPT,
+        &[("PDFJS_RELEASE", serde_json::json!(pdfjs_release()))],
     )
-});
+}
 
 /// The vendored pdf.js release, which names the directory its files are
 /// served under (`/pdfjs/{release}/`, `docs/architecture.md` §4.3): the
@@ -275,7 +277,7 @@ pub(crate) fn PdfViewer(
             let (channel, id, page_label) = (channel.clone(), id.clone(), page_label.clone());
             let (api, trace, file) = (api.clone(), trace.clone(), file.clone());
             async move {
-                let mut eval = document::eval(&SCRIPT);
+                let mut eval = start_script();
                 channel.set(Some(eval));
                 let request =
                     serde_json::json!({ "mode": "viewer", "id": id, "page_label": page_label });
@@ -492,7 +494,7 @@ pub(crate) fn PdfPreview(tree_id: Uuid, file: PdfFile, alt: String, fallback: El
             let (channel, id) = (channel.clone(), id.clone());
             let (api, trace, file) = (api.clone(), trace.clone(), file.clone());
             async move {
-                let mut eval = document::eval(&SCRIPT);
+                let mut eval = start_script();
                 channel.set(Some(eval));
                 let request = serde_json::json!({ "mode": "preview", "id": id, "key": media_id });
                 let mut listening = eval.send(request).is_ok();

@@ -382,7 +382,7 @@ fn PersonFormBody(
             on_close: try_close,
             on_key: move |e: KeyboardEvent| {
                 if e.key() == Key::Enter {
-                    document::eval(&focus_next_field_js("person-form-modal"));
+                    crate::browser::page::focus_next_field("person-form-modal");
                 }
             },
 
@@ -1218,23 +1218,6 @@ pub fn DeleteSection(
             }
         }
     }
-}
-
-/// Enter advances to the next field instead of doing nothing.
-///
-/// Scoped to `modal_class` so a modal embedded in another one (the person
-/// fields inside the couple modal) still walks its own field list.
-pub(crate) fn focus_next_field_js(modal_class: &str) -> String {
-    format!(
-        "var a=document.activeElement;\
-        if(a&&a.tagName==='INPUT'&&a.type!=='button'&&a.type!=='submit'){{\
-            var m=a.closest('.{modal_class}');\
-            if(!m)return;\
-            var fs=[...m.querySelectorAll('input:not([type=button]):not([type=submit]),select,textarea')];\
-            var i=fs.indexOf(a);\
-            if(i>=0&&i<fs.length-1)fs[i+1].focus();\
-        }}"
-    )
 }
 
 // ── Event request bodies ──────────────────────────────────────────────────

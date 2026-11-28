@@ -40,15 +40,7 @@ use crate::ui_observability::{UiPage, use_ui_load_trace};
 pub(crate) fn use_settings_scroll_reset<T: Clone + PartialEq + 'static>(section: T) {
     use_effect(use_reactive!(|section| {
         let _section = section;
-        document::eval(
-            r#"
-            requestAnimationFrame(() => {
-                const content = document.querySelector('.settings-layout')
-                    ?.closest('.sub-page-content');
-                if (content) content.scrollTop = 0;
-            });
-            "#,
-        );
+        crate::browser::page::scroll_settings_to_top();
     }));
 }
 

@@ -17,6 +17,7 @@ use std::sync::Arc;
 use dioxus::history::History;
 use dioxus::prelude::*;
 
+use crate::browser::storage::{self, Area};
 use crate::router::Route;
 
 /// How many pages the history remembers; going further drops the oldest.
@@ -408,12 +409,7 @@ impl AppHistory {
         let Ok(json) = serde_json::to_string(&saved) else {
             return;
         };
-        let Ok(literal) = serde_json::to_string(&json) else {
-            return;
-        };
-        document::eval(&format!(
-            "try {{ sessionStorage.setItem('{SESSION_KEY}', {literal}); }} catch (e) {{}}"
-        ));
+        storage::write(Area::Session, SESSION_KEY, &json);
     }
 
     /// The desktop history lives as long as the window, as this one does.
@@ -424,17 +420,14 @@ impl AppHistory {
 /// Where a browser tab keeps its history (see [`AppHistory`]).
 const SESSION_KEY: &str = "oxidgene.history";
 
-/// The script removing the tab's saved history.
-fn forget_script() -> String {
-    format!("try {{ sessionStorage.removeItem('{SESSION_KEY}'); }} catch (e) {{}} return null;")
-}
-
 /// Removes the history a browser tab keeps across reloads, when the account
 /// that walked it leaves: it names the persons visited, and the tab's next
 /// user would find them in the history list. The desktop keeps none.
 pub async fn forget() {
     if cfg!(target_arch = "wasm32") {
-        let _ = document::eval(&forget_script()).join::<()>().await;
+        let _ = storage::remove(Area::Session, SESSION_KEY)
+            .join::<()>()
+            .await;
     }
 }
 
@@ -519,14 +512,8 @@ fn use_restored_history(history: Rc<AppHistory>) {
     use_future(move || {
         let history = history.clone();
         async move {
-            let stored = document::eval(&format!(
-                "try {{ return sessionStorage.getItem('{SESSION_KEY}'); }} catch (e) {{ return null; }}"
-            ))
-            .join::<Option<String>>()
-            .await;
-            let saved = stored
-                .ok()
-                .flatten()
+            let saved = storage::read(Area::Session, SESSION_KEY)
+                .await
                 .and_then(|json| serde_json::from_str::<SavedHistory>(&json).ok());
             if let Some(saved) = saved {
                 history.restore(saved);
@@ -609,16 +596,6 @@ pub fn use_saved_view<T: 'static>(view: impl Fn() -> T + 'static) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// Signing out left the visited persons' names in the tab's storage,
-    /// for its next user to find in the history list.
-    #[test]
-    fn forgetting_removes_the_saved_history() {
-        assert_eq!(
-            forget_script(),
-            "try { sessionStorage.removeItem('oxidgene.history'); } catch (e) {} return null;"
-        );
-    }
 
     fn routes(history: &NavHistory<&'static str>) -> Vec<&'static str> {
         history.entries.iter().map(|entry| entry.route).collect()

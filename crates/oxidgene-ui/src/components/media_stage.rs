@@ -10,6 +10,9 @@
 
 use dioxus::prelude::*;
 
+use serde_json::json;
+
+use crate::browser::Module;
 use crate::i18n::use_i18n;
 
 /// Zoom bounds and step, as percentages of the fitted size.
@@ -67,94 +70,8 @@ struct StageZoom {
     wheeling: Signal<bool>,
 }
 
-/// The stage's inner size and the picture's natural one, measured in the
-/// page, as `[natural width, natural height, space width, space height]`.
-const MEASURE_SCRIPT: &str = r#"
-    const image = document.getElementById(IMAGE_ID);
-    const stage = document.getElementById(STAGE_ID);
-    if (!image || !stage) return null;
-    for (let frame = 0; frame < 8 && (!image.complete || !image.naturalWidth); frame += 1) {
-        await new Promise(requestAnimationFrame);
-    }
-    if (!image.naturalWidth || !image.naturalHeight) return null;
-    const style = getComputedStyle(stage);
-    return [
-        image.naturalWidth,
-        image.naturalHeight,
-        stage.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
-        stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom),
-    ];
-"#;
-
-/// Fits the picture to the stage and returns its fitted `[width, height]`.
-const FIT_SCRIPT: &str = r#"
-    const stage = document.getElementById(STAGE_ID);
-    const image = stage?.querySelector('.media-viewer-image');
-    if (!stage || !image || !image.naturalWidth || !image.naturalHeight) return null;
-    const style = getComputedStyle(stage);
-    const availableWidth = stage.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const availableHeight = stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-    const scale = Math.min(availableWidth / image.naturalWidth, availableHeight / image.naturalHeight);
-    const width = image.naturalWidth * scale;
-    const height = image.naturalHeight * scale;
-    image.style.width = `${width}px`;
-    image.style.height = `${height}px`;
-    image.style.maxWidth = 'none';
-    image.style.maxHeight = 'none';
-    stage.classList.remove('is-zoomed');
-    stage.classList.remove('is-overflow-x', 'is-overflow-y');
-    stage.scrollLeft = 0;
-    stage.scrollTop = 0;
-    return [width, height];
-"#;
-
-/// Sizes the picture to `WIDTH`×`HEIGHT` and scrolls in the same operation,
-/// keeping the point under the pointer (or the centre) in place; returns on
-/// which axes it overflows.
-const ZOOM_SCRIPT: &str = r#"
-    const stage = document.getElementById(STAGE_ID);
-    const image = stage?.querySelector('.media-viewer-image');
-    if (!stage || !image) return;
-    const rect = stage.getBoundingClientRect();
-    const oldImageRect = image.getBoundingClientRect();
-    const clientX = POINTER_X ?? oldImageRect.left + oldImageRect.width / 2;
-    const clientY = POINTER_Y ?? oldImageRect.top + oldImageRect.height / 2;
-    const screenX = clientX - rect.left;
-    const screenY = clientY - rect.top;
-    const nx = Math.max(0, Math.min(1, (clientX - oldImageRect.left) / oldImageRect.width));
-    const ny = Math.max(0, Math.min(1, (clientY - oldImageRect.top) / oldImageRect.height));
-    image.style.width = WIDTH + 'px';
-    image.style.height = HEIGHT + 'px';
-    image.style.maxWidth = 'none';
-    image.style.maxHeight = 'none';
-    stage.classList.toggle('is-zoomed', IS_ZOOMED);
-    const style = getComputedStyle(stage);
-    const availableWidth = stage.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
-    const availableHeight = stage.clientHeight - parseFloat(style.paddingTop) - parseFloat(style.paddingBottom);
-    const overflowX = WIDTH > availableWidth;
-    const overflowY = HEIGHT > availableHeight;
-    stage.classList.toggle('is-overflow-x', overflowX);
-    stage.classList.toggle('is-overflow-y', overflowY);
-    if (CENTER) {
-        stage.scrollLeft = Math.max(0, (stage.scrollWidth - stage.clientWidth) / 2);
-        stage.scrollTop = Math.max(0, (stage.scrollHeight - stage.clientHeight) / 2);
-    } else {
-        const newImageRect = image.getBoundingClientRect();
-        const imageLeft = newImageRect.left - rect.left + stage.scrollLeft;
-        const imageTop = newImageRect.top - rect.top + stage.scrollTop;
-        stage.scrollLeft = imageLeft + nx * newImageRect.width - screenX;
-        stage.scrollTop = imageTop + ny * newImageRect.height - screenY;
-    }
-    return [overflowX, overflowY];
-"#;
-
-/// A script with its element identifiers bound, as JavaScript strings.
-fn bound(script: &str, stage_id: &str, image_id: &str) -> String {
-    let quoted = |id: &str| serde_json::to_string(id).unwrap_or_default();
-    script
-        .replace("STAGE_ID", &quoted(stage_id))
-        .replace("IMAGE_ID", &quoted(image_id))
-}
+/// The fit, zoom and drag of the picture on its stage (`media_stage.js`).
+const STAGE: Module = Module::new("oxidgeneStage", include_str!("media_stage.js"));
 
 /// The numbers at `index` of a script's answer.
 fn number_at(value: &serde_json::Value, index: usize) -> Option<f64> {
@@ -224,9 +141,9 @@ fn use_fit(zoom: StageZoom, stage_id: String) -> Callback<()> {
         ..
     } = zoom;
     use_callback(move |()| {
-        let script = bound(FIT_SCRIPT, &stage_id, "");
+        let stage_id = stage_id.clone();
         spawn(async move {
-            let Ok(value) = document::eval(&script).await else {
+            let Ok(value) = STAGE.call("fit", &[json!(stage_id)]).await else {
                 return;
             };
             if let (Some(width), Some(height)) = (number_at(&value, 0), number_at(&value, 1)) {
@@ -259,18 +176,20 @@ fn use_apply_zoom(zoom: StageZoom, stage_id: String) -> Callback<(u32, ZoomAncho
         wheeling.set(by_wheel);
         let factor = f64::from(target) / f64::from(FIT_ZOOM);
         let (pointer_x, pointer_y, center) = match anchor {
-            ZoomAnchor::Center => ("null".to_string(), "null".to_string(), true),
-            ZoomAnchor::Pointer(x, y) => (x.to_string(), y.to_string(), false),
+            ZoomAnchor::Center => (None, None, true),
+            ZoomAnchor::Pointer(x, y) => (Some(x), Some(y), false),
         };
-        let script = bound(ZOOM_SCRIPT, &stage_id, "")
-            .replace("POINTER_X", &pointer_x)
-            .replace("POINTER_Y", &pointer_y)
-            .replace("WIDTH", &(fit_width * factor).to_string())
-            .replace("HEIGHT", &(fit_height * factor).to_string())
-            .replace("IS_ZOOMED", &(target > FIT_ZOOM).to_string())
-            .replace("CENTER", &center.to_string());
+        let request = json!({
+            "pointerX": pointer_x,
+            "pointerY": pointer_y,
+            "width": fit_width * factor,
+            "height": fit_height * factor,
+            "zoomed": target > FIT_ZOOM,
+            "center": center,
+        });
+        let stage_id = stage_id.clone();
         spawn(async move {
-            if let Ok(value) = document::eval(&script).await {
+            if let Ok(value) = STAGE.call("zoom", &[json!(stage_id), request]).await {
                 let axis = |index: usize| value.get(index).and_then(serde_json::Value::as_bool);
                 overflow.set((axis(0).unwrap_or(false), axis(1).unwrap_or(false)));
             }
@@ -285,9 +204,12 @@ fn use_apply_zoom(zoom: StageZoom, stage_id: String) -> Callback<(u32, ZoomAncho
 fn use_measure(zoom: StageZoom, stage_id: String, image_id: String) {
     let mut fitted = zoom.fitted;
     use_effect(move || {
-        let script = bound(MEASURE_SCRIPT, &stage_id, &image_id);
+        let (stage_id, image_id) = (stage_id.clone(), image_id.clone());
         spawn(async move {
-            let Ok(value) = document::eval(&script).await else {
+            let Ok(value) = STAGE
+                .call("measure", &[json!(stage_id), json!(image_id)])
+                .await
+            else {
                 return;
             };
             let natural = number_at(&value, 0).zip(number_at(&value, 1));
@@ -350,14 +272,11 @@ pub(crate) fn MediaStage(
                 let point = event.client_coordinates();
                 let (from_x, from_y) = *drag_from.peek();
                 drag_from.set((point.x, point.y));
-                let stage_id = serde_json::to_string(&stage_id_for_move).unwrap_or_default();
                 let (delta_x, delta_y) = (point.x - from_x, point.y - from_y);
-                spawn(async move {
-                    let script = format!(
-                        "const stage = document.getElementById({stage_id}); if (stage) {{ stage.scrollLeft -= {delta_x}; stage.scrollTop -= {delta_y}; }}"
-                    );
-                    let _ = document::eval(&script).await;
-                });
+                let _ = STAGE.call(
+                    "drag",
+                    &[json!(stage_id_for_move), json!(delta_x), json!(delta_y)],
+                );
             },
         )]
     });
@@ -515,18 +434,6 @@ mod tests {
         assert_eq!(
             stage_class(None, (false, false), false),
             "media-viewer-stage is-image"
-        );
-    }
-
-    #[test]
-    fn a_script_names_its_elements_as_strings() {
-        assert_eq!(
-            bound(
-                "getElementById(STAGE_ID) getElementById(IMAGE_ID)",
-                "stage-1",
-                "image-1"
-            ),
-            r#"getElementById("stage-1") getElementById("image-1")"#
         );
     }
 

@@ -15,6 +15,7 @@ use super::home_sharing::{
 use crate::api::{
     ApiClient, CreateTreeBody, DuplicateTreeBody, FileImportJobStatus, UpdateTreeBody, follow_job,
 };
+use crate::browser::Module;
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::context_menu::{MenuButton, MenuClose};
 use crate::components::empty_state::EmptyState;
@@ -368,38 +369,12 @@ fn HomeHeader() -> Element {
 /// next homepage starts its own.
 fn use_toolbar_create_fold() {
     use_effect(|| {
-        document::eval(
-            r#"
-            window.__oxHomeFold?.disconnect();
-            const page = document.querySelector('.home-page');
-            const main = page?.querySelector('.home-main');
-            if (page && main) {
-                const measure = () => {
-                    if (!page.isConnected) {
-                        observer.disconnect();
-                        return;
-                    }
-                    const target = page.querySelector('[data-create-tree]');
-                    let bottom = Infinity;
-                    if (target) {
-                        // Offsets, not the bounding box: the cards' entrance
-                        // animation shifts the box while they fade in.
-                        bottom = target.offsetHeight;
-                        for (let el = target; el && el !== page; el = el.offsetParent) {
-                            bottom += el.offsetTop;
-                        }
-                    }
-                    page.toggleAttribute('data-create-in-view', bottom <= page.clientHeight);
-                };
-                const observer = new ResizeObserver(measure);
-                observer.observe(page);
-                observer.observe(main);
-                window.__oxHomeFold = observer;
-            }
-            "#,
-        );
+        let _ = HOME_FOLD.call("watch", &[]);
     });
 }
+
+/// The observer keeping `data-create-in-view` current (`home_fold.js`).
+const HOME_FOLD: Module = Module::new("oxidgeneHomeFold", include_str!("home_fold.js"));
 
 /// Search, sort, the list / grid switch and the new-tree button.
 #[component]
