@@ -5,11 +5,11 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
+use super::event_panel::EVENT_PANEL_AUTO_COLLAPSE_WIDTH;
 use super::gesture::{Contact, Gesture};
 use super::{
-    EVENT_PANEL_AUTO_COLLAPSE_WIDTH, FitTarget, PedigreeView, PedigreeViewState, PedigreeZoomValue,
-    ViewStateCache, ViewportRect, ViewportTransform, ZOOM_FACTOR, fit_graph_in_viewport,
-    zoom_about, zoom_step,
+    FitTarget, PedigreeView, PedigreeViewState, PedigreeZoomValue, ViewStateCache, ViewportRect,
+    ViewportTransform, ZOOM_FACTOR, fit_graph_in_viewport, zoom_about, zoom_step,
 };
 use crate::browser::Module;
 use crate::components::context_menu::opens_menu;

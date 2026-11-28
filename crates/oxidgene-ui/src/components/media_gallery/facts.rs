@@ -2,18 +2,6 @@
 
 use super::*;
 
-/// Full-size view of one media.
-///
-/// What "view" means depends on the file. An image, a video and an audio track
-/// each have an element that takes a URL and plays it, so those are shown
-/// where the reader is. Everything else — a PDF, a document, an archive — is
-/// offered as a download instead of embedded, because an `<img>` or an
-/// `<object>` onto one gives the reader a blank rectangle and no way to tell
-/// whether that is the file or a failure.
-///
-/// This is the same overlay for a stored file and a remote URL; the only
-/// difference is which URL goes into the element, which the tile has already
-/// decided.
 /// Everything known about a media, as prose rather than as a form.
 ///
 /// The viewer's companion column. A scan is worth opening precisely because

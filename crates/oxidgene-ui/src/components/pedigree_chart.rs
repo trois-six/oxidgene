@@ -7,6 +7,20 @@
 //!
 //! Cards are positioned using the Reingold-Tilford (Buchheim variant) algorithm,
 //! connectors are drawn via SVG overlay with Bézier curves.
+//!
+//! # Modules
+//!
+//! - `data`: what a chart draws, assembled from a pedigree projection.
+//! - `layout`: the pure placement algorithm; `scene`: its flat result and the
+//!   cached scene a chart draws from.
+//! - `viewport`: pan, zoom and fit; `culling`: drawing only what is in view;
+//!   `gesture`: touch gestures.
+//! - `cards`, `portrait`, `lifespan`: what one card draws.
+//! - `mini`: the miniature pedigree and the view swatches.
+//! - `controls`, `event_panel`, `highlight`, `ancestors`, `descent`: the
+//!   chart's chrome and what its views share.
+//! - `lineage`, `circular`: the horizontal and the circular views.
+//! - `geometry_golden_tests`: the whole-chart golden suite.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
@@ -98,21 +112,6 @@ use viewport::{
     ViewportRect, ViewportTransform, ZOOM_FACTOR, ZOOM_MAX, fit_graph_in_viewport, offset_holding,
     zoom_about, zoom_step,
 };
-
-const EVENT_PANEL_AUTO_COLLAPSE_WIDTH: f64 = 600.0;
-const EVENT_PANEL_MANUAL_STORAGE_KEY: &str = "oxidgene-ev-panel-manual";
-const EVENT_PANEL_RATIO_STORAGE_KEY: &str = "oxidgene-ev-panel-ratio";
-/// Bounds on the panel's rendered width. Kept in sync with the `clamp()` around
-/// `--evw` in `styles/`, which enforces them again once a stored ratio is
-/// re-applied to a window of a different size.
-/// The panel's width until the reader resizes it (`--evw` in the stylesheet).
-const EVENT_PANEL_DEFAULT_WIDTH: f64 = 275.0;
-const EVENT_PANEL_MIN_WIDTH: f64 = 220.0;
-const EVENT_PANEL_MAX_WIDTH: f64 = 640.0;
-/// Never let the panel eat more than this share of the space left of it, so a
-/// width chosen on a wide window stays usable on a narrow one.
-const EVENT_PANEL_MAX_RATIO: f64 = 0.45;
-const EVENT_PANEL_KEYBOARD_STEP: f64 = 16.0;
 
 #[derive(Props, Clone, PartialEq)]
 pub struct PedigreeChartProps {

@@ -93,6 +93,18 @@ fn viewer_placeholder(i18n: &I18n, message: Element, on_close: EventHandler<()>)
     }
 }
 
+/// Full-size view of one media.
+///
+/// What "view" means depends on the file. An image, a video and an audio track
+/// each have an element that takes a URL and plays it, so those are shown
+/// where the reader is. Everything else — a PDF, a document, an archive — is
+/// offered as a download instead of embedded, because an `<img>` or an
+/// `<object>` onto one gives the reader a blank rectangle and no way to tell
+/// whether that is the file or a failure.
+///
+/// This is the same overlay for a stored file and a remote URL; the only
+/// difference is which URL goes into the element, which the tile has already
+/// decided.
 #[component]
 pub(super) fn MediaViewer(
     tree_id: Uuid,

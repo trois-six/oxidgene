@@ -8,12 +8,7 @@ use oxidgene_core::types::Event as DomainEvent;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use super::{
-    EVENT_PANEL_AUTO_COLLAPSE_WIDTH, EVENT_PANEL_DEFAULT_WIDTH, EVENT_PANEL_KEYBOARD_STEP,
-    EVENT_PANEL_MANUAL_STORAGE_KEY, EVENT_PANEL_MAX_RATIO, EVENT_PANEL_MAX_WIDTH,
-    EVENT_PANEL_MIN_WIDTH, EVENT_PANEL_RATIO_STORAGE_KEY, SharedPedigree, VIEWPORT_DEFAULT_W,
-    chart_portrait, format_lifespan,
-};
+use super::{SharedPedigree, VIEWPORT_DEFAULT_W, chart_portrait, format_lifespan};
 use crate::api::CroppedSource;
 use crate::browser::Module;
 use crate::browser::storage::{self, Area};
@@ -22,6 +17,22 @@ use crate::components::date_input::format_event_date;
 use crate::components::event_icon::EventIcon;
 use crate::components::tags::TagBadges;
 use crate::i18n::{I18n, use_i18n};
+
+/// The width below which the panel starts collapsed, and collapses by itself.
+pub(super) const EVENT_PANEL_AUTO_COLLAPSE_WIDTH: f64 = 600.0;
+const EVENT_PANEL_MANUAL_STORAGE_KEY: &str = "oxidgene-ev-panel-manual";
+const EVENT_PANEL_RATIO_STORAGE_KEY: &str = "oxidgene-ev-panel-ratio";
+/// The panel's width until the reader resizes it (`--evw` in the stylesheet).
+const EVENT_PANEL_DEFAULT_WIDTH: f64 = 275.0;
+/// Bounds on the panel's rendered width. Kept in sync with the `clamp()` around
+/// `--evw` in `styles/`, which enforces them again once a stored ratio is
+/// re-applied to a window of a different size.
+const EVENT_PANEL_MIN_WIDTH: f64 = 220.0;
+const EVENT_PANEL_MAX_WIDTH: f64 = 640.0;
+/// Never let the panel eat more than this share of the space left of it, so a
+/// width chosen on a wide window stays usable on a narrow one.
+const EVENT_PANEL_MAX_RATIO: f64 = 0.45;
+const EVENT_PANEL_KEYBOARD_STEP: f64 = 16.0;
 
 /// The events of a life that its family's panel shows too.
 const LIFE_EVENTS: [EventType; 4] = [

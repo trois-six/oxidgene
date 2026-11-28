@@ -17,6 +17,16 @@
 //! this file — a PDF, or an image whose decode failed at upload. The tile
 //! draws a labelled file icon in that case instead of a broken image, which is
 //! what an `<img>` onto a 404 gives you.
+//!
+//! # Modules
+//!
+//! - `tile`, `vignette_tile`, `thumbnails`: the grid's tiles and their pictures.
+//! - `library`: the tree-wide grid and the route that opens the viewer.
+//! - `edit_panel`, `pages`, `cropper_host`: editing a media, its pages and its
+//!   identifications.
+//! - `viewer`, `facts`, `relations`, `attachment`, `download`: the full-size
+//!   viewer, its facts column, the relation list, the attachment picker and
+//!   the downloads.
 
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
