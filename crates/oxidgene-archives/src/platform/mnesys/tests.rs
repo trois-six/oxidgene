@@ -14,6 +14,7 @@ const AD37_ONE: &str = include_str!("../../../fixtures/mnesys/ad37-one.html");
 const AD37_SEVERAL: &str = include_str!("../../../fixtures/mnesys/ad37-several.html");
 const AD37_TABLES: &str = include_str!("../../../fixtures/mnesys/ad37-tables.html");
 const AD37_NONE: &str = include_str!("../../../fixtures/mnesys/ad37-none.html");
+const AD37_FORM: &str = include_str!("../../../fixtures/mnesys/ad37-form.html");
 const AD37_FIRST: &str = include_str!("../../../fixtures/mnesys/ad37-visualizer-first.json");
 const AD37_WINDOW: &str = include_str!("../../../fixtures/mnesys/ad37-visualizer-window.json");
 const AD37_INFO: &str = include_str!("../../../fixtures/mnesys/ad37-info.json");
@@ -62,7 +63,7 @@ impl Fixtures {
     fn new(search: &str, window: &'static str) -> Self {
         Self {
             search: search.to_owned(),
-            form: "",
+            form: AD37_FORM,
             first: AD37_FIRST,
             window,
             state: "",
@@ -179,10 +180,15 @@ fn one_register_opens_on_the_cited_image_with_its_own_ark() {
         })
     );
 
-    // The search, the one image's viewer window, its `info.json`: no list.
+    // The form's locality list, the search, the one image's viewer window,
+    // its `info.json`: no list.
     let requests = fetch.requests();
-    assert_eq!(requests.len(), 3);
-    let search = &requests[0];
+    assert_eq!(requests.len(), 4);
+    assert_eq!(
+        requests[0],
+        "/search/form/e9414896-40cc-4ec3-936c-8acdfdb11770"
+    );
+    let search = &requests[1];
     assert!(search.starts_with("/search/results?formUuid=e9414896-40cc-4ec3-936c-8acdfdb11770&"));
     for expected in [
         "mode=list&",
@@ -199,11 +205,11 @@ fn one_register_opens_on_the_cited_image_with_its_own_ark() {
         assert!(!search.contains(private), "{private} in {search}");
     }
     assert_eq!(
-        requests[1],
+        requests[2],
         "/visualizer/api?arkName=aaaaaaaaaaaa&start=149&end=149&group=0"
     );
     assert_eq!(
-        requests[2],
+        requests[3],
         format!("/iiif/ark:/99937/aaaaaaaaaaaa/{}/info.json", image_id(249))
     );
 }
@@ -248,11 +254,12 @@ fn a_range_of_views_shares_one_window() {
     );
     let requests = fetch.requests();
     assert_eq!(
-        requests[1],
+        requests[2],
         "/visualizer/api?arkName=aaaaaaaaaaaa&start=149&end=150&group=0"
     );
-    // The window, then one `info.json` per view.
-    assert_eq!(requests.len(), 4);
+    // The form's locality list and the search, the window, then one
+    // `info.json` per view.
+    assert_eq!(requests.len(), 5);
 }
 
 #[test]
@@ -290,10 +297,11 @@ fn a_manifest_gives_the_images_and_their_sizes_in_one_request() {
         })
     );
     assert!(views[0].url.ends_with(&image_id(101)));
-    // The search and the manifest: no `info.json`, no viewer request.
+    // The form, the search and the manifest: no `info.json`, no viewer
+    // request.
     let requests = fetch.requests();
-    assert_eq!(requests.len(), 2);
-    assert_eq!(requests[1], "/iiif/ark:/99937/aaaaaaaaaaaa/manifest.json");
+    assert_eq!(requests.len(), 3);
+    assert_eq!(requests[2], "/iiif/ark:/99937/aaaaaaaaaaaa/manifest.json");
 
     // A manifest listing fewer images than the row is a changed shape.
     let mut short = Fixtures::new(AD37_ONE, AD37_WINDOW);
@@ -324,7 +332,7 @@ fn several_registers_give_the_filtered_results_unless_the_citation_tells_them_ap
     )));
     assert!(url.contains("Exampleville%20%28Indre-et-Loire%2C%20France%29"));
     assert!(!url.contains("resultsPerPage"));
-    assert_eq!(fetch.requests().len(), 1);
+    assert_eq!(fetch.requests().len(), 2);
 
     for (title, register) in [
         (
@@ -365,7 +373,7 @@ fn no_register_gives_empty_results() {
         AD37_WINDOW,
     );
     assert_eq!(results_matches(&target), 0);
-    assert_eq!(fetch.requests().len(), 1);
+    assert_eq!(fetch.requests().len(), 2);
 }
 
 #[test]
@@ -383,7 +391,7 @@ fn rows_beyond_the_page_make_the_search_page_the_answer() {
         AD37_WINDOW,
     );
     assert_eq!(results_matches(&target), 503);
-    assert_eq!(fetch.requests().len(), 1);
+    assert_eq!(fetch.requests().len(), 2);
 }
 
 #[test]
@@ -435,7 +443,7 @@ fn a_view_beyond_the_register_opens_its_first_image() {
             renumbering: None,
         })
     );
-    assert_eq!(fetch.requests().len(), 1);
+    assert_eq!(fetch.requests().len(), 2);
 }
 
 #[test]
@@ -483,7 +491,8 @@ fn a_register_without_images_gives_the_results() {
         AD37_WINDOW,
     );
     assert_eq!(results_matches(&target), 1);
-    assert_eq!(fetch.requests().len(), 1);
+    // The form's locality list and the search.
+    assert_eq!(fetch.requests().len(), 2);
 }
 
 #[test]
@@ -646,11 +655,13 @@ fn reads_the_endpoint_and_the_search_page_of_each_collection() {
     let citation = registry
         .parse("AD37 - Exampleville - (aucun) - D - 1910")
         .unwrap();
+    // The collection looks its locality up: the search page that needs no
+    // request carries none, only the act and the year.
     let url = Mnesys.results_url(ad37, &citation).unwrap();
     assert_eq!(
         url,
         format!(
-            "{AD37_ORIGIN}/search/results?formUuid=e9414896-40cc-4ec3-936c-8acdfdb11770&mode=list&sort=date_asc&0-controlledAccessGeographicName%5B%5D=Exampleville%20%28Indre-et-Loire%2C%20France%29&2-controlledAccessPhysicalCharacteristic%5B%5D=D%C3%A9c%C3%A8s&4-date=1910"
+            "{AD37_ORIGIN}/search/results?formUuid=e9414896-40cc-4ec3-936c-8acdfdb11770&mode=list&sort=date_asc&2-controlledAccessPhysicalCharacteristic%5B%5D=D%C3%A9c%C3%A8s&4-date=1910"
         )
     );
     // Without a year the search is not narrowed by one.
@@ -1068,6 +1079,66 @@ fn a_lookup_sends_the_labels_the_form_lists() {
     }
 }
 
+/// The locality labels the search of an AD37 citation sends.
+fn sent_labels(title: &str) -> (Result<ArchiveTarget, ResolveError>, Vec<String>) {
+    let fetch = Fixtures::new(AD37_ONE, AD37_WINDOW);
+    let (target, requests) = resolved(title, &fetch);
+    let labels = requests
+        .iter()
+        .filter(|request| request.starts_with("/search/results?"))
+        .flat_map(|request| request.split('&'))
+        .filter_map(|pair| pair.strip_prefix("0-controlledAccessGeographicName%5B%5D="))
+        .map(str::to_owned)
+        .collect();
+    (target, labels)
+}
+
+#[test]
+fn a_merged_commune_is_sent_under_its_label_with_the_portal_s_suffix() {
+    let (target, labels) = sent_labels("AD37 - Ancienville - (aucun) - N - 1850");
+    assert_eq!(register_of(&target.unwrap()), "aaaaaaaaaaaa");
+    assert_eq!(
+        labels,
+        [
+            "Ancienville%20%28Indre-et-Loire%2C%20France%29%20%5Baujourd%27hui%20%3A%20Exampleville%5D"
+        ]
+    );
+
+    // The commune the suffix names is its own entry, which the merged one's
+    // label does not stand for.
+    let (_, labels) = sent_labels("AD37 - Exampleville - (aucun) - N - 1850");
+    assert_eq!(labels, ["Exampleville%20%28Indre-et-Loire%2C%20France%29"]);
+}
+
+#[test]
+fn a_locality_is_found_in_the_list_whatever_its_case_accents_and_hyphens() {
+    for title in [
+        "AD37 - Saint Exemple sur Test - (aucun) - N - 1850",
+        "AD37 - SAINT-EXEMPLE-SUR-TEST - (aucun) - N - 1850",
+        "AD37 - Saint-Éxemple-sur-Test - (aucun) - N - 1850",
+        "AD37 - saint exemple sur test - (aucun) - N - 1850",
+    ] {
+        let (target, labels) = sent_labels(title);
+        assert_eq!(register_of(&target.unwrap()), "aaaaaaaaaaaa", "{title}");
+        assert_eq!(
+            labels,
+            ["Saint-Exemple-sur-Test%20%28Indre-et-Loire%2C%20France%29"],
+            "{title}"
+        );
+    }
+}
+
+#[test]
+fn a_locality_the_list_lacks_has_no_register_and_no_search() {
+    let fetch = Fixtures::new(AD37_ONE, AD37_WINDOW);
+    let (target, requests) = resolved("AD37 - Nowhereville - (aucun) - N - 1850", &fetch);
+    assert_eq!(results_matches(&target), 0);
+    assert_eq!(
+        requests,
+        ["/search/form/e9414896-40cc-4ec3-936c-8acdfdb11770"]
+    );
+}
+
 #[test]
 fn a_challenge_in_place_of_the_results_is_not_drift() {
     let challenge =
@@ -1242,6 +1313,16 @@ fn a_pattern_names_the_locality_of_a_label() {
         (
             "{locality} (ancienne commune*, Somme, France)",
             "Exampleville (ancienne commune av. 1790, Somme, France)",
+            vec!["Exampleville"],
+        ),
+        (
+            "{locality} (Indre-et-Loire, France)*",
+            "Ancienville (Indre-et-Loire, France) [aujourd'hui : Exampleville]",
+            vec!["Ancienville"],
+        ),
+        (
+            "{locality} (Indre-et-Loire, France)*",
+            "Exampleville (Indre-et-Loire, France)",
             vec!["Exampleville"],
         ),
         (

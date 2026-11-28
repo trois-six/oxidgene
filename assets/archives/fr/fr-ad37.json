@@ -24,7 +24,8 @@
           "act": "2-controlledAccessPhysicalCharacteristic[]",
           "year": "4-date"
         },
-        "locality_label": ["{locality} (Indre-et-Loire, France)"],
+        "locality_label": ["{locality} (Indre-et-Loire, France)*"],
+        "locality_lookup": true,
         "acts": {
           "B": ["Baptêmes"],
           "M": ["Mariages"],

@@ -260,6 +260,17 @@ def main():
             ['Exampleville', 'Exampleville', 'Saint-Exemple', 'Collection du greffe. Mariages, 1700'],
             '6NUM6/999/005 (Cote)')]))
     write('ad37-none.html', NONE)
+    # AD37: the civil registers' form lists the localities by label: a merged
+    # commune carries the suffix naming its current commune, and a name can
+    # be hyphenated where a citation spells it with spaces.
+    write('ad37-form.html', form('e9414896-40cc-4ec3-936c-8acdfdb11770', {
+        '0-controlledAccessGeographicName': [
+            "Ancienville (Indre-et-Loire, France) [aujourd'hui : Exampleville]",
+            'Exampleville (Indre-et-Loire, France)',
+            'Sampleton (Indre-et-Loire, France)',
+            'Saint-Exemple-sur-Test (Indre-et-Loire, France)'],
+        '4-date': ['1850', '1910'],
+    }, []))
     write('ad37-visualizer-first.json', window(p37, 'aaaaaaaaaaaa', [(0, 100)], True))
     write('ad37-visualizer-window.json', window(p37, 'aaaaaaaaaaaa', [(2, 202), (149, 249), (150, 250)], False))
     write('ad37-info.json', info(p37, 'aaaaaaaaaaaa', 249, 3600, 2614))
