@@ -524,6 +524,31 @@ fn repository_of(target: Option<RecordTarget>) -> Option<Uuid> {
     }
 }
 
+/// The same page asked for another tab by its address while it is open: a
+/// tab chosen (which has already shown it), the history's Back and Forward,
+/// a link. A bare address is the family names; a tag asks for the Tags tab
+/// itself.
+fn use_landing(
+    landing: Option<DictTab>,
+    tag_requested: bool,
+    mut active_tab: Signal<DictTab>,
+    opened: OpenedTabs,
+) {
+    let mut applied = use_signal(|| landing);
+    if applied() == landing {
+        return;
+    }
+    applied.set(landing);
+    if tag_requested {
+        return;
+    }
+    let wanted = landing.unwrap_or(DictTab::FamilyNames);
+    opened.open(wanted);
+    if *active_tab.peek() != wanted {
+        active_tab.set(wanted);
+    }
+}
+
 /// The row a link asked for, until the page has shown it. The same page asked
 /// for another row while it is open shows that row's tab.
 fn use_record_request(
@@ -849,20 +874,7 @@ fn DictionaryPage(
     // page opens: a tree's dictionary is four aggregations over all of it.
     let opened = use_opened_tabs(landing_tab);
 
-    // The same page asked for another tab by its address while it is open: a
-    // tab chosen (which has already shown it), the history's Back and Forward,
-    // a link. A bare address is the family names.
-    let mut applied_landing = use_signal(|| landing);
-    if applied_landing() != landing {
-        applied_landing.set(landing);
-        let wanted = landing.unwrap_or(DictTab::FamilyNames);
-        if requested_tag.is_none() {
-            opened.open(wanted);
-            if *active_tab.peek() != wanted {
-                active_tab.set(wanted);
-            }
-        }
-    }
+    use_landing(landing, requested_tag.is_some(), active_tab, opened);
 
     let mut family_names_resource =
         use_traced_resource(load_trace.clone(), "family_names", move || {

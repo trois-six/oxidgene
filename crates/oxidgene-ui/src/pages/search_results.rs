@@ -34,7 +34,8 @@ use crate::components::view_toggle::ViewToggle;
 use crate::components::year_range::YearRange;
 use crate::i18n::{I18n, use_i18n};
 use crate::pages::search_query::{
-    FILTER_EVENT_TYPES, GenderFilter, SearchQuery, SortOrder, ViewMode, Years, parse_event_type,
+    Criteria, FILTER_EVENT_TYPES, GenderFilter, SearchQuery, SortOrder, ViewMode, Years,
+    parse_event_type,
 };
 use crate::permissions::{Permission, use_can, use_tree_permissions};
 use crate::router::Route;
@@ -200,7 +201,7 @@ impl SearchFilters {
                 last: text(last),
                 first: text(first),
             };
-        SearchQuery {
+        Criteria {
             last: text(self.committed_last),
             first: text(self.committed_first),
             origin: (self.origin)(),
@@ -220,6 +221,7 @@ impl SearchFilters {
             view: (self.view)(),
             page: (self.page)(),
         }
+        .into()
     }
 
     /// Sets every field to what `query` says: the address changed under the

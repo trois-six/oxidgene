@@ -243,7 +243,7 @@ pub struct Names {
 
 /// What a search is, as its address says it.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct SearchQuery {
+pub struct Criteria {
     pub last: String,
     pub first: String,
     /// Which view the search was launched from — see
@@ -266,7 +266,7 @@ pub struct SearchQuery {
     pub page: usize,
 }
 
-impl Default for SearchQuery {
+impl Default for Criteria {
     fn default() -> Self {
         Self {
             last: String::new(),
@@ -291,7 +291,7 @@ impl Default for SearchQuery {
     }
 }
 
-impl SearchQuery {
+impl Criteria {
     /// A search for these names, from the view `origin` names.
     pub fn names(last: &str, first: &str, origin: &str) -> Self {
         Self {
@@ -304,64 +304,41 @@ impl SearchQuery {
 
     /// The keys that differ from their default, in the address's order.
     fn pairs(&self) -> Vec<(&'static str, String)> {
-        let mut pairs = Vec::new();
-        let mut text = |key: &'static str, value: &str| {
-            if !value.is_empty() {
-                pairs.push((key, value.to_owned()));
-            }
-        };
-        text("last", &self.last);
-        text("first", &self.first);
-        text("origin", &self.origin);
-        if let Some(letter) = self.gender.letter() {
-            pairs.push(("sex", letter.to_owned()));
-        }
-        for (key, years) in [("born", self.born), ("died", self.died)] {
-            if !years.is_empty() {
-                pairs.push((key, years.written()));
-            }
-        }
-        let mut text = |key: &'static str, value: &str| {
-            if !value.is_empty() {
-                pairs.push((key, value.to_owned()));
-            }
-        };
-        text("job", &self.occupation);
-        text("place", &self.place);
-        if let Some(name) = self.event.and_then(event_type_name) {
-            pairs.push(("event", name.to_owned()));
-        }
-        if !self.event_years.is_empty() {
-            pairs.push(("when", self.event_years.written()));
-        }
-        for (prefix, names) in [
-            ("spouse", &self.spouse),
-            ("father", &self.father),
-            ("mother", &self.mother),
+        let mut pairs = Pairs::default();
+        pairs.text("last", &self.last);
+        pairs.text("first", &self.first);
+        pairs.text("origin", &self.origin);
+        pairs.some("sex", self.gender.letter().map(str::to_owned));
+        pairs.years("born", self.born);
+        pairs.years("died", self.died);
+        pairs.text("job", &self.occupation);
+        pairs.text("place", &self.place);
+        pairs.some(
+            "event",
+            self.event.and_then(event_type_name).map(str::to_owned),
+        );
+        pairs.years("when", self.event_years);
+        for (keys, names) in [
+            (["spouse_last", "spouse_first"], &self.spouse),
+            (["father_last", "father_first"], &self.father),
+            (["mother_last", "mother_first"], &self.mother),
         ] {
-            for (suffix, value) in [("last", &names.last), ("first", &names.first)] {
-                if !value.is_empty() {
-                    pairs.push((relation_key(prefix, suffix), value.clone()));
-                }
-            }
+            pairs.text(keys[0], &names.last);
+            pairs.text(keys[1], &names.first);
         }
-        if self.has_media {
-            pairs.push(("media", "1".to_owned()));
-        }
-        if !self.tags.is_empty() {
-            let ids: Vec<String> = self.tags.iter().map(Uuid::to_string).collect();
-            pairs.push(("tags", ids.join(",")));
-        }
-        if self.sort != SortOrder::default() {
-            pairs.push(("sort", self.sort.name().to_owned()));
-        }
-        if self.view == ViewMode::Card {
-            pairs.push(("view", "cards".to_owned()));
-        }
-        if self.page > 1 {
-            pairs.push(("page", self.page.to_string()));
-        }
-        pairs
+        pairs.some("media", self.has_media.then(|| "1".to_owned()));
+        let ids: Vec<String> = self.tags.iter().map(Uuid::to_string).collect();
+        pairs.some("tags", (!ids.is_empty()).then(|| ids.join(",")));
+        pairs.some(
+            "sort",
+            (self.sort != SortOrder::default()).then(|| self.sort.name().to_owned()),
+        );
+        pairs.some(
+            "view",
+            (self.view == ViewMode::Card).then(|| "cards".to_owned()),
+        );
+        pairs.some("page", (self.page > 1).then(|| self.page.to_string()));
+        pairs.0
     }
 
     /// Takes one `key=value` of an address, a key and a value it knows;
@@ -413,15 +390,21 @@ impl SearchQuery {
     }
 }
 
-/// The key of a relative's name, `father_last`.
-fn relation_key(prefix: &str, suffix: &str) -> &'static str {
-    match (prefix, suffix) {
-        ("spouse", "last") => "spouse_last",
-        ("spouse", _) => "spouse_first",
-        ("father", "last") => "father_last",
-        ("father", _) => "father_first",
-        ("mother", "last") => "mother_last",
-        _ => "mother_first",
+/// The pairs of a query being written, the defaults left out.
+#[derive(Default)]
+struct Pairs(Vec<(&'static str, String)>);
+
+impl Pairs {
+    fn some(&mut self, key: &'static str, value: Option<String>) {
+        self.0.extend(value.map(|value| (key, value)));
+    }
+
+    fn text(&mut self, key: &'static str, value: &str) {
+        self.some(key, (!value.is_empty()).then(|| value.to_owned()));
+    }
+
+    fn years(&mut self, key: &'static str, years: Years) {
+        self.some(key, (!years.is_empty()).then(|| years.written()));
     }
 }
 
@@ -432,7 +415,7 @@ fn relation_key(prefix: &str, suffix: &str) -> &'static str {
 /// handing it over, whatever the `&` and `=` of a value then become. A value
 /// is therefore percent-encoded here, and each `%` of the result once more,
 /// which the router's decoding takes off.
-impl fmt::Display for SearchQuery {
+impl fmt::Display for Criteria {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let text: Vec<String> = self
             .pairs()
@@ -443,7 +426,7 @@ impl fmt::Display for SearchQuery {
     }
 }
 
-impl From<&str> for SearchQuery {
+impl From<&str> for Criteria {
     fn from(query: &str) -> Self {
         let mut found = Self::default();
         for pair in query.split('&') {
@@ -501,18 +484,56 @@ fn decode(value: &str) -> String {
     String::from_utf8_lossy(&decoded).into_owned()
 }
 
+/// A search as a route holds it: the [`Criteria`] behind one pointer, for a
+/// route variant to stay as small as the others.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct SearchQuery(Box<Criteria>);
+
+impl SearchQuery {
+    /// A search for these names, from the view `origin` names.
+    pub fn names(last: &str, first: &str, origin: &str) -> Self {
+        Criteria::names(last, first, origin).into()
+    }
+}
+
+impl From<Criteria> for SearchQuery {
+    fn from(criteria: Criteria) -> Self {
+        Self(Box::new(criteria))
+    }
+}
+
+impl std::ops::Deref for SearchQuery {
+    type Target = Criteria;
+
+    fn deref(&self) -> &Criteria {
+        &self.0
+    }
+}
+
+impl fmt::Display for SearchQuery {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        fmt::Display::fmt(&*self.0, f)
+    }
+}
+
+impl From<&str> for SearchQuery {
+    fn from(query: &str) -> Self {
+        Criteria::from(query).into()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     /// A query as the page reads it back: written by the router, whose
     /// parsing then decodes the whole string once.
-    fn through_the_router(query: &SearchQuery) -> SearchQuery {
-        SearchQuery::from(decode(&query.to_string()).as_str())
+    fn through_the_router(query: &Criteria) -> Criteria {
+        Criteria::from(decode(&query.to_string()).as_str())
     }
 
-    fn everything() -> SearchQuery {
-        SearchQuery {
+    fn everything() -> Criteria {
+        Criteria {
             last: "Doe".into(),
             first: "Ann Marie".into(),
             origin: "person".into(),
@@ -557,14 +578,14 @@ mod tests {
 
     #[test]
     fn a_default_query_writes_nothing() {
-        assert_eq!(SearchQuery::default().to_string(), "");
-        assert_eq!(SearchQuery::from(""), SearchQuery::default());
+        assert_eq!(Criteria::default().to_string(), "");
+        assert_eq!(Criteria::from(""), Criteria::default());
     }
 
     #[test]
     fn the_address_every_link_and_the_topbar_build_still_opens_the_search() {
-        let query = SearchQuery::from("last=Doe&first=Ann&origin=person");
-        assert_eq!(query, SearchQuery::names("Doe", "Ann", "person"));
+        let query = Criteria::from("last=Doe&first=Ann&origin=person");
+        assert_eq!(query, Criteria::names("Doe", "Ann", "person"));
         assert_eq!(query.to_string(), "last=Doe&first=Ann&origin=person");
     }
 
@@ -575,9 +596,9 @@ mod tests {
         // Each alone, so that no key stands for another.
         let mut alone = 0;
         for (key, value) in query.pairs() {
-            let mut one = SearchQuery::default();
+            let mut one = Criteria::default();
             one.take(key, &value);
-            assert_ne!(one, SearchQuery::default(), "{key}");
+            assert_ne!(one, Criteria::default(), "{key}");
             assert_eq!(through_the_router(&one), one, "{key}");
             alone += 1;
         }
@@ -586,37 +607,37 @@ mod tests {
 
     #[test]
     fn defaults_are_left_out_and_the_order_is_fixed() {
-        let query = SearchQuery {
+        let query = Criteria {
             last: "Doe".into(),
             page: 2,
             sort: SortOrder::Relevance,
             gender: GenderFilter::Male,
-            ..SearchQuery::default()
+            ..Criteria::default()
         };
         assert_eq!(query.to_string(), "last=Doe&sex=m&sort=relevance&page=2");
         // The first page and the list are the defaults.
-        let query = SearchQuery::from("page=1&view=list&sort=name&sex=");
-        assert_eq!(query, SearchQuery::default());
+        let query = Criteria::from("page=1&view=list&sort=name&sex=");
+        assert_eq!(query, Criteria::default());
     }
 
     #[test]
     fn what_cannot_be_read_is_ignored() {
-        let query = SearchQuery::from(
+        let query = Criteria::from(
             "unknown=1&sort=sideways&view=3d&page=abc&sex=x&born=soon..late&when=&event=party\
              &tags=nope,,0195c0de-0000-7000-8000-000000000001,0195c0de-0000-7000-8000-000000000001\
              &media=yes&=&&last&%zz=1&page=-4&last=Doe",
         );
         assert_eq!(
             query,
-            SearchQuery {
+            Criteria {
                 last: "Doe".into(),
                 tags: vec![Uuid::from_u128(0x0195_c0de_0000_7000_8000_0000_0000_0001)],
-                ..SearchQuery::default()
+                ..Criteria::default()
             }
         );
-        assert_eq!(SearchQuery::from("page=0").page, 1);
-        assert_eq!(SearchQuery::from("page=99999999999999999999999").page, 1);
-        assert_eq!(SearchQuery::from("page=5000000").page, LAST_PAGE);
+        assert_eq!(Criteria::from("page=0").page, 1);
+        assert_eq!(Criteria::from("page=99999999999999999999999").page, 1);
+        assert_eq!(Criteria::from("page=5000000").page, LAST_PAGE);
     }
 
     #[test]
@@ -643,7 +664,7 @@ mod tests {
             "tab\there",
             "%zz",
         ] {
-            let query = SearchQuery::names(text, text, "");
+            let query = Criteria::names(text, text, "");
             assert_eq!(through_the_router(&query), query, "{text:?}");
         }
     }
