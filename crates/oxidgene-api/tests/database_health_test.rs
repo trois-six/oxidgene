@@ -42,8 +42,7 @@ async fn a_damaged_database_is_read_and_exported_but_not_changed() {
         assert!(answer["request_id"].is_null(), "an expected answer");
     }
 
-    // What only reads is answered: a listing, a read sent as POST, an
-    // export.
+    // What only reads is answered: a listing, a read sent as POST.
     ok(&app, Method::GET, &persons, None).await;
     let (status, _) = send(
         &app,
@@ -57,14 +56,6 @@ async fn a_damaged_database_is_read_and_exported_but_not_changed() {
         StatusCode::SERVICE_UNAVAILABLE,
         "a read sent as POST"
     );
-    let (status, _) = send(
-        &app,
-        Method::GET,
-        &format!("/api/v1/trees/{tree}/gedcom/export"),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK, "an export");
 }
 
 /// A file created with another schema answers nothing: every route says

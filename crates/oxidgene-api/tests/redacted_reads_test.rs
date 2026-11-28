@@ -691,27 +691,34 @@ async fn an_editors_tools_leave_out_hidden_persons() {
 /// A confidential note on a visible person.
 const SEALED_NOTE: &str = "Sealed ledger remark";
 
+/// The `.ged` export job `job` wrote, run as `who` and read back.
+async fn exported_file(f: &Fixture, who: Who, job: &str) -> String {
+    assert!(worker_on(&f.db).run_once().await.expect("runs the export"));
+    let status: Value =
+        serde_json::from_str(&f.get(who, &f.uri(&format!("/export-jobs/{job}"))).await).unwrap();
+    assert_eq!(status["phase"], "completed", "{status}");
+    f.get(who, status["download_url"].as_str().unwrap()).await
+}
+
 /// The GEDCOM `who` exports through REST with `options`, and through
 /// GraphQL with `arguments`, which must write the same persons.
 async fn exported(f: &Fixture, who: Who, options: &str, arguments: &str) -> String {
     let (status, body) = f
         .rest(
             who,
-            Method::GET,
-            &f.uri(&format!("/gedcom/export?{options}")),
+            Method::POST,
+            &f.uri(&format!("/export-jobs?format=gedcom&{options}")),
             None,
         )
         .await;
-    assert_eq!(status, StatusCode::OK, "{who:?} {options}: {body}");
-    let rest = body["gedcom"].as_str().unwrap().to_owned();
+    assert_eq!(status, StatusCode::ACCEPTED, "{who:?} {options}: {body}");
+    let rest = exported_file(f, who, body["job_id"].as_str().unwrap()).await;
     let query = format!(
-        r#"{{ exportGedcom(treeId: "{}"{arguments}) {{ gedcom }} }}"#,
+        r#"mutation {{ startExportJob(treeId: "{}", format: "gedcom"{arguments}) {{ jobId }} }}"#,
         f.tree()
     );
-    let gql = f.gql(who, &query).await["exportGedcom"]["gedcom"]
-        .as_str()
-        .unwrap()
-        .to_owned();
+    let started = f.gql(who, &query).await;
+    let gql = exported_file(f, who, started["startExportJob"]["jobId"].as_str().unwrap()).await;
     for canary in [CONTEMPORARY, EXCLUDED, PRIVATE, SEALED_NOTE] {
         assert_eq!(
             rest.contains(canary),
@@ -767,7 +774,12 @@ async fn an_export_never_holds_what_the_exporter_may_not_see() {
     // A Guest exports only where the tree lets its Guests export, and then
     // without the confidential notes they may not read.
     let (status, _) = f
-        .rest(Who::Guest, Method::GET, &f.uri("/gedcom/export"), None)
+        .rest(
+            Who::Guest,
+            Method::POST,
+            &f.uri("/export-jobs?format=gedcom"),
+            None,
+        )
         .await;
     assert_eq!(status, StatusCode::FORBIDDEN);
     ok(

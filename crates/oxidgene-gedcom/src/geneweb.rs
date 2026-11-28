@@ -21,11 +21,13 @@
 //! [GeneWeb]: https://geneweb.tuxfamily.org
 //! [`geneweb`]: https://github.com/trois-six/rust-geneweb
 
+use std::io::Write;
+
 use geneweb::database::GwDatabase;
 use uuid::Uuid;
 
 use crate::ImportResult;
-use crate::import::import_gedcom_data;
+use crate::import::engine;
 
 /// Import a GeneWeb `.gw` file into OxidGene domain model entities.
 ///
@@ -46,6 +48,32 @@ pub fn import_geneweb(
     origin_file: &str,
     tree_id: Uuid,
 ) -> Result<ImportResult, String> {
+    let mut gedcom = Vec::new();
+    let mut warnings = write_gedcom(input, origin_file, &mut gedcom)?;
+    let mut result = engine::collect_unkept(&mut engine::BytesSource(&gedcom), tree_id)
+        .map_err(|error| format!("GeneWeb conversion error: {error}"))?;
+    warnings.append(&mut result.warnings);
+    result.warnings = warnings;
+    Ok(result)
+}
+
+/// Write the GEDCOM a GeneWeb `.gw` file converts to into `out`, one record
+/// at a time, as the shared GEDCOM import reads it — streamed, by an import
+/// job — and return the reader's own warnings, which point at source lines
+/// of the `.gw` file and come before those of the GEDCOM import.
+///
+/// The text is a faithful dump of the converted records (`oxidged`'s
+/// structures): reading it gives back the same records.
+///
+/// # Errors
+///
+/// Returns `Err` if the file yielded no persons at all while reporting parse
+/// errors, or if `out` cannot be written.
+pub fn write_gedcom(
+    input: &[u8],
+    origin_file: &str,
+    out: &mut dyn Write,
+) -> Result<Vec<String>, String> {
     let (db, errors) = GwDatabase::read_lenient(input, origin_file);
 
     if db.persons.is_empty() && !errors.is_empty() {
@@ -61,18 +89,26 @@ pub fn import_geneweb(
         ));
     }
 
-    let mut result = import_gedcom_data(&mut db.to_gedcom(), tree_id);
+    let data = db.to_gedcom();
+    drop(db);
+    let version = data.version();
+    let written = (|| -> std::io::Result<()> {
+        for record in data.records() {
+            out.write_all(
+                record
+                    .to_structure_in(version)
+                    .to_gedcom(0, version)
+                    .as_bytes(),
+            )?;
+        }
+        out.write_all(b"0 TRLR\n")
+    })();
+    written.map_err(|error| format!("GeneWeb conversion error: {error}"))?;
 
-    // Prepend the reader's own warnings: they point at source lines of the .gw
-    // file, which the GEDCOM-level warnings that follow cannot do.
-    let mut warnings: Vec<String> = errors
+    Ok(errors
         .iter()
         .map(|e| format!("GeneWeb: {}", e.to_string().replace('\n', " ")))
-        .collect();
-    warnings.append(&mut result.warnings);
-    result.warnings = warnings;
-
-    Ok(result)
+        .collect())
 }
 
 #[cfg(test)]

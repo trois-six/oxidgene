@@ -581,12 +581,6 @@ pub fn build_router(state: AppState) -> Router {
             "/{tree_id}/import-jobs/{job_id}/cancel",
             post(file_import::cancel),
         )
-        // GEDZIP is the archive form of the same export, so it rides on
-        // `gedcom/export?format=gedzip` rather than a route of its own.
-        .route(
-            "/{tree_id}/gedcom/export",
-            get(gedcom::export_gedcom_handler),
-        )
         // A saved session carries its media, with no size limit of its own
         // (docs/geneanet-media-import.md §8).
         .route(

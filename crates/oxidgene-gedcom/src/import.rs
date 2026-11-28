@@ -21,14 +21,13 @@ use chrono::{DateTime, Utc};
 use oxidged::gedzip::{GedzipError, GedzipReader};
 use oxidged::model::{
     Address, Age, Association, Certainty, Citation as GedCitation, CitationSource, Crop, Dataset,
-    Date, EnumList, Event as GedEvent, EventKind, EventSpouse, Family as GedFamily, File, Handle,
-    Individual, Items, Medium, Multimedia, MultimediaLink, Name as GedName, NamePieceKind,
-    NameType as GedNameType, Node, Note as GedNote, Ordinance, OrdinanceKind, Pedigree,
-    Place as GedPlace, Record, RecordRef, RecordType, Removal, Repository as GedRepository,
-    Restriction, Sex as GedSex, SharedNote, Source as GedSource, Store, TagId, Text, TextRef, View,
+    Date, EnumList, Event as GedEvent, EventKind, EventSpouse, File, Items, Medium, Multimedia,
+    MultimediaLink, Name as GedName, NamePieceKind, NameType as GedNameType, Node, Note as GedNote,
+    Ordinance, OrdinanceKind, Pedigree, Place as GedPlace, Record, RecordRef, Removal, Restriction,
+    Sex as GedSex, Store, TagId, Text, TextRef, View,
 };
 use oxidged::tree::{Payload, Structure};
-use oxidged::{GedcomBuilder, GedcomError, GedcomVersion};
+use oxidged::{GedcomError, GedcomVersion};
 use uuid::Uuid;
 
 use oxidgene_core::archive::{Budget, Budgeted, directory_budget};
@@ -47,8 +46,9 @@ use crate::{DocumentExtension, ImportResult, MediaMetadataExtension, TagExtensio
 /// The largest genealogy text taken in, in bytes (350 MiB): a `.ged` or a
 /// `.gw` as uploaded, and the `gedcom.ged` of a GEDZIP once inflated. It is
 /// the size Geneanet accepts for a GEDCOM (docs/geneanet-upload-api.md),
-/// several times the largest trees met, and what bounds the memory the
-/// parser takes: a text is read whole.
+/// several times the largest trees met. A streamed import reads the text
+/// one record at a time ([`engine`]); a GeneWeb `.gw`, read whole by its
+/// reader, and a text imported in memory are what it bounds the memory of.
 pub const GENEALOGY_TEXT_LIMIT: u64 = 350 * 1024 * 1024;
 /// The largest media file a GEDZIP may hold, uncompressed: the upload limit
 /// of a single file.
@@ -82,6 +82,8 @@ impl Default for GedzipLimits {
     }
 }
 
+pub mod engine;
+
 /// A GEDZIP opened within its bounds ([`prepare_gedzip`]).
 pub type GedzipArchive<R> = GedzipReader<Budgeted<R>>;
 
@@ -92,7 +94,7 @@ pub type GedzipArchive<R> = GedzipReader<Budgeted<R>>;
 /// as far as they go, and what the import does not map is left out, with a
 /// warning when it is worth one.
 pub fn import_gedcom(gedcom_str: &str, tree_id: Uuid) -> ImportResult {
-    import_dataset(Dataset::parse(gedcom_str), tree_id)
+    import_gedcom_bytes(gedcom_str.as_bytes(), tree_id)
 }
 
 /// Import a GEDCOM file as stored, whatever character set it was written in.
@@ -103,32 +105,23 @@ pub fn import_gedcom(gedcom_str: &str, tree_id: Uuid) -> ImportResult {
 /// pattern, valid UTF-8 — and by `CHAR` after that, Windows-1252 standing in
 /// for a declaration the bytes contradict (8-bit bytes under `CHAR ASCII`),
 /// so decoding never fails and no accent is lost.
+///
+/// The records are read one at a time ([`engine`]), and gathered here into
+/// one result: an import kept whole in memory, for a text held whole
+/// already. An import job streams the same records into the database
+/// instead.
 pub fn import_gedcom_bytes(bytes: &[u8], tree_id: Uuid) -> ImportResult {
-    import_dataset(Dataset::from_bytes(bytes), tree_id)
-}
-
-/// The full import of a dataset read from a `.ged` or a `.gdz`: the media
-/// an OxidGene GEDZIP keeps as extensions restored, the standard model, the
-/// OxidGene extensions beneath its `OBJE` records, and the portraits.
-fn import_dataset(data: Dataset, tree_id: Uuid) -> ImportResult {
-    import_dataset_keeping(data, tree_id).0
-}
-
-/// [`import_dataset`], with the pages of the media the file kept as
-/// extensions, which name no file of an archive.
-fn import_dataset_keeping(
-    mut data: Dataset,
-    tree_id: Uuid,
-) -> (ImportResult, std::collections::HashSet<Uuid>) {
-    let kept = restore_kept_media(&mut data);
-    let mut result = import_gedcom_data(&mut data, tree_id);
-    import_oxidgene_media_extensions(&data, &mut result);
-    crate::keeping::compute(&data, &mut result);
-    let kept = kept
-        .iter()
-        .filter_map(|xref| result.media_by_xref.get(xref).copied())
-        .collect();
-    (result, kept)
+    let mut source = engine::BytesSource(bytes);
+    match engine::collect(&mut source, tree_id) {
+        Ok(result) => result,
+        // Reading bytes in memory fails on nothing but the bytes, which a
+        // stream reader reads as far as they go.
+        Err(error) => ImportResult {
+            tree_id,
+            warnings: vec![format!("The GEDCOM could not be read: {error}")],
+            ..ImportResult::default()
+        },
+    }
 }
 
 /// Restore the media an OxidGene GEDZIP keeps as extensions into the
@@ -140,9 +133,12 @@ fn import_dataset_keeping(
 /// to it as an `_OXIDGENE_OBJE` pointer, both with their position among the
 /// `OBJE` records or the links beside them (`_OXIDGENE_POS`). Each becomes
 /// the `OBJE` record or link it stands for, at that position, so the rest
-/// of the import reads it as it reads the `.ged` of the same tree. The
-/// xrefs of the records restored.
-fn restore_kept_media(data: &mut Dataset) -> Vec<String> {
+/// of the import reads it as it reads the `.ged` of the same tree.
+///
+/// The records of a file are read in batches, a kept record in one and the
+/// links to it in others: each is restored where it is, a link whatever
+/// record its batch holds.
+fn restore_kept_media(data: &mut Dataset) {
     let kept_tag = data.store_mut().intern_tag(crate::export::KEPT_MEDIA_TAG);
     let position_tag = data.store_mut().intern_tag(crate::export::POSITION_TAG);
     let records = data.extra();
@@ -153,14 +149,7 @@ fn restore_kept_media(data: &mut Dataset) -> Vec<String> {
         .filter(|(_, node)| node.tag_id() == kept_tag && node.xref().is_some())
         .map(|(at, _)| at)
         .collect();
-    if kept.is_empty() {
-        return Vec::new();
-    }
-    let st = data.store();
     let kept_nodes = || kept.iter().filter_map(|&at| records.get(at));
-    let xrefs = kept_nodes()
-        .filter_map(|node| Some(st.xref(node.xref()?).to_string()))
-        .collect();
     let multimedia: Vec<_> = kept_nodes()
         .map(|node| {
             (
@@ -177,9 +166,10 @@ fn restore_kept_media(data: &mut Dataset) -> Vec<String> {
             let _ = data.remove(handle, Removal::LeaveDangling);
         }
     }
-    insert_multimedia(data, multimedia);
+    if !multimedia.is_empty() {
+        insert_multimedia(data, multimedia);
+    }
     links.restore(data, kept_tag);
-    xrefs
 }
 
 /// The position an `_OXIDGENE_POS` beneath `node` gives, if any.
@@ -472,31 +462,22 @@ pub struct GedzipImportPlan {
     pub files: Vec<(Uuid, String)>,
 }
 
-/// Parse the genealogy and resolve each media record to its archive entry
-/// without extracting those entries.
+/// Open a GEDZIP within `limits`, its `gedcom.ged` not read yet.
 ///
-/// The archive is read within `limits`, each enforced while reading: its
-/// directory within what [`GedzipLimits::entries`] entries take, so its
-/// entries are counted before any is read; `gedcom.ged` within
-/// [`GedzipLimits::gedcom_bytes`] as it inflates, whatever size the archive
-/// declares for it; and the returned reader refuses any media entry larger
-/// than [`GedzipLimits::media_bytes`] the same way. The source is read
-/// where it lies, one entry at a time: an archive of any size opens in the
-/// memory of its directory and its `gedcom.ged`.
-/// A `FILE` names its entry the way its producer wrote it — backslashes, a
-/// leading `./`, percent-encoding, another letter case — and `oxidged` matches
-/// it to the archive's own spelling.
+/// The directory is read within what [`GedzipLimits::entries`] entries
+/// take, so the entries are counted before any is read. The archive is
+/// read where it lies, one entry at a time, each within the size its reader
+/// is given ([`GedzipReader::max_entry_size`]), whatever size the archive
+/// declares for it.
 ///
 /// # Errors
 ///
-/// [`GedzipReadError`] if `source` is not a readable ZIP, if it holds no
-/// `gedcom.ged`, more entries than the limit, or a `gedcom.ged` larger than
-/// the limit.
-pub fn prepare_gedzip<R: Read + Seek>(
+/// [`GedzipReadError`] if `source` is not a readable ZIP or holds more
+/// entries than the limit.
+pub fn open_gedzip<R: Read + Seek>(
     source: R,
-    tree_id: Uuid,
     limits: &GedzipLimits,
-) -> Result<(GedzipArchive<R>, GedzipImportPlan), GedzipReadError> {
+) -> Result<GedzipArchive<R>, GedzipReadError> {
     let too_many = || GedzipReadError::TooManyEntries {
         limit: limits.entries,
     };
@@ -512,50 +493,45 @@ pub fn prepare_gedzip<R: Read + Seek>(
         return Err(too_many());
     }
     budget.lift();
-    let mut reader = reader.max_entry_size(limits.gedcom_bytes);
-    let data = reader
-        .read_dataset(&GedcomBuilder::new())
-        .map_err(|error| match error {
-            GedcomError::Gedzip(GedzipError::EntryTooLarge { .. }) => {
-                GedzipReadError::GedcomTooLarge {
-                    limit: limits.gedcom_bytes,
-                }
-            }
-            error => GedzipReadError::Gedcom(error),
-        })?;
+    Ok(reader)
+}
 
-    let (mut result, kept) = import_dataset_keeping(data, tree_id);
-    let reader = reader.max_entry_size(limits.media_bytes);
+/// Parse the genealogy and resolve each media record to its archive entry
+/// without extracting those entries.
+///
+/// The archive is opened within `limits` ([`open_gedzip`]); its `gedcom.ged`
+/// is read one record at a time as it inflates, refused once it passes
+/// [`GedzipLimits::gedcom_bytes`], and the returned reader refuses any media
+/// entry larger than [`GedzipLimits::media_bytes`]. A `FILE` names its
+/// entry the way its producer wrote it — backslashes, a leading `./`,
+/// percent-encoding, another letter case — and `oxidged` matches it to the
+/// archive's own spelling.
+///
+/// # Errors
+///
+/// [`GedzipReadError`] if `source` is not a readable ZIP, if it holds no
+/// `gedcom.ged`, more entries than the limit, or a `gedcom.ged` larger than
+/// the limit.
+pub fn prepare_gedzip<R: Read + Seek>(
+    source: R,
+    tree_id: Uuid,
+    limits: &GedzipLimits,
+) -> Result<(GedzipArchive<R>, GedzipImportPlan), GedzipReadError> {
+    let mut source = engine::GedzipSource::new(open_gedzip(source, limits)?, limits.gedcom_bytes);
+    let engine::Collected { mut result, files } =
+        engine::collect_with_files(&mut source, tree_id).map_err(engine::StreamError::into_read)?;
+    let reader = source.into_archive().max_entry_size(limits.media_bytes);
 
     let mut wanted: Vec<(Uuid, String)> = Vec::new();
-    for media in &result.media {
-        // Only a page names a file. A document holds no bytes, so looking one
-        // up for it asks the archive for an entry called nothing at all.
-        // Nor does a medium the archive keeps as an extension: GEDZIP names
-        // no file outside it, so it was written without one.
-        if media.is_document() || is_remote_url(&media.file_path) || kept.contains(&media.id) {
-            continue;
-        }
-        match reader.find_entry(&media.file_path) {
-            Some(name) => wanted.push((media.id, name.to_string())),
-            None => result.warnings.push(format!(
-                "GEDZIP: the archive holds no file named '{}'; the media record was kept without its bytes",
-                media.file_path
-            )),
+    for (media_id, file_path) in files {
+        match reader.find_entry(&file_path) {
+            Some(name) => wanted.push((media_id, name.to_string())),
+            None => result.warnings.push(unheld_file_warning(&file_path)),
         }
     }
-
-    let referenced: std::collections::HashSet<&str> =
-        wanted.iter().map(|(_, name)| name.as_str()).collect();
-    let unreferenced = reader
-        .media_files()
-        .into_iter()
-        .filter(|name| !referenced.contains(name))
-        .count();
-    if unreferenced > 0 {
-        result.warnings.push(format!(
-            "GEDZIP: {unreferenced} file(s) in the archive are named by no OBJE record and were not imported"
-        ));
+    let unreferenced = unreferenced_files(&reader, wanted.iter().map(|(_, name)| name.as_str()));
+    if let Some(warning) = unreferenced_files_warning(unreferenced) {
+        result.warnings.push(warning);
     }
 
     Ok((
@@ -565,6 +541,37 @@ pub fn prepare_gedzip<R: Read + Seek>(
             files: wanted,
         },
     ))
+}
+
+/// How many media files of `archive` none of `referenced` names.
+pub fn unreferenced_files<'a, R: Read + Seek>(
+    archive: &GedzipArchive<R>,
+    referenced: impl IntoIterator<Item = &'a str>,
+) -> usize {
+    let referenced: HashSet<&str> = referenced.into_iter().collect();
+    archive
+        .media_files()
+        .into_iter()
+        .filter(|name| !referenced.contains(name))
+        .count()
+}
+
+/// The warning for a medium whose `FILE` names no entry of its archive.
+#[must_use]
+pub fn unheld_file_warning(file_path: &str) -> String {
+    format!(
+        "GEDZIP: the archive holds no file named '{file_path}'; the media record was kept without its bytes"
+    )
+}
+
+/// The warning for the files of an archive no `OBJE` names, if any.
+#[must_use]
+pub fn unreferenced_files_warning(unreferenced: usize) -> Option<String> {
+    (unreferenced > 0).then(|| {
+        format!(
+            "GEDZIP: {unreferenced} file(s) in the archive are named by no OBJE record and were not imported"
+        )
+    })
 }
 
 /// Import a GEDZIP archive (`.gdz`) — a ZIP wrapping a `gedcom.ged` together
@@ -657,136 +664,6 @@ fn node_text(node: View<'_, Node>) -> Option<Cow<'_, str>> {
     node.text().map(TextRef::to_str)
 }
 
-/// Import an already-read GEDCOM dataset into OxidGene domain model entities.
-///
-/// This is the conversion half of [`import_gedcom`], exposed separately so that
-/// other readers producing a [`Dataset`] — notably the GeneWeb `.gw` reader in
-/// [`crate::geneweb`] — reuse the exact same mapping.
-///
-/// All entities are assigned to the given `tree_id`. A record whose
-/// identifier an earlier record of its type holds is left out with a
-/// warning, the first of each identifier kept, so `data` is taken mutably.
-/// The conversion never fails: what it cannot map is a warning.
-pub fn import_gedcom_data(data: &mut Dataset, tree_id: Uuid) -> ImportResult {
-    let mut warnings = Vec::new();
-    drop_duplicate_records(data, &mut warnings);
-    let data = &*data;
-    let ctx = ImportContext::allocate(data, tree_id);
-    let now = ctx.now;
-    let mut result = ImportResult {
-        tree_id,
-        warnings,
-        ..ImportResult::default()
-    };
-    import_submitter(data, &mut result);
-
-    // Free-text SOUR description → UUID of a synthesized Source (dedup by
-    // exact text match) — see `get_or_create_text_source` below.
-    let mut text_source_map: HashMap<String, Uuid> = HashMap::new();
-    let mut place_names = PlaceNames::new(tree_id, now, &[]);
-
-    // ── Helper: get or create a Source from a free-text SOUR description ──
-    //
-    // Some exporters write a free-text description
-    // (an archive reference, a URL...) instead of a pointer to a structured
-    // SOUR record — valid per the GEDCOM 5.5.1 SOURCE_CITATION grammar. We
-    // synthesize a `Source` from that text so the citation survives import
-    // instead of being dropped, deduplicating by exact text so citations
-    // that repeat the same reference (e.g. several people in the same
-    // parish register) share one `Source`.
-    let mut get_or_create_text_source = |text: &str, result: &mut ImportResult| -> Uuid {
-        if let Some(&id) = text_source_map.get(text) {
-            return id;
-        }
-        let id = Uuid::now_v7();
-        text_source_map.insert(text.to_string(), id);
-        result.sources.push(Source {
-            id,
-            tree_id,
-            title: text.to_string(),
-            author: None,
-            publisher: None,
-            abbreviation: None,
-            agency: None,
-            tags: Vec::new(),
-            created_at: now,
-            updated_at: now,
-        });
-        id
-    };
-
-    let mut repositories = import_repositories(data, &ctx, &mut result);
-    import_sources(data, &ctx, &mut repositories, &mut result);
-    let page_map = import_multimedia(data, &ctx, &mut result);
-    let mut lookups = Lookups {
-        place: &mut place_names,
-        text_source: &mut get_or_create_text_source,
-    };
-    for indi in data.individuals() {
-        import_individual(indi, &ctx, &mut lookups, &mut result);
-    }
-    for fam in data.families() {
-        import_family(fam, &ctx, &mut lookups, &mut result);
-    }
-    import_person_and_family_tags(data, &ctx, &mut result);
-    import_shared_note_tags(data, &ctx, &mut result);
-    import_standalone_places(data, &mut lookups, &mut result);
-    apply_individual_family_links(data, &ctx, &mut result);
-    import_associations(data, &ctx, &mut result);
-
-    // Handed back so a caller holding links keyed by something outside the
-    // domain model can resolve them to person ids — see the field's docs.
-    result.person_by_xref = ctx.indi_map;
-    result.family_by_xref = ctx.fam_map;
-    result.source_by_xref = ctx.source_map;
-    result.repository_by_xref = repositories.by_xref;
-    result.note_by_xref = ctx.note_map;
-    result.media_by_xref = page_map;
-
-    // A file may repeat a link or attach a row to two records, which the
-    // schema refuses: the result holds valid rows, and says what it changed.
-    result.enforce_invariants();
-    result
-}
-
-/// Leave out every record whose identifier an earlier record of its type
-/// holds, with a warning for each.
-///
-/// Some writers repeat an xref. `oxidged` keeps every record and resolves
-/// the pointers to the first one; the import keeps that one too. Converting
-/// the others would give two rows one primary key, which fails the insert,
-/// or merge two people's names and events under one id.
-fn drop_duplicate_records(data: &mut Dataset, warnings: &mut Vec<String>) {
-    drop_duplicates::<Individual>(data, "Individual", warnings);
-    drop_duplicates::<GedFamily>(data, "Family", warnings);
-    drop_duplicates::<GedSource>(data, "Source", warnings);
-    drop_duplicates::<GedRepository>(data, "Repository", warnings);
-    drop_duplicates::<Multimedia>(data, "Multimedia object", warnings);
-    drop_duplicates::<SharedNote>(data, "Shared note", warnings);
-}
-
-/// [`drop_duplicate_records`] for the records of type `T`, `kind` naming
-/// them in the warning.
-fn drop_duplicates<T: RecordType>(data: &mut Dataset, kind: &str, warnings: &mut Vec<String>) {
-    let duplicates: Vec<(Handle<T>, String)> = data
-        .handles::<T>()
-        .filter_map(|handle| {
-            let xref = data.get_any(handle.erase())?.xref()?;
-            (data.handle::<T>(xref) != Some(handle))
-                .then(|| (handle, data.store().xref(xref).to_owned()))
-        })
-        .collect();
-    for (handle, xref) in duplicates {
-        // The pointers to the identifier resolve to the first record, which
-        // stays: none is left dangling.
-        if data.remove(handle, Removal::LeaveDangling).is_ok() {
-            warnings.push(format!(
-                "{kind} {xref}: a second record with this identifier was left out"
-            ));
-        }
-    }
-}
-
 /// The places and the sources named by text, created on first use.
 struct Lookups<'l> {
     place: &'l mut PlaceNames,
@@ -797,23 +674,30 @@ struct Lookups<'l> {
 /// whichever record names it, an event's `PLAC`, a standalone
 /// `_OXIDGENE_PLACE` or a document's metadata. Every place the import creates
 /// goes through [`PlaceNames::id_of`], so the identity rule is one rule.
+///
+/// The records are read in batches, and a place a later batch names again
+/// can take coordinates or tags after its row was written: the places
+/// written are kept here, their final state, and those that changed since
+/// they were written are written again once every record is read
+/// ([`PlaceNames::take_changed`]).
 struct PlaceNames {
     ids: HashMap<String, Uuid>,
     tree_id: Uuid,
     now: DateTime<Utc>,
+    /// The places of the batches written, by id.
+    written: HashMap<Uuid, Place>,
+    /// The places of `written` that changed after they were written.
+    changed: HashSet<Uuid>,
 }
 
 impl PlaceNames {
-    /// Names the places already in `existing`, so that a name they hold is
-    /// not created again.
-    fn new(tree_id: Uuid, now: DateTime<Utc>, existing: &[Place]) -> Self {
+    fn new(tree_id: Uuid, now: DateTime<Utc>) -> Self {
         Self {
-            ids: existing
-                .iter()
-                .map(|place| (place.name.trim().to_string(), place.id))
-                .collect(),
+            ids: HashMap::new(),
             tree_id,
             now,
+            written: HashMap::new(),
+            changed: HashSet::new(),
         }
     }
 
@@ -841,6 +725,48 @@ impl PlaceNames {
         });
         Some(id)
     }
+
+    /// Change place `id` by `change`: in `places`, the batch being read, when
+    /// it is there, else the place written already, which is then written
+    /// again at the end.
+    fn change(&mut self, id: Uuid, places: &mut [Place], change: impl FnOnce(&mut Place)) {
+        if let Some(place) = places.iter_mut().find(|place| place.id == id) {
+            change(place);
+        } else if let Some(place) = self.written.get_mut(&id) {
+            let before = (place.latitude, place.longitude, place.tags.len());
+            change(place);
+            if before != (place.latitude, place.longitude, place.tags.len()) {
+                self.changed.insert(id);
+            }
+        }
+    }
+
+    /// Remember the places of a batch about to be written.
+    fn wrote(&mut self, places: &[Place]) {
+        self.written
+            .extend(places.iter().map(|place| (place.id, place.clone())));
+    }
+
+    /// Whether an earlier batch wrote place `id`.
+    fn was_written(&self, id: Uuid) -> bool {
+        self.written.contains_key(&id)
+    }
+
+    /// Place `id` as written, in its final state once every record is read.
+    fn written(&self, id: Uuid) -> Option<&Place> {
+        self.written.get(&id)
+    }
+
+    /// The places that changed after they were written, in their final
+    /// state.
+    fn take_changed(&mut self) -> Vec<Place> {
+        let mut changed: Vec<Place> = std::mem::take(&mut self.changed)
+            .into_iter()
+            .filter_map(|id| self.written.get(&id).cloned())
+            .collect();
+        changed.sort_by_key(|place| place.id);
+        changed
+    }
 }
 
 /// Gives a place the coordinates a record names, each one the place does not
@@ -856,8 +782,11 @@ fn give_coordinates(place: &mut Place, latitude: Option<f64>, longitude: Option<
 ///
 /// Records are found by the text of their xref, so that structures read
 /// apart from the dataset (see [`undefined_event`]) resolve their pointers
-/// against the same records.
-struct ImportContext<'d> {
+/// against the same records, and so that a record read in one batch
+/// resolves its pointers to records of any other: every identifier is
+/// allocated by a first reading of the file ([`engine`]), before any record
+/// is converted.
+struct ImportContext {
     tree_id: Uuid,
     now: chrono::DateTime<Utc>,
     indi_map: HashMap<String, Uuid>,
@@ -867,39 +796,43 @@ struct ImportContext<'d> {
     /// `0 @N1@ SNOTE` in 7.0) becomes a group of; the notes pointing at it
     /// carry its UUID as `Note::shared_group`.
     note_map: HashMap<String, Uuid>,
-    /// The document each `OBJE` record becomes; links point at it.
+    /// The document each `OBJE` record belongs to; links point at it.
     media_map: HashMap<String, Uuid>,
+    /// The page each `OBJE` record becomes, as distinct from the document
+    /// holding it: crops and page metadata name it.
+    page_map: HashMap<String, Uuid>,
+    /// The pages of the documents an OxidGene file splits over several
+    /// `OBJE` records (`_OXIDGENE_DOC`), by the xref of each record.
+    document_pages: HashMap<String, DocumentPage>,
     /// The text of each shared note record, by xref: a file can point at one
     /// from every person, so they are looked up rather than searched.
-    shared_notes: HashMap<&'d str, Cow<'d, str>>,
-    /// The media imported so far, for the crops that name one.
-    media_positions: std::cell::RefCell<MediaPositions>,
+    shared_notes: HashMap<String, String>,
 }
 
-impl<'d> ImportContext<'d> {
-    /// Pass 1: allocate UUIDs for all top-level records.
-    fn allocate(data: &'d Dataset, tree_id: Uuid) -> Self {
-        let st = data.store();
-        let ids = |xrefs: &mut dyn Iterator<Item = Option<oxidged::model::XrefId>>| {
-            allocate_ids(st, xrefs)
-        };
-        Self {
-            tree_id,
-            now: Utc::now(),
-            indi_map: ids(&mut data.individuals().into_iter().map(|v| v.xref())),
-            fam_map: ids(&mut data.families().into_iter().map(|v| v.xref())),
-            source_map: ids(&mut data.sources().into_iter().map(|v| v.xref())),
-            note_map: ids(&mut data.notes().into_iter().map(|v| v.xref())),
-            media_map: ids(&mut data.multimedia().into_iter().map(|v| v.xref())),
-            shared_notes: data
-                .notes()
-                .into_iter()
-                .filter_map(|note| Some((st.xref(note.xref()?), note.text().to_str())))
-                .collect(),
-            media_positions: std::cell::RefCell::default(),
-        }
-    }
+/// Where one `OBJE` record of a document an OxidGene file splits over
+/// several (`_OXIDGENE_DOC`) goes: the page it is, and, on the record of
+/// the first page, what the document says about itself.
+#[derive(Debug, Clone)]
+struct DocumentPage {
+    /// The document token, unique within the file.
+    token: String,
+    /// The position of the page in the document, from 0.
+    page_index: i32,
+    /// How many of the file's records are pages of the document.
+    page_count: i32,
+    /// On the first page's record: the document's metadata, if a page
+    /// carries it, and the tags of all its pages, as written.
+    keeper: Option<DocumentKeeper>,
+}
 
+/// What the record of a document's first page writes onto the document.
+#[derive(Debug, Clone, Default)]
+struct DocumentKeeper {
+    meta: Option<crate::DocumentMetadataExtension>,
+    tags: Vec<TagExtension>,
+}
+
+impl ImportContext {
     /// The text of a note: its own, or that of the shared note record it
     /// points at. A pointer to a record the file does not hold is a warning,
     /// and no text.
@@ -1027,43 +960,26 @@ impl EventOwner<'_> {
     }
 }
 
-/// A new UUID for each xref, in record order. A record without one gets none.
-fn allocate_ids(
-    st: &Store,
-    xrefs: &mut dyn Iterator<Item = Option<oxidged::model::XrefId>>,
-) -> HashMap<String, Uuid> {
-    xrefs
-        .flatten()
-        .map(|xref| (st.xref(xref).to_string(), Uuid::now_v7()))
-        .collect()
-}
-
 /// What `export` names the submitter when nobody is: not a name to keep.
 const NOT_PROVIDED: &str = "Not Provided";
 
-/// The submitter `HEAD.SUBM` points at. The other `SUBM` records are kept
-/// (see `kept`), not imported.
-fn import_submitter(data: &Dataset, result: &mut ImportResult) {
-    let pointer = data.header().and_then(|h| h.submitter);
-    let submitter = pointer.and_then(|pointer| {
-        data.submitters()
-            .into_iter()
-            .find(|s| s.xref() == Some(pointer))
-    });
-    if let Some(submitter) = submitter {
-        let imported = crate::ImportedSubmitter {
-            name: non_blank(submitter.name()).filter(|n| n != NOT_PROVIDED),
-            email: first_non_blank(submitter.emails()),
-            address: submitter.address().and_then(address_text),
-        };
-        if imported != crate::ImportedSubmitter::default() {
-            result.submitter = Some(imported);
-        }
-    }
+/// What a `SUBM` record says of its submitter, when it says something. The
+/// import reads the one `HEAD.SUBM` points at; the other `SUBM` records
+/// are kept (see `kept`), not imported.
+fn imported_submitter(
+    submitter: View<'_, oxidged::model::Submitter>,
+) -> Option<crate::ImportedSubmitter> {
+    let imported = crate::ImportedSubmitter {
+        name: non_blank(submitter.name()).filter(|n| n != NOT_PROVIDED),
+        email: first_non_blank(submitter.emails()),
+        address: submitter.address().and_then(address_text),
+    };
+    (imported != crate::ImportedSubmitter::default()).then_some(imported)
 }
 
 /// The repositories an import knows: the `REPO` records by xref, and the
 /// ones synthesised from the text of pointerless `SOUR.REPO` citations.
+#[derive(Default)]
 struct RepositoryIndex {
     by_xref: HashMap<String, Uuid>,
     by_text: HashMap<String, Uuid>,
@@ -1073,13 +989,10 @@ struct RepositoryIndex {
 fn import_repositories(
     data: &Dataset,
     ctx: &ImportContext,
+    repositories: &RepositoryIndex,
     result: &mut ImportResult,
-) -> RepositoryIndex {
+) {
     let st = data.store();
-    let mut index = RepositoryIndex {
-        by_xref: HashMap::new(),
-        by_text: HashMap::new(),
-    };
     for repo in data.repositories() {
         let Some(xref) = repo.xref().map(|id| st.xref(id)) else {
             result
@@ -1087,8 +1000,9 @@ fn import_repositories(
                 .push("Skipping repository without xref".into());
             continue;
         };
-        let id = Uuid::now_v7();
-        index.by_xref.insert(xref.to_string(), id);
+        let Some(&id) = repositories.by_xref.get(xref) else {
+            continue;
+        };
         let first_note = result.notes.len();
         ctx.import_notes(repo.notes(), NoteOwner::Repository(id), result);
         for note in &mut result.notes[first_note..] {
@@ -1116,7 +1030,6 @@ fn import_repositories(
             updated_at: ctx.now,
         });
     }
-    index
 }
 
 /// An address as one text over several lines: its free text, else its
@@ -1266,7 +1179,9 @@ fn import_sources(
             result.warnings.push("Skipping source without xref".into());
             continue;
         };
-        let id = ctx.source_map[xref];
+        let Some(&id) = ctx.source_map.get(xref) else {
+            continue;
+        };
         let tags = read_tags(src.extra(), result);
         result.sources.push(Source {
             id,
@@ -1286,22 +1201,23 @@ fn import_sources(
     }
 }
 
-/// Import the `OBJE` records, and return the page each one became, by xref.
+/// Import the `OBJE` records.
 ///
 /// One `OBJE` becomes two rows: the page that names the file, and the
 /// document that describes it. GEDCOM has no container, so a foreign file
 /// gives us one document per record — which is exactly right, an ordinary
-/// photograph being a document of one page. An OxidGene file then regroups
-/// its pages from `_OXIDGENE_DOC`.
+/// photograph being a document of one page. An OxidGene file splits a
+/// document of several pages over as many records, tied by `_OXIDGENE_DOC`:
+/// the record of its first page gives the document, with what it says about
+/// itself and the tags of all its pages, and every record of it a page of
+/// that document (see [`ImportContext::document_pages`]).
 fn import_multimedia(
     data: &Dataset,
     ctx: &ImportContext,
+    places: &mut PlaceNames,
     result: &mut ImportResult,
-) -> HashMap<String, Uuid> {
+) {
     let st = data.store();
-    // The page each `OBJE` became, as distinct from the document holding it.
-    // Links point at the document; crops and page metadata at the page.
-    let mut page_map: HashMap<String, Uuid> = HashMap::new();
     for mm in data.multimedia() {
         let Some(xref) = mm.xref().map(|id| st.xref(id)) else {
             result
@@ -1309,9 +1225,10 @@ fn import_multimedia(
                 .push("Skipping multimedia without xref".into());
             continue;
         };
-        let document_id = ctx.media_map[xref];
-        let id = Uuid::now_v7();
-        page_map.insert(xref.to_string(), id);
+        let (Some(&document_id), Some(&id)) = (ctx.media_map.get(xref), ctx.page_map.get(xref))
+        else {
+            continue;
+        };
 
         let (file_path, mime_type, source_media_type) = media_file(mm.files());
         let file_name = file_name_of(&file_path);
@@ -1321,7 +1238,7 @@ fn import_multimedia(
             tagged(mm.extra(), "TITL").find_map(|n| non_blank_str(node_text(n).as_deref()))
         });
         let description = media_description(mm.notes(), ctx, result);
-        let page = media_page(
+        let mut page = media_page(
             ctx,
             id,
             document_id,
@@ -1330,19 +1247,46 @@ fn import_multimedia(
             file_path,
             source_media_type,
         );
-        result.media.push(Media {
+        let grouped = ctx.document_pages.get(xref);
+        if let Some(grouped) = grouped {
+            page.page_index = grouped.page_index;
+        }
+        let keeper = match grouped {
+            // A later page of a document: the first page's record gives the
+            // document.
+            Some(DocumentPage { keeper: None, .. }) => {
+                result.media.push(page);
+                continue;
+            }
+            Some(DocumentPage {
+                keeper: Some(keeper),
+                page_count,
+                ..
+            }) => Some((keeper.clone(), *page_count)),
+            None => None,
+        };
+        let tags = match &keeper {
+            Some((keeper, _)) => tags_of_lines(keeper.tags.iter().cloned(), result),
+            None => read_tags(mm.extra(), result),
+        };
+        let mut document = Media {
             id: document_id,
             file_name: title.clone().unwrap_or_else(|| page.file_name.clone()),
             mime_type: DOCUMENT_MIME.to_string(),
             file_path: String::new(),
             parent_media_id: None,
+            page_index: 0,
             title,
             description,
+            tags,
             ..page.clone()
-        });
+        };
+        if let Some((keeper, page_count)) = keeper {
+            apply_document_metadata(&mut document, places, page_count, keeper.meta, result);
+        }
+        result.media.push(document);
         result.media.push(page);
     }
-    page_map
 }
 
 /// The page of a document: the row that names the file.
@@ -1478,7 +1422,9 @@ fn import_individual(
             .push("Skipping individual without xref".into());
         return;
     };
-    let person_id = ctx.indi_map[xref];
+    let Some(&person_id) = ctx.indi_map.get(xref) else {
+        return;
+    };
 
     result.persons.push(Person {
         placeholder: None,
@@ -1570,7 +1516,9 @@ fn import_family(
         result.warnings.push("Skipping family without xref".into());
         return;
     };
-    let family_id = ctx.fam_map[xref];
+    let Some(&family_id) = ctx.fam_map.get(xref) else {
+        return;
+    };
 
     result.families.push(Family {
         tags: Vec::new(),
@@ -2021,7 +1969,7 @@ fn import_media_links(
 ) -> Option<Picture> {
     let mut picture = None;
     for (index, mm) in multimedia.into_iter().enumerate() {
-        let Some(media_id) = resolve_or_create_media(mm, ctx, result) else {
+        let Some((media_id, page_id)) = resolve_or_create_media(mm, ctx, result) else {
             continue;
         };
         let crop = match mm.crop() {
@@ -2031,7 +1979,7 @@ fn import_media_links(
                 ));
                 None
             }
-            Some(crop) => match crop_identification(crop, media_id, ctx, result) {
+            Some(crop) => match crop_identification(crop, page_id, ctx) {
                 Ok(identification) => Some(identification),
                 Err(reason) => {
                     result.warnings.push(format!(
@@ -2113,36 +2061,42 @@ struct Rectangle {
     height: i32,
 }
 
-/// The page a crop on `media_id` cuts, and the rectangle its `CROP` names on
-/// it. A crop that names no page, or a rectangle the page cannot hold, is the
-/// reason it cannot be an identification.
+/// The page a crop cuts, `page_id`, and the rectangle its `CROP` names on
+/// it. A link names a record, whose page is the one a crop cuts; a file
+/// gives no size of it, so a crop without its `WIDTH` or `HEIGHT` names no
+/// rectangle. A rectangle the page cannot hold is the reason it cannot be an
+/// identification.
 fn crop_identification(
     crop: View<'_, Crop>,
-    media_id: Uuid,
+    page_id: Uuid,
     ctx: &ImportContext,
-    result: &ImportResult,
 ) -> Result<(Uuid, Rectangle), String> {
-    let page =
-        crop_page(media_id, ctx, result).ok_or_else(|| "does not cut a single page".to_owned())?;
     let coordinate = |value: u32| {
         i32::try_from(value).map_err(|_| format!("has the value {value}, which is too large"))
     };
     let x = crop.left().map_or(Ok(0), coordinate)?;
     let y = crop.top().map_or(Ok(0), coordinate)?;
-    let width = match (crop.width(), page.width) {
-        (Some(width), _) => coordinate(width)?,
-        (None, Some(page_width)) => page_width - x,
-        (None, None) => return Err("has no WIDTH and the image size is unknown".to_owned()),
+    let width = match crop.width() {
+        Some(width) => coordinate(width)?,
+        None => return Err("has no WIDTH and the image size is unknown".to_owned()),
     };
-    let height = match (crop.height(), page.height) {
-        (Some(height), _) => coordinate(height)?,
-        (None, Some(page_height)) => page_height - y,
-        (None, None) => return Err("has no HEIGHT and the image size is unknown".to_owned()),
+    let height = match crop.height() {
+        Some(height) => coordinate(height)?,
+        None => return Err("has no HEIGHT and the image size is unknown".to_owned()),
     };
+    let page = media_page(
+        ctx,
+        page_id,
+        page_id,
+        String::new(),
+        String::new(),
+        String::new(),
+        SourceMediaType::default(),
+    );
     page.validate_crop(x, y, width, height)
         .map_err(|err| format!("is not a valid rectangle: {err}"))?;
     Ok((
-        page.id,
+        page_id,
         Rectangle {
             x,
             y,
@@ -2150,55 +2104,6 @@ fn crop_identification(
             height,
         },
     ))
-}
-
-/// The page a crop on `media_id` cuts: the media itself when it is a page,
-/// or the one page of a document. A document of several pages has no single
-/// page to cut.
-fn crop_page<'r>(
-    media_id: Uuid,
-    ctx: &ImportContext,
-    result: &'r ImportResult,
-) -> Option<&'r Media> {
-    let mut positions = ctx.media_positions.borrow_mut();
-    positions.catch_up(&result.media);
-    let media = result.media.get(*positions.by_id.get(&media_id)?)?;
-    if !media.is_document() {
-        return Some(media);
-    }
-    match positions.pages.get(&media_id)?.as_slice() {
-        [page] => result.media.get(*page),
-        _ => None,
-    }
-}
-
-/// Where each medium of `result.media` stands, and the pages of each
-/// document, so that a crop finds its page without scanning every medium.
-///
-/// The records add media as they link them and change none until the
-/// documents are regrouped, after every link is read: the index only has to
-/// take in the media added since it last looked.
-#[derive(Default)]
-struct MediaPositions {
-    /// How many media, from the first, the index holds.
-    indexed: usize,
-    by_id: HashMap<Uuid, usize>,
-    pages: HashMap<Uuid, Vec<usize>>,
-}
-
-impl MediaPositions {
-    fn catch_up(&mut self, media: &[Media]) {
-        if self.indexed > media.len() {
-            *self = Self::default();
-        }
-        for (at, item) in media.iter().enumerate().skip(self.indexed) {
-            self.by_id.insert(item.id, at);
-            if let Some(document) = item.parent_media_id {
-                self.pages.entry(document).or_default().push(at);
-            }
-        }
-        self.indexed = media.len();
-    }
 }
 
 /// The person an event's crop identifies, from its `_OXIDGENE_PERSON`
@@ -2264,140 +2169,6 @@ fn set_portrait(result: &mut ImportResult, person_id: Uuid, picture: Picture) {
     }
 }
 
-/// Individual-side family links. A family and its member can each name the
-/// other, and a file may write only one side: an individual's `FAMC` or `FAMS`
-/// whose family does not list them is linked all the same, with a warning, so
-/// that the link and its `PEDI` are not lost.
-fn apply_individual_family_links(data: &Dataset, ctx: &ImportContext, result: &mut ImportResult) {
-    link_children(data, ctx, result);
-    link_spouses(data, ctx, result);
-}
-
-/// The `FAMC` links: a child the family lists keeps its row and takes the
-/// `PEDI` of the link; a child only the link names gets a row.
-fn link_children(data: &Dataset, ctx: &ImportContext, result: &mut ImportResult) {
-    let st = data.store();
-    let mut rows: HashMap<(Uuid, Uuid), Vec<usize>> = HashMap::new();
-    for (index, fc) in result.family_children.iter().enumerate() {
-        rows.entry((fc.person_id, fc.family_id))
-            .or_default()
-            .push(index);
-    }
-    let mut next_order = rows_per_family(result.family_children.iter().map(|fc| fc.family_id));
-
-    for indi in data.individuals() {
-        let Some(xref) = indi.xref().map(|x| st.xref(x)) else {
-            continue;
-        };
-        let Some(&person_id) = ctx.indi_map.get(xref) else {
-            continue;
-        };
-        for link in indi.child_of() {
-            let Some(family) = link.family() else {
-                continue;
-            };
-            let family_xref = st.xref(family);
-            let Some(&family_id) = ctx.fam_map.get(family_xref) else {
-                continue;
-            };
-            let pedigree = link
-                .pedigree()
-                .map(|pedigree| convert_pedigree(st, &pedigree.value()));
-            let key = (person_id, family_id);
-            if let Some(indexes) = rows.get(&key) {
-                if let Some(child_type) = pedigree {
-                    for &index in indexes {
-                        result.family_children[index].child_type = child_type;
-                    }
-                }
-                continue;
-            }
-            let sort_order = next_order_of(&mut next_order, family_id);
-            rows.entry(key)
-                .or_default()
-                .push(result.family_children.len());
-            result.family_children.push(FamilyChild {
-                id: Uuid::now_v7(),
-                family_id,
-                person_id,
-                child_type: pedigree.unwrap_or(ChildType::Biological),
-                sort_order,
-            });
-            result.warnings.push(format!(
-                "Individual {xref}: FAMC {family_xref} names a family that does not list them as a child; linked as its child"
-            ));
-        }
-    }
-}
-
-/// The `FAMS` links: a spouse the family does not list gets a `FamilySpouse`
-/// row, its role taken from their sex.
-fn link_spouses(data: &Dataset, ctx: &ImportContext, result: &mut ImportResult) {
-    let st = data.store();
-    let sexes: HashMap<Uuid, Sex> = result.persons.iter().map(|p| (p.id, p.sex)).collect();
-    let mut rows: HashSet<(Uuid, Uuid)> = result
-        .family_spouses
-        .iter()
-        .map(|fs| (fs.person_id, fs.family_id))
-        .collect();
-    let mut next_order = rows_per_family(result.family_spouses.iter().map(|fs| fs.family_id));
-
-    for indi in data.individuals() {
-        let Some(xref) = indi.xref().map(|x| st.xref(x)) else {
-            continue;
-        };
-        let Some(&person_id) = ctx.indi_map.get(xref) else {
-            continue;
-        };
-        for link in indi.spouse_of() {
-            let Some(family) = link.family() else {
-                continue;
-            };
-            let family_xref = st.xref(family);
-            let Some(&family_id) = ctx.fam_map.get(family_xref) else {
-                continue;
-            };
-            if !rows.insert((person_id, family_id)) {
-                continue;
-            }
-            let role = match sexes.get(&person_id) {
-                Some(Sex::Male) => SpouseRole::Husband,
-                Some(Sex::Female) => SpouseRole::Wife,
-                _ => SpouseRole::Partner,
-            };
-            let sort_order = next_order_of(&mut next_order, family_id);
-            result.family_spouses.push(FamilySpouse {
-                id: Uuid::now_v7(),
-                family_id,
-                person_id,
-                role,
-                sort_order,
-            });
-            result.warnings.push(format!(
-                "Individual {xref}: FAMS {family_xref} names a family that does not list them as a spouse; linked as its spouse"
-            ));
-        }
-    }
-}
-
-/// How many rows each family already holds, keyed by family: the next
-/// `sort_order` of a family is its count.
-fn rows_per_family(families: impl Iterator<Item = Uuid>) -> HashMap<Uuid, i32> {
-    let mut counts = HashMap::new();
-    for family_id in families {
-        *counts.entry(family_id).or_insert(0) += 1;
-    }
-    counts
-}
-
-/// The `sort_order` for the next row of a family, which then counts that row.
-fn next_order_of(counts: &mut HashMap<Uuid, i32>, family_id: Uuid) -> i32 {
-    let count = counts.entry(family_id).or_insert(0);
-    let order = *count;
-    *count += 1;
-    order
-}
-
 /// An association's relation in words: its `RELA` (5.5.1), else the phrase
 /// or the value of its `ROLE` (7.0).
 fn association_relation(assoc: View<'_, Association>) -> Option<String> {
@@ -2445,61 +2216,6 @@ fn associations_of<'a>(
         Some((st.xref(pointer), relation))
     });
     typed.chain(kept)
-}
-
-/// Associations (top-level `1 ASSO` — Gramps' witness/godparent convention).
-///
-/// Gramps (and the GEDCOM 5.5.1 grammar) places `ASSO` as a direct child of
-/// the INDI record that "owns" the relationship, never nested inside a
-/// specific event. Which direction it describes depends on what the xref
-/// resolves to:
-///   - target is a FAM: the owner witnessed that family's marriage
-///     (`1 ASSO @F1@` / `2 RELA witness` on the witness's own record, which a
-///     conformant 5.5.1 writer keeps as `1 _ASSO @F1@`).
-///   - target is an INDI: the target holds a role (godparent, ...) at
-///     the owner's own birth/baptism (`1 ASSO @I2@` / `2 RELA GODM` on
-///     the godchild's own record).
-///
-/// GEDCOM's ASSO has no way to name which specific event it applies to
-/// when the owner has several candidate events, so that case is a
-/// best-effort guess (flagged with a warning), not a guarantee.
-fn import_associations(data: &Dataset, ctx: &ImportContext, result: &mut ImportResult) {
-    let st = data.store();
-    let mut witnesses = WitnessLog::new(result);
-    for indi in data.individuals() {
-        let Some(owner_xref) = indi.xref().map(|id| st.xref(id)) else {
-            continue;
-        };
-        let Some(&owner_person_id) = ctx.indi_map.get(owner_xref) else {
-            continue;
-        };
-        for (target, relation) in associations_of(st, indi.associations(), indi.extra()) {
-            let assoc = Associated { target, relation };
-            if let Some(&family_id) = ctx.fam_map.get(target) {
-                witness_family_event(
-                    owner_xref,
-                    owner_person_id,
-                    family_id,
-                    assoc,
-                    &mut witnesses,
-                    result,
-                );
-            } else if let Some(&role_holder_id) = ctx.indi_map.get(target) {
-                witness_individual_event(
-                    owner_xref,
-                    owner_person_id,
-                    role_holder_id,
-                    assoc,
-                    &mut witnesses,
-                    result,
-                );
-            } else {
-                result.warnings.push(format!(
-                    "Individual {owner_xref}: ASSO {target} target not found in file — skipped"
-                ));
-            }
-        }
-    }
 }
 
 /// An association read: who or what it points at, and the relation.
@@ -2668,14 +2384,18 @@ fn witness_individual_event(
 }
 
 /// Restore OxidGene metadata and crop annotations beneath top-level `OBJE`
-/// records. `oxidged` keeps them as extension structures of the records; the
-/// standard model is imported first and they are resolved against the xref
-/// maps it produced.
-fn import_oxidgene_media_extensions(data: &Dataset, result: &mut ImportResult) {
-    import_media_metadata_extensions(data, result);
-    import_document_extensions(data, result);
-    import_document_tags(data, result);
-    import_vignette_extensions(data, result);
+/// records: what each page says about itself, and its identifications.
+/// `oxidged` keeps them as extension structures of the records; they are
+/// resolved against the pages the records became. The documents an
+/// OxidGene file splits over several records are put together as the
+/// records are read ([`import_multimedia`]).
+fn import_oxidgene_media_extensions(
+    data: &Dataset,
+    ctx: &ImportContext,
+    result: &mut ImportResult,
+) {
+    import_media_metadata_extensions(data, ctx, result);
+    import_vignette_extensions(data, ctx, result);
 }
 
 /// The tags of the `_OXIDGENE_TAG` lines of `extra`, in the order of the
@@ -2683,22 +2403,25 @@ fn import_oxidgene_media_extensions(data: &Dataset, result: &mut ImportResult) {
 /// first spelling and colour read stay (docs/api.md, OxidGene extensions). A line that is not
 /// read is left out with a warning.
 fn read_tags(extra: Items<'_, Node>, result: &mut ImportResult) -> Vec<TagRef> {
+    let lines = tag_lines(extra, &mut result.warnings);
+    tags_of_lines(lines, result)
+}
+
+/// The `_OXIDGENE_TAG` lines of `extra`, read as written. A line that is
+/// not read is left out with a warning.
+fn tag_lines(extra: Items<'_, Node>, warnings: &mut Vec<String>) -> Vec<TagExtension> {
     let mut lines = Vec::new();
     for node in tagged(extra, crate::export::TAG_TAG) {
         let Some(value) = node_text(node) else {
-            result
-                .warnings
-                .push("Empty _OXIDGENE_TAG line — skipped".to_string());
+            warnings.push("Empty _OXIDGENE_TAG line — skipped".to_string());
             continue;
         };
         match serde_json::from_str::<TagExtension>(&value) {
             Ok(line) => lines.push(line),
-            Err(err) => result
-                .warnings
-                .push(format!("Invalid _OXIDGENE_TAG line: {err} — skipped")),
+            Err(err) => warnings.push(format!("Invalid _OXIDGENE_TAG line: {err} — skipped")),
         }
     }
-    tags_of_lines(lines, result)
+    lines
 }
 
 /// The tags of `lines`, each read into the vocabulary once, in the order of
@@ -2795,7 +2518,7 @@ fn add_tags(known: &mut Vec<TagRef>, tags: Vec<TagRef>) {
 /// (docs/api.md, OxidGene extensions). Its `PLAC` names the place, as an event's
 /// `PLAC` does, and takes its coordinates and tags the same way. A place of
 /// that name already read (from an event or a document) is the one it joins.
-fn import_standalone_places(data: &Dataset, lookups: &mut Lookups<'_>, result: &mut ImportResult) {
+fn import_standalone_places(data: &Dataset, places: &mut PlaceNames, result: &mut ImportResult) {
     for record in data.records() {
         let RecordRef::Other(node) = record else {
             continue;
@@ -2812,17 +2535,17 @@ fn import_standalone_places(data: &Dataset, lookups: &mut Lookups<'_>, result: &
         let Some(name) = node_text(plac) else {
             continue;
         };
-        let Some(id) = lookups.place.id_of(&name, &mut result.places) else {
+        let Some(id) = places.id_of(&name, &mut result.places) else {
             continue;
         };
         let tags = read_tags(plac.children(), result);
         let coordinates = map_coordinates(plac, &mut result.warnings);
-        if let Some(place) = result.places.iter_mut().find(|place| place.id == id) {
+        places.change(id, &mut result.places, |place| {
             add_tags(&mut place.tags, tags);
             if let Some((latitude, longitude)) = coordinates {
                 give_coordinates(place, Some(latitude), Some(longitude));
             }
-        }
+        });
     }
 }
 
@@ -2858,106 +2581,6 @@ fn map_pair(latitude: &str, longitude: &str, warnings: &mut Vec<String>) -> Opti
     pair
 }
 
-/// Read the tags beneath each shared note record (`NOTE` in 5.5.1, `SNOTE` in
-/// 7.0) and give every note row pointing at it those tags: the export writes
-/// the record once, carrying the union of its notes' tags (docs/api.md, `_OXIDGENE_TAG`).
-fn import_shared_note_tags(data: &Dataset, ctx: &ImportContext, result: &mut ImportResult) {
-    let st = data.store();
-    let mut group_tags: HashMap<Uuid, Vec<TagRef>> = HashMap::new();
-    for note in data.notes() {
-        let Some(&group) = note.xref().and_then(|xref| ctx.note_map.get(st.xref(xref))) else {
-            continue;
-        };
-        let tags = read_tags(note.extra(), result);
-        if !tags.is_empty() {
-            group_tags.insert(group, tags);
-        }
-    }
-    for note in &mut result.notes {
-        if let Some(tags) = note.shared_group.and_then(|group| group_tags.get(&group)) {
-            note.tags = tags.clone();
-        }
-    }
-}
-
-/// Read the tags of each person and couple beneath its `INDI` or `FAM`
-/// record, and build the file's tag vocabulary.
-fn import_person_and_family_tags(data: &Dataset, ctx: &ImportContext, result: &mut ImportResult) {
-    let st = data.store();
-    let mut person_tags: HashMap<Uuid, Vec<TagRef>> = HashMap::new();
-    for indi in data.individuals() {
-        let Some(&id) = indi.xref().and_then(|xref| ctx.indi_map.get(st.xref(xref))) else {
-            continue;
-        };
-        let tags = read_tags(indi.extra(), result);
-        if !tags.is_empty() {
-            person_tags.insert(id, tags);
-        }
-    }
-    let mut family_tags: HashMap<Uuid, Vec<TagRef>> = HashMap::new();
-    for fam in data.families() {
-        let Some(&id) = fam.xref().and_then(|xref| ctx.fam_map.get(st.xref(xref))) else {
-            continue;
-        };
-        let tags = read_tags(fam.extra(), result);
-        if !tags.is_empty() {
-            family_tags.insert(id, tags);
-        }
-    }
-    for person in &mut result.persons {
-        if let Some(tags) = person_tags.remove(&person.id) {
-            person.tags = tags;
-        }
-    }
-    for family in &mut result.families {
-        if let Some(tags) = family_tags.remove(&family.id) {
-            family.tags = tags;
-        }
-    }
-}
-
-/// Read the tags beneath each document's first `OBJE` (docs/api.md, OxidGene extensions).
-/// Runs once the pages are regrouped, so that the tags of a page land on the
-/// document it now belongs to.
-fn import_document_tags(data: &Dataset, result: &mut ImportResult) {
-    let st = data.store();
-    let mut page_tags: Vec<(Uuid, Vec<TagRef>)> = Vec::new();
-    for mm in data.multimedia() {
-        let Some(&page_id) = mm
-            .xref()
-            .and_then(|xref| result.media_by_xref.get(st.xref(xref)))
-        else {
-            continue;
-        };
-        let tags = read_tags(mm.extra(), result);
-        if !tags.is_empty() {
-            page_tags.push((page_id, tags));
-        }
-    }
-    let parent_of: HashMap<Uuid, Uuid> = result
-        .media
-        .iter()
-        .filter_map(|item| Some((item.id, item.parent_media_id?)))
-        .collect();
-    let mut document_tags: HashMap<Uuid, Vec<TagRef>> = HashMap::new();
-    for (page_id, tags) in page_tags {
-        let Some(&document_id) = parent_of.get(&page_id) else {
-            continue;
-        };
-        let known = document_tags.entry(document_id).or_default();
-        for tag in tags {
-            if !known.iter().any(|existing| existing.id == tag.id) {
-                known.push(tag);
-            }
-        }
-    }
-    for item in &mut result.media {
-        if let Some(tags) = document_tags.remove(&item.id) {
-            item.tags = sorted_tags(tags);
-        }
-    }
-}
-
 /// The values of the `tag` extension beneath each top-level `OBJE`, with the
 /// xref of the record each sits under.
 fn media_extensions<'d>(data: &'d Dataset, tag: &'d str) -> Vec<(&'d str, Cow<'d, str>)> {
@@ -2973,9 +2596,13 @@ fn media_extensions<'d>(data: &'d Dataset, tag: &'d str) -> Vec<(&'d str, Cow<'d
 
 /// Restore what a page says about itself: its file name, its timestamps and
 /// its transcript.
-fn import_media_metadata_extensions(data: &Dataset, result: &mut ImportResult) {
+fn import_media_metadata_extensions(
+    data: &Dataset,
+    ctx: &ImportContext,
+    result: &mut ImportResult,
+) {
     for (media_xref, value) in media_extensions(data, "_OXIDGENE_MEDIA") {
-        let Some(media_id) = result.media_by_xref.get(media_xref).copied() else {
+        let Some(media_id) = ctx.page_map.get(media_xref).copied() else {
             continue;
         };
         let metadata = match serde_json::from_str::<MediaMetadataExtension>(&value) {
@@ -3026,189 +2653,31 @@ fn import_media_metadata_extensions(data: &Dataset, result: &mut ImportResult) {
     }
 }
 
-/// Put the pages of a document back together.
-///
-/// The standard import gave every `OBJE` a document of its own, which is the
-/// right answer for a foreign file. Here the pages that name the same `doc`
-/// token are re-parented onto one of those documents, the now-empty ones are
-/// dropped, and any link that pointed at a dropped document is moved to the
-/// survivor — so a person attached to a forty-page dossier stays attached to
-/// it rather than to page one.
-fn import_document_extensions(data: &Dataset, result: &mut ImportResult) {
-    let by_token = document_pages(data, result);
-    let dropped = regroup_document_pages(result, by_token);
-    if !dropped.is_empty() {
-        redirect_to_kept_documents(result, &dropped);
-    }
-}
-
-/// The imported pages carrying an OxidGene document extension, by document
-/// token; a page whose extension cannot be read is left alone, with a warning.
-fn document_pages(
-    data: &Dataset,
-    result: &mut ImportResult,
-) -> HashMap<String, Vec<(Uuid, DocumentExtension)>> {
-    let mut by_token: HashMap<String, Vec<(Uuid, DocumentExtension)>> = HashMap::new();
-    for (media_xref, value) in media_extensions(data, "_OXIDGENE_DOC") {
-        let Some(page_id) = result.media_by_xref.get(media_xref).copied() else {
-            continue;
-        };
-        let container = match serde_json::from_str::<DocumentExtension>(&value) {
-            Ok(container) if container.version == 1 => container,
-            Ok(container) => {
-                result.warnings.push(format!(
-                    "Media {media_xref}: unsupported OxidGene document version {}",
-                    container.version
-                ));
-                continue;
-            }
-            Err(err) => {
-                result.warnings.push(format!(
-                    "Media {media_xref}: invalid OxidGene document metadata: {err}"
-                ));
-                continue;
-            }
-        };
-        by_token
-            .entry(container.doc.clone())
-            .or_default()
-            .push((page_id, container));
-    }
-    by_token
-}
-
-/// Re-parent each document's pages onto the document written for its first
-/// page; the documents left empty, each with the one kept in its place.
-fn regroup_document_pages(
-    result: &mut ImportResult,
-    by_token: HashMap<String, Vec<(Uuid, DocumentExtension)>>,
-) -> HashMap<Uuid, Uuid> {
-    let mut dropped: HashMap<Uuid, Uuid> = HashMap::new();
-    let mut places = PlaceNames::new(result.tree_id, Utc::now(), &result.places);
-    // The pass re-parents pages and fills documents in, but adds or removes
-    // no media: their positions hold throughout.
-    let at: HashMap<Uuid, usize> = result
-        .media
-        .iter()
-        .enumerate()
-        .map(|(at, item)| (item.id, at))
-        .collect();
-    let document_of = |result: &ImportResult, page_id: Uuid| {
-        result.media.get(*at.get(&page_id)?)?.parent_media_id
-    };
-    for (token, mut pages) in by_token {
-        pages.sort_by_key(|(_, container)| container.index);
-        // The document to keep is the one written for the first page, because
-        // that is the page the shared metadata travelled on.
-        let Some(keeper) = pages
-            .first()
-            .and_then(|(page_id, _)| document_of(result, *page_id))
-        else {
-            result
-                .warnings
-                .push(format!("Document {token}: none of its pages was imported"));
-            continue;
-        };
-
-        for (index, (page_id, _)) in pages.iter().enumerate() {
-            if let Some(previous) = document_of(result, *page_id)
-                && previous != keeper
-            {
-                dropped.insert(previous, keeper);
-            }
-            if let Some(page) = at.get(page_id).and_then(|&at| result.media.get_mut(at)) {
-                page.parent_media_id = Some(keeper);
-                page.page_index = index as i32;
-            }
-        }
-
-        let page_count = pages.len() as i32;
-        let meta = pages.into_iter().find_map(|(_, container)| container.meta);
-        let document = at.get(&keeper).copied();
-        apply_document_metadata(result, &mut places, document, page_count, meta);
-    }
-    dropped
-}
-
-/// Remove the `dropped` documents, moving what named them to the document
-/// kept in their place.
-fn redirect_to_kept_documents(result: &mut ImportResult, dropped: &HashMap<Uuid, Uuid>) {
-    // A link, a portrait or a note that named a dropped document now names the
-    // survivor; anything still pointing at a row we are about to remove would
-    // dangle.
-    for link in &mut result.media_links {
-        if let Some(keeper) = dropped.get(&link.media_id) {
-            link.media_id = *keeper;
-        }
-    }
-    for note in &mut result.notes {
-        if let Some(media_id) = note.media_id
-            && let Some(keeper) = dropped.get(&media_id)
-        {
-            note.media_id = Some(*keeper);
-        }
-    }
-    for person in &mut result.persons {
-        if let Some(media_id) = person.portrait_media_id
-            && let Some(keeper) = dropped.get(&media_id)
-        {
-            person.portrait_media_id = Some(*keeper);
-        }
-    }
-    result.media.retain(|item| !dropped.contains_key(&item.id));
-    // Two links to the same document, one per page, are one link.
-    result.media_links.sort_by_key(|link| {
-        (
-            link.media_id,
-            link.person_id,
-            link.family_id,
-            link.event_id,
-            link.source_id,
-        )
-    });
-    result.media_links.dedup_by_key(|link| {
-        (
-            link.media_id,
-            link.person_id,
-            link.family_id,
-            link.event_id,
-            link.source_id,
-        )
-    });
-}
-
-/// Write what a document says about itself onto its row, the one at
-/// position `document` in `result.media`.
+/// Write what a document says about itself onto `document`, its row, a
+/// document of `page_count` pages.
 fn apply_document_metadata(
-    result: &mut ImportResult,
+    document: &mut Media,
     places: &mut PlaceNames,
-    document: Option<usize>,
     page_count: i32,
     meta: Option<crate::DocumentMetadataExtension>,
+    result: &mut ImportResult,
 ) {
+    document.page_count = page_count;
     let Some(meta) = meta else {
-        if let Some(document) = document.and_then(|at| result.media.get_mut(at)) {
-            document.page_count = page_count;
-        }
         return;
     };
 
     let place_id = meta.place.as_ref().and_then(|place| {
         let id = places.id_of(&place.name, &mut result.places)?;
-        if let Some(existing) = result.places.iter_mut().find(|item| item.id == id) {
-            // JSON holds no NaN, but any number: the same bounds as a MAP's.
-            give_coordinates(
-                existing,
-                place.latitude.filter(|v| v.abs() <= 90.0),
-                place.longitude.filter(|v| v.abs() <= 180.0),
-            );
-        }
+        // JSON holds no NaN, but any number: the same bounds as a MAP's.
+        let latitude = place.latitude.filter(|v| v.abs() <= 90.0);
+        let longitude = place.longitude.filter(|v| v.abs() <= 180.0);
+        places.change(id, &mut result.places, |existing| {
+            give_coordinates(existing, latitude, longitude);
+        });
         Some(id)
     });
 
-    let Some(document) = document.and_then(|at| result.media.get_mut(at)) else {
-        return;
-    };
     let document_id = document.id;
     document.file_name = meta.file_name;
     document.created_at = meta.created_at.unwrap_or(document.created_at);
@@ -3224,7 +2693,6 @@ fn apply_document_metadata(
     document.source_media_type = meta.source_media_type;
     document.document_category = meta.document_category;
     document.place_id = place_id;
-    document.page_count = page_count;
     let tree_id = document.tree_id;
 
     for note in meta.notes {
@@ -3252,7 +2720,7 @@ fn apply_document_metadata(
 /// Restore the identifications that name neither a person nor an event: one
 /// `_OXIDGENE_VIGNETTE <x> <y> <width> <height>` beneath each page. The others
 /// are `CROP`s beneath their links (see [`import_media_links`]).
-fn import_vignette_extensions(data: &Dataset, result: &mut ImportResult) {
+fn import_vignette_extensions(data: &Dataset, ctx: &ImportContext, result: &mut ImportResult) {
     for (media_xref, value) in media_extensions(data, "_OXIDGENE_VIGNETTE") {
         let fields = value.split_whitespace().collect::<Vec<_>>();
         let [x, y, width, height] = fields.as_slice() else {
@@ -3261,7 +2729,7 @@ fn import_vignette_extensions(data: &Dataset, result: &mut ImportResult) {
             ));
             continue;
         };
-        let Some(media_id) = result.media_by_xref.get(media_xref).copied() else {
+        let Some(media_id) = ctx.page_map.get(media_xref).copied() else {
             continue;
         };
         let parsed = (
@@ -4318,13 +3786,15 @@ fn import_place(
         let (lat_str, lon_str) = (map.latitude()?, map.longitude()?);
         map_pair(&lat_str.to_str(), &lon_str.to_str(), &mut result.warnings)
     });
-    if let Some(place) = result.places.iter_mut().find(|pl| pl.id == pid) {
-        if !tags.is_empty() {
-            add_tags(&mut place.tags, tags);
-        }
-        if let Some((latitude, longitude)) = coordinates {
-            give_coordinates(place, Some(latitude), Some(longitude));
-        }
+    if !tags.is_empty() || coordinates.is_some() {
+        places.change(pid, &mut result.places, |place| {
+            if !tags.is_empty() {
+                add_tags(&mut place.tags, tags);
+            }
+            if let Some((latitude, longitude)) = coordinates {
+                give_coordinates(place, Some(latitude), Some(longitude));
+            }
+        });
     }
     Some(pid)
 }
@@ -4420,22 +3890,25 @@ fn media_description(
     (!texts.is_empty()).then(|| texts.join("\n"))
 }
 
-/// Resolve a multimedia link to a `Media` UUID.
+/// Resolve a multimedia link to the document it links and the page a crop
+/// of it cuts.
 ///
-/// If the link points at a top-level OBJE record, return its document UUID.
-/// Otherwise, if it holds its files itself (a GEDCOM 5.5.1 link without a
-/// record), create a document and its page and return the document UUID.
+/// If the link points at a top-level OBJE record, return its document and
+/// its page. Otherwise, if it holds its files itself (a GEDCOM 5.5.1 link
+/// without a record), create a document and its page and return them.
 /// Returns `None` if neither applies.
 fn resolve_or_create_media(
     mm: View<'_, MultimediaLink>,
     ctx: &ImportContext,
     result: &mut ImportResult,
-) -> Option<Uuid> {
+) -> Option<(Uuid, Uuid)> {
     // Case 1: cross-reference to a top-level OBJE record
-    if let Some(object) = mm.object()
-        && let Some(&media_id) = ctx.media_map.get(mm.store().xref(object))
-    {
-        return Some(media_id);
+    if let Some(object) = mm.object() {
+        let xref = mm.store().xref(object);
+        if let (Some(&media_id), Some(&page_id)) = (ctx.media_map.get(xref), ctx.page_map.get(xref))
+        {
+            return Some((media_id, page_id));
+        }
     }
 
     // Case 2: inline multimedia with file data, read the same way as a
@@ -4453,9 +3926,10 @@ fn resolve_or_create_media(
         .collect();
     let description = (!notes.is_empty()).then(|| notes.join("\n"));
     let document_id = Uuid::now_v7();
+    let page_id = Uuid::now_v7();
     let page = media_page(
         ctx,
-        Uuid::now_v7(),
+        page_id,
         document_id,
         file_name,
         mime_type,
@@ -4473,7 +3947,7 @@ fn resolve_or_create_media(
         ..page.clone()
     });
     result.media.push(page);
-    Some(document_id)
+    Some((document_id, page_id))
 }
 
 /// Parse a GEDCOM coordinate string (e.g. `"N01.4242"` or `"W1.4242"`):

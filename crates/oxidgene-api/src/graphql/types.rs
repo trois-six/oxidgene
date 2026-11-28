@@ -2531,15 +2531,6 @@ pub struct GqlImportResult {
     pub warnings: Vec<String>,
 }
 
-/// Result of a GEDCOM export operation.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlExportGedcomResult {
-    pub gedcom: String,
-    pub warnings: Vec<String>,
-    /// What writing the file for its destination lost.
-    pub report: GqlDestinationReport,
-}
-
 /// What writing a GEDCOM file for its destination lost: REST's `report`.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlDestinationReport {
@@ -2603,7 +2594,7 @@ pub struct GqlBackgroundJobStarted {
     pub job_id: ID,
 }
 
-/// Pollable state of a durable GEDZIP export.
+/// Pollable state of a durable export, of a `.ged` or a GEDZIP.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlExportJobStatus {
     pub phase: String,
@@ -2615,9 +2606,11 @@ pub struct GqlExportJobStatus {
     /// When the archive stops being downloadable, set exactly when
     /// `download_url` is.
     pub expires_at: Option<DateTime<Utc>>,
-    /// The archive's size in bytes, once the export has completed.
+    /// The file's size in bytes, once the export has completed.
     pub size_bytes: Option<i64>,
     pub warnings: Vec<String>,
+    /// What writing a `.ged` for its destination lost, once it is written.
+    pub report: Option<GqlDestinationReport>,
     pub error: Option<String>,
 }
 
@@ -2625,7 +2618,7 @@ pub struct GqlExportJobStatus {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlDownloadableExport {
     pub job_id: ID,
-    /// The archive's format: `gedzip`.
+    /// The file's format: `gedcom` (a `.ged`) or `gedzip`.
     pub format: String,
     pub download_url: String,
     /// When the archive stops being downloadable.
@@ -2678,6 +2671,7 @@ impl From<crate::service::background_job::ExportJobStatus> for GqlExportJobStatu
             expires_at: status.expires_at,
             size_bytes: status.size_bytes,
             warnings: status.warnings,
+            report: status.report.map(Into::into),
             error: status.error,
         }
     }

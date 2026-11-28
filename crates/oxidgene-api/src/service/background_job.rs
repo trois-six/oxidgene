@@ -1057,22 +1057,26 @@ impl BackgroundJobWorker {
             self.limits.tree_media_bytes,
         )
         .await?;
-        let parsed = self
+        let file = self
             .with_progress(
                 job.id,
-                Box::pin(self.parse_import(job, &store, &source, &progress)),
+                Box::pin(self.import_file(job, &source, scratch.path(), &progress)),
                 report,
             )
             .await?;
-        // A file the quota refused left its record without bytes: the
-        // import fails as a whole rather than half of its media.
-        store.check()?;
         progress.check_cancelled()?;
         let transaction = begin_tree_write(&self.db, job.tree_id).await?;
         let written = self
             .with_progress(
                 job.id,
-                Box::pin(self.write_file_import(&transaction, job.tree_id, parsed, &progress)),
+                Box::pin(self.write_file_import(
+                    &transaction,
+                    job.tree_id,
+                    file,
+                    &store,
+                    scratch.path(),
+                    &progress,
+                )),
                 report,
             )
             .await;
@@ -1083,24 +1087,23 @@ impl BackgroundJobWorker {
         Ok(())
     }
 
-    /// Writes the rows of `parsed` and the projections of tree `tree_id` on
-    /// `transaction`, stopping at a cancellation between two batches.
+    /// Streams the rows of `file` and writes the projections of tree
+    /// `tree_id` on `transaction`, storing a GEDZIP's media in `store`,
+    /// stopping at a cancellation between two batches.
     async fn write_file_import(
         &self,
         transaction: &DatabaseTransaction,
         tree_id: Uuid,
-        parsed: oxidgene_gedcom::ImportResult,
+        file: gedcom::ImportFile,
+        store: &QuotaStore<'_>,
+        scratch: &Path,
         progress: &gedcom::FileImportProgress,
     ) -> Result<gedcom::ImportSummary, OxidGeneError> {
-        progress.begin(
-            gedcom::FileImportPhase::Database,
-            gedcom::persisted_entity_count(&parsed),
-        );
-        let summary = gedcom::persist_import_result_in(transaction, parsed, &mut |inserted| {
-            progress.advance_by(inserted);
-            progress.check_cancelled()
-        })
-        .await?;
+        let summary =
+            gedcom::stream_import(transaction, store, tree_id, file, scratch, progress).await?;
+        // A file the quota refused left its record without bytes: the
+        // import fails as a whole rather than half of its media.
+        store.check()?;
         progress.check_cancelled()?;
         progress.enter(gedcom::FileImportPhase::Projections);
         self.profiles
@@ -1111,62 +1114,59 @@ impl BackgroundJobWorker {
         Ok(summary)
     }
 
-    /// The genealogy text staged at `source`, read whole for its parser:
-    /// within the bound on such a text, whatever the upload let through.
+    /// Refuse the genealogy text staged at `source` past the bound on such a
+    /// text, whatever the upload let through.
+    async fn check_genealogy(&self, source: &Path) -> Result<(), OxidGeneError> {
+        self.limits
+            .check_genealogy(tokio::fs::metadata(source).await?.len())
+    }
+
+    /// The genealogy text staged at `source`, read whole for a reader that
+    /// takes it whole (GeneWeb's): within the bound on such a text.
     async fn read_genealogy(&self, source: &Path) -> Result<Vec<u8>, OxidGeneError> {
-        let size = tokio::fs::metadata(source).await?.len();
-        self.limits.check_genealogy(size)?;
+        self.check_genealogy(source).await?;
         Ok(tokio::fs::read(source).await?)
     }
 
-    /// Reads the staged `source` of a GEDCOM, GEDZIP or GeneWeb import,
-    /// storing a GEDZIP's media in `store`.
-    async fn parse_import(
+    /// The file the staged `source` of a GEDCOM, GEDZIP or GeneWeb import
+    /// streams from: a genealogy text within its bound, an archive within
+    /// its own, read as they inflate, and a GeneWeb `.gw` converted to the
+    /// GEDCOM it stands for in `scratch`.
+    async fn import_file(
         &self,
         job: &BackgroundJob,
-        store: &dyn MediaStore,
         source: &Path,
+        scratch: &Path,
         progress: &gedcom::FileImportProgress,
-    ) -> Result<oxidgene_gedcom::ImportResult, OxidGeneError> {
+    ) -> Result<gedcom::ImportFile, OxidGeneError> {
+        progress.enter(gedcom::FileImportPhase::Parsing);
         match job.format.as_str() {
             "gedcom" => {
-                progress.enter(gedcom::FileImportPhase::Parsing);
-                let source = self.read_genealogy(source).await?;
-                let tree_id = job.tree_id;
-                parse_off_thread("gedcom", move || {
-                    Ok(oxidgene_gedcom::import::import_gedcom_bytes(
-                        &source, tree_id,
-                    ))
-                })
-                .await
+                self.check_genealogy(source).await?;
+                Ok(gedcom::ImportFile::Gedcom(source.to_path_buf()))
             }
-            "gedzip" => {
-                let limits = self.limits.gedzip();
-                gedcom::prepare_gedzip_file(store, job.tree_id, source, &limits, progress).await
-            }
+            "gedzip" => Ok(gedcom::ImportFile::Gedzip(
+                source.to_path_buf(),
+                self.limits.gedzip(),
+            )),
             "geneweb" => {
-                progress.enter(gedcom::FileImportPhase::Parsing);
-                let source = self.read_genealogy(source).await?;
+                let input = self.read_genealogy(source).await?;
                 let origin = safe_origin_file(job.original_filename.as_deref());
-                let tree_id = job.tree_id;
-                parse_off_thread("geneweb", move || {
-                    oxidgene_gedcom::geneweb::import_geneweb(&source, &origin, tree_id)
-                        .map_err(OxidGeneError::Gedcom)
+                let converted = scratch.join("converted.ged");
+                let target = converted.clone();
+                let warnings = parse_off_thread("geneweb", move || {
+                    let mut out = std::io::BufWriter::new(std::fs::File::create(&target)?);
+                    let warnings =
+                        oxidgene_gedcom::geneweb::write_gedcom(&input, &origin, &mut out)
+                            .map_err(OxidGeneError::Gedcom)?;
+                    std::io::Write::flush(&mut out)?;
+                    Ok(warnings)
                 })
-                .await
+                .await?;
+                Ok(gedcom::ImportFile::Converted(converted, warnings))
             }
-            // A reader that panics, standing in for one a crafted file
-            // crashes.
             #[cfg(test)]
-            "test-panic" => {
-                parse_off_thread(
-                    "test-panic",
-                    || -> Result<oxidgene_gedcom::ImportResult, OxidGeneError> {
-                        panic!("a reader crashed")
-                    },
-                )
-                .await
-            }
+            "test-panic" => Ok(gedcom::ImportFile::Panicking),
             _ => Err(OxidGeneError::Validation("unknown import format".into())),
         }
     }
@@ -1326,17 +1326,71 @@ impl BackgroundJobWorker {
         job: &BackgroundJob,
         cancel: &CancelToken,
     ) -> Result<(), OxidGeneError> {
-        if job.format != "gedzip" {
-            return Err(OxidGeneError::Validation("unknown export format".into()));
-        }
+        let format = ExportFormat::of(&job.format)?;
         let scratch = self.scratch(job.id)?;
         self.progress(job.id, "loading", 0, 0).await?;
         let payload = export_payload_of(job)?;
-        let scope = payload.scope;
-        // What the actor may write is read again, as their permission was
-        // before the job started: a role may have changed since.
+        let scope = payload.scope.clone();
+        let privacy = self.export_privacy(job, &payload).await?;
+        let loaded = self
+            .with_heartbeat(
+                job.id,
+                "loading",
+                gedcom::load_export(
+                    &self.db,
+                    job.tree_id,
+                    choices_of(job, &payload)?,
+                    scope.as_ref(),
+                    format == ExportFormat::Gedzip,
+                    privacy,
+                ),
+            )
+            .await?;
+        cancel.check()?;
+
+        let artifact_path = scratch
+            .path()
+            .join(format!("artifact.{}", format.extension()));
+        let exported = Box::pin(self.write_export(
+            job.id,
+            format,
+            scratch.path(),
+            loaded,
+            &artifact_path,
+            cancel,
+        ))
+        .await?;
+        cancel.check()?;
+        let artifact_key = job_blob_key(job.id, "artifact", format.extension())?;
+        let stored = self
+            .with_heartbeat(job.id, "publishing", async {
+                self.media.put_file(&artifact_key, &artifact_path).await
+            })
+            .instrument(tracing::info_span!(
+                "export.publish",
+                export.format = format.extension()
+            ))
+            .await?;
+        cancel.check()?;
+        let receipt = ExportReceipt {
+            warnings: exported.warnings,
+            size_bytes: Some(stored.size),
+            report: exported.report,
+        };
+        self.complete_export(job, artifact_key, &receipt, scope.as_ref(), privacy)
+            .await
+    }
+
+    /// What the actor of export `job` may write, as `payload` asks it: read
+    /// again, as their permission was before the job started, since a role
+    /// may have changed since.
+    async fn export_privacy(
+        &self,
+        job: &BackgroundJob,
+        payload: &ExportJobPayload,
+    ) -> Result<gedcom::ExportPrivacy, OxidGeneError> {
         let viewer = crate::authz::job_viewer(&self.db, &job_actor(job)).await?;
-        let privacy = gedcom::viewer_privacy(
+        gedcom::viewer_privacy(
             &self.db,
             &viewer,
             job.tree_id,
@@ -1348,69 +1402,101 @@ impl BackgroundJobWorker {
                 access_scope: None,
             },
         )
-        .await?;
-        let data = self
-            .with_heartbeat(
-                job.id,
-                "loading",
-                gedcom::load_and_export(
-                    &self.db,
-                    job.tree_id,
-                    choices_of(job),
-                    scope.as_ref(),
-                    true,
-                    privacy,
-                ),
-            )
-            .await?;
-        cancel.check()?;
-
-        let (artifact_key, size) = self
-            .publish_gedzip(
-                job.id,
-                scratch.path(),
-                data.gedcom,
-                &data.media_files,
-                cancel,
-            )
-            .await?;
-        cancel.check()?;
-        let receipt = ExportReceipt {
-            warnings: data.warnings,
-            size_bytes: Some(size),
-        };
-        self.complete_export(job, artifact_key, &receipt, scope.as_ref(), privacy)
-            .await
+        .await
     }
 
-    /// Packs `gedcom` and the media of `media_files` into export `job_id`'s
-    /// GEDZIP in `scratch`, then stores it: its key and size.
-    async fn publish_gedzip(
+    /// Writes the file of `loaded`, of `format`, at `artifact_path`.
+    async fn write_export(
+        &self,
+        job_id: Uuid,
+        format: ExportFormat,
+        scratch: &Path,
+        loaded: gedcom::LoadedExport,
+        artifact_path: &Path,
+        cancel: &CancelToken,
+    ) -> Result<gedcom::Exported, OxidGeneError> {
+        match format {
+            ExportFormat::Gedzip => {
+                Box::pin(self.write_gedzip(job_id, scratch, loaded, artifact_path, cancel)).await
+            }
+            ExportFormat::Gedcom => {
+                let path = artifact_path.to_path_buf();
+                let span = tracing::info_span!("export.serialize", export.format = "gedcom");
+                self.with_heartbeat(job_id, "writing", async {
+                    crate::service::blocking::run(span, move || loaded.write_ged(&path)).await?
+                })
+                .await
+            }
+        }
+    }
+
+    /// Writes the GEDZIP of `loaded` at `artifact_path`: its `gedcom.ged`
+    /// straight into the archive, then its media streamed from the store
+    /// one at a time through a file of `scratch`, reporting the progress and
+    /// stopping at a cancellation between two media.
+    async fn write_gedzip(
         &self,
         job_id: Uuid,
         scratch: &Path,
-        gedcom: String,
-        media_files: &[(String, String)],
+        loaded: gedcom::LoadedExport,
+        artifact_path: &Path,
         cancel: &CancelToken,
-    ) -> Result<(String, i64), OxidGeneError> {
-        let staged_media = self
-            .stage_export_media(job_id, scratch, media_files, cancel)
-            .await?;
-        let artifact_path = scratch.join("artifact.gdz");
-        self.package_gedzip(job_id, gedcom, staged_media, &artifact_path, cancel)
+    ) -> Result<gedcom::Exported, OxidGeneError> {
+        let path = artifact_path.to_path_buf();
+        let spill = scratch.join("gedcom.ged");
+        let serialize = tracing::info_span!("export.serialize", export.format = "gedzip");
+        let (archive, mut exported) = self
+            .with_heartbeat(job_id, "writing", async {
+                crate::service::blocking::run(serialize, move || loaded.start_gedzip(&path, &spill))
+                    .await?
+            })
             .await?;
         cancel.check()?;
-        let artifact_key = job_blob_key(job_id, "artifact", "gdz")?;
-        let stored = self
-            .with_heartbeat(job_id, "publishing", async {
-                self.media.put_file(&artifact_key, &artifact_path).await
-            })
-            .instrument(tracing::info_span!(
-                "export.publish",
-                export.format = "gedzip"
-            ))
+
+        let media_files = std::mem::take(&mut exported.media_files);
+        let archive = self
+            .pack_gedzip_media(job_id, scratch, archive, &media_files, cancel)
             .await?;
-        Ok((artifact_key, stored.size))
+        cancel.check()?;
+        let package_span = tracing::info_span!("export.package", export.format = "gedzip");
+        self.with_heartbeat(job_id, "packaging", async {
+            crate::service::blocking::run(package_span, move || archive.finish().map(drop))
+                .await?
+                .map_err(OxidGeneError::from)
+        })
+        .await?;
+        Ok(exported)
+    }
+
+    /// Adds the media of `media_files` to `archive`, streamed from the store
+    /// one at a time through a file of `scratch`, reporting the progress
+    /// and stopping at a cancellation between two media.
+    async fn pack_gedzip_media(
+        &self,
+        job_id: Uuid,
+        scratch: &Path,
+        archive: gedcom::GedzipArchiveWriter,
+        media_files: &[(String, String)],
+        cancel: &CancelToken,
+    ) -> Result<gedcom::GedzipArchiveWriter, OxidGeneError> {
+        let total = as_i64(media_files.len());
+        let media_span = tracing::info_span!(
+            "export.media",
+            export.format = "gedzip",
+            export.media.count = total,
+        );
+        gedcom::add_gedzip_media(
+            &*self.media,
+            archive,
+            &scratch.join("medium"),
+            media_files,
+            |done| async move {
+                cancel.check()?;
+                self.progress(job_id, "media", as_i64(done), total).await
+            },
+        )
+        .instrument(media_span)
+        .await
     }
 
     /// Records export `job` in its tree's history and completes it with
@@ -1457,63 +1543,6 @@ impl BackgroundJobWorker {
         transaction.commit().await.map_err(db_err)?;
         remove_live_job(job.id);
         Ok(())
-    }
-
-    /// Copies an export's media from the store into `scratch`
-    /// ([`gedcom::stage_gedzip_media`]), reporting the progress and
-    /// stopping at a cancellation between two media.
-    async fn stage_export_media(
-        &self,
-        job_id: Uuid,
-        scratch: &Path,
-        media_files: &[(String, String)],
-        cancel: &CancelToken,
-    ) -> Result<Vec<(String, std::path::PathBuf)>, OxidGeneError> {
-        let total = as_i64(media_files.len());
-        let media_span = tracing::info_span!(
-            "export.media",
-            export.format = "gedzip",
-            export.media.count = total,
-        );
-        cancel.check()?;
-        gedcom::stage_gedzip_media(
-            &*self.media,
-            &scratch.join("media"),
-            media_files,
-            |done| async move {
-                cancel.check()?;
-                self.progress(job_id, "media", as_i64(done), total).await
-            },
-        )
-        .instrument(media_span)
-        .await
-    }
-
-    /// Writes the GEDZIP at `artifact_path` from `gedcom` and the staged
-    /// media, stopping at a cancellation between two media.
-    async fn package_gedzip(
-        &self,
-        job_id: Uuid,
-        gedcom: String,
-        staged_media: Vec<(String, std::path::PathBuf)>,
-        artifact_path: &Path,
-        cancel: &CancelToken,
-    ) -> Result<(), OxidGeneError> {
-        let archive_path = artifact_path.to_path_buf();
-        let cancel = cancel.clone();
-        // The packaging span is opened here so the blocking thread runs
-        // inside it rather than in a trace of its own.
-        let package_span = tracing::info_span!("export.package", export.format = "gedzip");
-        let archive_task = crate::service::blocking::spawn_in(package_span.clone(), move || {
-            gedcom::pack_gedzip(&archive_path, &gedcom, staged_media, || cancel.check())
-        });
-        self.with_heartbeat(job_id, "packaging", async {
-            archive_task
-                .await
-                .map_err(|error| OxidGeneError::Internal(error.to_string()))?
-        })
-        .instrument(package_span)
-        .await
     }
 
     async fn with_heartbeat<T, F>(
@@ -2199,6 +2228,9 @@ pub struct ExportJobStatus {
     pub size_bytes: Option<i64>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub warnings: Vec<String>,
+    /// What writing a `.ged` for its destination lost, once it is written.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub report: Option<oxidgene_gedcom::DestinationReport>,
     /// A stable error code, once the job has failed.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
@@ -2254,10 +2286,62 @@ impl ArchiveChoices {
     }
 }
 
+/// The file an export job writes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportFormat {
+    /// A `.ged`, written for a destination program.
+    Gedcom,
+    /// A GEDZIP archive, standard GEDCOM 7.0 with the media.
+    Gedzip,
+}
+
+impl ExportFormat {
+    /// The format a request names, REST's `format` and GraphQL's alike: a
+    /// GEDZIP when it names none.
+    ///
+    /// # Errors
+    ///
+    /// [`OxidGeneError::Validation`] for any other name than `gedcom` and
+    /// `gedzip`.
+    pub fn parse(format: Option<&str>) -> Result<Self, OxidGeneError> {
+        Self::of(format.unwrap_or("gedzip"))
+    }
+
+    fn of(format: &str) -> Result<Self, OxidGeneError> {
+        match format {
+            "gedcom" => Ok(Self::Gedcom),
+            "gedzip" => Ok(Self::Gedzip),
+            _ => Err(OxidGeneError::Validation(format!(
+                "`{format}` is not an export format: `gedcom` or `gedzip`"
+            ))),
+        }
+    }
+
+    /// The format's name, as a job records it.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Gedcom => "gedcom",
+            Self::Gedzip => "gedzip",
+        }
+    }
+
+    /// The extension of the file it writes.
+    #[must_use]
+    pub const fn extension(self) -> &'static str {
+        match self {
+            Self::Gedcom => "ged",
+            Self::Gedzip => "gdz",
+        }
+    }
+}
+
 /// What an export job keeps in its payload until its worker runs it: the
-/// scope, and the privacy options.
+/// destination of a `.ged`, the scope, and the privacy options.
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 struct ExportJobPayload {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    destination: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scope: Option<TagTargetSpec>,
     #[serde(default)]
@@ -2268,18 +2352,33 @@ struct ExportJobPayload {
     apply_visitor_rules: bool,
 }
 
-/// Queue a GEDZIP export of tree `tree_id` made as `choices` say; the job's
-/// id. The job keeps the choices until its worker runs it.
+/// Queue an export of tree `tree_id` to a file of `format` made as
+/// `choices` say, a `.ged` for `destination` (an export destination's id;
+/// standard GEDCOM 5.5.1 when `None`); the job's id. The job keeps the
+/// choices until its worker runs it.
 ///
 /// A tree runs one job at a time: while another is queued or running, this
 /// is a [`OxidGeneError::Conflict`].
+///
+/// # Errors
+///
+/// [`OxidGeneError::Validation`] for a destination no export profile has,
+/// or one given for a GEDZIP, which is standard GEDCOM 7.0.
 pub async fn start_export_job(
     viewer: &ViewerContext,
     db: &DatabaseConnection,
     tree_id: Uuid,
+    format: ExportFormat,
+    destination: Option<&str>,
     choices: ArchiveChoices,
     scope: Option<&TagTargetSpec>,
 ) -> Result<Uuid, OxidGeneError> {
+    if destination.is_some() && format == ExportFormat::Gedzip {
+        return Err(OxidGeneError::Validation(
+            "a GEDZIP is standard GEDCOM 7.0 and takes no destination".to_string(),
+        ));
+    }
+    gedcom::export_choices(destination, None, None)?;
     TreeRepo::get(db, tree_id).await?;
     if let Some(spec) = scope {
         // Refused now rather than by the worker: a scope holding no person.
@@ -2291,7 +2390,11 @@ pub async fn start_export_job(
         include_media,
         privacy,
     } = choices;
+    // A `.ged` keeps its media's references: leaving the media out is a
+    // GEDZIP's choice.
+    let include_media = include_media || format == ExportFormat::Gedcom;
     let payload = ExportJobPayload {
+        destination: destination.map(str::to_owned),
         scope: scope.cloned(),
         leave_out_private: privacy.leave_out_private,
         leave_out_excluded: privacy.leave_out_excluded,
@@ -2304,7 +2407,7 @@ pub async fn start_export_job(
             id: job_id,
             tree_id,
             kind: BackgroundJobKind::Export,
-            format: "gedzip".into(),
+            format: format.name().into(),
             source_key: None,
             payload_json: Some(
                 serde_json::to_string(&payload)
@@ -2331,13 +2434,16 @@ fn export_payload_of(job: &BackgroundJob) -> Result<ExportJobPayload, OxidGeneEr
         .map(Option::unwrap_or_default)
 }
 
-/// The choices export job `job` was queued with.
-fn choices_of(job: &BackgroundJob) -> gedcom::ExportChoices {
-    gedcom::ExportChoices {
-        include_notes_and_sources: job.include_notes_and_sources,
-        include_media: job.include_media,
-        ..gedcom::ExportChoices::default()
-    }
+/// The choices export job `job` was queued with, `payload` its payload.
+fn choices_of(
+    job: &BackgroundJob,
+    payload: &ExportJobPayload,
+) -> Result<gedcom::ExportChoices, OxidGeneError> {
+    gedcom::export_choices(
+        payload.destination.as_deref(),
+        Some(job.include_notes_and_sources),
+        Some(job.include_media),
+    )
 }
 
 /// Where export job `job_id` of tree `tree_id` stands.
@@ -2358,13 +2464,14 @@ async fn export_job_status(
             expires_at: None,
             size_bytes: None,
             warnings: Vec::new(),
+            report: None,
             error: None,
         });
     }
     let job = job_of_kind(db, tree_id, job_id, BackgroundJobKind::Export).await?;
-    let (warnings, size_bytes) = receipt::<ExportReceipt>(job.result_json.as_deref())?
-        .map_or((Vec::new(), None), |receipt| {
-            (receipt.warnings, receipt.size_bytes)
+    let (warnings, size_bytes, report) = receipt::<ExportReceipt>(job.result_json.as_deref())?
+        .map_or((Vec::new(), None, None), |receipt| {
+            (receipt.warnings, receipt.size_bytes, receipt.report)
         });
     // An expired artifact is gone, or about to be, and so is its link.
     let expires_at = downloadable_until(&job);
@@ -2380,6 +2487,7 @@ async fn export_job_status(
         expires_at,
         size_bytes,
         warnings,
+        report,
         error: job.error_code,
     })
 }
@@ -2594,7 +2702,7 @@ impl Versioned for ExportJobStatus {
 #[derive(Debug, Clone, Serialize)]
 pub struct DownloadableExport {
     pub job_id: Uuid,
-    /// The archive's format: `gedzip`, the only one exports run as jobs.
+    /// The file's format: `gedcom` (a `.ged`) or `gedzip`.
     pub format: String,
     /// Where to download the archive, until `expires_at`.
     pub download_url: String,
@@ -2751,9 +2859,12 @@ async fn job_of_kind(
 #[derive(Deserialize, Serialize)]
 struct ExportReceipt {
     warnings: Vec<String>,
-    /// The archive's size in bytes.
+    /// The file's size in bytes.
     #[serde(default)]
     size_bytes: Option<i64>,
+    /// What writing a `.ged` for its destination lost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    report: Option<oxidgene_gedcom::DestinationReport>,
 }
 
 /// A job's stored receipt, read back.

@@ -1153,13 +1153,7 @@ async fn settings_media_and_exports_are_audited() {
     assert_eq!(media[0]["version_count"], 0);
 
     // An export leaves an entry naming its format, and stores nothing.
-    ok(
-        &app,
-        Method::GET,
-        &format!("/api/v1/trees/{tree}/gedcom/export"),
-        None,
-    )
-    .await;
+    common::export_gedcom(&app, &db, &tree, "").await;
     let exports = audit(&app, &tree, "&category=export").await;
     assert_eq!(exports.len(), 1);
     assert_eq!(exports[0]["details"]["format"], "gedcom");

@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Import"
 description: "The import modal for GEDCOM, GEDZIP, GeneWeb, and Geneanet trees with media."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-11-21T14:30:00Z }
+generated: { by: human:maintainer, at: 2026-11-28T12:10:41Z }
 ---
 
 
@@ -267,9 +267,14 @@ so archive-only handling would merely move the same renderer crash to `.ged`.
 
 Upload progress is measured in bytes but its visible readout is a percentage;
 raw byte counters are not shown. Server progress then names the parsing,
-media-storage, database, and projection phases; the media phase is determinate
-when a GEDZIP contains referenced files, and a cancellation adds an
-indeterminate cancelling phase (§2). The modal cannot be dismissed while the
+media-storage, database, and projection phases. A file import is streamed
+into the database a batch of records at a time ([Architecture §6.1](architecture.md#61-import-job-flow)):
+the parsing phase is the first reading of the file, which gives every
+record its identifier, the database phase counts the records written, and
+a GEDZIP's media are stored as the batch naming them is written, so its
+progress reads media-storage while it stores some, the count of records
+going on beneath. A cancellation adds an indeterminate cancelling phase
+(§2). The modal cannot be dismissed while the
 run is active; it offers Cancel instead.
 
 The modal follows the job by long poll rather than on a timer. Its first
@@ -316,9 +321,10 @@ or imported content is recorded.
 
 The server and worker continue the distributed trace through `traceparent` and
 the context stored with the background job. Their format-specific import root
-contains parsing, media, persistence, and projection phases. Geneanet media
-further distinguishes perceptual-index construction and parallel page
-preparation; GEDZIP media ingestion remains one async media phase. SeaORM
+contains parsing, persistence, and projection phases, a GEDZIP's media
+stored within persistence. Geneanet media further distinguishes
+perceptual-index construction and parallel page preparation, beside its own
+media phase. SeaORM
 operation spans are descendants of the active phase and omit SQL statements
 and parameters.
 

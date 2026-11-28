@@ -335,7 +335,6 @@ async fn scaling_import() {
 async fn scaling_tree_wide_requests() {
     scaling_requests(&[
         (Method::POST, "/api/v1/trees/{tree}/profiles/rebuild"),
-        (Method::GET, "/api/v1/trees/{tree}/gedcom/export"),
         (Method::GET, "/api/v1/trees/{tree}/statistics?lang=en"),
         (Method::GET, "/api/v1/trees/{tree}/dictionary/family-names"),
         (Method::GET, "/api/v1/trees/{tree}/dictionary/places"),

@@ -571,11 +571,6 @@ const PARITY: &[(&str, &str, Twin)] = &[
         Gql(&["Query.galleryBundle"]),
     ),
     (
-        "GET",
-        "/api/v1/trees/{tree_id}/gedcom/export",
-        Gql(&["Query.exportGedcom"]),
-    ),
-    (
         "POST",
         "/api/v1/trees/{tree_id}/geneanet/archives",
         LocalFiles(LOCAL_FILES),

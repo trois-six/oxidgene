@@ -8,8 +8,7 @@ use crate::common;
 
 use std::collections::HashMap;
 
-use axum::http::{Method, StatusCode};
-use common::{app_on, import_gedcom, new_tree, send, setup_db};
+use common::{app_on, import_gedcom, new_tree, setup_db};
 use oxidgene_db::entities::{record_tag, tag};
 use oxidgene_db::repo::TagRepo;
 use oxidgene_db::sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
@@ -92,14 +91,7 @@ async fn a_file_tags_its_persons_couples_and_documents_once_per_label() {
     );
     assert_eq!(links.len(), 5);
 
-    let (status, body) = send(
-        &app,
-        Method::GET,
-        &format!("/api/v1/trees/{tree_id}/gedcom/export"),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
+    let body = common::export_gedcom(&app, &db, &tree_id, "").await;
     let exported = body["gedcom"].as_str().expect("gedcom text");
     assert_eq!(
         exported.matches("_OXIDGENE_TAG").count(),
@@ -189,14 +181,7 @@ async fn a_file_tags_its_events_sources_and_citations() {
     );
     assert_eq!(links.len(), 3);
 
-    let (status, body) = send(
-        &app,
-        Method::GET,
-        &format!("/api/v1/trees/{tree_id}/gedcom/export"),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
+    let body = common::export_gedcom(&app, &db, &tree_id, "").await;
     let exported = body["gedcom"].as_str().expect("gedcom text");
     assert_eq!(
         exported.matches("_OXIDGENE_TAG").count(),
@@ -264,14 +249,7 @@ async fn a_file_tags_its_places_repositories_and_notes() {
     );
     assert_eq!(links.len(), 5);
 
-    let (status, body) = send(
-        &app,
-        Method::GET,
-        &format!("/api/v1/trees/{tree_id}/gedcom/export"),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
+    let body = common::export_gedcom(&app, &db, &tree_id, "").await;
     let exported = body["gedcom"].as_str().expect("gedcom text");
     assert_eq!(
         exported.matches("_OXIDGENE_TAG").count(),

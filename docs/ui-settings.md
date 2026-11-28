@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-11-21T20:30:00Z }
+generated: { by: human:maintainer, at: 2026-11-28T12:10:41Z }
 ---
 
 
@@ -560,20 +560,23 @@ I?** (§7), else to `Not Provided`; the email and address are written only when
 set. An import fills those that are empty from the file's submitter, never
 overwriting one.
 
-GEDZIP exports use the shared download transport described in
-[Common UI](ui-common.md). On browsers with a file-system save picker, the
-destination is requested immediately on click, before starting the export job;
-cancelling starts neither a job nor a file transfer. Once the job completes,
-its artifact is streamed to that destination. Browsers without that capability
-use a native Blob fallback without moving archive contents through WASM or JSON.
-Desktop artifact downloads stream to a temporary file and only replace the
-selected destination on success.
+Every export, a `.ged` as a GEDZIP, is written by a server job
+(`POST /export-jobs?format=gedcom|gedzip`, [API Contract](api.md)) and uses
+the shared download transport described in [Common UI](ui-common.md). On
+browsers with a file-system save picker, the destination is requested
+immediately on click, before starting the export job; cancelling starts
+neither a job nor a file transfer. Once the job completes, its artifact is
+streamed to that destination. Browsers without that capability use a native
+Blob fallback without moving file contents through WASM or JSON. Desktop
+artifact downloads stream to a temporary file and only replace the selected
+destination on success. What writing a `.ged` for its destination lost comes
+with the job's completed status (`report`).
 
-The section follows the GEDZIP job by the long poll an import uses ([Import
+The section follows the export job by the long poll an import uses ([Import
 §6](ui-import.md)): it learns of each change as the server makes it, without
 asking on a timer.
 
-While the GEDZIP job runs, a **Cancel export** button sits beside the
+While the export job runs, a **Cancel export** button sits beside the
 download button. It opens the shared confirmation dialog — the export stops
 and no archive is produced; nothing in the tree changes — whose buttons are
 **Continue exporting** and **Cancel the export**. Confirming sends `POST
@@ -585,12 +588,13 @@ picker session is released), and the download button is usable again. A
 cancellation that arrives once the job has completed changes nothing: the
 archive is saved as usual.
 
-The server keeps a completed GEDZIP for one hour, however often it is
+The server keeps a completed export for one hour, however often it is
 downloaded ([API Contract](api.md)). For that hour the section describes the
-archive — its format, its size, and when it stops being available ("GEDZIP
-archive of 2.4 MB, available until …") — beside a **Download again** button,
-which saves the same archive again — through a new save picker or dialog —
-without packing another export; a lost or failed save needs no new job. The
+file — its format, its size, and when it stops being available ("GEDZIP
+file of 2.4 MB, available until …", "GEDCOM file of …" for a `.ged`) — beside
+a **Download again** button, which saves the same file again, under the
+extension of its format — through a new save picker or dialog — without
+writing another export; a lost or failed save needs no new job. The
 offer outlives the page: whenever the export section opens, it asks the
 server for the tree's latest export still kept (`GET
 /export-jobs/downloadable`), so a reload, another tab or the desktop

@@ -41,6 +41,14 @@ impl<'a> RecordingStore<'a> {
     pub(crate) fn new(inner: &'a dyn MediaStore, job_id: Uuid) -> Self {
         Self { inner, job_id }
     }
+
+    /// Record that content object `key` is about to be written. The record
+    /// is named after a fresh time-ordered id, so that no record replaces
+    /// another, of this attempt or of an earlier one.
+    async fn record(&self, key: &str) -> Result<(), OxidGeneError> {
+        let record = format!("jobs/{}/{CREATED}{}", self.job_id, Uuid::now_v7().as_u128());
+        self.inner.put_job_bytes(&record, key.as_bytes()).await
+    }
 }
 
 #[async_trait::async_trait]
@@ -51,11 +59,19 @@ impl MediaStore for RecordingStore<'_> {
         sha256: String,
         bytes: axum::body::Bytes,
     ) -> Result<StoredObject, OxidGeneError> {
-        // Named after a fresh time-ordered id, so that no record replaces
-        // another, of this attempt or of an earlier one.
-        let record = format!("jobs/{}/{CREATED}{}", self.job_id, Uuid::now_v7().as_u128());
-        self.inner.put_job_bytes(&record, key.as_bytes()).await?;
+        self.record(key).await?;
         self.inner.put_content(key, sha256, bytes).await
+    }
+
+    async fn put_content_file(
+        &self,
+        key: &str,
+        sha256: String,
+        size: i64,
+        path: &Path,
+    ) -> Result<StoredObject, OxidGeneError> {
+        self.record(key).await?;
+        self.inner.put_content_file(key, sha256, size, path).await
     }
 
     async fn put_job_bytes(&self, key: &str, bytes: &[u8]) -> Result<(), OxidGeneError> {

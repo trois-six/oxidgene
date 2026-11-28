@@ -81,7 +81,7 @@ Exports are in the tree's settings.
 
 The message **Export completed successfully.** confirms the export, and every export is recorded in the tree's history.
 
-Packing a GEDZIP can take a while. While it runs, a **Cancel export** button sits beside the download button: click it, then **Cancel the export** to confirm (**Continue exporting** lets it go on). The export stops and no archive is produced; nothing in the tree changes. **Export cancelled. No archive was produced.** confirms it, and you can export again.
+The file is written on the server while the page waits, which can take a while for a large tree or a GEDZIP full of pictures. While it runs, a **Cancel export** button sits beside the download button: click it, then **Cancel the export** to confirm (**Continue exporting** lets it go on). The export stops and no file is produced; nothing in the tree changes. **Export cancelled. No archive was produced.** confirms it, and you can export again.
 
 ### Choose the destination program
 
@@ -119,9 +119,9 @@ A branch or a tag must be chosen before the export starts. The scope applies to 
 
 The **Submitter** card says who the exported files come from: **Name**, **Email** and **Address**, saved with **Save**. Without a name, the file names the person you set as **Who am I?** (see [Trees](@/guide/trees.md)), or otherwise “Not Provided”. When you import a file, it fills in those fields that are still empty from the file's own submitter.
 
-### Download a GEDZIP again
+### Download an export again
 
-A GEDZIP archive is kept for one hour after it is created. During that hour, the export section shows its size and until when it is available, with a **Download again** button: use it if the save failed or if you need a second copy, without packing the tree again. After the hour, export the tree again. On a shared tree, an archive is offered only to the member who made it: it holds what they see.
+An exported file, a GEDCOM as a GEDZIP, is kept for one hour after it is created. During that hour, the export section shows its format, its size and until when it is available, with a **Download again** button: use it if the save failed or if you need a second copy, without exporting the tree again. After the hour, export the tree again. On a shared tree, a file is offered only to the member who made it: it holds what they see.
 
 ### What other programs see
 

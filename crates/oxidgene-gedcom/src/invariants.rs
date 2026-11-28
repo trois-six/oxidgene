@@ -22,14 +22,26 @@ impl ImportResult {
     /// is, so calling it twice changes nothing more.
     pub fn enforce_invariants(&mut self) {
         let mut changes = Changes::default();
-        self.keep_one_link_per_family_member(&mut changes);
-        self.keep_one_witness_per_relation(&mut changes);
-        self.keep_one_primary_name(&mut changes);
-        self.keep_one_portrait(&mut changes);
-        self.keep_one_event_owner(&mut changes);
-        self.keep_one_target(&mut changes);
-        self.clear_dangling_pointers(&mut changes);
+        self.enforce_invariants_counting(&mut changes, &|_| false);
         self.warnings.extend(changes.warnings());
+    }
+
+    /// [`Self::enforce_invariants`] for one batch of a streamed import,
+    /// counting what it changed into `changes`, whose warnings the import
+    /// gives once at its end. `written` says whether a media, vignette or
+    /// place id names a row an earlier batch wrote, which a pointer may name.
+    pub(crate) fn enforce_invariants_counting(
+        &mut self,
+        changes: &mut Changes,
+        written: &dyn Fn(Uuid) -> bool,
+    ) {
+        self.keep_one_link_per_family_member(changes);
+        self.keep_one_witness_per_relation(changes);
+        self.keep_one_primary_name(changes);
+        self.keep_one_portrait(changes);
+        self.keep_one_event_owner(changes);
+        self.keep_one_target(changes);
+        self.clear_dangling_pointers(changes, written);
     }
 
     fn keep_one_link_per_family_member(&mut self, changes: &mut Changes) {
@@ -37,13 +49,13 @@ impl ImportResult {
         let before = self.family_spouses.len();
         self.family_spouses
             .retain(|link| seen.insert((link.family_id, link.person_id)));
-        changes.repeated_spouses = before - self.family_spouses.len();
+        changes.repeated_spouses += before - self.family_spouses.len();
 
         seen.clear();
         let before = self.family_children.len();
         self.family_children
             .retain(|link| seen.insert((link.family_id, link.person_id)));
-        changes.repeated_children = before - self.family_children.len();
+        changes.repeated_children += before - self.family_children.len();
     }
 
     fn keep_one_witness_per_relation(&mut self, changes: &mut Changes) {
@@ -56,7 +68,7 @@ impl ImportResult {
                 witness.relation.clone().unwrap_or_default(),
             ))
         });
-        changes.repeated_witnesses = before - self.event_witnesses.len();
+        changes.repeated_witnesses += before - self.event_witnesses.len();
     }
 
     fn keep_one_primary_name(&mut self, changes: &mut Changes) {
@@ -93,13 +105,13 @@ impl ImportResult {
     /// medium each name a row by a foreign key: one naming a row the import
     /// does not hold is cleared — the note left out, since it would be
     /// about nothing.
-    fn clear_dangling_pointers(&mut self, changes: &mut Changes) {
+    fn clear_dangling_pointers(&mut self, changes: &mut Changes, written: &dyn Fn(Uuid) -> bool) {
         let media: HashSet<Uuid> = self.media.iter().map(|medium| medium.id).collect();
         let vignettes: HashSet<Uuid> = self.vignettes.iter().map(|v| v.id).collect();
         let places: HashSet<Uuid> = self.places.iter().map(|place| place.id).collect();
         let mut cleared = 0;
         let mut clear = |pointer: &mut Option<Uuid>, known: &HashSet<Uuid>| {
-            if pointer.is_some_and(|id| !known.contains(&id)) {
+            if pointer.is_some_and(|id| !known.contains(&id) && !written(id)) {
                 *pointer = None;
                 cleared += 1;
             }
@@ -112,10 +124,12 @@ impl ImportResult {
             clear(&mut medium.parent_media_id, &media);
             clear(&mut medium.place_id, &places);
         }
-        changes.dangling_pointers = cleared;
+        changes.dangling_pointers += cleared;
         let before = self.notes.len();
-        self.notes
-            .retain(|note| note.media_id.is_none_or(|id| media.contains(&id)));
+        self.notes.retain(|note| {
+            note.media_id
+                .is_none_or(|id| media.contains(&id) || written(id))
+        });
         changes.unattached[Kind::Note as usize] += before - self.notes.len();
     }
 
@@ -177,7 +191,7 @@ enum Kind {
 
 /// What [`ImportResult::enforce_invariants`] changed, by rule.
 #[derive(Default)]
-struct Changes {
+pub(crate) struct Changes {
     repeated_spouses: usize,
     repeated_children: usize,
     repeated_witnesses: usize,
@@ -209,7 +223,7 @@ impl Changes {
         }
     }
 
-    fn warnings(&self) -> Vec<String> {
+    pub(crate) fn warnings(&self) -> Vec<String> {
         const KINDS: [&str; 3] = ["citation(s)", "media link(s)", "note(s)"];
         let mut lines = vec![
             (

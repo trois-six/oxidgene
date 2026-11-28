@@ -39,20 +39,20 @@ use super::scope::{
 };
 use super::types::{
     GqlCitationConnection, GqlDictionaryEntry, GqlDownloadableExport, GqlEvent, GqlEventConnection,
-    GqlEventType, GqlExportGedcomResult, GqlExportJobStatus, GqlFamily, GqlFamilyConnection,
-    GqlGalleryBundle, GqlGeneanetDepositSize, GqlGeneanetInspection, GqlGeneanetNeededMedia,
-    GqlGeneanetPreview, GqlGeneanetSessionContents, GqlGivenNameReference,
-    GqlGivenNameReferenceMatch, GqlImportJobStatus, GqlKinship, GqlMedia, GqlMediaConnection,
-    GqlMediaDownload, GqlMediaFacets, GqlMediaLink, GqlMediaWithLink, GqlNote, GqlNoteConnection,
-    GqlOccupationReference, GqlOccupationReferenceMatch, GqlPedigree, GqlPedigreeDelta,
-    GqlPedigreeDirection, GqlPedigreeEntry, GqlPerson, GqlPersonConnection, GqlPersonDetailBundle,
-    GqlPersonProfile, GqlPersonSearchSort, GqlPersonUsageEntry, GqlPersonWithDepth, GqlPlace,
-    GqlPlaceConnection, GqlPlaceDictionaryEntry, GqlPlaceSuggestion, GqlPortrait, GqlPortraitImage,
-    GqlRelationLabels, GqlRepository, GqlRepositoryConnection, GqlSearchEntry, GqlSearchResult,
-    GqlSource, GqlSourceConnection, GqlSourceDictionaryDrill, GqlSourceDictionaryEntry,
+    GqlEventType, GqlExportJobStatus, GqlFamily, GqlFamilyConnection, GqlGalleryBundle,
+    GqlGeneanetDepositSize, GqlGeneanetInspection, GqlGeneanetNeededMedia, GqlGeneanetPreview,
+    GqlGeneanetSessionContents, GqlGivenNameReference, GqlGivenNameReferenceMatch,
+    GqlImportJobStatus, GqlKinship, GqlMedia, GqlMediaConnection, GqlMediaDownload, GqlMediaFacets,
+    GqlMediaLink, GqlMediaWithLink, GqlNote, GqlNoteConnection, GqlOccupationReference,
+    GqlOccupationReferenceMatch, GqlPedigree, GqlPedigreeDelta, GqlPedigreeDirection,
+    GqlPedigreeEntry, GqlPerson, GqlPersonConnection, GqlPersonDetailBundle, GqlPersonProfile,
+    GqlPersonSearchSort, GqlPersonUsageEntry, GqlPersonWithDepth, GqlPlace, GqlPlaceConnection,
+    GqlPlaceDictionaryEntry, GqlPlaceSuggestion, GqlPortrait, GqlPortraitImage, GqlRelationLabels,
+    GqlRepository, GqlRepositoryConnection, GqlSearchEntry, GqlSearchResult, GqlSource,
+    GqlSourceConnection, GqlSourceDictionaryDrill, GqlSourceDictionaryEntry,
     GqlSourceDictionaryGroup, GqlSuggestionField, GqlSurnameDescent, GqlTag, GqlTagTargetCounts,
     GqlTaggedRecordConnection, GqlTree, GqlTreeConnection, GqlTreeMediaLink, GqlValueSuggestion,
-    GqlVignette, db_from_ctx, media_from_ctx, profiles_from_ctx, reader_from_ctx,
+    GqlVignette, media_from_ctx, profiles_from_ctx, reader_from_ctx,
 };
 
 /// How a job status query waits: REST's `since` and `wait`, a negative wait
@@ -1879,68 +1879,7 @@ impl TreeQuery {
         boxed(async move { crate::service::gedcom::export_destinations() }).await
     }
 
-    /// Export all entities in a tree as a GEDCOM string written for
-    /// `destination` (an `exportDestinations` id; standard GEDCOM 5.5.1 by
-    /// default), with what writing for it lost (`report`), recording the
-    /// export in the tree's audit log. Pass `include_notes_and_sources:
-    /// false` to leave the notes and the sources out. A plain GEDCOM always
-    /// writes its media's references: only a GEDZIP (`startExportJob`),
-    /// standard GEDCOM 7.0, leaves the media out. `leaveOutPrivate` and
-    /// `leaveOutExcluded` leave out, as the tree's display of hidden persons
-    /// says, the persons its privacy rules hide and those excluded from
-    /// sharing, and `applyVisitorRules` writes the tree as a viewer without
-    /// `read_private` sees it; an exporter who is not the owner never writes
-    /// what their access hides (docs/privacy.md §8).
-    #[expect(
-        clippy::too_many_arguments,
-        reason = "a GraphQL resolver takes one Rust argument per field argument of the schema"
-    )]
-    async fn export_gedcom(
-        &self,
-        ctx: &Context<'_>,
-        tree_id: ID,
-        destination: Option<String>,
-        include_notes_and_sources: Option<bool>,
-        scope: Option<TagTargetInput>,
-        leave_out_private: Option<bool>,
-        leave_out_excluded: Option<bool>,
-        #[graphql(
-            desc = "Write the tree as a viewer without `read_private` sees it (docs/privacy.md §8)."
-        )]
-        apply_visitor_rules: Option<bool>,
-    ) -> Result<GqlExportGedcomResult> {
-        boxed(async move {
-            let tree_id = live_tree(ctx, &tree_id).await?;
-            let choices = crate::service::gedcom::export_choices(
-                destination.as_deref(),
-                include_notes_and_sources,
-                None,
-            )?;
-            let scope = scope.map(tag_target_spec).transpose()?;
-            let data = crate::service::gedcom::export_gedcom(
-                viewer_from_ctx(ctx),
-                // Writes the export's audit entry.
-                db_from_ctx(ctx),
-                tree_id,
-                choices,
-                scope.as_ref(),
-                crate::rest::dto::export_privacy(
-                    leave_out_private,
-                    leave_out_excluded,
-                    apply_visitor_rules,
-                ),
-            )
-            .await?;
-            Ok(GqlExportGedcomResult {
-                gedcom: data.gedcom,
-                warnings: data.warnings,
-                report: data.report.unwrap_or_default().into(),
-            })
-        })
-        .await
-    }
-
-    /// Poll a durable GEDZIP export created by `startExportJob`. With
+    /// Poll an export created by `startExportJob`. With
     /// `since`, the `version` last read, and `wait`, in seconds (at most
     /// 25), answer once the job's state differs from that version, or when
     /// the wait runs out.

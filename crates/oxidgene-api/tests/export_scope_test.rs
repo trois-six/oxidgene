@@ -215,24 +215,75 @@ impl Fixture {
             .to_string()
     }
 
-    /// A REST export of the tree, limited to `scope` when given.
+    /// A REST `.ged` export job of the tree, limited to `scope` when given:
+    /// the status its start answered, and the file once it ran, as
+    /// `{ "gedcom" }`.
     async fn export_rest(&self, scope: Option<&Value>) -> (StatusCode, Value) {
-        let mut uri = format!("/api/v1/trees/{}/gedcom/export", self.tree);
+        let mut uri = format!("/api/v1/trees/{}/export-jobs?format=gedcom", self.tree);
         if let Some(scope) = scope {
-            uri += &format!("?scope={}", encode(&scope.to_string()));
+            uri += &format!("&scope={}", encode(&scope.to_string()));
         }
-        send(&self.app, Method::GET, &uri, None).await
+        let (status, started) = send(&self.app, Method::POST, &uri, None).await;
+        if status != StatusCode::ACCEPTED {
+            return (status, started);
+        }
+        assert!(
+            worker_on(&self.db)
+                .run_once()
+                .await
+                .expect("runs the export")
+        );
+        let job = started["job_id"].as_str().expect("job id");
+        let status = ok(
+            &self.app,
+            Method::GET,
+            &format!("/api/v1/trees/{}/export-jobs/{job}", self.tree),
+            None,
+        )
+        .await;
+        assert_eq!(status["phase"], "completed", "{status}");
+        let (code, bytes) = get_bytes(&self.app, status["download_url"].as_str().unwrap()).await;
+        assert_eq!(code, StatusCode::OK);
+        (
+            StatusCode::OK,
+            json!({ "gedcom": String::from_utf8(bytes).expect("UTF-8") }),
+        )
     }
 
-    /// A GraphQL export of the tree, limited to `scope` when given: the
-    /// response.
+    /// A GraphQL `.ged` export job of the tree, limited to `scope` when
+    /// given: the response refusing its start, or the file once it ran, as
+    /// `{ "gedcom" }`.
     async fn export_gql(&self, scope: Option<&Value>) -> Value {
-        gql(
+        let response = gql(
             &self.app,
-            "query($tree: ID!, $scope: TagTargetInput) { exportGedcom(treeId: $tree, scope: $scope) { gedcom } }",
+            "mutation($tree: ID!, $scope: TagTargetInput) { startExportJob(treeId: $tree, format: \"gedcom\", scope: $scope) { jobId } }",
             json!({ "tree": self.tree, "scope": scope }),
         )
-        .await
+        .await;
+        if response.get("errors").is_some() {
+            return response;
+        }
+        let job = response["data"]["startExportJob"]["jobId"]
+            .as_str()
+            .expect("job id")
+            .to_owned();
+        assert!(
+            worker_on(&self.db)
+                .run_once()
+                .await
+                .expect("runs the export")
+        );
+        let response = gql(
+            &self.app,
+            "query($tree: ID!, $job: ID!) { exportJobStatus(treeId: $tree, jobId: $job) { phase downloadUrl } }",
+            json!({ "tree": self.tree, "job": job }),
+        )
+        .await;
+        let status = &response["data"]["exportJobStatus"];
+        assert_eq!(status["phase"], "completed", "{response}");
+        let (code, bytes) = get_bytes(&self.app, status["downloadUrl"].as_str().unwrap()).await;
+        assert_eq!(code, StatusCode::OK);
+        json!({ "gedcom": String::from_utf8(bytes).expect("UTF-8") })
     }
 
     /// The GEDCOM text of a successful REST export.
@@ -246,10 +297,7 @@ impl Fixture {
     async fn gedcom_gql(&self, scope: Option<&Value>) -> String {
         let response = self.export_gql(scope).await;
         assert!(response.get("errors").is_none(), "{response}");
-        response["data"]["exportGedcom"]["gedcom"]
-            .as_str()
-            .expect("gedcom text")
-            .to_owned()
+        response["gedcom"].as_str().expect("gedcom text").to_owned()
     }
 }
 
@@ -609,29 +657,6 @@ async fn media_of_branch(f: &Fixture) -> (String, String) {
 }
 
 #[tokio::test]
-async fn a_gedzip_over_rest_packs_only_the_media_of_the_scope() {
-    let f = Fixture::new("Scope Media REST").await;
-    let (kept_page, left_out_page) = media_of_branch(&f).await;
-    let root = f.person("Alpha");
-
-    let scope = encode(&branch_rest(&root, 1).to_string());
-    let uri = format!(
-        "/api/v1/trees/{}/gedcom/export?format=gedzip&scope={scope}",
-        f.tree
-    );
-    let (status, bytes) = get_bytes(&f.app, &uri).await;
-    assert_eq!(status, StatusCode::OK);
-    let (gedcom, media) = read_archive(&bytes);
-    assert_kept(&gedcom, &["Alpha", "Gamma"], &["Zeta"]);
-    assert_packed(&media, &[&kept_page], &[&left_out_page]);
-
-    // Without a scope, both documents' pages are packed.
-    let uri = format!("/api/v1/trees/{}/gedcom/export?format=gedzip", f.tree);
-    let (_, media) = archive_at(&f.app, &uri).await;
-    assert_packed(&media, &[&kept_page, &left_out_page], &[]);
-}
-
-#[tokio::test]
 async fn an_export_job_with_a_scope_packs_only_its_media_over_rest() {
     let f = Fixture::new("Scope Job Media REST").await;
     let (kept_page, left_out_page) = media_of_branch(&f).await;
@@ -641,6 +666,11 @@ async fn an_export_job_with_a_scope_packs_only_its_media_over_rest() {
     let (gedcom, media) = rest_archive(&f, &job).await;
     assert_kept(&gedcom, &["Alpha", "Gamma"], &["Zeta"]);
     assert_packed(&media, &[&kept_page], &[&left_out_page]);
+
+    // Without a scope, both documents' pages are packed.
+    let archive = crate::common::export_gedzip(&f.app, &f.db, &f.tree, "").await;
+    let (_, media) = read_archive(&archive);
+    assert_packed(&media, &[&kept_page, &left_out_page], &[]);
 }
 
 #[tokio::test]

@@ -81,7 +81,7 @@ L’export se trouve dans les paramètres de l’arbre.
 
 Le message **Export terminé avec succès.** confirme l’export, et chaque export est consigné dans l’historique de l’arbre.
 
-Préparer un GEDZIP peut prendre un moment. Pendant ce temps, un bouton **Annuler l’export** se trouve à côté du bouton de téléchargement : cliquez dessus, puis sur **Annuler l’export** pour confirmer (**Poursuivre l’export** le laisse continuer). L’export s’arrête et aucune archive n’est produite ; rien ne change dans l’arbre. Le message **Export annulé. Aucune archive n’a été produite.** le confirme, et vous pouvez exporter de nouveau.
+Le fichier est écrit sur le serveur pendant que la page attend, ce qui peut prendre un moment pour un grand arbre ou un GEDZIP plein d’images. Pendant ce temps, un bouton **Annuler l’export** se trouve à côté du bouton de téléchargement : cliquez dessus, puis sur **Annuler l’export** pour confirmer (**Poursuivre l’export** le laisse continuer). L’export s’arrête et aucun fichier n’est produit ; rien ne change dans l’arbre. Le message **Export annulé. Aucune archive n’a été produite.** le confirme, et vous pouvez exporter de nouveau.
 
 ### Choisir le logiciel de destination
 
@@ -119,9 +119,9 @@ Une branche ou une étiquette doit être choisie avant de lancer l’export. L�
 
 La carte **Émetteur** indique de qui proviennent les fichiers exportés : **Nom**, **Courriel** et **Adresse**, enregistrés par **Enregistrer**. Sans nom, le fichier désigne la personne choisie comme **Qui suis-je ?** (voir [Les arbres](@/guide/trees.fr.md)), et à défaut « Not Provided ». Lors d’un import, les champs encore vides sont remplis à partir de l’émetteur du fichier.
 
-### Télécharger à nouveau un GEDZIP
+### Télécharger à nouveau un export
 
-Une archive GEDZIP est conservée une heure après sa création. Pendant cette heure, la section d’export indique sa taille et jusqu’à quand elle reste disponible, avec un bouton **Télécharger à nouveau** : servez-vous-en si l’enregistrement a échoué ou s’il vous faut une seconde copie, sans réemballer l’arbre. Passé ce délai, exportez de nouveau l’arbre. Sur un arbre partagé, une archive n’est proposée qu’au membre qui l’a créée : elle contient ce qu’il voit.
+Un fichier exporté, GEDCOM comme GEDZIP, est conservé une heure après sa création. Pendant cette heure, la section d’export indique son format, sa taille et jusqu’à quand il reste disponible, avec un bouton **Télécharger à nouveau** : servez-vous-en si l’enregistrement a échoué ou s’il vous faut une seconde copie, sans exporter de nouveau l’arbre. Passé ce délai, exportez de nouveau l’arbre. Sur un arbre partagé, un fichier n’est proposé qu’au membre qui l’a créé : il contient ce qu’il voit.
 
 ### Ce que voient les autres logiciels
 

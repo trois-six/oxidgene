@@ -181,7 +181,7 @@ test("a GEDZIP export can be downloaded again after the page is reloaded", async
     await openExport();
     await expect(again).toBeVisible();
     await expect(page.locator(".settings-export-info", { hasText: "available until" })).toContainText(
-        /GEDZIP archive of [\d.]+ [KM]?B/,
+        /GEDZIP file of [\d.]+ [KM]?B/,
     );
     download = page.waitForEvent("download");
     await again.click();
@@ -191,6 +191,11 @@ test("a GEDZIP export can be downloaded again after the page is reloaded", async
 });
 
 test("a GEDCOM export is written for the chosen destination program and says what it lost", async ({ page, tree }) => {
+    // Playwright cannot drive Chromium's save picker: without it, the page
+    // falls back to a browser download, which it can.
+    await page.addInitScript(() => {
+        Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true });
+    });
     await page.goto(`/trees/${tree.treeId}/settings`);
     await page.getByRole("button", { name: "Export Tree", exact: true }).click();
     const destination = page.getByLabel("Destination program");
@@ -203,12 +208,22 @@ test("a GEDCOM export is written for the chosen destination program and says wha
     await destination.selectOption("geneanet");
     await expect(page.getByText("Geneanet’s online import")).toBeVisible();
     await expect(page.getByText("still to be verified against its latest version")).toBeVisible();
-    const download = page.waitForEvent("download");
+    // Written by a server job, as a GEDZIP is.
+    const queued = page.waitForRequest(
+        (req) => req.method() === "POST" && req.url().includes("/export-jobs?format=gedcom&destination=geneanet"),
+    );
+    let download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Download .ged" }).click();
+    await queued;
     expect((await download).suggestedFilename()).toMatch(/\.ged$/);
     await expect(
         page.getByText(/Written for Geneanet without losing anything|lost information for Geneanet/),
     ).toBeVisible();
+    // The file the job wrote can be downloaded again, as a `.ged`.
+    await expect(page.locator(".settings-export-info", { hasText: "available until" })).toContainText(/GEDCOM/);
+    download = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Download again" }).click();
+    expect((await download).suggestedFilename()).toMatch(/\.ged$/);
 
     // A GEDZIP is standard GEDCOM 7.0: no destination to choose.
     await page.locator(".settings-export-format").selectOption("gedzip");

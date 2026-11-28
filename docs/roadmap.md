@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-11-28T12:02:12Z }
+generated: { by: human:maintainer, at: 2026-11-28T12:49:45Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -685,9 +685,10 @@ of the whole application called for, ticked once delivered:
   taken, the log names the table and row, and the reader sees a notice at
   start-up and in the settings; only damaged pages refuse changes
   ([Architecture §8.4](architecture.md#84-desktop-database-safety)).
-- [ ] Stream imports through `GedcomStreamParser` and the GEDZIP entry
-  streams of `oxidged` 0.3.4 (`open_media_file`, `add_media_file_from`),
-  bumping the dependency, and drop the synchronous `.ged` export.
+- [x] Stream imports through `GedcomStreamParser` and the GEDZIP entry
+  streams of `oxidged` 0.3.5 (`open_media_file`, `add_media_file_from`),
+  bumping the dependency, and drop the synchronous `.ged` export: every
+  export is a job ([Architecture §6.1, §6.2](architecture.md#61-import-job-flow)).
 - [ ] Compute statistics, anomalies and duplicates over pages of rows for a
   tree above the cache budget, instead of decoding it whole per request.
 - [ ] Frontend: one client-cache specification with a write signal instead

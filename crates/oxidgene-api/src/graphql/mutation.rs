@@ -1774,15 +1774,23 @@ impl TreeMutation {
         .await
     }
 
-    /// Queue a durable GEDZIP export: a GEDCOM 7.0 `gedcom.ged` and the
-    /// media it references. The artifact is downloaded through the URL
-    /// exposed by `exportJobStatus` once the worker completes it. A tree
-    /// already running a job answers CONFLICT. Pass
-    /// `includeNotesAndSources: false` to leave the notes and the sources
-    /// out, and `includeMedia: false` to pack no media and write no `OBJE`.
-    /// A GEDZIP is always lossless: `exportGedcom`'s merges are a plain
-    /// GEDCOM's. `leaveOutPrivate`, `leaveOutExcluded` and
-    /// `applyVisitorRules` are `exportGedcom`'s.
+    /// Queue a durable export, REST's `POST …/export-jobs`: a GEDZIP
+    /// (`format: "gedzip"`, the default), a GEDCOM 7.0 `gedcom.ged` and the
+    /// media it references, or a `.ged` (`format: "gedcom"`) written for
+    /// `destination`, whose `exportJobStatus` gives what writing for it lost
+    /// (`report`). The file is downloaded through the URL exposed by
+    /// `exportJobStatus` once the worker completes it, and the export is
+    /// recorded in the tree's audit log. A tree already running a job
+    /// answers CONFLICT. Pass `includeNotesAndSources: false` to leave the
+    /// notes and the sources out, and `includeMedia: false` to pack no media
+    /// and write no `OBJE` in a GEDZIP; a `.ged` always writes its media's
+    /// references. A GEDZIP is always lossless: the merges of a destination
+    /// are a `.ged`'s. `leaveOutPrivate` and `leaveOutExcluded` leave out, as
+    /// the tree's display of hidden persons says, the persons its privacy
+    /// rules hide and those excluded from sharing, and `applyVisitorRules`
+    /// writes the tree as a viewer without `read_private` sees it; an
+    /// exporter who is not the owner never writes what their access hides
+    /// (docs/privacy.md §8).
     #[expect(
         clippy::too_many_arguments,
         reason = "a GraphQL resolver takes one Rust argument per field argument of the schema"
@@ -1791,6 +1799,12 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
+        #[graphql(desc = "`gedzip` (default), a GEDZIP archive, or `gedcom`, a `.ged`.")]
+        format: Option<String>,
+        #[graphql(
+            desc = "The program a `.ged` is written for: an export destination's id; standard GEDCOM 5.5.1 by default. A GEDZIP takes none."
+        )]
+        destination: Option<String>,
         include_notes_and_sources: Option<bool>,
         include_media: Option<bool>,
         scope: Option<TagTargetInput>,
@@ -1808,6 +1822,8 @@ impl TreeMutation {
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
                 tree_id,
+                crate::service::background_job::ExportFormat::parse(format.as_deref())?,
+                destination.as_deref(),
                 crate::service::background_job::ArchiveChoices::from_options(
                     include_notes_and_sources,
                     include_media,

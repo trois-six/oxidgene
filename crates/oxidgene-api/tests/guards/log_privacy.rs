@@ -43,7 +43,6 @@ async fn no_log_or_span_field_carries_genealogical_content() {
         t("/statistics?lang=en"),
         t("/anomalies"),
         t("/duplicates"),
-        t("/gedcom/export"),
     ] {
         ok(&app, Method::GET, &uri, None).await;
     }

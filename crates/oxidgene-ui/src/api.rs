@@ -2467,24 +2467,6 @@ pub struct ImportJobStarted {
     pub job_id: Uuid,
 }
 
-/// What a GEDCOM export holds and the program it is written for, sent as
-/// its query options.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ExportChoices {
-    /// The export destination's id ([`ApiClient::export_destinations`]).
-    pub destination: String,
-    /// Write the notes, and the sources with their citations and
-    /// repositories.
-    pub include_notes_and_sources: bool,
-    /// The target the export is limited to, as JSON text; absent for the
-    /// whole tree.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scope: Option<String>,
-    /// The persons left out for privacy.
-    #[serde(flatten)]
-    pub privacy: ExportPrivacy,
-}
-
 /// The persons an export leaves out for privacy (`docs/privacy.md` §8),
 /// sent as its query options; an option off is not sent.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -2552,10 +2534,16 @@ pub struct ExportLimit {
     pub detail: String,
 }
 
-/// What a GEDZIP export holds, sent as its job's query options. A GEDZIP is
-/// standard GEDCOM 7.0: it has no destination.
+/// What an export holds, sent as its job's query options: a `.ged` written
+/// for its destination, or a GEDZIP, standard GEDCOM 7.0, which has none.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ArchiveChoices {
+    /// The file written: `gedcom` (a `.ged`) or `gedzip`.
+    pub format: String,
+    /// The export destination's id ([`ApiClient::export_destinations`]) of
+    /// a `.ged`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub destination: Option<String>,
     /// Write the notes, and the sources with their citations and
     /// repositories.
     pub include_notes_and_sources: bool,
@@ -2593,13 +2581,16 @@ pub struct ExportJobStatus {
     pub size_bytes: Option<u64>,
     #[serde(default)]
     pub warnings: Vec<String>,
+    /// What writing a `.ged` for its destination lost, once it is written.
+    #[serde(default)]
+    pub report: Option<DestinationReport>,
     pub error: Option<String>,
 }
 
-/// A completed export of a tree whose archive can still be downloaded.
+/// A completed export of a tree whose file can still be downloaded.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct DownloadableExport {
-    /// The archive's format, `gedzip`.
+    /// The file's format: `gedcom` (a `.ged`) or `gedzip`.
     pub format: String,
     pub download_url: String,
     /// When `download_url` stops working.
@@ -2607,15 +2598,6 @@ pub struct DownloadableExport {
     /// The archive's size in bytes, when the export recorded it.
     #[serde(default)]
     pub size_bytes: Option<u64>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct ExportGedcomResult {
-    pub gedcom: String,
-    pub warnings: Vec<String>,
-    /// What writing the file for its destination lost.
-    #[serde(default)]
-    pub report: DestinationReport,
 }
 
 /// Everything one person page renders. Its pictures are addresses: the page
@@ -5914,33 +5896,14 @@ impl ApiClient {
             .await
     }
 
-    /// Export the tree as GEDCOM text, made as `choices` say.
-    pub async fn export_gedcom(
-        &self,
-        tree_id: Uuid,
-        choices: &ExportChoices,
-    ) -> Result<ExportGedcomResult, ApiError> {
-        // Not through the response cache: the whole file would stay there,
-        // in a cache bounded by its number of entries, not their size.
-        let response = self
-            .send_request(
-                "GET",
-                self.client
-                    .get(self.url(&format!("/api/v1/trees/{tree_id}/gedcom/export")))
-                    .query(choices),
-            )
-            .await?;
-        Self::handle_response("GET", response).await
-    }
-
     /// The programs a GEDCOM export can be written for: the standard
     /// versions first, then the programs by name.
     pub async fn export_destinations(&self) -> Result<Vec<ExportDestination>, ApiError> {
         self.get("/api/v1/gedcom/export-destinations").await
     }
 
-    /// Queue a GEDZIP export made as `choices` say, without holding the HTTP
-    /// request while it is built.
+    /// Queue an export made as `choices` say, a `.ged` or a GEDZIP, without
+    /// holding the HTTP request while it is written.
     pub async fn start_export_job(
         &self,
         tree_id: Uuid,
@@ -7058,27 +7021,37 @@ mod tests {
         assert_eq!(nodes, [1, 2, 3, 4, 5]);
     }
 
-    /// A GEDCOM export is read straight from the server, never kept in the
-    /// response cache.
+    /// A `.ged` export is queued as a job, which names its format and its
+    /// destination, never kept in the response cache.
     #[cfg(not(target_arch = "wasm32"))]
     #[tokio::test]
-    async fn a_gedcom_export_is_not_cached() {
+    async fn a_gedcom_export_is_queued_for_its_destination() {
         let (listener, address) = test_server::listen().await;
         let api = ApiClient::new(&address);
         let tree = Uuid::from_u128(1);
-        let responses = [(200, r#"{"gedcom":"0 HEAD\n0 TRLR\n","warnings":[]}"#)];
-        let choices = ExportChoices {
-            destination: "generic-551".to_string(),
+        let job = Uuid::from_u128(2);
+        let body = format!(r#"{{"job_id":"{job}"}}"#);
+        let responses = [(202, body.as_str())];
+        let choices = ArchiveChoices {
+            format: "gedcom".to_string(),
+            destination: Some("generic-551".to_string()),
             include_notes_and_sources: true,
+            include_media: false,
             scope: None,
             privacy: ExportPrivacy::default(),
         };
         let (result, requests) = tokio::join!(
-            api.export_gedcom(tree, &choices),
+            api.start_export_job(tree, choices),
             test_server::serve_json(&listener, &responses)
         );
-        assert_eq!(result.unwrap().gedcom, "0 HEAD\n0 TRLR\n");
-        assert!(requests[0].starts_with(&format!("GET /api/v1/trees/{tree}/gedcom/export")));
+        assert_eq!(result.unwrap().job_id, job);
+        assert!(
+            requests[0].starts_with(&format!(
+                "POST /api/v1/trees/{tree}/export-jobs?format=gedcom&destination=generic-551"
+            )),
+            "{}",
+            requests[0]
+        );
         assert_eq!(api.cache.entry_count(), 0);
     }
 

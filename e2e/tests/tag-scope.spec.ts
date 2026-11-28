@@ -13,7 +13,15 @@ function tileValue(page: import("@playwright/test").Page, label: string) {
 /// Whether a request starts an export: not the reads the section makes when it opens.
 function isExportRequest(req: import("@playwright/test").Request): boolean {
     const path = new URL(req.url()).pathname;
-    return path.endsWith("/gedcom/export") || (req.method() === "POST" && path.endsWith("/export-jobs"));
+    return req.method() === "POST" && path.endsWith("/export-jobs");
+}
+
+/// Playwright cannot drive Chromium's save picker: without it, an export
+/// falls back to a browser download, which it can.
+async function withoutSavePicker(page: import("@playwright/test").Page): Promise<void> {
+    await page.addInitScript(() => {
+        Object.defineProperty(window, "showSaveFilePicker", { value: undefined, configurable: true });
+    });
 }
 
 /// The GEDCOM records of a `kind` in a written export: its xref lines.
@@ -94,6 +102,7 @@ test("statistics and tools ask for the tag vocabulary only when their tag select
 });
 
 test("a branch export holds only the persons it names", async ({ page, tree }) => {
+    await withoutSavePicker(page);
     await page.goto(`/trees/${tree.treeId}/settings`);
     await page.getByRole("button", { name: "Export Tree", exact: true }).click();
     await page.locator("#export-scope").selectOption("branch");
@@ -120,6 +129,7 @@ test("a tag export holds only the persons carrying the tag", async ({ page, requ
     await tagPerson(request, tree.treeId, tagId, tree.anchorId);
     await tagPerson(request, tree.treeId, tagId, await personIdOf(request, tree.treeId, "Dorian"));
 
+    await withoutSavePicker(page);
     await page.goto(`/trees/${tree.treeId}/settings`);
     await page.getByRole("button", { name: "Export Tree", exact: true }).click();
     await page.locator("#export-scope").selectOption("tag");

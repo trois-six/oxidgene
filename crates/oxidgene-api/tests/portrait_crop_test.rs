@@ -573,9 +573,14 @@ async fn an_export_never_carries_a_crop() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{link}");
 
-    let (status, archive) =
-        send_bytes(&h.app, &format!("{}/gedcom/export?format=gedzip", h.base())).await;
-    assert_eq!(status, StatusCode::OK);
+    let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+        h.db.clone(),
+        Arc::new(oxidgene_api::profile::ProfileService::new(h.db.clone())),
+        Arc::clone(&h.store),
+        "test-worker",
+    );
+    let (status, archive) = common::export_job(&h.app, &worker, &h.tree_id, "format=gedzip").await;
+    assert_eq!(status["phase"], "completed", "{status}");
     let mut archive = zip::ZipArchive::new(Cursor::new(archive)).expect("a GEDZIP");
     let mut originals = 0;
     for index in 0..archive.len() {
@@ -636,7 +641,10 @@ async fn the_maintenance_sweep_deletes_every_crop_no_read_reaches() {
         Arc::new(ProfileService::new(h.db.clone())),
         Arc::clone(&h.store),
         "crop-sweep-test",
-    );
+    )
+    // Its own working directory: a day ahead, its sweep would take the
+    // scratch files of the jobs other tests run meanwhile.
+    .with_work_dir(oxidgene_api::workdir::WorkDir::new(h.root.0.join("work")));
     let now = chrono::Utc::now();
     worker.maintain(now).await;
     assert_eq!(h.crops(&current), current_files, "current crops stay");
@@ -674,6 +682,15 @@ impl MediaStore for CountingStore {
         bytes: Bytes,
     ) -> Result<StoredObject, OxidGeneError> {
         self.inner.put_content(key, sha256, bytes).await
+    }
+    async fn put_content_file(
+        &self,
+        key: &str,
+        sha256: String,
+        size: i64,
+        path: &Path,
+    ) -> Result<StoredObject, OxidGeneError> {
+        self.inner.put_content_file(key, sha256, size, path).await
     }
     async fn put_job_bytes(&self, key: &str, bytes: &[u8]) -> Result<(), OxidGeneError> {
         self.inner.put_job_bytes(key, bytes).await

@@ -1,4 +1,4 @@
-//! Asynchronous GEDZIP export jobs and artifact downloads.
+//! Export jobs, of a `.ged` or a GEDZIP, and their artifacts' downloads.
 
 use super::authorize::Viewer;
 use axum::Json;
@@ -25,6 +25,8 @@ pub async fn start(
         &viewer,
         &state.db,
         tree_id,
+        query.format()?,
+        query.destination.as_deref(),
         query.choices(),
         scope.as_ref(),
     )
@@ -82,13 +84,19 @@ pub async fn download(
     // Kept for its hour whatever the downloads: a save that went wrong can
     // be downloaded again.
     let stream = state.media.get_stream(&artifact_key).await?;
+    // The artifact's key names its format by its extension.
+    let (content_type, disposition) = if artifact_key.ends_with(".ged") {
+        (
+            "application/x-gedcom",
+            "attachment; filename=\"export.ged\"",
+        )
+    } else {
+        ("application/zip", "attachment; filename=\"export.gdz\"")
+    };
     Ok((
         [
-            (header::CONTENT_TYPE, "application/zip"),
-            (
-                header::CONTENT_DISPOSITION,
-                "attachment; filename=\"export.gdz\"",
-            ),
+            (header::CONTENT_TYPE, content_type),
+            (header::CONTENT_DISPOSITION, disposition),
         ],
         Body::from_stream(stream),
     )

@@ -126,6 +126,31 @@ pub trait MediaStore: Send + Sync + std::fmt::Debug {
         bytes: Bytes,
     ) -> Result<StoredObject, OxidGeneError>;
 
+    /// Write the file at `path` as [`Self::put`] writes bytes, without
+    /// holding it in memory: under `tree_id`, at the content key its digest
+    /// gives.
+    async fn put_from_file(
+        &self,
+        tree_id: Uuid,
+        extension: &str,
+        path: &Path,
+    ) -> Result<StoredObject, OxidGeneError> {
+        let (sha256, size) = file_digest(path).await?;
+        let key = key_for(tree_id, &sha256, extension);
+        self.put_content_file(&key, sha256, size, path).await
+    }
+
+    /// Write the file at `path`, `size` bytes whose SHA-256 is `sha256`, at
+    /// its content key `key` as [`Self::put_content`] writes bytes, unless an
+    /// object is there already, without holding it in memory.
+    async fn put_content_file(
+        &self,
+        key: &str,
+        sha256: String,
+        size: i64,
+        path: &Path,
+    ) -> Result<StoredObject, OxidGeneError>;
+
     /// Write `bytes` at job key `key`, replacing whatever is there.
     async fn put_job_bytes(&self, key: &str, bytes: &[u8]) -> Result<(), OxidGeneError>;
 
@@ -494,6 +519,35 @@ impl MediaStore for FsStore {
             size,
             deduplicated: false,
         })
+    }
+
+    async fn put_content_file(
+        &self,
+        key: &str,
+        sha256: String,
+        size: i64,
+        source: &Path,
+    ) -> Result<StoredObject, OxidGeneError> {
+        let destination = self.path_for(key)?;
+        let stored = |deduplicated| StoredObject {
+            key: key.to_string(),
+            sha256: sha256.clone(),
+            size,
+            deduplicated,
+        };
+        if tokio::fs::metadata(&destination).await.is_ok() {
+            return Ok(stored(true));
+        }
+        if let Some(parent) = destination.parent() {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+        let temp = destination.with_extension(format!("part-{}", Uuid::now_v7()));
+        tokio::fs::copy(source, &temp).await?;
+        if let Err(error) = tokio::fs::rename(&temp, &destination).await {
+            let _ = tokio::fs::remove_file(&temp).await;
+            return Err(error.into());
+        }
+        Ok(stored(false))
     }
 
     async fn put_job_bytes(&self, key: &str, bytes: &[u8]) -> Result<(), OxidGeneError> {
@@ -935,6 +989,35 @@ impl MediaStore for S3Store {
             size,
             deduplicated: false,
         })
+    }
+
+    async fn put_content_file(
+        &self,
+        key: &str,
+        sha256: String,
+        size: i64,
+        path: &Path,
+    ) -> Result<StoredObject, OxidGeneError> {
+        let location = Self::location(key)?;
+        let stored = |deduplicated| StoredObject {
+            key: key.to_string(),
+            sha256: sha256.clone(),
+            size,
+            deduplicated,
+        };
+        match self.store.head(&location).await {
+            Ok(_) => return Ok(stored(true)),
+            Err(object_store::Error::NotFound { .. }) => {}
+            Err(error) => return Err(s3_error("lookup", &error)),
+        }
+        let mut file = tokio::fs::File::open(path).await?;
+        let upload = self
+            .store
+            .put_multipart(&location)
+            .await
+            .map_err(|error| s3_error("multipart start", &error))?;
+        upload_file(upload, &mut file).await?;
+        Ok(stored(false))
     }
 
     async fn put_job_bytes(&self, key: &str, bytes: &[u8]) -> Result<(), OxidGeneError> {

@@ -259,7 +259,6 @@ const REST: &[(&str, &str, Requirement)] = &[
         "/trees/{tree_id}/export-jobs/{job_id}/download",
         Tree(P::Export),
     ),
-    ("GET", "/trees/{tree_id}/gedcom/export", Tree(P::Export)),
     ("POST", "/trees/{tree_id}/import-jobs", Tree(P::Import)),
     (
         "GET",
@@ -868,7 +867,6 @@ const GRAPHQL: &[(&str, Requirement)] = &[
     ("downloadableExport", Tree(P::Export)),
     ("exportJobStatus", Tree(P::Export)),
     ("cancelExportJob", Tree(P::Export)),
-    ("exportGedcom", Tree(P::Export)),
     ("importJobStatus", Tree(P::Import)),
     ("cancelImportJob", Tree(P::Import)),
     ("importGeneanetSession", Tree(P::Import)),

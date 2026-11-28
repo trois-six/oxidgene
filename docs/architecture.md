@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-11-28T12:14:35Z }
+generated: { by: human:maintainer, at: 2026-11-28T12:57:11Z }
 ---
 
 
@@ -172,9 +172,7 @@ a reader waits neither for the writer nor for another reader, so the
 application stays readable while an import holds the writer for its whole
 transaction; a reader sees the last committed state, and a request reading
 after its own write committed sees it. A projection a read finds missing or
-outdated is built on the writer, which no read holds. Some reads stay on the
-writer because they write too: a GEDCOM export (REST `GET /gedcom/export`,
-GraphQL `exportGedcom`) records an audit entry. The read connections open the
+outdated is built on the writer, which no read holds. The read connections open the
 file read-only, so a write routed to them fails instead of competing. An
 in-memory database, which a second connection could not share, and PostgreSQL,
 whose pool already reads concurrently, use one pool for both. A job's status
@@ -784,8 +782,8 @@ it.
 - Staged Geneanet jobs record an explicit `media_fidelity`; workers reject
     incomplete payloads rather than infer a mode from a previous job format.
 - ZIP creation and parsing run as bounded blocking work. Media are copied one at
-    a time so memory usage is bounded by an individual file rather than the
-    complete archive.
+    a time, as they inflate or as the store gives them, so memory usage is
+    bounded by an individual file rather than the complete archive.
 - A job's memory goes back to the system when it ends. Every binary pins
     glibc's mapping threshold at 1 MiB first thing in `main`, so a buffer
     that large — a photograph's file, its decoded pixels — is unmapped when
@@ -825,7 +823,7 @@ it.
     retried once, not forever ([Stopping a worker](#66-stopping-a-worker)).
     Other failures report
     `job_failed`.
-- An import is all or nothing. Its rows — persons phase and media phase —
+- An import is all or nothing. Its rows, the media it stores beside them,
     their projections, its history entry and the job's completion are
     written in one database transaction, which a cancellation or a failure
     rolls back, and the media files it stored are deleted unless that
@@ -858,22 +856,39 @@ For Geneanet, it similarly copies the `.gw`, every selected data archive, and
 every gathered medium from the desktop filesystem into job-owned objects before
 returning `202` or a GraphQL job id. The worker copies inputs to disposable
 scratch space, selects the GEDCOM, GEDZIP, GeneWeb, or Geneanet importer, then
-persists the result, rebuilds projections, records the import in the tree's
+writes the rows, rebuilds projections, records the import in the tree's
 history and completes the job with a serializable summary, all in one
-transaction. A file is parsed, and a GEDZIP's media stored, before that
-transaction opens. A terminal job removes all of its staged input objects.
+transaction. A terminal job removes all of its staged input objects.
 
-What an import holds in memory is the parsed file. `oxidged` reads a
-GEDCOM whole, and the records converted from it stay until they are
-persisted: about 1 GiB of resident memory for a generated tree of 100,000
-persons, a 29 MiB file, and 3 GiB for 300,000 — the import's peak, which
-the size of the file sets. The transaction adds no dataset to it: rows are
-inserted in bounded batches, the projections are built and written 500
-persons at a time once the parsed records are released
-([Data Model §4.4](data-model.md#44-refresh-and-consistency): 280 to
-300 MiB for those trees), and media are read, decoded and stored through
-the bounded window of the media phase, one at a time per slot. Under
-SQLite, in write-ahead-log
+A GEDCOM, GEDZIP or GeneWeb file import is streamed: what it holds does
+not grow with the tree. A blocking thread reads the file one record at a
+time (`oxidged`'s `GedcomStreamParser`; a GEDZIP's `gedcom.ged` as it
+inflates; a GeneWeb `.gw` converted first to the GEDCOM it stands for, in
+scratch space) and converts it in batches of 500 records
+(`oxidgene_gedcom::import::engine`), each crossing a channel two batches
+deep to the job's transaction, which inserts it and lets it go. The
+records are read four times. A first reading gives every record its
+identifier by its xref, so that a pointer resolves whatever the order of
+the file, and keeps the text of the shared notes. Then the records the
+others point at are converted — repositories, sources, media and the
+families' own rows — then the persons, then the families' members and
+events; a row naming a record a later batch writes (a source's repository,
+a witness not read yet) waits for it, and the links only a person states
+(an individual's `FAMC` and `FAMS`, an `ASSO` to a family) wait for their
+family. A place a later record gives coordinates or tags is written again
+at the end. Once every row is written, a last reading computes the kept
+GEDCOM a batch at a time: each batch of records converted again, beside the
+rows of what it points at, exported and compared with the file. A GEDZIP's
+media are copied from the archive to the media store, through a scratch
+file, as the batch naming them is written, so the transaction holds the
+writer while they are stored, and the tree's media quota fails the job
+(`quota_exceeded`) as soon as a medium passes it. What stays in memory is
+the identifier of every record, the shared notes' text, the places, the
+tag vocabulary and the documentation records' rows, which kept GEDCOM
+reads; the projections are built and written 500 persons at a time
+([Data Model §4.4](data-model.md#44-refresh-and-consistency)). The
+figures of `just scale-large` are in [Development §2.1](development.md).
+Under SQLite, in write-ahead-log
 mode, the pages an uncommitted transaction writes go to the `-wal` file
 rather than to memory once the page cache is full, so a long import costs
 disk until it commits, not RAM; PostgreSQL keeps them in its own buffers and
@@ -897,8 +912,13 @@ flowchart LR
     API -->|stream or redirect artifact| Store
 ```
 
-The export executor reads the tree and its media, writes the GEDZIP archive to
-disposable scratch space, and uploads the completed artifact. The status
+An export job writes a `.ged` for its destination program or a GEDZIP. The
+export executor reads the tree's records, writes the file to disposable
+scratch space — the GEDCOM text straight into the file, or into the
+archive's `gedcom.ged` entry, as the writer produces it, then each medium
+streamed from the media store into its entry, one at a time — and uploads
+the completed artifact. The records it reads are held while the text is
+written, then released before the media are packed. The status
 response exposes a same-origin download URL, with its expiry, only while the
 completed artifact can be downloaded; the UI then starts the browser download
 automatically, and offers to download it again until it expires. The artifact

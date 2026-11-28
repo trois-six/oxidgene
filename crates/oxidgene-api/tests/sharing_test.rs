@@ -1293,6 +1293,41 @@ async fn a_scoped_editors_body_is_checked_whatever_its_media_type() {
     );
 }
 
+/// The `.ged` the owner of `f`'s tree exports with the options of `query`
+/// (`&apply_visitor_rules=true`), once the worker ran its job.
+async fn owner_export(f: &mut Fixture, query: &str) -> String {
+    let started = f
+        .owner
+        .json(
+            Method::POST,
+            &f.uri(&format!("/export-jobs?format=gedcom{query}")),
+            Value::Null,
+        )
+        .await;
+    assert_eq!(started.status, StatusCode::ACCEPTED, "{}", started.json);
+    let job = started.json["job_id"].as_str().unwrap().to_owned();
+    owner_exported(f, &job).await
+}
+
+/// The `.ged` export job `job` of the owner of `f`'s tree writes, run and
+/// downloaded.
+async fn owner_exported(f: &mut Fixture, job: &str) -> String {
+    assert!(
+        crate::common::worker_on(&f.db)
+            .run_once()
+            .await
+            .expect("runs the export")
+    );
+    let status = f.owner.get(&f.uri(&format!("/export-jobs/{job}"))).await;
+    assert_eq!(status.json["phase"], "completed", "{}", status.json);
+    let file = f
+        .owner
+        .get(status.json["download_url"].as_str().unwrap())
+        .await;
+    assert_eq!(file.status, StatusCode::OK);
+    String::from_utf8(file.bytes).expect("UTF-8")
+}
+
 #[tokio::test]
 async fn an_export_as_a_visitor_sees_the_tree_keeps_to_the_visitor_scope() {
     use crate::common::canary::OUTSIDE;
@@ -1307,28 +1342,24 @@ async fn an_export_as_a_visitor_sees_the_tree_keeps_to_the_visitor_scope() {
         )
         .await;
     assert_eq!(scoped.status, StatusCode::OK, "{}", scoped.json);
-    let (whole, as_visitor) = (
-        f.uri("/gedcom/export"),
-        f.uri("/gedcom/export?apply_visitor_rules=true"),
-    );
-    let whole = f.owner.get(&whole).await;
+    let whole = owner_export(&mut f, "").await;
     assert!(
-        whole.json["gedcom"].as_str().unwrap().contains(OUTSIDE),
+        whole.contains(OUTSIDE),
         "the owner's own export holds the whole tree"
     );
-    let visitor = f.owner.get(&as_visitor).await;
-    let visitor = visitor.json["gedcom"].as_str().unwrap().to_owned();
-    let gql = f
+    let visitor = owner_export(&mut f, "&apply_visitor_rules=true").await;
+    let started = f
         .owner
         .gql(
-            "query($tree: ID!) { exportGedcom(treeId: $tree, applyVisitorRules: true) { gedcom } }",
+            "mutation($tree: ID!) { startExportJob(treeId: $tree, format: \"gedcom\", applyVisitorRules: true) { jobId } }",
             json!({ "tree": f.canaries.tree }),
         )
         .await;
-    let gql = gql.json["data"]["exportGedcom"]["gedcom"]
+    let job = started.json["data"]["startExportJob"]["jobId"]
         .as_str()
-        .unwrap_or_else(|| panic!("{}", gql.json))
+        .unwrap_or_else(|| panic!("{}", started.json))
         .to_owned();
+    let gql = owner_exported(&mut f, &job).await;
     for gedcom in [visitor, gql] {
         assert!(!gedcom.contains(OUTSIDE), "{gedcom}");
         assert!(gedcom.contains("Corwin"), "{gedcom}");

@@ -8,8 +8,8 @@ use serde_json::json;
 use uuid::Uuid;
 
 use crate::api::{
-    ApiClient, ApiError, ArchiveChoices, DestinationReport, DownloadableExport, ExportChoices,
-    ExportDestination, ExportPrivacy, TagSummary, UpdateTreeBody, follow_job,
+    ApiClient, ApiError, ArchiveChoices, DestinationReport, DownloadableExport, ExportDestination,
+    ExportPrivacy, TagSummary, UpdateTreeBody, follow_job,
 };
 use crate::components::audit_log::AuditLogSection;
 use crate::components::cancel_job::{CancelJobButton, JobKind, can_cancel};
@@ -33,12 +33,12 @@ use crate::ui_observability::{
     use_traced_resource, use_ui_load_trace, use_ui_resource,
 };
 
-/// Whether a completed GEDZIP export can still be downloaded.
+/// Whether a completed export can still be downloaded.
 fn is_live(export: &DownloadableExport) -> bool {
     chrono::Utc::now() < export.expires_at
 }
 
-/// A GEDZIP export job the page started, and the phase it last reported.
+/// An export job the page started, and the phase it last reported.
 ///
 /// Kept once the job ended only when it was cancelled, which the section
 /// then says; a completed or failed one says so through its message.
@@ -78,28 +78,35 @@ fn export_button_label(
     i18n.t(key)
 }
 
-/// What the page keeps of its GEDZIP exports: the job running or last
-/// cancelled, and the archive the last completed one produced.
+/// What the page keeps of its exports: the job running or last cancelled,
+/// the file the last completed one produced, and what writing a `.ged` for
+/// its destination lost.
 #[derive(Clone, Copy)]
-struct GedzipSignals {
+struct ExportSignals {
     job: Signal<Option<ExportJobView>>,
     completed: Signal<Option<DownloadableExport>>,
+    report: Signal<Option<DestinationReport>>,
 }
 
-/// Queue a GEDZIP export and wait for it, publishing it in `job` for the
-/// Cancel button: the archive to download, or `None` when it was cancelled.
+/// A completed export: the file to download, and what writing a `.ged`
+/// for its destination lost.
+type CompletedExport = (DownloadableExport, Option<DestinationReport>);
+
+/// Queue an export and wait for it, publishing it in `job` for the Cancel
+/// button: the file to download, or `None` when it was cancelled.
 async fn wait_for_export(
     api: &ApiClient,
     tree_id: Uuid,
     choices: ArchiveChoices,
     mut job: Signal<Option<ExportJobView>>,
-) -> Result<Option<DownloadableExport>, ApiError> {
+) -> Result<Option<CompletedExport>, ApiError> {
+    let format = choices.format.clone();
     let started = trace_ui_action_step(
         UiActionStep::ExportQueue,
         api.start_export_job(tree_id, choices),
     )
     .await?;
-    let polled = poll_export(api, tree_id, started.job_id, job).await;
+    let polled = poll_export(api, tree_id, started.job_id, &format, job).await;
     // A cancelled job stays, for the section to say so.
     if !job.peek().as_ref().is_some_and(ExportJobView::cancelled) {
         job.set(None);
@@ -107,16 +114,18 @@ async fn wait_for_export(
     polled
 }
 
-/// Follows export job `job_id` until it ends, keeping its phase in `job`:
-/// the archive to download, or `None` when it was cancelled. `cancelling`
-/// is not an end: the job is still stopping. Each read after the first
-/// waits on the server until the job changes ([`follow_job`]).
+/// Follows export job `job_id`, of a file of `format`, until it ends,
+/// keeping its phase in `job`: the file to download, or `None` when it was
+/// cancelled. `cancelling` is not an end: the job is still stopping. Each
+/// read after the first waits on the server until the job changes
+/// ([`follow_job`]).
 async fn poll_export(
     api: &ApiClient,
     tree_id: Uuid,
     job_id: Uuid,
+    format: &str,
     mut job: Signal<Option<ExportJobView>>,
-) -> Result<Option<DownloadableExport>, ApiError> {
+) -> Result<Option<CompletedExport>, ApiError> {
     let status = trace_ui_action_step(
         UiActionStep::ExportPoll,
         follow_job(
@@ -135,16 +144,19 @@ async fn poll_export(
         "failed" => Err(ApiError::job_failed(status.error)),
         _ => {
             let size_bytes = status.size_bytes;
+            let report = status.report;
             status
                 .download_url
                 .zip(status.expires_at)
-                .map(|(download_url, expires_at)| DownloadableExport {
-                    format: "gedzip".to_string(),
-                    download_url,
-                    expires_at,
-                    size_bytes,
+                .map(|(download_url, expires_at)| {
+                    let export = DownloadableExport {
+                        format: format.to_string(),
+                        download_url,
+                        expires_at,
+                        size_bytes,
+                    };
+                    Some((export, report))
                 })
-                .map(Some)
                 .ok_or(ApiError::Client("error.unexpected_response"))
         }
     }
@@ -221,22 +233,22 @@ pub(crate) fn use_offered_sections() -> Option<Vec<&'static str>> {
     ))
 }
 
-/// Where a GEDZIP export is saved: in the browser, the save picker, opened
+/// Where an export is saved: in the browser, the save picker, opened
 /// during the click, before any network await.
 #[cfg(target_arch = "wasm32")]
-type SaveTarget = Option<crate::api::BrowserDownload>;
-/// Where a GEDZIP export is saved: on the desktop, a dialog asked afterwards,
-/// so there is nothing to open on the click.
+type SaveTarget = crate::api::BrowserDownload;
+/// Where an export is saved: on the desktop, a dialog asked afterwards, so
+/// there is nothing to open on the click.
 #[cfg(not(target_arch = "wasm32"))]
 struct SaveTarget;
 
 #[cfg(target_arch = "wasm32")]
-fn save_target(file_name: &str, is_gedzip: bool) -> SaveTarget {
-    is_gedzip.then(|| crate::api::BrowserDownload::new(file_name))
+fn save_target(file_name: &str) -> SaveTarget {
+    crate::api::BrowserDownload::new(file_name)
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn save_target(_file_name: &str, _is_gedzip: bool) -> SaveTarget {
+fn save_target(_file_name: &str) -> SaveTarget {
     SaveTarget
 }
 
@@ -244,25 +256,26 @@ fn save_target(_file_name: &str, _is_gedzip: bool) -> SaveTarget {
 /// user cancelled the save, or the error to show.
 type ExportOutcome = Result<Option<String>, String>;
 
-/// Exports the tree as a GEDZIP, packed by a server job, into the save
-/// picker opened on the click — which already proposed the file name — and
-/// keeps it in `completed` for downloading again. A cancelled job saves
-/// nothing, and the picker's session is released.
+/// Exports the tree, written by a server job — a `.ged` for its
+/// destination or a GEDZIP — into the save picker opened on the click,
+/// which already proposed the file name, and keeps it in `completed` for
+/// downloading again, with what writing a `.ged` lost in `report`. A
+/// cancelled job saves nothing, and the picker's session is released.
 #[cfg(target_arch = "wasm32")]
-async fn export_gedzip(
+async fn export_file(
     api: &ApiClient,
     tid: Uuid,
     choices: ArchiveChoices,
     _file_name: &str,
     i18n: &I18n,
     target: SaveTarget,
-    mut signals: GedzipSignals,
+    mut signals: ExportSignals,
 ) -> ExportOutcome {
     // The picker comes first: cancelling it starts no job.
     let Some(destination) = ready_destination(target, i18n).await? else {
         return Ok(None);
     };
-    let Some(export) = wait_for_export(api, tid, choices, signals.job)
+    let Some((export, report)) = wait_for_export(api, tid, choices, signals.job)
         .await
         .map_err(|error| error.message(i18n))?
     else {
@@ -270,36 +283,45 @@ async fn export_gedzip(
     };
     let download_path = export.download_url.clone();
     signals.completed.set(Some(export));
-    download_to_destination(api, destination, &download_path, i18n).await
+    let outcome = download_to_destination(api, destination, &download_path, i18n).await;
+    if matches!(outcome, Ok(Some(_))) {
+        signals.report.set(report);
+    }
+    outcome
 }
 
-/// Exports the tree as a GEDZIP, packed by a server job, to the file the
-/// user picks, and keeps it in `completed` for downloading again. A
-/// cancelled job asks for no file.
+/// Exports the tree, written by a server job — a `.ged` for its
+/// destination or a GEDZIP — to the file the user picks, and keeps it in
+/// `completed` for downloading again, with what writing a `.ged` lost in
+/// `report`. A cancelled job asks for no file.
 #[cfg(not(target_arch = "wasm32"))]
-async fn export_gedzip(
+async fn export_file(
     api: &ApiClient,
     tid: Uuid,
     choices: ArchiveChoices,
     file_name: &str,
     i18n: &I18n,
     target: SaveTarget,
-    mut signals: GedzipSignals,
+    mut signals: ExportSignals,
 ) -> ExportOutcome {
-    let Some(export) = wait_for_export(api, tid, choices, signals.job)
+    let Some((export, report)) = wait_for_export(api, tid, choices, signals.job)
         .await
         .map_err(|error| error.message(i18n))?
     else {
         return Ok(None);
     };
     signals.completed.set(Some(export.clone()));
-    save_gedzip(api, &export, file_name, i18n, target).await
+    let outcome = save_export(api, &export, file_name, i18n, target).await;
+    if matches!(outcome, Ok(Some(_))) {
+        signals.report.set(report);
+    }
+    outcome
 }
 
-/// Downloads a completed GEDZIP export again, into the save picker opened
-/// on the click.
+/// Downloads a completed export again, into the save picker opened on the
+/// click.
 #[cfg(target_arch = "wasm32")]
-async fn save_gedzip(
+async fn save_export(
     api: &ApiClient,
     export: &DownloadableExport,
     _file_name: &str,
@@ -319,7 +341,7 @@ async fn ready_destination(
     target: SaveTarget,
     i18n: &I18n,
 ) -> Result<Option<crate::api::BrowserDownload>, String> {
-    let mut destination = target.expect("GEDZIP save session");
+    let mut destination = target;
     match destination.ready().await {
         Ok(true) => Ok(Some(destination)),
         Ok(false) => Ok(None),
@@ -327,7 +349,7 @@ async fn ready_destination(
     }
 }
 
-/// Streams the archive at `download_path` into `destination`.
+/// Streams the file at `download_path` into `destination`.
 #[cfg(target_arch = "wasm32")]
 async fn download_to_destination(
     api: &ApiClient,
@@ -341,19 +363,24 @@ async fn download_to_destination(
         .map_err(|_| i18n.t("media.download_failed"))
 }
 
-/// Downloads a completed GEDZIP export to the file the user picks.
+/// Downloads a completed export to the file the user picks.
 #[cfg(not(target_arch = "wasm32"))]
-async fn save_gedzip(
+async fn save_export(
     api: &ApiClient,
     export: &DownloadableExport,
     file_name: &str,
     i18n: &I18n,
     _target: SaveTarget,
 ) -> ExportOutcome {
+    let (filter, extension) = if export.format == "gedcom" {
+        ("GEDCOM", "ged")
+    } else {
+        ("GEDZIP", "gdz")
+    };
     let Some(file) = rfd::AsyncFileDialog::new()
         .set_title(i18n.t("gedcom.save_file"))
         .set_file_name(file_name)
-        .add_filter("GEDZIP", &["gdz"])
+        .add_filter(filter, &[extension])
         .add_filter("All files", &["*"])
         .save_file()
         .await
@@ -372,27 +399,6 @@ async fn save_gedzip(
         "settings.export_saved_to",
         &[("path", &path_display)],
     )))
-}
-
-/// Exports the tree as a GEDCOM file written for the chosen destination,
-/// and keeps in `report` what writing for it lost once the file is saved.
-async fn export_gedcom(
-    api: &ApiClient,
-    tid: Uuid,
-    choices: &ExportChoices,
-    file_name: &str,
-    i18n: &I18n,
-    mut report: Signal<Option<DestinationReport>>,
-) -> ExportOutcome {
-    let exported =
-        trace_ui_action_step(UiActionStep::ExportRequest, api.export_gedcom(tid, choices))
-            .await
-            .map_err(|error| error.message(i18n))?;
-    let outcome = save_gedcom(exported.gedcom, file_name, i18n).await;
-    if matches!(outcome, Ok(Some(_))) {
-        report.set(Some(exported.report));
-    }
-    outcome
 }
 
 /// The destination a GEDCOM export is written for unless one is chosen:
@@ -424,61 +430,7 @@ fn destination_description(i18n: &I18n, id: &str) -> Option<String> {
     i18n.try_t(&format!("export_destination.desc.{}", destination_key(id)))
 }
 
-/// Hands the GEDCOM to the browser as a download.
-#[cfg(target_arch = "wasm32")]
-async fn save_gedcom(gedcom: String, file_name: &str, i18n: &I18n) -> ExportOutcome {
-    // One string literal, which the Blob writes out as UTF-8: an array of
-    // numbers took about four characters of script for every byte.
-    let text = serde_json::to_string(&gedcom).unwrap_or_else(|_| "\"\"".to_string());
-    drop(gedcom);
-    let download_name =
-        serde_json::to_string(file_name).unwrap_or_else(|_| "\"export.ged\"".to_string());
-    document::eval(&format!(
-        r#"
-        const blob = new Blob([{text}], {{ type: 'text/plain' }});
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = {download_name};
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        URL.revokeObjectURL(url);
-        "#
-    ));
-    Ok(Some(i18n.t("settings.export_success")))
-}
-
-/// Writes the GEDCOM to the file the user picks.
-#[cfg(not(target_arch = "wasm32"))]
-async fn save_gedcom(gedcom: String, file_name: &str, i18n: &I18n) -> ExportOutcome {
-    let Some(file) = rfd::AsyncFileDialog::new()
-        .set_title(i18n.t("gedcom.save_file"))
-        .set_file_name(file_name)
-        .add_filter("GEDCOM", &["ged"])
-        .add_filter("All files", &["*"])
-        .save_file()
-        .await
-    else {
-        return Ok(None);
-    };
-    let path = file.path().to_path_buf();
-    trace_ui_action_step(UiActionStep::ExportSave, tokio::fs::write(&path, gedcom))
-        .await
-        .map_err(|error| {
-            i18n.t_args(
-                "settings.export_write_error",
-                &[("error", &error.to_string())],
-            )
-        })?;
-    let path_display = path.display().to_string();
-    Ok(Some(i18n.t_args(
-        "settings.export_saved_to",
-        &[("path", &path_display)],
-    )))
-}
-
-/// The tree's GEDZIP export that can be downloaded again: the one this
+/// The tree's export that can be downloaded again: the one this
 /// page made, or, whenever the export section opens, the latest the server
 /// still keeps, so that a reloaded page offers it too. It is dropped when it
 /// expires, even while the page stays open.
@@ -528,7 +480,7 @@ fn kept_export_label(i18n: &I18n, export: &DownloadableExport) -> String {
     let time = format_timestamp(i18n, export.expires_at);
     match export.size_bytes {
         Some(size) => i18n.t_args(
-            "settings.export_available_archive",
+            "settings.export_available_file",
             &[
                 ("format", &export.format.to_uppercase()),
                 ("size", &crate::utils::human_size(size)),
@@ -592,15 +544,11 @@ pub fn Settings(tree_id: String) -> Element {
             return;
         };
         // The destination is a plain GEDCOM's, the media a GEDZIP's.
-        let choices = ExportChoices {
-            destination: export_destination(),
+        let choices = ArchiveChoices {
+            format: if is_gedzip { "gedzip" } else { "gedcom" }.to_string(),
+            destination: (!is_gedzip).then(&*export_destination),
             include_notes_and_sources: export_notes_and_sources(),
-            scope: scope.clone(),
-            privacy: export_privacy(),
-        };
-        let archive_choices = ArchiveChoices {
-            include_notes_and_sources: export_notes_and_sources(),
-            include_media: export_media(),
+            include_media: is_gedzip && export_media(),
             scope,
             privacy: export_privacy(),
         };
@@ -612,26 +560,15 @@ pub fn Settings(tree_id: String) -> Element {
         export_report.set(None);
         export_job.set(None);
         // Opened during the click, before any network await.
-        let target = save_target(&file_name, is_gedzip);
+        let target = save_target(&file_name);
         let action = UiAction::Export(if is_gedzip { "gedzip" } else { "gedcom" });
         spawn(trace_ui_action(action, async move {
-            let outcome = if is_gedzip {
-                export_gedzip(
-                    &api,
-                    tid,
-                    archive_choices,
-                    &file_name,
-                    &i18n,
-                    target,
-                    GedzipSignals {
-                        job: export_job,
-                        completed: last_export,
-                    },
-                )
-                .await
-            } else {
-                export_gedcom(&api, tid, &choices, &file_name, &i18n, export_report).await
+            let signals = ExportSignals {
+                job: export_job,
+                completed: last_export,
+                report: export_report,
             };
+            let outcome = export_file(&api, tid, choices, &file_name, &i18n, target, signals).await;
             match outcome {
                 Ok(Some(message)) => export_success.set(Some(message)),
                 Ok(None) => {}
@@ -641,7 +578,7 @@ pub fn Settings(tree_id: String) -> Element {
         }));
     };
 
-    // Download the last GEDZIP export again, while the server keeps it.
+    // Download the last export again, while the server keeps it.
     let api_again = api.clone();
     let again_base_name = export_base_name.clone();
     let on_download_again = move |_| {
@@ -659,11 +596,14 @@ pub fn Settings(tree_id: String) -> Element {
         }
         let api = api_again.clone();
         export_loading.set(true);
-        let file_name = format!("{again_base_name}.gdz");
+        let gedcom = export.format == "gedcom";
+        let extension = if gedcom { "ged" } else { "gdz" };
+        let file_name = format!("{again_base_name}.{extension}");
         // Opened during the click, before any network await.
-        let target = save_target(&file_name, true);
-        spawn(trace_ui_action(UiAction::Export("gedzip"), async move {
-            match save_gedzip(&api, &export, &file_name, &i18n, target).await {
+        let target = save_target(&file_name);
+        let action = UiAction::Export(if gedcom { "gedcom" } else { "gedzip" });
+        spawn(trace_ui_action(action, async move {
+            match save_export(&api, &export, &file_name, &i18n, target).await {
                 Ok(Some(message)) => export_success.set(Some(message)),
                 Ok(None) => {}
                 Err(message) => export_error.set(Some(message)),

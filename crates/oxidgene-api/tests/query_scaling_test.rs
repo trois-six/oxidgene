@@ -94,7 +94,6 @@ fn cases() -> Vec<Case> {
         get("/api/v1/trees/{tree}/suggestions/family-names?q=A&lang=en"),
         get("/api/v1/trees/{tree}/suggestions/given-names?q=A&lang=en"),
         get("/api/v1/trees/{tree}/audit"),
-        get("/api/v1/trees/{tree}/gedcom/export"),
         Case {
             method: Method::POST,
             uri: "/api/v1/trees/{tree}/profiles/rebuild",

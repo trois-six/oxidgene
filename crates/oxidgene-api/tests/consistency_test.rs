@@ -2266,30 +2266,15 @@ async fn exports(app: &axum::Router, tree_id: &str) -> Vec<serde_json::Value> {
 
 #[tokio::test]
 async fn a_gedcom_export_is_audited_on_both_surfaces() {
-    let app = setup_app().await;
+    let db = common::setup_db().await;
+    let app = common::app_on(db.clone());
     let tree_id = common::new_tree(&app, "Exported").await;
 
-    common::ok(
-        &app,
-        Method::GET,
-        &format!("/api/v1/trees/{tree_id}/gedcom/export"),
-        None,
-    )
-    .await;
+    common::export_gedcom(&app, &db, &tree_id, "").await;
     assert_eq!(exports(&app, &tree_id).await.len(), 1);
 
-    let data = common::gql_ok(
-        &app,
-        "query($t: ID!) { exportGedcom(treeId: $t) { gedcom } }",
-        json!({ "t": tree_id }),
-    )
-    .await;
-    assert!(
-        data["exportGedcom"]["gedcom"]
-            .as_str()
-            .unwrap()
-            .starts_with("0 HEAD")
-    );
+    let data = common::gql_export_gedcom(&app, &db, &tree_id, "").await;
+    assert!(data["gedcom"].as_str().unwrap().starts_with("0 HEAD"));
     let entries = exports(&app, &tree_id).await;
     assert_eq!(entries.len(), 2, "{entries:?}");
     assert!(
@@ -2359,9 +2344,7 @@ async fn export_choices_travel_alike_on_both_surfaces() {
     let app = common::app_on(db.clone());
     let tree_id = common::new_tree(&app, "Documented").await;
     common::import_gedcom(&app, &db, &tree_id, DOCUMENTED_GEDCOM).await;
-    let export = format!("/api/v1/trees/{tree_id}/gedcom/export");
-
-    let complete = common::ok(&app, Method::GET, &export, None).await;
+    let complete = common::export_gedcom(&app, &db, &tree_id, "").await;
     assert!(
         complete["gedcom"]
             .as_str()
@@ -2371,23 +2354,14 @@ async fn export_choices_travel_alike_on_both_surfaces() {
     );
 
     // A plain GEDCOM.
-    let rest = common::ok(
-        &app,
-        Method::GET,
-        &format!("{export}?include_notes_and_sources=false"),
-        None,
-    )
-    .await["gedcom"]
+    let rest = common::export_gedcom(&app, &db, &tree_id, "include_notes_and_sources=false").await
+        ["gedcom"]
         .as_str()
         .unwrap()
         .to_owned();
-    let data = common::gql_ok(
-        &app,
-        "query($t: ID!) { exportGedcom(treeId: $t, includeNotesAndSources: false) { gedcom } }",
-        json!({ "t": tree_id }),
-    )
-    .await;
-    assert_eq!(data["exportGedcom"]["gedcom"], rest.as_str());
+    let data =
+        common::gql_export_gedcom(&app, &db, &tree_id, ", includeNotesAndSources: false").await;
+    assert_eq!(data["gedcom"], rest.as_str());
     for absent in ["remark", "Sample register", "folio"] {
         assert!(!rest.contains(absent), "{absent} in:\n{rest}");
     }
@@ -2514,12 +2488,11 @@ async fn an_export_destination_travels_alike_on_both_surfaces() {
     let app = common::app_on(db.clone());
     let tree_id = common::new_tree(&app, "Destinations").await;
     common::import_gedcom(&app, &db, &tree_id, TWO_OCCUPATIONS_GEDCOM).await;
-    let export = format!("/api/v1/trees/{tree_id}/gedcom/export");
-    let query = "query($t: ID!, $d: String) { exportGedcom(treeId: $t, destination: $d) { \
-                 gedcom report { destination losses { kind record detail } limits { record detail } } } }";
+    let export = format!("/api/v1/trees/{tree_id}/export-jobs?format=gedcom");
+    let query = "mutation($t: ID!, $d: String) { startExportJob(treeId: $t, format: \"gedcom\", destination: $d) { jobId } }";
 
     // Standard GEDCOM 5.5.1 by default: every occupation, nothing lost.
-    let standard = common::ok(&app, Method::GET, &export, None).await;
+    let standard = common::export_gedcom(&app, &db, &tree_id, "").await;
     let text = standard["gedcom"].as_str().unwrap();
     assert!(text.contains("2 VERS 5.5.1\n"), "{text}");
     assert!(
@@ -2531,15 +2504,9 @@ async fn an_export_destination_travels_alike_on_both_surfaces() {
     assert_eq!(standard["report"]["limits"], json!([]));
 
     // Written for Geneanet: one occupation field, and the loss reported.
-    let rest = common::ok(
-        &app,
-        Method::GET,
-        &format!("{export}?destination=geneanet"),
-        None,
-    )
-    .await;
-    let data = common::gql_ok(&app, query, json!({ "t": tree_id, "d": "geneanet" })).await;
-    let graphql = &data["exportGedcom"];
+    let rest = common::export_gedcom(&app, &db, &tree_id, "destination=geneanet").await;
+    let graphql =
+        &common::gql_export_gedcom(&app, &db, &tree_id, r#", destination: "geneanet""#).await;
     assert_eq!(graphql["gedcom"], rest["gedcom"]);
     let text = rest["gedcom"].as_str().unwrap();
     assert!(text.contains("1 OCCU Weaver, Miller\n"), "{text}");
@@ -2556,13 +2523,7 @@ async fn an_export_destination_travels_alike_on_both_surfaces() {
     );
 
     // Standard GEDCOM 7.0, as a `.ged`.
-    let seven = common::ok(
-        &app,
-        Method::GET,
-        &format!("{export}?destination=generic-70"),
-        None,
-    )
-    .await;
+    let seven = common::export_gedcom(&app, &db, &tree_id, "destination=generic-70").await;
     assert!(
         seven["gedcom"].as_str().unwrap().contains("2 VERS 7.0\n"),
         "{seven}"
@@ -2571,8 +2532,8 @@ async fn an_export_destination_travels_alike_on_both_surfaces() {
     // An unknown destination is refused on both surfaces.
     let (status, body) = send(
         &app,
-        Method::GET,
-        &format!("{export}?destination=nowhere"),
+        Method::POST,
+        &format!("{export}&destination=nowhere"),
         None,
     )
     .await;
@@ -2584,13 +2545,20 @@ async fn an_export_destination_travels_alike_on_both_surfaces() {
     // A GEDZIP is standard GEDCOM 7.0: it takes no destination.
     let (status, body) = send(
         &app,
-        Method::GET,
-        &format!("{export}?format=gedzip&destination=geneanet"),
+        Method::POST,
+        &format!("/api/v1/trees/{tree_id}/export-jobs?format=gedzip&destination=geneanet"),
         None,
     )
     .await;
     assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
     assert_eq!(body["error"], "validation_error", "{body}");
+    let response = gql(
+        &app,
+        "mutation($t: ID!) { startExportJob(treeId: $t, destination: \"geneanet\") { jobId } }",
+        json!({ "t": tree_id }),
+    )
+    .await;
+    assert_eq!(gql_error_code(&response), "VALIDATION_ERROR", "{response}");
 }
 
 /// The tree's export still to download, as both surfaces report it: `null`

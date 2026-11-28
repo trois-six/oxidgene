@@ -3,7 +3,7 @@ type: "API Specification"
 title: "API Contract"
 description: "REST and GraphQL contract for OxidGene, including endpoints, pagination, and payload conventions."
 tags: [oxidgene, specification, api, contract]
-generated: { by: human:maintainer, at: 2026-11-27T20:40:00Z }
+generated: { by: human:maintainer, at: 2026-11-28T12:49:45Z }
 ---
 
 
@@ -1336,8 +1336,7 @@ replaced as a numbered version; the live record is the current version, never
 stored. See [Data Model §5](data-model.md#5-change-history) for what is
 recorded, when a state is stored and what a version holds. An export is recorded too
 (`category: export`, the format in `details`), whichever surface produced
-it: `GET /gedcom/export` and GraphQL `exportGedcom` alike, a GEDZIP job when
-its archive is complete.
+it: an export job, of a `.ged` or a GEDZIP, when its file is complete.
 
 **What a restricted viewer's history leaves out** ([Privacy §6.4](privacy.md#64-effects)).
 For a viewer holding `history_read` whom the owner's redaction does not
@@ -1591,16 +1590,15 @@ writes one to a `.gw`.
 | `POST` | `/trees/{tree_id}/import-jobs?format=gedcom\|gedzip\|geneweb&filename=name.gw` | Stream a raw genealogy file to durable job storage and create an asynchronous import. Returns `202 { "job_id": UUID }` after the source is stored and the job is committed. `filename` is optional GeneWeb provenance metadata only. The source is bounded while it streams, by what it is ([Intake limits](#intake-limits)): a GEDCOM or a GeneWeb text at 350 MiB, a GEDZIP by what its tree's quota can hold, and not at all on the desktop; past it the upload answers `413 payload_too_large` and what was spooled is removed. Workers copy the source to disposable scratch space; media extracted from GEDZIP are persisted through `MediaStore` |
 | `GET` | `/trees/{tree_id}/import-jobs/{job_id}?since=version&wait=seconds` | Poll `{ phase, version, done, total, result?, geneanet_result?, error? }`; `since` and `wait` make it a [long poll](#waiting-for-a-job). File-import phases are `starting`, `parsing`, `media`, `database`, `projections`, `completed`, and `failed`; Geneanet additionally uses `people` and `matching`. A job asked to stop reads `cancelling` while it undoes its work, then `cancelled` (see the cancel row below). A completed status retains the import receipt, `result` for a file import: `{ persons_count, families_count, events_count, sources_count, places_count, notes_count, images_count, documents_count, document_pages_count, warnings }`, or `geneanet_result` for a Geneanet import, the same fields and its own. Media are counted alike for every import, over the records it stored: a record of one page is an image, any other a document, whose pages `document_pages_count` totals. GraphQL: `importJobStatus`, with the same fields in camel case; failure exposes a stable error code rather than internal details |
 | `POST` | `/trees/{tree_id}/import-jobs/{job_id}/cancel` | Cancel an import and undo it. A queued job ends `cancelled` at once, unrun. A running job stops at its next unit of work — a batch of rows, a medium — and rolls back everything it wrote: its persons phase and media phase are one database transaction, projections and history entry included, and the media files it stored are deleted ([Architecture §6.3](architecture.md#63-job-cancellation)); its phase reads `cancelling` until then, `cancelled` after. Cancelling a job that has ended changes nothing. Answers `200` with the job's status, as `GET /import-jobs/{job_id}`, waiting for nothing the running job holds. GraphQL: `cancelImportJob(treeId, jobId)` |
-| `POST` | `/trees/{tree_id}/export-jobs?include_notes_and_sources=bool&include_media=bool&scope=json&leave_out_private=bool&leave_out_excluded=bool&apply_visitor_rules=bool` | Create a durable asynchronous GEDZIP export. Returns `202 { "job_id": UUID }`; archive creation and media reads run in the worker. The options are those `GET /gedcom/export` below reads for a GEDZIP; the job keeps them until its worker packs the archive, with its `scope` ([Export scope](#export-scope)), validated when the job is created. A GEDZIP takes no destination: it is standard GEDCOM 7.0 (see [GEDZIP](#gedzip)) |
-| `GET` | `/trees/{tree_id}/export-jobs/downloadable` | The tree's most recently completed export whose archive can still be downloaded: `{ job_id, format, download_url, expires_at, size_bytes?, include_notes_and_sources, include_media }`, or `null` (`200`) when there is none — none completed, all past their hour, or the archive gone from storage. `size_bytes` is absent for an archive recorded without it. Lets a page that did not start the export offer it again. GraphQL: `downloadableExport(treeId)`, nullable |
-| `GET` | `/trees/{tree_id}/export-jobs/{job_id}?since=version&wait=seconds` | Poll `{ phase, version, done, total, download_url?, expires_at?, size_bytes?, warnings, error? }`; `since` and `wait` make it a [long poll](#waiting-for-a-job). `download_url` and `expires_at` (RFC 3339, an hour after completion) appear together, only while the completed artifact can be downloaded. `size_bytes` is the completed archive's size. The phase ends `completed`, `failed` or `cancelled`, reading `cancelling` while a cancelled export stops. A job ended more than a day ago is gone (`404`) |
-| `POST` | `/trees/{tree_id}/export-jobs/{job_id}/cancel` | Cancel an export: a queued job ends `cancelled` at once, a running one stops at its next medium, produces no archive and deletes any it stored; nothing in the tree changes. Cancelling a job that has ended changes nothing. Answers `200` with the job's status, as `GET /export-jobs/{job_id}`. GraphQL: `cancelExportJob(treeId, jobId)` |
-| `GET` | `/trees/{tree_id}/export-jobs/{job_id}/download` | Stream the completed GEDZIP artifact as `application/zip` with `Content-Disposition: attachment`; returns an error while the job is incomplete. The artifact can be downloaded any number of times for an hour after completion, then answers `404` and is deleted by the workers' next maintenance pass |
-| `GET` | `/trees/{tree_id}/gedcom/export?format=gedcom\|gedzip&destination=id&include_notes_and_sources=bool&include_media=bool&scope=json&leave_out_private=bool&leave_out_excluded=bool&apply_visitor_rules=bool` | Export tree as GEDCOM text (default) or GEDZIP archive (`application/zip`: a GEDCOM 7.0 `gedcom.ged` and the media files, see [GEDZIP](#gedzip)). The text is written for `destination`, an [export destination](#export-destinations)'s id (default `generic-551`, standard GEDCOM 5.5.1); an unknown id is `400 validation_error`. It answers `{ gedcom, warnings, report }`, `report` being what writing for the destination lost: `{ destination, losses: [{ kind, record?, detail }], limits: [{ record?, detail }] }`. A GEDZIP takes no destination (`400 validation_error` with one). `include_notes_and_sources` (default `true`), when `false`, leaves out every note, every source with its citations, and every repository. `include_media` (default `true`) is read for a GEDZIP only: when `false`, the archive holds `gedcom.ged` alone, without any `OBJE` record, media link or vignette; a plain GEDCOM always writes its media's references. Either way no pointer is left dangling. `scope` (default: the whole tree) limits the export to a target, see [Export scope](#export-scope). `leave_out_private` (default `false`) leaves out the persons the tree's default privacy, their own privacy and the contemporary rule hide, written as the tree's `hidden_display` says ([Privacy §8](privacy.md#8-exports)): not at all in `hidden` mode, the links through them dropped; otherwise as an `INDI` with its sex and family links, no name (the initials in `initials` mode), event, note, citation, medium or tag, and `RESN privacy` (GEDCOM 7: `RESN CONFIDENTIAL`). A family with such a spouse, or private itself, keeps its links and loses its events, notes, citations and media; a medium private itself or showing such a person is left out with its pages; a source only left-out records cite, a repository only such sources hold and a place only left-out events and media use go too. `leave_out_excluded` (default `false`) does the same for the persons excluded from sharing ([Exclusions from sharing](#exclusions-from-sharing)), never with initials; a build without accounts has none. `apply_visitor_rules` (default `false`) writes the tree as a viewer without `read_private` sees it: both options at once, and no confidential note. The audit entry's `details.privacy` names the options applied, asked for or imposed (`apply_visitor_rules`, `leave_out_private`, `leave_out_excluded`, `leave_out_confidential`, comma-separated; below). GraphQL: `exportGedcom(treeId, destination, includeNotesAndSources, scope, leaveOutPrivate, leaveOutExcluded, applyVisitorRules)`, plain GEDCOM only; `startExportJob` takes `leaveOutPrivate`, `leaveOutExcluded` and `applyVisitorRules` too |
+| `POST` | `/trees/{tree_id}/export-jobs?format=gedcom\|gedzip&destination=id&include_notes_and_sources=bool&include_media=bool&scope=json&leave_out_private=bool&leave_out_excluded=bool&apply_visitor_rules=bool` | Create a durable asynchronous export: a GEDZIP archive (`format=gedzip`, the default: a GEDCOM 7.0 `gedcom.ged` and the media files, see [GEDZIP](#gedzip)) or a `.ged` (`format=gedcom`). Returns `202 { "job_id": UUID }`; writing the file and reading the media run in the worker, which writes the text straight into its file and streams each medium from the store into the archive. The job keeps its options until its worker runs it, validated when it is created. A `.ged` is written for `destination`, an [export destination](#export-destinations)'s id (default `generic-551`, standard GEDCOM 5.5.1); an unknown id is `400 validation_error`, and its status reports what writing for the destination lost (`report`). A GEDZIP takes no destination (`400 validation_error` with one). `include_notes_and_sources` (default `true`), when `false`, leaves out every note, every source with its citations, and every repository. `include_media` (default `true`) is read for a GEDZIP only: when `false`, the archive holds `gedcom.ged` alone, without any `OBJE` record, media link or vignette; a `.ged` always writes its media's references. Either way no pointer is left dangling. `scope` (default: the whole tree) limits the export to a target, see [Export scope](#export-scope). `leave_out_private` (default `false`) leaves out the persons the tree's default privacy, their own privacy and the contemporary rule hide, written as the tree's `hidden_display` says ([Privacy §8](privacy.md#8-exports)): not at all in `hidden` mode, the links through them dropped; otherwise as an `INDI` with its sex and family links, no name (the initials in `initials` mode), event, note, citation, medium or tag, and `RESN privacy` (GEDCOM 7: `RESN CONFIDENTIAL`). A family with such a spouse, or private itself, keeps its links and loses its events, notes, citations and media; a medium private itself or showing such a person is left out with its pages; a source only left-out records cite, a repository only such sources hold and a place only left-out events and media use go too. `leave_out_excluded` (default `false`) does the same for the persons excluded from sharing ([Exclusions from sharing](#exclusions-from-sharing)), never with initials; a build without accounts has none. `apply_visitor_rules` (default `false`) writes the tree as a viewer without `read_private` sees it: both options at once, and no confidential note. The audit entry, written when the file is complete, names its format in `details.format` and the privacy options applied in `details.privacy`, asked for or imposed (`apply_visitor_rules`, `leave_out_private`, `leave_out_excluded`, `leave_out_confidential`, comma-separated; below). GraphQL: `startExportJob(treeId, format, destination, includeNotesAndSources, includeMedia, scope, leaveOutPrivate, leaveOutExcluded, applyVisitorRules)` |
+| `GET` | `/trees/{tree_id}/export-jobs/downloadable` | The tree's most recently completed export whose file can still be downloaded: `{ job_id, format, download_url, expires_at, size_bytes?, include_notes_and_sources, include_media }`, or `null` (`200`) when there is none — none completed, all past their hour, or the file gone from storage; `format` is `gedcom` or `gedzip`. `size_bytes` is absent for a file recorded without it. Lets a page that did not start the export offer it again. GraphQL: `downloadableExport(treeId)`, nullable |
+| `GET` | `/trees/{tree_id}/export-jobs/{job_id}?since=version&wait=seconds` | Poll `{ phase, version, done, total, download_url?, expires_at?, size_bytes?, warnings, report?, error? }`; `since` and `wait` make it a [long poll](#waiting-for-a-job). `download_url` and `expires_at` (RFC 3339, an hour after completion) appear together, only while the completed artifact can be downloaded. `size_bytes` is the completed file's size. `report`, once a `.ged` is written, is what writing it for its destination lost: `{ destination, losses: [{ kind, record?, detail }], limits: [{ record?, detail }] }`. Its phases are `loading`, `writing`, then for a GEDZIP `media` (`done` of `total` media packed) and `packaging`, then `publishing`. GraphQL: `exportJobStatus(treeId, jobId, since, wait)`, with the same fields in camel case The phase ends `completed`, `failed` or `cancelled`, reading `cancelling` while a cancelled export stops. A job ended more than a day ago is gone (`404`) |
+| `POST` | `/trees/{tree_id}/export-jobs/{job_id}/cancel` | Cancel an export: a queued job ends `cancelled` at once, a running one stops at its next medium, produces no file and deletes any it stored; nothing in the tree changes. Cancelling a job that has ended changes nothing. Answers `200` with the job's status, as `GET /export-jobs/{job_id}`. GraphQL: `cancelExportJob(treeId, jobId)` |
+| `GET` | `/trees/{tree_id}/export-jobs/{job_id}/download` | Stream the completed artifact with `Content-Disposition: attachment`: a GEDZIP as `application/zip` (`export.gdz`), a `.ged` as `application/x-gedcom` (`export.ged`); returns an error while the job is incomplete. The artifact can be downloaded any number of times for an hour after completion, then answers `404` and is deleted by the workers' next maintenance pass |
 | `GET` | `/gedcom/export-destinations` | The [export destinations](#export-destinations), standard versions first, then the programs by name: `[{ id, label, version, standard, to_be_verified }]`. GraphQL: `exportDestinations` |
 
 **What an exporter who is not the owner may write** ([Privacy §8](privacy.md#8-exports)).
-An export, `GET /gedcom/export` and a GEDZIP job alike on both surfaces, never
+An export, of a `.ged` or a GEDZIP alike on both surfaces, never
 writes what the exporter's access hides, whatever the request asks: anyone
 the owner's exclusions apply to — an Editor, a Guest the tree lets export —
 exports as with `leave_out_excluded`; an exporter without `read_private` as
@@ -1612,9 +1610,9 @@ otherwise their export is `403 forbidden`. The owner's export is unchanged.
 
 ### Export scope
 
-`scope` on `GET /trees/{tree_id}/gedcom/export`, on `POST /trees/{tree_id}/export-jobs`
+`scope` on `POST /trees/{tree_id}/export-jobs`
 (as a query parameter, the target as URL-encoded JSON) and as the `scope`
-argument of GraphQL `exportGedcom` and `startExportJob` (a `TagTargetInput`,
+argument of GraphQL `startExportJob` (a `TagTargetInput`,
 the same target as the bulk tagging, see [Tags](#tags)) names the persons an
 export keeps. Absent, the export is the whole tree, as before; a scope holding
 no person is `400 validation_error`, and an unknown tag is `404 not_found`. An
@@ -1643,8 +1641,9 @@ Starting another while one is active answers `409 conflict` (GraphQL
 `CONFLICT`); the client waits for the running job instead.
 
 A genealogy file is imported only through an import job: no request parses a
-file or writes its records while the client waits. The UI uses durable jobs for
-every file import and every GEDZIP export, regardless of size. It polls the job
+file or writes its records while the client waits, and a tree is exported only
+through an export job, of a `.ged` or a GEDZIP. The UI uses durable jobs for
+every file import and every export, regardless of size. It polls the job
 after the single initiating action and automatically starts the download when
 an export artifact is ready. Raw streaming, browser upload progress and
 artifact downloads are HTTP transport concerns and therefore use REST.
@@ -1659,11 +1658,15 @@ producer's `.\Media\Photo.JPG` still finds `media/photo.jpg`, and a GEDCOM 7.0
 `media/my%20photo.jpg` finds `media/my photo.jpg`. A medium already
 compressed (JPEG, PNG, PDF, …) is stored in an exported archive as it is,
 any other deflated. The archive is read where it was spooled, one entry at
-a time, so its size costs disk, not memory: its `gedcom.ged` is refused
-once it inflates past 350 MiB, whatever size the archive declares for it,
-each decompressed medium has the ordinary 128 MiB per-file limit, and the
-archive holds at most 100,000 entries, counted as its directory is read
-([Intake limits](#intake-limits)). A GeneWeb `.gw` is uploaded as raw bytes because it is
+a time, so its size costs disk, not memory: its `gedcom.ged` is read one
+record at a time as it inflates and refused once it passes 350 MiB, whatever
+size the archive declares for it, each medium is copied to the media store
+as it inflates within the ordinary 128 MiB per-file limit, and the archive
+holds at most 100,000 entries, counted as its directory is read
+([Intake limits](#intake-limits)). A medium is stored as the batch of records
+naming it is written, so a GEDZIP's job reads `media` while it stores some
+and `database` between them, and the tree's media quota fails the job
+(`quota_exceeded`), rolled back, as soon as a medium passes it. A GeneWeb `.gw` is uploaded as raw bytes because it is
 ISO-8859-1 unless the file opts into UTF-8 with an `encoding:` directive, and
 the switch can happen mid-file, so only the reader can decode it; `filename`
 (default `import.gw`) is recorded on every family and quoted in warnings.
@@ -2250,11 +2253,9 @@ operations without a twin: file uploads and direct media reads stay on REST.
 GraphQL reaches the same media through `mediaDownload` and `mediaArchive`
 (the URL to fetch), polls the import jobs the REST upload creates with
 `importJobStatus` — waiting for a change as REST's `since` and `wait` do —
-cancels them with `cancelImportJob`, and starts GEDZIP
-exports with `startExportJob`, which takes the export options of
-`POST /export-jobs`, so no destination.
-`exportGedcom` writes plain GEDCOM only, so it takes neither `format` nor
-`includeMedia`.
+cancels them with `cancelImportJob`, and starts exports, of a `.ged` or a
+GEDZIP, with `startExportJob`, which takes the export options of
+`POST /export-jobs`.
 
 ### Geneanet operations
 

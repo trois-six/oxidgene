@@ -517,24 +517,57 @@ pub struct FileImportStartedResponse {
     pub job_id: uuid::Uuid,
 }
 
-/// Options for creating an asynchronous GEDZIP export: those of
-/// [`ExportGedcomQuery`] that a GEDZIP reads.
+/// Options for creating an export job (POST
+/// /api/v1/trees/:tree_id/export-jobs).
 #[derive(Debug, Deserialize)]
 pub struct StartExportJobQuery {
+    /// The file written: `gedzip` (default), a GEDZIP archive, standard
+    /// GEDCOM 7.0 with the media, or `gedcom`, a `.ged`.
+    pub format: Option<String>,
+    /// The program a `.ged` is written for: an export destination's id
+    /// (`GET /api/v1/gedcom/export-destinations`). Defaults to
+    /// `generic-551`, standard GEDCOM 5.5.1. A GEDZIP, standard GEDCOM 7.0,
+    /// takes none.
+    pub destination: Option<String>,
+    /// Write the notes, and the sources with their citations and
+    /// repositories. Defaults to `true`.
     pub include_notes_and_sources: Option<bool>,
+    /// Pack the media and write their `OBJE` records and links, in a
+    /// GEDZIP only: a `.ged` always writes its media's references.
+    /// Defaults to `true`.
     pub include_media: Option<bool>,
-    /// The target the export is limited to, as JSON (see
-    /// [`ExportGedcomQuery::scope`]).
+    /// The target the export is limited to, as JSON and URL-encoded: the
+    /// bulk tagging target (`persons`, `ancestors_of`, `descendants_of`,
+    /// `ancestors_and_descendants_of`, `search` or `tag`, with `depth`,
+    /// `include_self`, `include_spouses` and the search filters). Absent,
+    /// the whole tree is exported.
     pub scope: Option<String>,
-    /// See [`ExportGedcomQuery::leave_out_private`].
+    /// Leave out the persons the default privacy, their own privacy and the
+    /// contemporary rule hide, as the tree's display of hidden persons says
+    /// (docs/privacy.md §8). Defaults to `false`.
     pub leave_out_private: Option<bool>,
-    /// See [`ExportGedcomQuery::leave_out_excluded`].
+    /// Leave out the persons excluded from sharing (docs/privacy.md §6); a
+    /// build without accounts has none. Defaults to `false`.
     pub leave_out_excluded: Option<bool>,
-    /// See [`ExportGedcomQuery::apply_visitor_rules`].
+    /// *Apply visitors' privacy rules*: write the tree as a viewer without
+    /// `read_private` sees it — no contemporary, private or excluded
+    /// person, no confidential note (docs/privacy.md §8). Defaults to
+    /// `false`.
     pub apply_visitor_rules: Option<bool>,
 }
 
 impl StartExportJobQuery {
+    /// The file the query asks for.
+    ///
+    /// # Errors
+    ///
+    /// A validation error for a format other than `gedcom` and `gedzip`.
+    pub fn format(
+        &self,
+    ) -> Result<crate::service::background_job::ExportFormat, oxidgene_core::OxidGeneError> {
+        crate::service::background_job::ExportFormat::parse(self.format.as_deref())
+    }
+
     /// The choices these options make; an option left out keeps the
     /// complete export.
     pub fn choices(&self) -> crate::service::background_job::ArchiveChoices {
@@ -569,52 +602,6 @@ pub struct ExportJobStartedResponse {
     pub job_id: uuid::Uuid,
 }
 
-/// Response body for GEDCOM export.
-#[derive(Debug, Serialize)]
-pub struct ExportGedcomResponse {
-    pub gedcom: String,
-    pub warnings: Vec<String>,
-    /// What writing the file for its destination lost.
-    pub report: oxidgene_gedcom::DestinationReport,
-}
-
-/// Query parameters for GET /api/v1/trees/:tree_id/gedcom/export.
-#[derive(Debug, Deserialize)]
-pub struct ExportGedcomQuery {
-    /// Export format: `gedcom` (default) or `gedzip`.
-    pub format: Option<String>,
-    /// The program a plain GEDCOM is written for: an export destination's
-    /// id (`GET /api/v1/gedcom/export-destinations`). Defaults to
-    /// `generic-551`, standard GEDCOM 5.5.1. A GEDZIP, standard GEDCOM 7.0,
-    /// takes none.
-    pub destination: Option<String>,
-    /// Write the notes, and the sources with their citations and
-    /// repositories. Defaults to `true`.
-    pub include_notes_and_sources: Option<bool>,
-    /// Pack the media and write their `OBJE` records and links, in a
-    /// GEDZIP only: a plain GEDCOM always writes its media's references.
-    /// Defaults to `true`.
-    pub include_media: Option<bool>,
-    /// The target the export is limited to, as JSON and URL-encoded: the
-    /// bulk tagging target (`persons`, `ancestors_of`, `descendants_of`,
-    /// `ancestors_and_descendants_of`, `search` or `tag`, with `depth`,
-    /// `include_self`, `include_spouses` and the search filters). Absent,
-    /// the whole tree is exported.
-    pub scope: Option<String>,
-    /// Leave out the persons the default privacy, their own privacy and the
-    /// contemporary rule hide, as the tree's display of hidden persons says
-    /// (docs/privacy.md §8). Defaults to `false`.
-    pub leave_out_private: Option<bool>,
-    /// Leave out the persons excluded from sharing (docs/privacy.md §6); a
-    /// build without accounts has none. Defaults to `false`.
-    pub leave_out_excluded: Option<bool>,
-    /// *Apply visitors' privacy rules*: write the tree as a viewer without
-    /// `read_private` sees it — no contemporary, private or excluded
-    /// person, no confidential note (docs/privacy.md §8). Defaults to
-    /// `false`.
-    pub apply_visitor_rules: Option<bool>,
-}
-
 /// The privacy options a request's flags make, REST's and GraphQL's alike:
 /// a flag left out leaves nobody out. What the exporter's access never lets
 /// them write is added by the service.
@@ -630,47 +617,6 @@ pub fn export_privacy(
         leave_out_confidential: false,
         apply_visitor_rules: apply_visitor_rules.unwrap_or(false),
         access_scope: None,
-    }
-}
-
-impl ExportGedcomQuery {
-    /// The privacy options the query names.
-    pub fn privacy(&self) -> crate::service::gedcom::ExportPrivacy {
-        export_privacy(
-            self.leave_out_private,
-            self.leave_out_excluded,
-            self.apply_visitor_rules,
-        )
-    }
-
-    /// The scope the query names, `None` for the whole tree.
-    ///
-    /// # Errors
-    ///
-    /// A validation error for a scope that is not a target as JSON.
-    pub fn scope(
-        &self,
-    ) -> Result<Option<crate::service::tag_bulk::TagTargetSpec>, oxidgene_core::OxidGeneError> {
-        self.scope
-            .as_deref()
-            .map(crate::service::tag_bulk::parse_scope)
-            .transpose()
-    }
-
-    /// The choices these options make; an option left out keeps the
-    /// complete export, standard GEDCOM 5.5.1.
-    ///
-    /// # Errors
-    ///
-    /// A validation error for an unknown destination.
-    pub fn choices(
-        &self,
-    ) -> Result<crate::service::gedcom::ExportChoices, oxidgene_core::OxidGeneError> {
-        crate::service::gedcom::export_choices(
-            self.destination.as_deref(),
-            self.include_notes_and_sources,
-            self.include_media,
-        )
     }
 }
 

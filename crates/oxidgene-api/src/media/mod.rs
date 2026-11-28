@@ -240,26 +240,8 @@ pub async fn ingest(
     file_name: &str,
     bytes: Vec<u8>,
 ) -> Result<IngestedMedia, OxidGeneError> {
-    if bytes.is_empty() {
-        return Err(OxidGeneError::Validation("uploaded file is empty".into()));
-    }
-    if bytes.len() > MAX_UPLOAD_BYTES {
-        return Err(OxidGeneError::Validation(format!(
-            "file is {} bytes, over the {MAX_UPLOAD_BYTES}-byte upload limit",
-            bytes.len()
-        )));
-    }
-
-    let Some(mime_type) = sniff_mime(&bytes) else {
-        let accepted = ACCEPTED
-            .iter()
-            .map(|(mime, _)| *mime)
-            .collect::<Vec<_>>()
-            .join(", ");
-        return Err(OxidGeneError::Validation(format!(
-            "unsupported file type; accepted types are {accepted}"
-        )));
-    };
+    check_size(bytes.len() as u64)?;
+    let mime_type = sniffed(&bytes)?;
 
     // Shared with the store rather than copied, and whole again once it is
     // done with them: `derive` takes the buffer itself.
@@ -268,7 +250,76 @@ pub async fn ingest(
         .put(tree_id, extension_for(mime_type), bytes.clone())
         .await?;
     let bytes = Vec::from(bytes);
+    derived(store, tree_id, file_name, mime_type, stored, bytes).await
+}
 
+/// [`ingest`] for the file at `path`, which is copied into the store
+/// without being held in memory; it is read for its thumbnail and page
+/// count, which decode it, once stored.
+pub async fn ingest_file(
+    store: &dyn MediaStore,
+    tree_id: Uuid,
+    file_name: &str,
+    path: &std::path::Path,
+) -> Result<IngestedMedia, OxidGeneError> {
+    use tokio::io::AsyncReadExt as _;
+    check_size(tokio::fs::metadata(path).await?.len())?;
+    let mut head = [0u8; 16];
+    let mut file = tokio::fs::File::open(path).await?;
+    let mut read = 0;
+    while read < head.len() {
+        let more = file.read(&mut head[read..]).await?;
+        if more == 0 {
+            break;
+        }
+        read += more;
+    }
+    drop(file);
+    let mime_type = sniffed(&head[..read])?;
+    let stored = store
+        .put_from_file(tree_id, extension_for(mime_type), path)
+        .await?;
+    let bytes = tokio::fs::read(path).await?;
+    derived(store, tree_id, file_name, mime_type, stored, bytes).await
+}
+
+/// Refuse an upload of `size` bytes: empty, or past the limit.
+fn check_size(size: u64) -> Result<(), OxidGeneError> {
+    if size == 0 {
+        return Err(OxidGeneError::Validation("uploaded file is empty".into()));
+    }
+    if size > MAX_UPLOAD_BYTES as u64 {
+        return Err(OxidGeneError::Validation(format!(
+            "file is {size} bytes, over the {MAX_UPLOAD_BYTES}-byte upload limit"
+        )));
+    }
+    Ok(())
+}
+
+/// The type a file starting with `head` is, if it is one of [`ACCEPTED`].
+fn sniffed(head: &[u8]) -> Result<&'static str, OxidGeneError> {
+    sniff_mime(head).ok_or_else(|| {
+        let accepted = ACCEPTED
+            .iter()
+            .map(|(mime, _)| *mime)
+            .collect::<Vec<_>>()
+            .join(", ");
+        OxidGeneError::Validation(format!(
+            "unsupported file type; accepted types are {accepted}"
+        ))
+    })
+}
+
+/// What an upload of `bytes`, stored as `stored`, determined about itself:
+/// its derivations made and stored.
+async fn derived(
+    store: &dyn MediaStore,
+    tree_id: Uuid,
+    file_name: &str,
+    mime_type: &'static str,
+    stored: store::StoredObject,
+    bytes: Vec<u8>,
+) -> Result<IngestedMedia, OxidGeneError> {
     // Decoding a large scan is seconds of CPU; keep it off the async runtime.
     let span = derive_span(bytes.len());
     let (page_count, dimensions, renditions) =

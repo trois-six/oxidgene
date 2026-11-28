@@ -7,9 +7,10 @@
 
 mod export_privacy;
 mod export_scope;
+mod import_stream;
 
-use crate::service::background_job::{parse_off_thread, reader_failure};
 pub use export_privacy::ExportPrivacy;
+pub(crate) use import_stream::{ImportFile, stream_import};
 
 use crate::service::tag_bulk::{self, TagTargetSpec};
 use chrono::{DateTime, Utc};
@@ -31,7 +32,6 @@ pub use oxidgene_gedcom::export::ExportChoices;
 use sea_orm::{ActiveModelTrait, ConnectionTrait, DatabaseConnection, EntityTrait, Set};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
-use tracing::Instrument as _;
 use uuid::Uuid;
 
 /// Maximum number of rows per `insert_many` batch.
@@ -173,10 +173,6 @@ impl FileImportProgress {
             .store(total, std::sync::atomic::Ordering::Relaxed);
     }
 
-    fn advance(&self) {
-        self.done.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-    }
-
     /// The current phase, with the units done and expected in it. How the
     /// run ends is the job row's to record.
     #[must_use]
@@ -245,89 +241,6 @@ pub(crate) fn persisted_entity_count(result: &oxidgene_gedcom::ImportResult) -> 
         + result.notes.len()
 }
 
-/// Parse and ingest a seekable GEDZIP source without writing database rows.
-#[tracing::instrument(name = "import.gedzip.prepare", skip_all)]
-pub(crate) async fn prepare_gedzip_file(
-    store: &dyn crate::media::MediaStore,
-    tree_id: Uuid,
-    archive_path: &Path,
-    limits: &oxidgene_gedcom::import::GedzipLimits,
-    progress: &FileImportProgress,
-) -> Result<oxidgene_gedcom::ImportResult, OxidGeneError> {
-    progress.enter(FileImportPhase::Parsing);
-
-    let file = std::fs::File::open(archive_path).map_err(OxidGeneError::Io)?;
-    let limits = *limits;
-    let (mut reader, plan) = parse_off_thread("gedzip", move || {
-        oxidgene_gedcom::import::prepare_gedzip(file, tree_id, &limits).map_err(OxidGeneError::from)
-    })
-    .await?;
-    let oxidgene_gedcom::import::GedzipImportPlan { mut result, files } = plan;
-    let names: std::collections::HashMap<Uuid, String> = result
-        .media
-        .iter()
-        .map(|media| (media.id, media.file_name.clone()))
-        .collect();
-    let media_by_id: std::collections::HashMap<Uuid, usize> = result
-        .media
-        .iter()
-        .enumerate()
-        .map(|(index, media)| (media.id, index))
-        .collect();
-
-    progress.expect(files.len());
-    progress.enter(FileImportPhase::Media);
-    let media_span = tracing::info_span!("import.media", import.format = "gedzip");
-    async {
-        for (media_id, entry_name) in files {
-            progress.check_cancelled()?;
-            let display_name = names.get(&media_id).map_or("upload", String::as_str);
-            // Inflating an entry is CPU and disk: the reader goes to the
-            // blocking pool for each one and comes back with its bytes.
-            let (returned, read) = super::blocking::spawn(move || {
-                let read = reader.read_media_file(&entry_name);
-                (reader, read.map_err(|error| (entry_name, error)))
-            })
-            .await
-            .map_err(|error| reader_failure("gedzip", &error))?;
-            reader = returned;
-            let outcome = match read {
-                Ok(bytes) => crate::media::ingest(store, tree_id, display_name, bytes).await,
-                Err((entry_name, error)) => {
-                    result.warnings.push(format!(
-                        "GEDZIP: '{entry_name}' could not be read out of the archive: {error}"
-                    ));
-                    progress.advance();
-                    continue;
-                }
-            };
-
-            match outcome {
-                Ok(ingested) => {
-                    if let Some(media) = media_by_id
-                        .get(&media_id)
-                        .and_then(|index| result.media.get_mut(*index))
-                    {
-                        apply_ingested_media(media, ingested);
-                    }
-                }
-                // Past the tree's quota no further medium fits: the import
-                // fails here rather than inflate the rest of the archive.
-                Err(error @ OxidGeneError::QuotaExceeded) => return Err(error),
-                Err(error) => result
-                    .warnings
-                    .push(format!("GEDZIP: '{display_name}' was not stored: {error}")),
-            }
-            progress.advance();
-        }
-        Ok::<(), OxidGeneError>(())
-    }
-    .instrument(media_span)
-    .await?;
-
-    Ok(result)
-}
-
 fn apply_ingested_media(
     media: &mut oxidgene_core::types::Media,
     ingested: crate::media::IngestedMedia,
@@ -377,10 +290,7 @@ pub(crate) async fn persist_import_result_in(
         )
         .await?;
     }
-    insert_standalone_records(db, &result, now, on_inserted).await?;
-    insert_persons_and_families(db, &result, now, on_inserted).await?;
-    insert_attached_records(db, &result, now, on_inserted).await?;
-    insert_tags(db, &result, now).await?;
+    insert_rows(db, &result, now, on_inserted).await?;
     GedcomKeptRepo::insert_many(db, &result.kept).await?;
 
     Ok(ImportSummary {
@@ -398,6 +308,20 @@ pub(crate) async fn persist_import_result_in(
         notes_count: result.notes.len(),
         warnings: result.warnings,
     })
+}
+
+/// Inserts the rows of `result` with their tags, in an order that writes
+/// every row before one naming it.
+async fn insert_rows(
+    db: &impl ConnectionTrait,
+    result: &oxidgene_gedcom::ImportResult,
+    now: DateTime<Utc>,
+    on_inserted: &mut impl FnMut(usize) -> Result<(), OxidGeneError>,
+) -> Result<(), OxidGeneError> {
+    insert_standalone_records(db, result, now, on_inserted).await?;
+    insert_persons_and_families(db, result, now, on_inserted).await?;
+    insert_attached_records(db, result, now, on_inserted).await?;
+    insert_tags(db, result, now).await
 }
 
 /// Inserts the imported records that reference no other imported entity:
@@ -1051,41 +975,6 @@ pub fn export_destinations() -> Vec<ExportDestination> {
         .collect()
 }
 
-/// Tree `tree_id` as GEDCOM text, the export recorded in its audit log. A
-/// `scope` keeps only the persons it names and what they reach (see
-/// [`load_and_export`]); the audit entry names it.
-///
-/// The media keep their producers' paths: there is no archive to point
-/// into, and leaving the media out is a GEDZIP's choice, so
-/// `choices.include_media` is not read. See [`load_and_export`] for the
-/// other choices.
-pub async fn export_gedcom(
-    viewer: &ViewerContext,
-    db: &DatabaseConnection,
-    tree_id: Uuid,
-    choices: ExportChoices,
-    scope: Option<&TagTargetSpec>,
-    privacy: ExportPrivacy,
-) -> Result<ExportData, OxidGeneError> {
-    let choices = ExportChoices {
-        include_media: true,
-        ..choices
-    };
-    let privacy = viewer_privacy(db, viewer, tree_id, privacy).await?;
-    let data = load_and_export(db, tree_id, choices, scope, false, privacy).await?;
-    crate::service::history::record_export(
-        viewer,
-        db,
-        tree_id,
-        "gedcom",
-        None,
-        scope_details(scope)?,
-        privacy.details(),
-    )
-    .await?;
-    Ok(data)
-}
-
 /// The privacy options `viewer` exports tree `tree_id` with: those asked
 /// for, and what their access never lets them write
 /// ([`ExportPrivacy::for_access`]). The owner's are those asked for; the
@@ -1116,18 +1005,12 @@ pub fn scope_details(scope: Option<&TagTargetSpec>) -> Result<Option<String>, Ox
 
 /// Load all entities from a tree and export them as a GEDCOM string: a
 /// `.ged` written for the chosen destination, GEDCOM 7.0 for the
-/// `gedcom.ged` of a GEDZIP (`for_archive`).
+/// `gedcom.ged` of a GEDZIP (`for_archive`). A text held whole, for a tree
+/// duplicated through it; an export job writes its file instead
+/// ([`LoadedExport`]).
 ///
-/// Verifies the tree exists, loads all entities, then calls the GEDCOM
-/// exporter to produce the output string. `choices` says what the file
-/// holds and how it writes it: the destination program (a `.ged`'s only),
-/// the notes and sources or the media left out (see
-/// `oxidgene_gedcom::export::export_gedcom`). An archive without its media
-/// packs no file. A `scope` keeps the persons it names and the records they
-/// reach, and no record pointing at one left out (`export_scope`); the media
-/// of a GEDZIP are those kept. `privacy` leaves out the persons the tree's
-/// privacy rules hide, or those excluded from sharing (`export_privacy`).
-#[tracing::instrument(name = "export.load", skip_all, fields(export.for_archive = for_archive))]
+/// See [`load_export`] for what the choices, the scope and the privacy
+/// options do.
 pub async fn load_and_export(
     db: &DatabaseConnection,
     tree_id: Uuid,
@@ -1136,11 +1019,37 @@ pub async fn load_and_export(
     for_archive: bool,
     privacy: ExportPrivacy,
 ) -> Result<ExportData, OxidGeneError> {
+    let loaded = load_export(db, tree_id, choices, scope, for_archive, privacy).await?;
+    let span = tracing::info_span!("export.serialize", export.format = "gedcom");
+    super::blocking::run(span, move || loaded.into_text()).await?
+}
+
+/// Load the records of tree `tree_id` an export writes, to be written off
+/// the async workers ([`LoadedExport`]).
+///
+/// Verifies the tree exists and loads all entities. `choices` says what
+/// the file holds and how it writes it: the destination program (a `.ged`'s
+/// only), the notes and sources or the media left out (see
+/// `oxidgene_gedcom::export::export_gedcom`). An archive without its media
+/// packs no file. A `scope` keeps the persons it names and the records they
+/// reach, and no record pointing at one left out (`export_scope`); the
+/// media of a GEDZIP are those kept. `privacy` leaves out the persons the
+/// tree's privacy rules hide, or those excluded from sharing
+/// (`export_privacy`).
+#[tracing::instrument(name = "export.load", skip_all, fields(export.for_archive = for_archive))]
+pub async fn load_export(
+    db: &DatabaseConnection,
+    tree_id: Uuid,
+    choices: ExportChoices,
+    scope: Option<&TagTargetSpec>,
+    for_archive: bool,
+    privacy: ExportPrivacy,
+) -> Result<LoadedExport, OxidGeneError> {
     // Verify tree exists; its "Who am I?" person names the submitter.
     let tree = TreeRepo::get(db, tree_id).await?;
-    let mut records = TreeRecords::load(db, tree_id).await?;
+    let records = TreeRecords::load(db, tree_id).await?;
     // The persons each cut keeps, read here; the cutting itself runs off
-    // the async workers below.
+    // the async workers, with the writing.
     let mut cuts: Vec<Vec<Uuid>> = Vec::new();
     if let Some(spec) = scope {
         cuts.push(tag_bulk::export_persons(db, tree_id, spec).await?);
@@ -1164,126 +1073,204 @@ pub async fn load_and_export(
         );
     }
     let excluded = excluded_persons(db, tree_id, privacy).await?;
+    Ok(LoadedExport {
+        tree,
+        records,
+        cuts,
+        excluded,
+        privacy,
+        choices,
+        for_archive,
+        media_paths: HashMap::new(),
+        media_files: Vec::new(),
+    })
+}
 
-    // Cutting and serializing a whole tree are seconds of CPU on a large
-    // one: off the async workers, which the desktop shares with every page
-    // load.
-    let span = tracing::info_span!("export.serialize", export.format = "gedcom");
-    let (export_result, media_files) = super::blocking::run(span, move || {
-        for persons in &cuts {
-            export_scope::cut_to(&mut records, persons, tree.self_person_id);
+/// A tree's records loaded for an export ([`load_export`]), written by one
+/// of its methods: blocking, CPU and file work, run on the blocking pool.
+pub struct LoadedExport {
+    tree: oxidgene_core::types::Tree,
+    records: TreeRecords,
+    cuts: Vec<Vec<Uuid>>,
+    excluded: HashSet<Uuid>,
+    privacy: ExportPrivacy,
+    choices: ExportChoices,
+    for_archive: bool,
+    /// The archive entry of each medium a GEDZIP packs, once cut.
+    media_paths: HashMap<Uuid, String>,
+    /// What a GEDZIP of this export must contain, as (storage key, path
+    /// inside the archive).
+    media_files: Vec<(String, String)>,
+}
+
+impl LoadedExport {
+    /// Cut the records to the export's scope and privacy, and name the
+    /// archive entry of each medium a GEDZIP packs.
+    fn cut(&mut self) {
+        for persons in &self.cuts {
+            export_scope::cut_to(&mut self.records, persons, self.tree.self_person_id);
         }
-        export_privacy::apply(&mut records, &tree, privacy, &excluded);
+        export_privacy::apply(&mut self.records, &self.tree, self.privacy, &self.excluded);
 
         // A GEDZIP carries the bytes, so its `FILE` lines name entries
         // inside the archive rather than the paths whatever produced the
         // record used. Media we hold no bytes for keep their original
         // value — there is nothing to pack for them and nothing better to
         // say.
-        let mut media_paths = std::collections::HashMap::new();
-        let mut media_files = Vec::new();
-        let packed = for_archive && choices.include_media;
-        for medium in records.media.iter().filter(|_| packed) {
+        let packed = self.for_archive && self.choices.include_media;
+        for medium in self.records.media.iter().filter(|_| packed) {
             let (Some(path), Some(key)) = (
                 oxidgene_gedcom::export::archive_path(medium),
                 medium.storage_key.clone(),
             ) else {
                 continue;
             };
-            media_paths.insert(medium.id, path.clone());
-            media_files.push((key, path));
+            self.media_paths.insert(medium.id, path.clone());
+            self.media_files.push((key, path));
         }
+    }
 
-        oxidgene_gedcom::export::export_gedcom(
-            &records.export_records(),
-            &oxidgene_gedcom::export::ExportOptions {
-                choices,
-                target: if for_archive {
-                    oxidgene_gedcom::export::ExportTarget::Gedzip {
-                        media_paths: &media_paths,
-                    }
-                } else {
-                    oxidgene_gedcom::export::ExportTarget::Gedcom
-                },
-                self_person_id: tree.self_person_id,
-                submitter: oxidgene_gedcom::export::SubmitterSettings {
-                    name: tree.submitter_name.as_deref(),
-                    email: tree.submitter_email.as_deref(),
-                    address: tree.submitter_address.as_deref(),
-                },
+    /// The options the export writes with.
+    fn options(&self) -> oxidgene_gedcom::export::ExportOptions<'_> {
+        oxidgene_gedcom::export::ExportOptions {
+            choices: self.choices,
+            target: if self.for_archive {
+                oxidgene_gedcom::export::ExportTarget::Gedzip {
+                    media_paths: &self.media_paths,
+                }
+            } else {
+                oxidgene_gedcom::export::ExportTarget::Gedcom
             },
-        )
-        .map(|result| (result, media_files))
-    })
-    .await??;
+            self_person_id: self.tree.self_person_id,
+            submitter: oxidgene_gedcom::export::SubmitterSettings {
+                name: self.tree.submitter_name.as_deref(),
+                email: self.tree.submitter_email.as_deref(),
+                address: self.tree.submitter_address.as_deref(),
+            },
+        }
+    }
 
-    Ok(ExportData {
-        gedcom: export_result.gedcom,
-        warnings: export_result.warnings,
-        report: export_result.report,
-        media_files,
-    })
+    /// The export as GEDCOM text held whole.
+    fn into_text(mut self) -> Result<ExportData, OxidGeneError> {
+        self.cut();
+        let exported = oxidgene_gedcom::export::export_gedcom(
+            &self.records.export_records(),
+            &self.options(),
+        )?;
+        Ok(ExportData {
+            gedcom: exported.gedcom,
+            warnings: exported.warnings,
+            report: exported.report,
+            media_files: self.media_files,
+        })
+    }
+
+    /// Write the `.ged` of the export to the file at `path`, as the writer
+    /// produces it.
+    pub(crate) fn write_ged(mut self, path: &Path) -> Result<Exported, OxidGeneError> {
+        self.cut();
+        let mut out = std::io::BufWriter::new(std::fs::File::create(path)?);
+        let exported = oxidgene_gedcom::export::write_gedcom_to(
+            &self.records.export_records(),
+            &self.options(),
+            &mut out,
+        )?;
+        std::io::Write::flush(&mut out)?;
+        Ok(Exported {
+            warnings: exported.warnings,
+            report: exported.report,
+            media_files: Vec::new(),
+        })
+    }
+
+    /// Start the GEDZIP of the export at `path`: its `gedcom.ged` written
+    /// into the archive, the records released after; its media are to add
+    /// ([`add_gedzip_media`]), then the archive to finish. A text the
+    /// archive keeps media as extensions in goes through the file `spill`.
+    pub(crate) fn start_gedzip(
+        mut self,
+        path: &Path,
+        spill: &Path,
+    ) -> Result<(GedzipArchiveWriter, Exported), OxidGeneError> {
+        self.cut();
+        let mut archive = Box::new(oxidgene_gedcom::export::GedzipFileWriter::create(path)?);
+        let exported = oxidgene_gedcom::export::write_gedzip_gedcom(
+            &self.records.export_records(),
+            &self.options(),
+            &mut *archive,
+            spill,
+        )?;
+        Ok((
+            archive,
+            Exported {
+                warnings: exported.warnings,
+                report: None,
+                media_files: self.media_files,
+            },
+        ))
+    }
 }
 
-/// Write the GEDZIP of an export, `gedcom` with `media_files` as
-/// [`ExportData`] lists them, to the file at `path`: the media staged in a
-/// directory of `work_dir` by `stage_gedzip_media`, then packed by
-/// `pack_gedzip`, as an export job does.
-pub async fn write_gedzip_file(
-    store: &dyn crate::media::MediaStore,
-    work_dir: &crate::workdir::WorkDir,
-    path: &Path,
-    gedcom: String,
-    media_files: Vec<(String, String)>,
-) -> Result<(), OxidGeneError> {
-    let media_dir = work_dir
-        .staged_directory("export-media-")
-        .map_err(OxidGeneError::Io)?;
-    let media_span = tracing::info_span!(
-        "export.media",
-        export.format = "gedzip",
-        export.media.count = media_files.len(),
-    );
-    let staged = stage_gedzip_media(store, media_dir.path(), &media_files, |_| async { Ok(()) })
-        .instrument(media_span)
-        .await?;
-    let package_span = tracing::info_span!("export.package", export.format = "gedzip");
-    let archive_path = path.to_path_buf();
-    super::blocking::run(package_span, move || {
-        pack_gedzip(&archive_path, &gedcom, staged, || Ok(()))
-    })
-    .await?
+/// The archive file of a GEDZIP export being written: boxed, as it holds
+/// the ZIP writer's buffers across the awaits of its media.
+pub(crate) type GedzipArchiveWriter = Box<oxidgene_gedcom::export::GedzipFileWriter>;
+
+/// What an export written to a file reports: its warnings, what a `.ged`
+/// lost for its destination, and the media a GEDZIP is to pack, as (storage
+/// key, path inside the archive).
+#[derive(Debug)]
+pub(crate) struct Exported {
+    pub(crate) warnings: Vec<String>,
+    pub(crate) report: Option<oxidgene_gedcom::DestinationReport>,
+    pub(crate) media_files: Vec<(String, String)>,
 }
 
-/// Copy the media of an export, `media_files` as [`ExportData`] lists
-/// them, from `store` into directory `dir`: the archive path and the local
-/// path of each copied. `done` runs after each medium with the number done
-/// so far — a job's progress and cancellation.
+/// Add the media of an export, `media_files` as [`Exported`] lists them,
+/// from `store` to `archive`, one at a time: each copied to the file
+/// `staging` then written into its entry as it is read. `done` runs after
+/// each medium with the number done so far — a job's progress and
+/// cancellation.
 ///
 /// A medium whose bytes are absent from the store is left out with a
 /// warning: the rest of the archive is still a correct export, whose `FILE`
 /// names it, and refusing one over a single absent file would be worse.
 /// Any other failure — an unreachable store, a refused read, a full disk —
 /// fails the export, rather than complete it without media nobody is told
-/// about.
-pub(crate) async fn stage_gedzip_media<F, Fut>(
+/// about. The archive comes back to be finished.
+pub(crate) async fn add_gedzip_media<F, Fut>(
     store: &dyn crate::media::MediaStore,
-    dir: &Path,
+    archive: GedzipArchiveWriter,
+    staging: &Path,
     media_files: &[(String, String)],
     mut done: F,
-) -> Result<Vec<(String, std::path::PathBuf)>, OxidGeneError>
+) -> Result<GedzipArchiveWriter, OxidGeneError>
 where
     F: FnMut(usize) -> Fut,
     Fut: std::future::Future<Output = Result<(), OxidGeneError>>,
 {
-    tokio::fs::create_dir_all(dir).await?;
-    let mut staged = Vec::with_capacity(media_files.len());
+    let mut archive = archive;
     for (index, (key, archive_path)) in media_files.iter().enumerate() {
-        let local_path = dir.join(index.to_string());
-        match store.get_to_file(key, &local_path).await {
-            Ok(()) => staged.push((archive_path.clone(), local_path)),
-            // Both stores answer an absent object so; `dir` exists, so the
-            // local path is not the one missing.
+        match store.get_to_file(key, staging).await {
+            Ok(()) => {
+                let staged = staging.to_path_buf();
+                let entry = archive_path.clone();
+                archive = super::blocking::spawn(move || {
+                    let mut archive = archive;
+                    let added = std::fs::File::open(&staged)
+                        .map_err(OxidGeneError::Io)
+                        .and_then(|mut file| {
+                            archive
+                                .add_media_file_from(&entry, &mut file)
+                                .map_err(OxidGeneError::from)
+                        });
+                    let _ = std::fs::remove_file(&staged);
+                    added.map(|_| archive)
+                })
+                .await
+                .map_err(|error| OxidGeneError::Internal(error.to_string()))??;
+            }
+            // Both stores answer an absent object so; the staging file's
+            // directory exists, so the local path is not the one missing.
             Err(OxidGeneError::Io(error)) if error.kind() == std::io::ErrorKind::NotFound => {
                 tracing::warn!(
                     error = "media_store_read",
@@ -1295,27 +1282,7 @@ where
         }
         done(index + 1).await?;
     }
-    Ok(staged)
-}
-
-/// Write the GEDZIP at `path`: `gedcom` and the `staged` media
-/// [`stage_gedzip_media`] copied, read one at a time. `check` runs before
-/// each medium and stops the packing on an error (a job's cancellation).
-/// Blocking: run it on the blocking pool.
-pub(crate) fn pack_gedzip(
-    path: &Path,
-    gedcom: &str,
-    staged: Vec<(String, std::path::PathBuf)>,
-    check: impl Fn() -> Result<(), OxidGeneError>,
-) -> Result<(), OxidGeneError> {
-    let mut writer = oxidgene_gedcom::export::GedzipFileWriter::create(path, gedcom)?;
-    for (entry_path, local_path) in staged {
-        check()?;
-        let bytes = std::fs::read(local_path)?;
-        writer.add_media_file(&entry_path, &bytes)?;
-    }
-    writer.finish()?;
-    Ok(())
+    Ok(archive)
 }
 
 /// The persons of `tree_id` excluded from sharing, when `privacy` leaves
@@ -1473,30 +1440,79 @@ mod tests {
             .await
             .expect("stores medium");
         let scratch = tempfile::tempdir().expect("creates scratch");
+        let archive_path = scratch.path().join("export.gdz");
         let media = vec![
             (stored, "media/kept.jpg".to_owned()),
             (key("cd"), "media/absent.jpg".to_owned()),
         ];
         let mut progress = Vec::new();
-        let staged = stage_gedzip_media(&store, &scratch.path().join("a"), &media, |done| {
-            progress.push(done);
-            async { Ok(()) }
-        })
+        let mut archive = Box::new(
+            oxidgene_gedcom::export::GedzipFileWriter::create(&archive_path)
+                .expect("creates the archive"),
+        );
+        let media_paths = HashMap::new();
+        oxidgene_gedcom::export::write_gedzip_gedcom(
+            &oxidgene_gedcom::export::ExportRecords::default(),
+            &oxidgene_gedcom::export::ExportOptions {
+                choices: ExportChoices::default(),
+                target: oxidgene_gedcom::export::ExportTarget::Gedzip {
+                    media_paths: &media_paths,
+                },
+                self_person_id: None,
+                submitter: oxidgene_gedcom::export::SubmitterSettings::default(),
+            },
+            &mut *archive,
+            &scratch.path().join("spill"),
+        )
+        .expect("writes gedcom.ged");
+        let archive = add_gedzip_media(
+            &store,
+            archive,
+            &scratch.path().join("medium"),
+            &media,
+            |done| {
+                progress.push(done);
+                async { Ok(()) }
+            },
+        )
         .await
         .expect("an absent medium is no failure");
         assert_eq!(progress, [1, 2]);
-        assert_eq!(staged.len(), 1);
-        assert_eq!(staged[0].0, "media/kept.jpg");
+        archive.finish().expect("finishes the archive");
+        let mut reader = oxidged_archive(&archive_path);
+        assert_eq!(reader.media_files(), ["media/kept.jpg"]);
+        assert_eq!(
+            reader.read_media_file("media/kept.jpg").expect("reads it"),
+            b"fictitious scan"
+        );
 
         // A store that cannot read a medium it holds: here a directory where
         // its bytes should be, as an unreachable bucket or a refused read.
         let unreadable = key("ef");
         std::fs::create_dir_all(root.path().join(&unreadable)).expect("makes it unreadable");
         let media = vec![(unreadable, "media/unreadable.jpg".to_owned())];
-        let failed = stage_gedzip_media(&store, &scratch.path().join("b"), &media, |_| async {
-            Ok(())
-        })
+        let archive = Box::new(
+            oxidgene_gedcom::export::GedzipFileWriter::create(&scratch.path().join("failed.gdz"))
+                .expect("creates the archive"),
+        );
+        let failed = add_gedzip_media(
+            &store,
+            archive,
+            &scratch.path().join("medium"),
+            &media,
+            |_| async { Ok(()) },
+        )
         .await;
-        assert!(failed.is_err(), "{failed:?}");
+        assert!(failed.is_err());
+    }
+
+    /// The archive at `path`, read as an import reads one.
+    fn oxidged_archive(path: &Path) -> oxidgene_gedcom::import::GedzipArchive<std::fs::File> {
+        let file = std::fs::File::open(path).expect("opens the archive");
+        oxidgene_gedcom::import::open_gedzip(
+            file,
+            &oxidgene_gedcom::import::GedzipLimits::default(),
+        )
+        .expect("reads the archive")
     }
 }

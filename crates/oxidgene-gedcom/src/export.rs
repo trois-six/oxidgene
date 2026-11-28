@@ -244,6 +244,117 @@ pub fn export_gedcom(
     records: &ExportRecords<'_>,
     options: &ExportOptions<'_>,
 ) -> Result<ExportResult, ExportError> {
+    let built = build(records, options)?;
+    let (gedcom, report) = write_gedcom(
+        &built.data,
+        options.target,
+        options.choices.destination,
+        &built.kept,
+    )?;
+    Ok(ExportResult {
+        gedcom,
+        warnings: built.warnings,
+        report,
+        xrefs: built.xrefs,
+    })
+}
+
+/// What an export reports beside its text, when the text is written
+/// elsewhere than in memory ([`write_gedcom_to`], [`write_gedzip_gedcom`]):
+/// as [`ExportResult`] reports it.
+#[derive(Debug, Clone)]
+pub struct Exported {
+    pub warnings: Vec<String>,
+    pub report: Option<DestinationReport>,
+    pub xrefs: HashMap<String, Uuid>,
+}
+
+/// [`export_gedcom`] for a `.ged`, its text written into `out` as the
+/// destination's export profile writes it rather than held as a string.
+///
+/// # Errors
+///
+/// [`ExportError::Write`] if the GEDCOM writer or `out` fails.
+pub fn write_gedcom_to(
+    records: &ExportRecords<'_>,
+    options: &ExportOptions<'_>,
+    out: &mut dyn std::io::Write,
+) -> Result<Exported, ExportError> {
+    let built = build(records, options)?;
+    let destination = options.choices.destination;
+    let report = tracing::info_span!("export.write", export.destination = destination.id())
+        .in_scope(|| {
+            Exporter::new(destination)
+                .options(ProfileOptions::default())
+                .write(out, &built.data)
+        })
+        .map_err(ExportError::Write)?;
+    Ok(Exported {
+        warnings: built.warnings,
+        report: Some(destination_report(destination, &report)),
+        xrefs: built.xrefs,
+    })
+}
+
+/// [`export_gedcom`] for the `gedcom.ged` of a GEDZIP, written straight
+/// into its entry of `archive` as the writer produces it. When some media
+/// are kept as extensions, the records are rewritten for them first, and
+/// their text goes through the file at `spill` rather than through memory.
+///
+/// # Errors
+///
+/// [`ExportError::Write`] if the GEDCOM writer fails, [`ExportError::Gedzip`]
+/// or [`ExportError::Io`] if the archive or `spill` cannot be written.
+pub fn write_gedzip_gedcom<W: std::io::Write + std::io::Seek>(
+    records: &ExportRecords<'_>,
+    options: &ExportOptions<'_>,
+    archive: &mut GedzipFileWriter<W>,
+    spill: &std::path::Path,
+) -> Result<Exported, ExportError> {
+    let built = build(records, options)?;
+    let writer = GedcomWriter::new()
+        .gedcom_version(GedcomVersion::V7_0)
+        .bom(Bom::Always);
+    let span = tracing::info_span!("export.write", export.destination = "gedzip");
+    let _entered = span.enter();
+    if built.kept.is_empty() {
+        archive.writer.write_dataset_with(&built.data, &writer)?;
+    } else {
+        let mut structures = built.data.to_structures();
+        drop(built.data);
+        keep_as_extensions(&mut structures, &built.kept);
+        let mut file = std::io::BufWriter::new(std::fs::File::create(spill)?);
+        writer
+            .write_structures(&mut file, &structures)
+            .map_err(ExportError::Write)?;
+        drop(structures);
+        std::io::Write::flush(&mut file)?;
+        drop(file);
+        let mut text = std::fs::File::open(spill)?;
+        let written = archive.writer.write_gedcom_from(&mut text);
+        drop(text);
+        let _ = std::fs::remove_file(spill);
+        written?;
+    }
+    Ok(Exported {
+        warnings: built.warnings,
+        report: None,
+        xrefs: built.xrefs,
+    })
+}
+
+/// An export built, not written yet: its dataset, what building it warned
+/// of, the xref of each record, and the media a GEDZIP keeps as extensions.
+struct Built {
+    data: Dataset,
+    warnings: Vec<String>,
+    xrefs: HashMap<String, Uuid>,
+    kept: HashSet<String>,
+}
+
+/// Build the dataset `records` export as `options` say (see
+/// [`export_gedcom`]).
+fn build(records: &ExportRecords<'_>, options: &ExportOptions<'_>) -> Result<Built, ExportError> {
     let ExportOptions {
         choices,
         target,
@@ -441,12 +552,11 @@ pub fn export_gedcom(
     if !gedcom_kept.is_empty() {
         data = with_kept(&data, gedcom_kept, choices, &xrefs, &mut warnings);
     }
-    let (gedcom, report) = write_gedcom(&data, target, choices.destination, &kept)?;
-    Ok(ExportResult {
-        gedcom,
+    Ok(Built {
+        data,
         warnings,
-        report,
         xrefs,
+        kept,
     })
 }
 
@@ -2206,15 +2316,17 @@ pub struct GedzipFileWriter<W: std::io::Write + std::io::Seek = std::fs::File> {
 }
 
 impl GedzipFileWriter {
-    /// Create an archive file and write its mandatory `gedcom.ged` entry:
-    /// `gedcom`, as [`export_gedzip`] takes it.
+    /// Create an archive file, its `gedcom.ged` to be written by
+    /// [`write_gedzip_gedcom`].
     ///
     /// # Errors
     ///
     /// [`ExportError::Io`] if the file cannot be created,
     /// [`ExportError::Gedzip`] if it cannot be written.
-    pub fn create(path: &std::path::Path, gedcom: &str) -> Result<Self, ExportError> {
-        Self::new(std::fs::File::create(path)?, gedcom)
+    pub fn create(path: &std::path::Path) -> Result<Self, ExportError> {
+        Ok(Self {
+            writer: GedzipWriter::new(std::fs::File::create(path)?)?,
+        })
     }
 }
 
@@ -2223,6 +2335,20 @@ impl<W: std::io::Write + std::io::Seek> GedzipFileWriter<W> {
         let mut writer = GedzipWriter::new(destination)?;
         writer.write_gedcom_bytes(gedcom.as_bytes())?;
         Ok(Self { writer })
+    }
+
+    /// Add one media entry read from `source` as it is written, stored as
+    /// it is when already compressed: its size.
+    ///
+    /// # Errors
+    ///
+    /// [`ExportError::Gedzip`] if `source` or the entry fails.
+    pub fn add_media_file_from(
+        &mut self,
+        path: &str,
+        source: &mut dyn std::io::Read,
+    ) -> Result<u64, ExportError> {
+        Ok(self.writer.add_media_file_from(path, source)?)
     }
 
     /// Add one media entry, stored as it is when already compressed.

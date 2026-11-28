@@ -197,15 +197,12 @@ async fn the_owners_export_leaves_out_the_excluded_persons_without_initials() {
         Some(json!({"hidden_display": "initials"})),
     )
     .await;
-    let export = |query: &'static str| {
-        let app = f.app.clone();
-        let uri = f.uri(&format!("/gedcom/export?{query}"));
-        async move {
-            ok(&app, Method::GET, &uri, None).await["gedcom"]
-                .as_str()
-                .unwrap()
-                .to_owned()
-        }
+    let f = &f;
+    let export = |query: &'static str| async move {
+        crate::common::export_gedcom(&f.app, &f._db, &f.canaries.tree, query).await["gedcom"]
+            .as_str()
+            .unwrap()
+            .to_owned()
     };
     let whole = export("").await;
     assert!(whole.contains(EXCLUDED), "the owner's export includes them");
@@ -213,13 +210,14 @@ async fn the_owners_export_leaves_out_the_excluded_persons_without_initials() {
     assert!(!gedcom.contains(EXCLUDED), "{gedcom}");
     assert!(!gedcom.contains("T. /C./"), "{gedcom}");
     assert_eq!(gedcom.matches("1 RESN privacy").count(), 1, "{gedcom}");
-    let response = gql(
+    let gedcom = crate::common::gql_export_gedcom(
         &f.app,
-        "query($tree: ID!) { exportGedcom(treeId: $tree, leaveOutExcluded: true) { gedcom } }",
-        json!({"tree": f.canaries.tree}),
+        &f._db,
+        &f.canaries.tree,
+        ", leaveOutExcluded: true",
     )
     .await;
-    let gedcom = response["data"]["exportGedcom"]["gedcom"].as_str().unwrap();
+    let gedcom = gedcom["gedcom"].as_str().unwrap();
     assert!(!gedcom.contains(EXCLUDED), "{gedcom}");
 }
 

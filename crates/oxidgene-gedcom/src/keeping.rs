@@ -1,5 +1,5 @@
 //! Kept GEDCOM, both ways: what an import keeps beside the records it reads
-//! ([`compute`]), and what an export puts back beneath the records it writes
+//! ([`keep`]), and what an export puts back beneath the records it writes
 //! ([`put_back`]). The comparison and the merge are [`crate::kept`]'s; this
 //! module decides what the identifiers mean on each side. See `docs/api.md`,
 //! "Kept GEDCOM".
@@ -7,39 +7,39 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::Utc;
+use oxidged::GedcomVersion;
 use oxidged::model::Dataset;
 use oxidged::tree::{Structure, Xref};
 use oxidgene_core::types::{GedcomKept, KeptEntityKind};
 use uuid::Uuid;
 
+#[cfg(test)]
 use crate::ImportResult;
+use crate::ImportedSubmitter;
 use crate::export::{self, ExportChoices, ExportOptions, ExportTarget, SubmitterSettings};
 use crate::kept::{self, KeptNode};
 
 /// The entity an original xref names: its kind and id.
+#[cfg(test)]
 type Ids = HashMap<String, (KeptEntityKind, Uuid)>;
 
-/// Computes what the import keeps, into `result.kept`.
-///
-/// `data` is the dataset the import read, after its restoration of kept media,
-/// and `result` the finished import. The file is exported again for its own
-/// version, and each of its records compared with the export's. A failure of
-/// the export is a warning: the import keeps nothing then.
-pub(crate) fn compute(data: &Dataset, result: &mut ImportResult) {
-    let version = data.version();
+/// The entity an original xref names, if any: its kind and id.
+pub(crate) type Resolve<'a> = dyn Fn(&str) -> Option<(KeptEntityKind, Uuid)> + 'a;
+
+/// The export a file of `version` is compared with, from the submitter it
+/// names: its own version, every record written, as a `.ged`.
+pub(crate) fn comparison_options(
+    version: GedcomVersion,
+    submitter: &ImportedSubmitter,
+) -> Result<ExportOptions<'_>, String> {
     let destination_id = if version.is_v7() {
         "generic-70"
     } else {
         export::DEFAULT_DESTINATION
     };
-    let Some(destination) = export::destination(destination_id) else {
-        result
-            .warnings
-            .push("Kept GEDCOM was not computed: no export profile for the version".to_owned());
-        return;
-    };
-    let submitter = result.submitter.clone().unwrap_or_default();
-    let options = ExportOptions {
+    let destination = export::destination(destination_id)
+        .ok_or_else(|| "no export profile for the version".to_owned())?;
+    Ok(ExportOptions {
         choices: ExportChoices {
             destination,
             include_notes_and_sources: true,
@@ -52,44 +52,80 @@ pub(crate) fn compute(data: &Dataset, result: &mut ImportResult) {
             email: submitter.email.as_deref(),
             address: submitter.address.as_deref(),
         },
-    };
-    let exported = match export::export_gedcom(&result.records(), &options) {
-        Ok(exported) => exported,
-        Err(error) => {
-            result
-                .warnings
-                .push(format!("Kept GEDCOM was not computed: {error}"));
-            return;
-        }
-    };
+    })
+}
 
+/// What is kept of `original`, records of a file of `version`, against
+/// `rows` exported with `options`: the rows of those records, and what they
+/// point at. `ids` names the entity each original xref stands for.
+///
+/// # Errors
+///
+/// The export's error, as text.
+pub(crate) fn keep(
+    original: &[Structure],
+    rows: &export::ExportRecords<'_>,
+    options: &ExportOptions<'_>,
+    version: GedcomVersion,
+    ids: &Resolve<'_>,
+    tree_id: Uuid,
+) -> Result<Vec<GedcomKept>, String> {
+    let exported = export::export_gedcom(rows, options).map_err(|error| error.to_string())?;
+    let exported_structures = Dataset::parse(exported.gedcom).to_structures_for(version);
+    let exported_ids: HashMap<String, Uuid> = exported
+        .xrefs
+        .into_iter()
+        .map(|(xref, id)| {
+            let id = if id.is_nil() { tree_id } else { id };
+            (xref, id)
+        })
+        .collect();
+    Ok(compare(
+        original,
+        &exported_structures,
+        ids,
+        &exported_ids,
+        tree_id,
+    ))
+}
+
+/// Computes what the import keeps, into `result.kept`, from the whole file
+/// and the whole result: what the streamed import computes a batch of
+/// records at a time, which its tests compare with this.
+///
+/// `data` is the dataset the import read, after its restoration of kept media,
+/// and `result` the finished import. The file is exported again for its own
+/// version, and each of its records compared with the export's. A failure of
+/// the export is a warning: the import keeps nothing then.
+#[cfg(test)]
+pub(crate) fn compute(data: &Dataset, result: &mut ImportResult) {
+    let version = data.version();
+    let submitter = result.submitter.clone().unwrap_or_default();
     let original = data.to_structures_for(version);
-    let exported_structures = Dataset::parse(exported.gedcom.clone()).to_structures_for(version);
     let tree_id = result.tree_id;
-    let rows = {
-        let ids = original_ids(&original, result, tree_id);
-        let exported_ids: HashMap<String, Uuid> = exported
-            .xrefs
-            .iter()
-            .map(|(xref, id)| {
-                let id = if id.is_nil() { tree_id } else { *id };
-                (xref.clone(), id)
-            })
-            .collect();
-        compare(
+    let ids = original_ids(&original, result, tree_id);
+    let kept = comparison_options(version, &submitter).and_then(|options| {
+        keep(
             &original,
-            &exported_structures,
-            &ids,
-            &exported_ids,
+            &result.records(),
+            &options,
+            version,
+            &|xref| ids.get(xref).copied(),
             tree_id,
         )
-    };
-    result.kept = rows;
+    });
+    match kept {
+        Ok(rows) => result.kept = rows,
+        Err(error) => result
+            .warnings
+            .push(format!("Kept GEDCOM was not computed: {error}")),
+    }
 }
 
 /// The entities of the original file: the imported entities by their xref,
 /// the submitter `HEAD.SUBM` names, and a fresh id for every other record, as
 /// pointers to those records must resolve.
+#[cfg(test)]
 fn original_ids(original: &[Structure], result: &ImportResult, tree_id: Uuid) -> Ids {
     let mut ids: Ids = HashMap::new();
     let maps = [
@@ -118,6 +154,7 @@ fn original_ids(original: &[Structure], result: &ImportResult, tree_id: Uuid) ->
 }
 
 /// The xref of the submitter the header points at.
+#[cfg(test)]
 fn header_submitter(original: &[Structure]) -> Option<String> {
     let header = original.iter().find(|s| s.tag.as_str() == "HEAD")?;
     let submitter = header
@@ -129,7 +166,7 @@ fn header_submitter(original: &[Structure]) -> Option<String> {
 
 /// Whether a structure is a record the comparison covers: any record other
 /// than the header and the trailer, with an xref or without one.
-fn is_compared(record: &Structure) -> bool {
+pub(crate) fn is_compared(record: &Structure) -> bool {
     // An OxidGene place record is read whole on import, its tags included, so
     // it is never kept beside the export that writes it again.
     !matches!(
@@ -142,11 +179,11 @@ fn is_compared(record: &Structure) -> bool {
 fn compare(
     original: &[Structure],
     exported: &[Structure],
-    ids: &Ids,
+    ids: &Resolve<'_>,
     exported_ids: &HashMap<String, Uuid>,
     tree_id: Uuid,
 ) -> Vec<GedcomKept> {
-    let resolve_original = |xref: &str| ids.get(xref).map(|(_, id)| *id);
+    let resolve_original = |xref: &str| ids(xref).map(|(_, id)| id);
     let resolve_exported = |xref: &str| exported_ids.get(xref).copied();
     let mut exported_by_id: HashMap<Uuid, &Structure> = HashMap::new();
     for record in exported {
@@ -164,8 +201,8 @@ fn compare(
     for record in original.iter().filter(|r| is_compared(r)) {
         // A record without an xref has no entity and no pointer names it: it
         // is kept whole under a fresh id, and written without an xref.
-        let (kind, id) = match record.xref.as_ref().and_then(|x| ids.get(x.as_str())) {
-            Some(&entity) => entity,
+        let (kind, id) = match record.xref.as_ref().and_then(|x| ids(x.as_str())) {
+            Some(entity) => entity,
             None => (KeptEntityKind::Record, Uuid::now_v7()),
         };
         let partner = match kind {

@@ -3378,7 +3378,8 @@ async fn test_geneanet_wizard_operations_over_graphql() {
 ///
 #[tokio::test]
 async fn test_graphql_export_gedcom() {
-    let app = setup_app().await;
+    let db = setup_db().await;
+    let app = common::app_on(db.clone());
 
     // Create tree
     let resp = graphql(
@@ -3393,9 +3394,7 @@ async fn test_graphql_export_gedcom() {
         .to_string();
 
     // Export empty tree
-    let query = format!(r#"{{ exportGedcom(treeId: "{tree_id}") {{ gedcom warnings }} }}"#);
-    let resp = graphql(app.clone(), &query, None).await;
-    let result = &data(&resp)["exportGedcom"];
+    let result = common::gql_export_gedcom(&app, &db, &tree_id, "").await;
     assert!(result["gedcom"].as_str().unwrap().contains("HEAD"));
     assert!(result["warnings"].as_array().unwrap().is_empty());
 }
@@ -3404,7 +3403,8 @@ async fn test_graphql_export_gedcom() {
 /// `Not Provided` once the tree names nobody.
 #[tokio::test]
 async fn graphql_gedcom_export_names_the_trees_own_person_as_submitter() {
-    let app = setup_app().await;
+    let db = setup_db().await;
+    let app = common::app_on(db.clone());
     let tree_id = tree_id_for(&app).await;
     let response = graphql(
         app.clone(),
@@ -3444,15 +3444,8 @@ async fn graphql_gedcom_export_names_the_trees_own_person_as_submitter() {
         )
         .await;
         assert!(data(&response)["updateTree"]["id"].is_string());
-        let response = graphql(
-            app.clone(),
-            &format!(r#"{{ exportGedcom(treeId: "{tree_id}") {{ gedcom }} }}"#),
-            None,
-        )
-        .await;
-        let gedcom = data(&response)["exportGedcom"]["gedcom"]
-            .as_str()
-            .expect("gedcom");
+        let exported = common::gql_export_gedcom(&app, &db, &tree_id, "").await;
+        let gedcom = exported["gedcom"].as_str().expect("gedcom");
         assert!(gedcom.contains("\n1 SUBM @SUBM1@\n"), "{gedcom}");
         assert!(gedcom.contains(expected), "{gedcom}");
     }

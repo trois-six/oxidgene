@@ -104,6 +104,17 @@ impl MediaStore for QuotaStore<'_> {
         self.inner.put_content(key, sha256, bytes).await
     }
 
+    async fn put_content_file(
+        &self,
+        key: &str,
+        sha256: String,
+        size: i64,
+        path: &Path,
+    ) -> Result<StoredObject, OxidGeneError> {
+        self.take(u64::try_from(size).unwrap_or(u64::MAX))?;
+        self.inner.put_content_file(key, sha256, size, path).await
+    }
+
     /// A thumbnail is not a file of the tree: it is not counted, as the
     /// sum of what the tree holds does not count it.
     async fn put_rendition(

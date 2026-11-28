@@ -3015,7 +3015,7 @@ async fn an_import_fills_only_the_empty_submitter_settings() {
     assert_eq!(copy["submitter_name"], "Kept Fixture");
     assert_eq!(copy["submitter_email"], "imported@example.org");
     // The other submitter is kept, not imported: it is written back.
-    let copied = export_gedcom_text(&app, copy["id"].as_str().expect("copy id")).await;
+    let copied = export_gedcom_text(&app, &db, copy["id"].as_str().expect("copy id")).await;
     assert!(copied.contains("1 NAME Other Fixture\n"), "{copied}");
 }
 
@@ -3782,7 +3782,8 @@ async fn files_are_imported_only_through_jobs() {
 
 #[tokio::test]
 async fn test_gedcom_export_empty_tree() {
-    let app = setup_app().await;
+    let db = setup_db().await;
+    let app = common::app_on(db.clone());
 
     // Create tree
     let (_, tree_body) = send(
@@ -3795,14 +3796,7 @@ async fn test_gedcom_export_empty_tree() {
     let tree_id = tree_body["id"].as_str().unwrap();
 
     // Export (empty tree)
-    let (status, body) = send(
-        &app,
-        Method::GET,
-        &format!("/api/v1/trees/{tree_id}/gedcom/export"),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
+    let body = common::export_gedcom(&app, &db, tree_id, "").await;
     assert!(body["gedcom"].as_str().unwrap().contains("HEAD"));
     assert!(body["warnings"].as_array().unwrap().is_empty());
 }
@@ -3811,7 +3805,8 @@ async fn test_gedcom_export_empty_tree() {
 /// `Not Provided` once the tree names nobody.
 #[tokio::test]
 async fn the_gedcom_export_names_the_trees_own_person_as_submitter() {
-    let app = setup_app().await;
+    let db = setup_db().await;
+    let app = common::app_on(db.clone());
     let tree_id = create_tree_via_api(&app).await;
     let person_id = create_named_person_via_api(&app, &tree_id, "female", "Ada", "Alpha").await;
     for (self_person_id, expected) in [
@@ -3826,14 +3821,7 @@ async fn the_gedcom_export_names_the_trees_own_person_as_submitter() {
         )
         .await;
         assert_eq!(status, StatusCode::OK);
-        let (status, body) = send(
-            &app,
-            Method::GET,
-            &format!("/api/v1/trees/{tree_id}/gedcom/export"),
-            None,
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK);
+        let body = common::export_gedcom(&app, &db, &tree_id, "").await;
         let gedcom = body["gedcom"].as_str().expect("gedcom");
         assert!(gedcom.contains("\n1 SUBM @SUBM1@\n"), "{gedcom}");
         assert!(gedcom.contains(expected), "{gedcom}");
@@ -3859,14 +3847,7 @@ async fn test_gedcom_roundtrip() {
     let import_body = common::import_gedcom(&app, &db, tree_id, minimal_gedcom()).await;
 
     // Export
-    let (status, export_body) = send(
-        &app,
-        Method::GET,
-        &format!("/api/v1/trees/{tree_id}/gedcom/export"),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
+    let export_body = common::export_gedcom(&app, &db, tree_id, "").await;
     let exported = export_body["gedcom"].as_str().unwrap();
 
     // Verify the exported GEDCOM contains the imported data
@@ -3886,8 +3867,8 @@ async fn test_gedcom_export_invalid_tree() {
 
     let (status, _) = send(
         &app,
-        Method::GET,
-        &format!("/api/v1/trees/{fake_id}/gedcom/export"),
+        Method::POST,
+        &format!("/api/v1/trees/{fake_id}/export-jobs?format=gedcom"),
         None,
     )
     .await;
@@ -5065,15 +5046,12 @@ async fn source_usage_resolves_family_and_event_citations() {
 // ── Kept GEDCOM ──────────────────────────────────────────────────────
 
 /// The GEDCOM export of `tree_id` over REST.
-async fn export_gedcom_text(app: &axum::Router, tree_id: &str) -> String {
-    let (status, body) = send(
-        app,
-        Method::GET,
-        &format!("/api/v1/trees/{tree_id}/gedcom/export"),
-        None,
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
+async fn export_gedcom_text(
+    app: &axum::Router,
+    db: &oxidgene_db::sea_orm::DatabaseConnection,
+    tree_id: &str,
+) -> String {
+    let body = common::export_gedcom(app, db, tree_id, "").await;
     body["gedcom"].as_str().expect("gedcom").to_string()
 }
 
@@ -5089,7 +5067,7 @@ async fn kept_gedcom_structures_survive_import_export_and_duplication() {
         0 @X1@ _CUSTOM\n1 _SUB value\n0 TRLR\n";
     common::import_gedcom(&app, &db, &tree_id, gedcom).await;
 
-    let exported = export_gedcom_text(&app, &tree_id).await;
+    let exported = export_gedcom_text(&app, &db, &tree_id).await;
     assert!(exported.contains("1 REFN 42\n"), "{exported}");
     assert!(exported.contains("1 _SUB value\n"), "{exported}");
 
@@ -5102,7 +5080,7 @@ async fn kept_gedcom_structures_survive_import_export_and_duplication() {
     .await;
     assert_eq!(status, StatusCode::CREATED);
     let copy_id = copy["id"].as_str().expect("copy id");
-    let copied = export_gedcom_text(&app, copy_id).await;
+    let copied = export_gedcom_text(&app, &db, copy_id).await;
     assert!(copied.contains("1 REFN 42\n"), "{copied}");
     assert!(copied.contains("1 _SUB value\n"), "{copied}");
 }

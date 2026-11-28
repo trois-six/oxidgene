@@ -14,7 +14,7 @@ use crate::common::canary::{
     CANARIES, CONTEMPORARY, CONTEMPORARY_NOTE, CONTEMPORARY_PLACE, Canaries, EXCLUDED, OUTSIDE,
     PRIVATE,
 };
-use crate::common::{app_on, gql, import_gedcom, new_tree, ok, send, setup_db, worker_on};
+use crate::common::{app_on, import_gedcom, new_tree, ok, send, setup_db, worker_on};
 
 struct Fixture {
     db: DatabaseConnection,
@@ -45,26 +45,16 @@ impl Fixture {
     }
 
     async fn rest(&self, query: &str) -> String {
-        let (status, body) = send(
-            &self.app,
-            Method::GET,
-            &format!("/api/v1/trees/{}/gedcom/export?{query}", self.tree()),
-            None,
-        )
-        .await;
-        assert_eq!(status, StatusCode::OK, "{body}");
-        body["gedcom"].as_str().unwrap().to_owned()
+        crate::common::export_gedcom(&self.app, &self.db, self.tree(), query).await["gedcom"]
+            .as_str()
+            .unwrap()
+            .to_owned()
     }
 
     async fn graphql(&self, leave_out_private: bool) -> String {
-        let response = gql(
-            &self.app,
-            "query($tree: ID!, $private: Boolean) { exportGedcom(treeId: $tree, leaveOutPrivate: $private) { gedcom } }",
-            json!({"tree": self.tree(), "private": leave_out_private}),
-        )
-        .await;
-        assert!(response.get("errors").is_none(), "{response}");
-        response["data"]["exportGedcom"]["gedcom"]
+        let arguments = format!(", leaveOutPrivate: {leave_out_private}");
+        crate::common::gql_export_gedcom(&self.app, &self.db, self.tree(), &arguments).await
+            ["gedcom"]
             .as_str()
             .unwrap()
             .to_owned()

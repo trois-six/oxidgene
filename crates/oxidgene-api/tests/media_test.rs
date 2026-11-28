@@ -45,6 +45,24 @@ struct Harness {
     tree_id: Uuid,
 }
 
+impl Harness {
+    /// The file the export job of the tree made with the options of
+    /// `query` (`format=…` among them) writes, run by a worker over the
+    /// harness's store.
+    async fn exported(&self, query: &str) -> Vec<u8> {
+        let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+            self.db.clone(),
+            std::sync::Arc::new(oxidgene_api::profile::ProfileService::new(self.db.clone())),
+            std::sync::Arc::new(oxidgene_api::media::FsStore::new(&self.root.0)),
+            "media-export-worker",
+        );
+        let (status, file) =
+            common::export_job(&self.app, &worker, &self.tree_id.to_string(), query).await;
+        assert_eq!(status["phase"], "completed", "{status}");
+        file
+    }
+}
+
 async fn setup() -> Harness {
     let db = setup_db().await;
     let root = TempRoot::new();
@@ -3369,9 +3387,7 @@ async fn a_gedzip_round_trip_carries_photographs_and_identifications_into_the_ne
     assert_eq!(status, StatusCode::CREATED, "{vignette}");
     assert_eq!(vignette["media_id"], page_id);
 
-    let (status, _, archive) =
-        raw(&h.app, &format!("{base}/gedcom/export?format=gedzip"), &[]).await;
-    assert_eq!(status, StatusCode::OK);
+    let archive = h.exported("format=gedzip").await;
     assert!(!archive.is_empty());
 
     // Import it back as a second tree. This is the whole promise of the
@@ -3526,20 +3542,10 @@ async fn a_gedzip_without_media_packs_no_file_and_still_imports() {
     let (status, _, archive) = raw(&h.app, done["download_url"].as_str().unwrap(), &[]).await;
     assert_eq!(status, StatusCode::OK);
 
-    // The request a client waits on makes the same archive.
-    let (status, _, direct) = raw(
-        &h.app,
-        &format!("{base}/gedcom/export?format=gedzip&include_media=false"),
-        &[],
-    )
-    .await;
-    assert_eq!(status, StatusCode::OK);
-    for archive in [&archive, &direct] {
-        let (names, gedcom) = gedzip_entries(archive);
-        assert_eq!(names, ["gedcom.ged"], "no media file");
-        assert!(!gedcom.contains("OBJE"), "{gedcom}");
-        assert!(!gedcom.contains("_OXIDGENE"), "{gedcom}");
-    }
+    let (names, gedcom) = gedzip_entries(&archive);
+    assert_eq!(names, ["gedcom.ged"], "no media file");
+    assert!(!gedcom.contains("OBJE"), "{gedcom}");
+    assert!(!gedcom.contains("_OXIDGENE"), "{gedcom}");
 
     // The archive imports cleanly, without a medium.
     let (_, imported) = send(
@@ -3564,7 +3570,7 @@ async fn a_gedzip_without_media_packs_no_file_and_still_imports() {
     assert_eq!(media["edges"], json!([]), "{media}");
 
     // By default the photograph travels.
-    let (_, _, complete) = raw(&h.app, &format!("{base}/gedcom/export?format=gedzip"), &[]).await;
+    let complete = h.exported("format=gedzip").await;
     let (names, gedcom) = gedzip_entries(&complete);
     assert_eq!(names.len(), 2, "{names:?}");
     assert!(gedcom.contains("OBJE"), "{gedcom}");
@@ -4066,17 +4072,8 @@ async fn every_import_receipt_counts_the_media_records_it_stored() {
     for name in ["p1.png", "p2.png"] {
         add_page(&h, &register, name).await;
     }
-    let base = format!("/api/v1/trees/{}", h.tree_id);
-    let (status, _, gedzip) =
-        raw(&h.app, &format!("{base}/gedcom/export?format=gedzip"), &[]).await;
-    assert_eq!(status, StatusCode::OK);
-    let (status, gedcom) = send(&h.app, Method::GET, &format!("{base}/gedcom/export"), None).await;
-    assert_eq!(status, StatusCode::OK, "{gedcom}");
-    let gedcom = gedcom["gedcom"]
-        .as_str()
-        .expect("GEDCOM text")
-        .as_bytes()
-        .to_vec();
+    let gedzip = h.exported("format=gedzip").await;
+    let gedcom = h.exported("format=gedcom").await;
     let geneweb = b"encoding: utf-8\n\nfam BRANCH_A person_a.0 #image https://example.invalid/portrait.jpg + BRANCH_B person_b.0\n".to_vec();
 
     let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(

@@ -185,6 +185,126 @@ pub async fn import_gedcom(
     status["result"].clone()
 }
 
+/// Export `tree_id` the way a client does: queue an export job (`query` is
+/// its query string, `format=…` and the export's options), have `worker`
+/// run it, and return the job's final status with the file it wrote, empty
+/// unless it completed.
+pub async fn export_job(
+    app: &Router,
+    worker: &BackgroundJobWorker,
+    tree_id: &str,
+    query: &str,
+) -> (Value, Vec<u8>) {
+    let (status, started) = send(
+        app,
+        Method::POST,
+        &format!("/api/v1/trees/{tree_id}/export-jobs?{query}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "export refused: {started}");
+    let job = started["job_id"].as_str().expect("a job id").to_owned();
+    assert!(
+        worker.run_once().await.expect("runs the job"),
+        "no job to run"
+    );
+    let status = ok(
+        app,
+        Method::GET,
+        &format!("/api/v1/trees/{tree_id}/export-jobs/{job}"),
+        None,
+    )
+    .await;
+    let file = match status["download_url"].as_str() {
+        Some(url) => {
+            let (code, bytes) = send_bytes(app, url).await;
+            assert_eq!(code, StatusCode::OK, "download refused");
+            bytes
+        }
+        None => Vec::new(),
+    };
+    (status, file)
+}
+
+/// The `.ged` export of `tree_id` made with the options of `query`, as a
+/// client gets it from its job: `{ "gedcom", "warnings", "report" }`.
+pub async fn export_gedcom(
+    app: &Router,
+    db: &DatabaseConnection,
+    tree_id: &str,
+    query: &str,
+) -> Value {
+    let query = if query.is_empty() {
+        "format=gedcom".to_string()
+    } else {
+        format!("format=gedcom&{query}")
+    };
+    let (status, file) = export_job(app, &worker_on(db), tree_id, &query).await;
+    assert_eq!(status["phase"], "completed", "export failed: {status}");
+    serde_json::json!({
+        "gedcom": String::from_utf8(file).expect("a UTF-8 GEDCOM"),
+        "warnings": status["warnings"].as_array().cloned().unwrap_or_default(),
+        "report": status["report"].clone(),
+    })
+}
+
+/// The `.ged` export of `tree_id` queued through GraphQL's `startExportJob`
+/// with the field arguments `arguments` (`, leaveOutPrivate: true`), as a
+/// client gets it once the worker ran it: `{ "gedcom", "warnings",
+/// "report" }`, as [`export_gedcom`] gives REST's.
+pub async fn gql_export_gedcom(
+    app: &Router,
+    db: &DatabaseConnection,
+    tree_id: &str,
+    arguments: &str,
+) -> Value {
+    let started = gql_ok(
+        app,
+        &format!(
+            r#"mutation {{ startExportJob(treeId: "{tree_id}", format: "gedcom"{arguments}) {{ jobId }} }}"#
+        ),
+        Value::Null,
+    )
+    .await;
+    let job = started["startExportJob"]["jobId"]
+        .as_str()
+        .expect("a job id");
+    assert!(
+        worker_on(db).run_once().await.expect("runs the job"),
+        "no job to run"
+    );
+    let status = gql_ok(
+        app,
+        &format!(
+            r#"{{ exportJobStatus(treeId: "{tree_id}", jobId: "{job}") {{ phase downloadUrl warnings report {{ destination losses {{ kind record detail }} limits {{ record detail }} }} }} }}"#
+        ),
+        Value::Null,
+    )
+    .await;
+    let status = &status["exportJobStatus"];
+    assert_eq!(status["phase"], "completed", "export failed: {status}");
+    let (code, bytes) = send_bytes(app, status["downloadUrl"].as_str().expect("a link")).await;
+    assert_eq!(code, StatusCode::OK, "download refused");
+    serde_json::json!({
+        "gedcom": String::from_utf8(bytes).expect("a UTF-8 GEDCOM"),
+        "warnings": status["warnings"].clone(),
+        "report": status["report"].clone(),
+    })
+}
+
+/// The GEDZIP export of `tree_id` made with the options of `query`, as a
+/// client downloads it from its job.
+pub async fn export_gedzip(
+    app: &Router,
+    db: &DatabaseConnection,
+    tree_id: &str,
+    query: &str,
+) -> Vec<u8> {
+    let (status, file) = export_job(app, &worker_on(db), tree_id, query).await;
+    assert_eq!(status["phase"], "completed", "export failed: {status}");
+    file
+}
+
 /// A migrated, empty SQLite database in a file of `directory`, with its
 /// read-only pool: what the desktop application runs on.
 pub async fn setup_file_db(directory: &std::path::Path) -> Connections {
