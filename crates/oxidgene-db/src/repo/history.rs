@@ -26,8 +26,8 @@ use oxidgene_core::access::AuthorKind;
 use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::history::{
-    AuditAction, AuditAuthor, AuditCategory, AuditDetails, AuditEntity, AuditEntry, AuditSubject,
-    RecordLabel, RecordSnapshot, RecordType, RecordVersion, VersionChange,
+    Attachments, AuditAction, AuditAuthor, AuditCategory, AuditDetails, AuditEntity, AuditEntry,
+    AuditSubject, RecordLabel, RecordSnapshot, RecordType, RecordVersion, VersionChange,
 };
 use oxidgene_core::types::{Connection, Edge, PageInfo};
 use sea_orm::entity::prelude::*;
@@ -61,6 +61,8 @@ pub struct NewRecordVersion {
     pub deleted: bool,
     /// The state and the labels of what it names; `None` for a deleted state.
     pub content: Option<(RecordSnapshot, Vec<RecordLabel>)>,
+    /// What hung off the record in that state; empty for a deleted state.
+    pub attachments: Attachments,
 }
 
 /// A stored version without its snapshot.
@@ -118,11 +120,15 @@ impl HistoryRepo {
         record_type: RecordType,
         versions: Vec<NewRecordVersion>,
     ) -> Result<(), OxidGeneError> {
-        // Bounded batches: every row binds nine values.
+        // Bounded batches: every row binds ten values.
         const BATCH: usize = 500;
         let mut rows = Vec::with_capacity(versions.len().min(BATCH));
         for version in versions {
             let (snapshot, labels) = encode_content(version.content.as_ref())?;
+            let attachments = (version.content.is_some() && !version.attachments.is_empty())
+                .then(|| serde_json::to_string(&version.attachments))
+                .transpose()
+                .map_err(internal)?;
             rows.push(record_version::ActiveModel {
                 id: Set(Uuid::now_v7()),
                 tree_id: Set(entry.tree_id),
@@ -133,6 +139,7 @@ impl HistoryRepo {
                 deleted: Set(version.deleted),
                 snapshot: Set(snapshot),
                 labels: Set(labels),
+                attachments: Set(attachments),
             });
             if rows.len() == BATCH {
                 record_version::Entity::insert_many(std::mem::take(&mut rows))
@@ -189,15 +196,16 @@ impl HistoryRepo {
     }
 
     /// The newest snapshot stored for a record, if any — its last state with
-    /// content, whatever was stored after it.
-    pub async fn last_stored_snapshot(
+    /// content, whatever was stored after it — with what hung off it then.
+    pub async fn last_stored_state(
         db: &impl ConnectionTrait,
         record_type: RecordType,
         record_id: Uuid,
-    ) -> Result<Option<RecordSnapshot>, OxidGeneError> {
-        let snapshot: Option<Option<String>> = record_version::Entity::find()
+    ) -> Result<Option<(RecordSnapshot, Attachments)>, OxidGeneError> {
+        let row: Option<(Option<String>, Option<String>)> = record_version::Entity::find()
             .select_only()
             .column(record_version::Column::Snapshot)
+            .column(record_version::Column::Attachments)
             .filter(record_version::Column::RecordType.eq(record_type.as_str()))
             .filter(record_version::Column::RecordId.eq(record_id))
             .filter(record_version::Column::Snapshot.is_not_null())
@@ -206,11 +214,30 @@ impl HistoryRepo {
             .one(db)
             .await
             .map_err(db_err)?;
-        snapshot
-            .flatten()
-            .as_deref()
-            .map(parse_snapshot)
-            .transpose()
+        let Some((Some(snapshot), attachments)) = row else {
+            return Ok(None);
+        };
+        Ok(Some((
+            parse_snapshot(&snapshot)?,
+            parse_attachments(attachments.as_deref())?,
+        )))
+    }
+
+    /// What hung off a record in the stored state `version_id`; nothing for
+    /// a version storing none, or for a record's live state, whose ID is no
+    /// stored version's.
+    pub async fn stored_attachments(
+        db: &impl ConnectionTrait,
+        version_id: Uuid,
+    ) -> Result<Attachments, OxidGeneError> {
+        let stored: Option<Option<String>> = record_version::Entity::find_by_id(version_id)
+            .select_only()
+            .column(record_version::Column::Attachments)
+            .into_tuple()
+            .one(db)
+            .await
+            .map_err(db_err)?;
+        parse_attachments(stored.flatten().as_deref())
     }
 
     /// The persons of a tree a write was about most recently, newest first.
@@ -1268,6 +1295,14 @@ fn parse_details(json: Option<&str>) -> Result<AuditDetails, OxidGeneError> {
 
 fn parse<T: std::str::FromStr<Err = String>>(value: &str) -> Result<T, OxidGeneError> {
     value.parse().map_err(OxidGeneError::Internal)
+}
+
+/// Stored attachments, nothing when none were stored.
+fn parse_attachments(json: Option<&str>) -> Result<Attachments, OxidGeneError> {
+    json.map_or_else(
+        || Ok(Attachments::default()),
+        |json| serde_json::from_str(json).map_err(internal),
+    )
 }
 
 fn parse_snapshot(json: &str) -> Result<RecordSnapshot, OxidGeneError> {

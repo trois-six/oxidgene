@@ -8542,6 +8542,8 @@
     "toast.person_deleted": "Persona eliminata.",
     "toast.person_saved": "Persona salvata.",
     "toast.restored": "Versione ripristinata.",
+    "toast.restored_skipped_one": "Versione ripristinata. Non è stato possibile ripristinare {count} collegamento: ciò a cui puntava è stato eliminato nel frattempo.",
+    "toast.restored_skipped_other": "Versione ripristinata. Non è stato possibile ripristinare {count} collegamenti: ciò a cui puntavano è stato eliminato nel frattempo.",
     "toast.saved": "Modifiche salvate.",
     "toast.tree_created": "Albero creato.",
     "toast.tree_deleted": "Albero eliminato.",

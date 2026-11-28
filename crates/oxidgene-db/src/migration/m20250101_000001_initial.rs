@@ -3925,6 +3925,7 @@ async fn create_history(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
                 .col(boolean(RecordVersion::Deleted).default(false))
                 .col(text_null(RecordVersion::Snapshot))
                 .col(text_null(RecordVersion::Labels))
+                .col(text_null(RecordVersion::Attachments))
                 .check(named_one_of(
                     "record_version",
                     "record_type",
@@ -4023,6 +4024,7 @@ enum RecordVersion {
     Deleted,
     Snapshot,
     Labels,
+    Attachments,
 }
 
 /// The accounts of the web build (docs/data-model.md §6.1). Only the web

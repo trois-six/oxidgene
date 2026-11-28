@@ -8542,6 +8542,8 @@
     "toast.person_deleted": "Person deleted.",
     "toast.person_saved": "Person saved.",
     "toast.restored": "Version restored.",
+    "toast.restored_skipped_one": "Version restored. {count} link could not be brought back: what it pointed to was deleted since.",
+    "toast.restored_skipped_other": "Version restored. {count} links could not be brought back: what they pointed to was deleted since.",
     "toast.saved": "Changes saved.",
     "toast.tree_created": "Tree created.",
     "toast.tree_deleted": "Tree deleted.",

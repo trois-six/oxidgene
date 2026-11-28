@@ -23,10 +23,10 @@ use chrono::Utc;
 use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::history::{
-    ChildLinkSnapshot, CitationSnapshot, EventSnapshot, NameSnapshot, NoteSnapshot, PersonSnapshot,
-    PlaceSnapshot, RecordLabel, RecordSnapshot, RecordType, RepositorySnapshot,
-    SourceRepositorySnapshot, SourceSnapshot, SpouseAgeSnapshot, SpouseLinkSnapshot, TreeSnapshot,
-    UnionSnapshot, WitnessSnapshot,
+    Attachments, ChildLinkSnapshot, CitationSnapshot, EventSnapshot, NameSnapshot, NoteSnapshot,
+    PersonSnapshot, PlaceSnapshot, RecordLabel, RecordSnapshot, RecordType, RepositorySnapshot,
+    SkippedLink, SourceRepositorySnapshot, SourceSnapshot, SpouseAgeSnapshot, SpouseLinkSnapshot,
+    TreeSnapshot, UnionSnapshot, WitnessSnapshot,
 };
 use oxidgene_core::types::join_surname_particle;
 use sea_orm::entity::prelude::*;
@@ -34,8 +34,8 @@ use sea_orm::sea_query::Expr;
 use sea_orm::{ConnectionTrait, IntoActiveModel, QueryFilter, QueryOrder, QuerySelect, Set};
 use uuid::Uuid;
 
-use super::HistoryRepo;
 use super::batch::in_chunks;
+use super::{AttachmentRepo, HistoryRepo};
 use crate::entities::{
     citation, event, event_spouse_age, event_witness, family, family_child, family_spouse, note,
     person, person_name, place, repository, source, source_repository, tree,
@@ -49,10 +49,23 @@ pub struct BuiltSnapshot {
     pub record_id: Uuid,
     pub snapshot: RecordSnapshot,
     pub labels: Vec<RecordLabel>,
+    /// What hangs off the record besides its snapshot: empty as built, read
+    /// by [`super::AttachmentRepo::fill`] when a state is to be stored.
+    pub attachments: Attachments,
 }
 
 /// Snapshot building and restoring.
 pub struct SnapshotRepo;
+
+/// What restoring a person reached and could not bring back.
+#[derive(Debug, Clone, Default)]
+pub struct RestoredPerson {
+    /// Every person whose links the restore may have changed.
+    pub touched: Vec<Uuid>,
+    /// The links skipped, their other end gone — those of the places and
+    /// sources the restore re-created included.
+    pub skipped: Vec<SkippedLink>,
+}
 
 impl SnapshotRepo {
     /// Snapshot records of one type of the tree. IDs that do not exist are
@@ -126,6 +139,7 @@ impl SnapshotRepo {
                     longitude: row.longitude,
                 }),
                 labels: Vec::new(),
+                attachments: Attachments::default(),
             })
             .collect())
     }
@@ -210,6 +224,7 @@ impl SnapshotRepo {
                         agency: row.agency,
                     }),
                     labels: into_labels(labels),
+                    attachments: Attachments::default(),
                 }
             })
             .collect())
@@ -260,6 +275,7 @@ impl SnapshotRepo {
                     website: row.website,
                 }),
                 labels: Vec::new(),
+                attachments: Attachments::default(),
             })
             .collect())
     }
@@ -303,21 +319,24 @@ impl SnapshotRepo {
                 ),
             }),
             labels,
+            attachments: Attachments::default(),
         }])
     }
 
     // ── Restoring ───────────────────────────────────────────────────────
 
     /// Write a person snapshot over the person's live rows, re-creating the
-    /// person under their ID if a deletion took them, and return every
-    /// person whose links the restore may have changed.
+    /// person under their ID if a deletion took them, then bring back their
+    /// `attachments`; return every person whose links the restore may have
+    /// changed, and the links it skipped.
     pub async fn restore_person(
         db: &impl ConnectionTrait,
         tree_id: Uuid,
         person_id: Uuid,
         snapshot: &PersonSnapshot,
         labels: &[RecordLabel],
-    ) -> Result<Vec<Uuid>, OxidGeneError> {
+        attachments: &Attachments,
+    ) -> Result<RestoredPerson, OxidGeneError> {
         let now = Utc::now();
         match person::Entity::find_by_id(person_id)
             .filter(person::Column::TreeId.eq(tree_id))
@@ -367,20 +386,23 @@ impl SnapshotRepo {
         restorer
             .unions(person_id, &snapshot.unions, &mut touched)
             .await?;
+        let mut skipped = restorer.skipped;
+        skipped.extend(AttachmentRepo::restore(db, tree_id, Some(person_id), attachments).await?);
 
         let mut touched: Vec<Uuid> = touched.into_iter().collect();
         touched.sort();
-        Ok(touched)
+        Ok(RestoredPerson { touched, skipped })
     }
 
     /// Write a place snapshot back, re-creating the place under its ID if a
-    /// deletion took it.
+    /// deletion took it, with its `attachments`; return the links skipped.
     pub async fn restore_place(
         db: &impl ConnectionTrait,
         tree_id: Uuid,
         place_id: Uuid,
         snapshot: &PlaceSnapshot,
-    ) -> Result<(), OxidGeneError> {
+        attachments: &Attachments,
+    ) -> Result<Vec<SkippedLink>, OxidGeneError> {
         let now = Utc::now();
         match place::Entity::find_by_id(place_id)
             .filter(place::Column::TreeId.eq(tree_id))
@@ -411,17 +433,18 @@ impl SnapshotRepo {
                 .map_err(db_err)?;
             }
         }
-        Ok(())
+        AttachmentRepo::restore(db, tree_id, None, attachments).await
     }
 
     /// Write a source snapshot back, re-creating the source under its ID if
-    /// a deletion took it.
+    /// a deletion took it, with its `attachments`; return the links skipped.
     pub async fn restore_source(
         db: &impl ConnectionTrait,
         tree_id: Uuid,
         source_id: Uuid,
         snapshot: &SourceSnapshot,
-    ) -> Result<(), OxidGeneError> {
+        attachments: &Attachments,
+    ) -> Result<Vec<SkippedLink>, OxidGeneError> {
         let now = Utc::now();
         match source::Entity::find_by_id(source_id)
             .filter(source::Column::TreeId.eq(tree_id))
@@ -462,17 +485,20 @@ impl SnapshotRepo {
             .await?;
         restorer
             .source_repositories(source_id, &snapshot.repositories)
-            .await
+            .await?;
+        AttachmentRepo::restore(db, tree_id, None, attachments).await
     }
 
     /// Write a repository snapshot back, re-creating the repository under
-    /// its ID if a deletion took it.
+    /// its ID if a deletion took it, with its `attachments`; return the
+    /// links skipped.
     pub async fn restore_repository(
         db: &impl ConnectionTrait,
         tree_id: Uuid,
         repository_id: Uuid,
         snapshot: &RepositorySnapshot,
-    ) -> Result<(), OxidGeneError> {
+        attachments: &Attachments,
+    ) -> Result<Vec<SkippedLink>, OxidGeneError> {
         let now = Utc::now();
         match repository::Entity::find_by_id(repository_id)
             .filter(repository::Column::TreeId.eq(tree_id))
@@ -509,7 +535,8 @@ impl SnapshotRepo {
         }
         Restorer::new(db, tree_id, &[])
             .notes(NoteOwner::Repository(repository_id), &snapshot.notes)
-            .await
+            .await?;
+        AttachmentRepo::restore(db, tree_id, None, attachments).await
     }
 
     /// Write the tree's settings back. A root or "self" person who no longer
@@ -731,6 +758,7 @@ impl PersonRows {
             record_id: person.id,
             snapshot: RecordSnapshot::Person(snapshot),
             labels: into_labels(labels),
+            attachments: Attachments::default(),
         }
     }
 
@@ -1381,6 +1409,8 @@ struct Restorer<'a, C> {
     places: HashMap<Uuid, bool>,
     persons: HashMap<Uuid, bool>,
     sources: HashMap<Uuid, bool>,
+    /// The links of the places and sources re-created that were skipped.
+    skipped: Vec<SkippedLink>,
 }
 
 impl<'a, C: ConnectionTrait> Restorer<'a, C> {
@@ -1392,6 +1422,7 @@ impl<'a, C: ConnectionTrait> Restorer<'a, C> {
             places: HashMap::new(),
             persons: HashMap::new(),
             sources: HashMap::new(),
+            skipped: Vec::new(),
         }
     }
 
@@ -2006,25 +2037,36 @@ impl<'a, C: ConnectionTrait> Restorer<'a, C> {
         let present = if exists {
             true
         } else {
-            let latest = HistoryRepo::last_stored_snapshot(self.db, RecordType::Place, place_id)
+            let latest = HistoryRepo::last_stored_state(self.db, RecordType::Place, place_id)
                 .await?
                 .and_then(|latest| match latest {
-                    RecordSnapshot::Place(place) => Some(place),
+                    (RecordSnapshot::Place(place), attachments) => Some((place, attachments)),
                     _ => None,
                 });
             let restored = latest.or_else(|| {
                 self.labels
                     .iter()
                     .find(|label| label.id == place_id)
-                    .map(|label| PlaceSnapshot {
-                        name: label.label.clone(),
-                        latitude: None,
-                        longitude: None,
+                    .map(|label| {
+                        let place = PlaceSnapshot {
+                            name: label.label.clone(),
+                            latitude: None,
+                            longitude: None,
+                        };
+                        (place, Attachments::default())
                     })
             });
             match restored {
-                Some(place) => {
-                    SnapshotRepo::restore_place(self.db, self.tree_id, place_id, &place).await?;
+                Some((place, attachments)) => {
+                    let skipped = SnapshotRepo::restore_place(
+                        self.db,
+                        self.tree_id,
+                        place_id,
+                        &place,
+                        &attachments,
+                    )
+                    .await?;
+                    self.skipped.extend(skipped);
                     true
                 }
                 None => false,
@@ -2050,29 +2092,40 @@ impl<'a, C: ConnectionTrait> Restorer<'a, C> {
         let present = if exists {
             true
         } else {
-            let latest = HistoryRepo::last_stored_snapshot(self.db, RecordType::Source, source_id)
+            let latest = HistoryRepo::last_stored_state(self.db, RecordType::Source, source_id)
                 .await?
                 .and_then(|latest| match latest {
-                    RecordSnapshot::Source(source) => Some(source),
+                    (RecordSnapshot::Source(source), attachments) => Some((source, attachments)),
                     _ => None,
                 });
             let restored = latest.or_else(|| {
                 self.labels
                     .iter()
                     .find(|label| label.id == source_id)
-                    .map(|label| SourceSnapshot {
-                        title: label.label.clone(),
-                        author: None,
-                        publisher: None,
-                        abbreviation: None,
-                        agency: None,
-                        repositories: Vec::new(),
-                        notes: Vec::new(),
+                    .map(|label| {
+                        let source = SourceSnapshot {
+                            title: label.label.clone(),
+                            author: None,
+                            publisher: None,
+                            abbreviation: None,
+                            agency: None,
+                            repositories: Vec::new(),
+                            notes: Vec::new(),
+                        };
+                        (source, Attachments::default())
                     })
             });
             match restored {
-                Some(source) => {
-                    SnapshotRepo::restore_source(self.db, self.tree_id, source_id, &source).await?;
+                Some((source, attachments)) => {
+                    let skipped = SnapshotRepo::restore_source(
+                        self.db,
+                        self.tree_id,
+                        source_id,
+                        &source,
+                        &attachments,
+                    )
+                    .await?;
+                    self.skipped.extend(skipped);
                     true
                 }
                 None => false,

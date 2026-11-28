@@ -120,12 +120,14 @@ fn HistoryPage(tree_id: String, person_id: String) -> Element {
             spawn(async move {
                 let reverted = api.revert_record(tid, RecordType::Person, pid, version);
                 match trace_ui_action(UiCommand::Restore, reverted).await {
-                    Ok(_) => {
+                    Ok(entry) => {
                         confirm_restore.set(false);
                         restore_error.set(None);
                         selected.set(None);
                         compare_with.set(None);
-                        crate::components::toast::success(i18n.t("toast.restored"));
+                        crate::components::toast::success(
+                            crate::components::toast::restored_message(&i18n, &entry),
+                        );
                     }
                     Err(error) => restore_error.set(Some(error.message(&i18n))),
                 }

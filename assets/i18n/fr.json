@@ -8542,6 +8542,8 @@
     "toast.person_deleted": "Personne supprimée.",
     "toast.person_saved": "Personne enregistrée.",
     "toast.restored": "Version restaurée.",
+    "toast.restored_skipped_one": "Version restaurée. {count} lien n’a pas pu être rétabli : ce vers quoi il pointait a été supprimé depuis.",
+    "toast.restored_skipped_other": "Version restaurée. {count} liens n’ont pas pu être rétablis : ce vers quoi ils pointaient a été supprimé depuis.",
     "toast.saved": "Modifications enregistrées.",
     "toast.tree_created": "Arbre créé.",
     "toast.tree_deleted": "Arbre supprimé.",

@@ -4139,7 +4139,7 @@ async fn restoring_a_version_sanitizes_its_notes() {
         }],
     };
 
-    SnapshotRepo::restore_source(&db, tree_id, source_id, &snapshot)
+    SnapshotRepo::restore_source(&db, tree_id, source_id, &snapshot, &Default::default())
         .await
         .unwrap();
 

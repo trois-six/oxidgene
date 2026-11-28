@@ -9,6 +9,7 @@ mod access_event;
 mod access_scope;
 mod ancestry;
 mod app_user;
+mod attachments;
 mod background_job;
 pub(crate) mod batch;
 mod citation;
@@ -62,6 +63,7 @@ pub use access_event::{AccessEvent, AccessEventRepo, NewAccessEvent};
 pub use access_scope::{AccessScope, AccessScopeRepo, NamedRecords};
 pub use ancestry::{AncestryRepo, FamilyLink, MAX_GENERATIONS};
 pub use app_user::{AppUser, AppUserChanges, AppUserRepo, InstanceRole, NewAppUser, UserStatus};
+pub use attachments::AttachmentRepo;
 pub use background_job::{
     BackgroundJob, BackgroundJobKind, BackgroundJobRepo, BackgroundJobStatus, ClaimedJob,
     JOB_CHANNEL, NewBackgroundJob, QUEUE_CHANNEL, job_actor,
@@ -120,7 +122,7 @@ pub use safety::{
     snapshot_into,
 };
 pub use share_link::{NewShareLink, ShareLink, ShareLinkChanges, ShareLinkRepo};
-pub use snapshot::{BuiltSnapshot, SnapshotRepo, display_names};
+pub use snapshot::{BuiltSnapshot, RestoredPerson, SnapshotRepo, display_names};
 pub use sosa::{ParentLink, SosaAncestor, SosaRepo};
 pub use source::{SourceFilter, SourceRepo};
 pub use tag::{TagRepo, TagUsage, checked_color, checked_label};

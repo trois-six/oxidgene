@@ -157,6 +157,18 @@ pub fn error(text: impl Into<String>) {
     }
 }
 
+/// What a restore's toast says: the version is back, and how many of its
+/// links could not be, the record at their other end deleted since.
+pub fn restored_message(
+    i18n: &crate::i18n::I18n,
+    entry: &oxidgene_core::history::AuditEntry,
+) -> String {
+    match entry.details.skipped.len() {
+        0 => i18n.t("toast.restored"),
+        skipped => i18n.t_plural("toast.restored_skipped", skipped),
+    }
+}
+
 /// Where the toasts are drawn: an outlet in the shell, and one in every
 /// open dialog (`Modal`), since everything outside an open dialog is inert
 /// and painted under its backdrop. The outlet mounted last draws the queue

@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-11-21T18:29:03Z }
+generated: { by: human:maintainer, at: 2026-11-27T20:40:00Z }
 ---
 
 
@@ -92,8 +92,10 @@ A record inside a tree is deleted for real: its row goes, and with it, in
 the same transaction, every row that is its alone, so that no row is left
 naming it — a `PRAGMA foreign_key_check` after any deletion finds nothing.
 What the user may want back is kept by the [change history](#5-change-history)
-instead: the deletion's audit entry stores the record's last state, the
-version a restore re-creates it from under its ID (§5.2, §5.3). A tree is
+instead: the deletion's audit entry stores the record's last state, with
+what hung off it — its tags, media links, portrait, identification boxes,
+distinct-person confirmations and kept GEDCOM — the version a restore
+re-creates it from under its ID (§5.2, §5.3). A tree is
 the exception: deleting one flags it (`tree.deleted_at`), and a background
 purge removes it with everything it holds (§4.5).
 
@@ -156,7 +158,9 @@ homonyms after every edit of either.
 | `created_at` | DateTime | Auto |
 
 One row per unordered pair, stored lower ID first, unique on
-`(person_id, other_person_id)`. The confirmation is tree data rather than
+`(person_id, other_person_id)`. Confirming a pair versions nobody, but each
+person's stored states keep the persons they were confirmed different from,
+so that the restore of one deleted brings the pair back (§5.3). The confirmation is tree data rather than
 genealogy: it is not exported to GEDCOM, so a duplicated tree starts without
 it.
 
@@ -616,8 +620,11 @@ all nine kinds, so a further kind needs no schema change.
 
 These rules hold for every kind:
 
-- A record's links go with it when it is deleted. Tags are not part of a
-  version (§5.2), so a restore from the history does not bring them back.
+- A record's links go with it when it is deleted. They are not part of a
+  snapshot, so putting a tag on or taking it off versions nobody, but every
+  state the history stores keeps the tags of the record and of what its
+  snapshot holds beside it (§5.2), and a restore brings back those whose
+  tag still exists (§5.3).
 - A tree duplication copies the tag links of each record it copies, with their
   tags, so the copy's records carry the same tags as the original's.
 
@@ -649,7 +656,9 @@ changes or goes ([Architecture §4.2](architecture.md#42-stored-crops)).
 A vignette is a coordinate annotation, not a record anyone cites, and the
 history does not version it. It belongs to its page and goes with it; the
 person it shows and the event it is evidence for are attributions, which
-their deletion clears (see [Deletion](#deletion)), the region staying.
+their deletion clears (see [Deletion](#deletion)), the region staying. The
+history keeps them with the person's state, and with the state of the person
+owning the event, so that a restore attributes the box again (§5.3).
 Creation and updates require a live page of a live document in the same tree;
 document shells cannot be cropped. Person and event attributions must be live
 records in that tree. Coordinates must be nonnegative, dimensions positive, and
@@ -791,6 +800,9 @@ Lifecycle:
   merge's transaction, and a repository merge the absorbed repository's.
 - **Deletion** of a person, a family, a source, a repository or a medium
   removes its rows, in the deletion's transaction: no foreign key does.
+- **Restore** of a person, a source or a repository from its history puts
+  back the rows its version kept, its own and those of the families a
+  person's version holds (§5.3).
 - **Purge** removes them with their tree (cascade).
 
 Editing an entity leaves its rows in place.
@@ -1648,6 +1660,7 @@ and ends with `id`, so a page of the log is an index range in its own order.
 | `deleted` | bool | The record did not exist in this state: a *deleted state*, the record's absence between a deletion and the restore that ended it |
 | `snapshot` | JSON? | `RecordSnapshot`, tagged by `type`; null for a deleted state |
 | `labels` | JSON? | `[{ id, label }]` for everything the snapshot names by ID; null with the snapshot |
+| `attachments` | JSON? | `Attachments`: what hung off the record in this state besides its snapshot (below); null when nothing did, and for a deleted state |
 
 Neither table references the records it describes: a history must outlive
 them. A deleted record's history is all that is left of it.
@@ -1657,16 +1670,35 @@ except media and tags: sex, privacy, every name, their own events with each even
 witnesses, notes and citations, their own notes and citations, the families
 they are a child of, and the families they are a spouse in — each with its
 privacy, all its spouses and children, and its events, notes and citations.
-Portraits, media links, identification boxes and notes about a media are left
-out: media are audited, never versioned. Tags are left out too: a tag put on or
-taken off a record is audited but does not version it, and a restore leaves the
-tags as they are. So are distinct-person confirmations and kept GEDCOM: what a
-deletion took of these does not come back with a restore. A place's snapshot is its name and coordinates; a source's,
+A place's snapshot is its name and coordinates; a source's,
 its fields and notes; the tree's, its name, description, default privacy, SOSA
 root, "self" person and submitter. A source's snapshot also lists its repository links —
 repository, call number, medium, order — with the repositories' names in
 `labels`; a repository's holds its name, address, contact details and notes. A
 family event's snapshot lists the spouses' ages, by membership.
+
+**What hangs off a record.** Tags, media links, a portrait, identification
+boxes, distinct-person confirmations and kept GEDCOM are not part of a
+snapshot: writing any of them versions nobody — a tag put on, a medium
+linked, a box attributed are audited, never versioned — two states are
+compared on their snapshots alone, and the history's reads never return
+them. But a deletion takes them, so each stored state keeps them beside its
+snapshot, in `attachments`, as they were when the write replaced the state,
+for the record and for every record its snapshot holds:
+
+| Attachment | Kept with the state of | Restored (§5.3) |
+|---|---|---|
+| Tags | The record, and what its snapshot holds: a person's events, notes, citations and unions (the families) with their events, notes and citations; a source's and a repository's notes; a place | When the tag still exists |
+| Media links | A person, their events, their unions and the unions' events; a source | When the medium still exists and is not linked to that record already, and an event's when the medium documents no other event since — a medium documents one event; under its ID, or a new one when a merge moved that row onto another person |
+| Portrait | A person: the medium or the box they chose | When they chose none since and the picture is still there; otherwise their other pictures stand in, as for anyone who chose none |
+| Identification boxes | A person, for the boxes showing them; their events and their unions' events, for the boxes standing as evidence for them | When the box still exists and has no other attribution since |
+| Distinct-person confirmations | Both persons of the pair | When the other person exists: restoring the second of two deleted persons brings the pair back |
+| Kept GEDCOM | A person and the families of their unions; a source; a repository | Under its ID, or a copy under a new one when a merge moved the row onto the person kept |
+
+Left out: a medium's place (`media.place_id`), a field of the medium, which
+is not versioned; notes about a medium, which are the medium's; the
+witnesses a person was on others' events, which are those owners' states;
+the tree's own kept GEDCOM (its submitter).
 
 **References are IDs.** A snapshot names places, sources, witnesses, spouses,
 children and parent families by ID only, and their display labels travel beside
@@ -1742,11 +1774,22 @@ References to persons that no longer exist — a witness, a spouse, a child — 
 dropped rather than resurrected: restoring one person never brings back
 another. A deleted place an event needs is re-created from the last snapshot
 its history stored, or from the label recorded with the snapshot; a deleted
-source a citation needs likewise, from its last stored state or its title. A
-deleted state cannot itself be restored: the version before it is the state to
-go back to. What a version does not hold — tags, media links, identification
-boxes, kept GEDCOM, distinct-person confirmations — is not brought back with
-it.
+source a citation needs likewise, from its last stored state or its title —
+each with what its last state kept hanging off it. A deleted state cannot
+itself be restored: the version before it is the state to go back to.
+
+Once the rows are written, the restore brings back what the version kept
+hanging off them (§5.2) and the tree lacks. It only adds: a tag, a link, an
+attribution made since stays, whatever the state restored — writing them
+versions nobody, so a version cannot tell when they changed, and taking one
+away would undo a write the history does not show. A link whose other end is
+gone — a tag, a medium, a box or a person deleted since, a medium documenting
+another event, a box attributed to someone or some event else — is skipped,
+and the restore's entry lists each in `details.skipped`, as `{ kind, id }`
+(`kind` `tag`, `media`, `identification` or `distinct_person`, `id` the
+record at the other end). A link to one of the record's own rows the restore
+could not bring back — a citation of a source it could not re-create — goes
+with that row, unreported.
 
 ---
 

@@ -48,8 +48,8 @@ use oxidgene_core::access::{Author, Permission, ViewerContext};
 use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::history::{
-    AuditAction, AuditCategory, AuditDetails, AuditEntity, AuditEntry, AuditSubject,
-    PersonSnapshot, RecordLabel, RecordSnapshot, RecordType,
+    Attachments, AuditAction, AuditCategory, AuditDetails, AuditEntity, AuditEntry, AuditSubject,
+    PersonSnapshot, RecordLabel, RecordSnapshot, RecordType, SkippedLink,
 };
 use oxidgene_core::projection::SearchEntry;
 use oxidgene_core::types::Note;
@@ -57,8 +57,8 @@ use oxidgene_db::entities::{
     event, family_child, family_spouse, media, place, repository, source, tree,
 };
 use oxidgene_db::repo::{
-    BuiltSnapshot, FamilyNameParticleUpdate, FamilyNameRename, HistoryRepo, NewRecordVersion,
-    OccupationRename, SnapshotRepo, TreeRepo, db_err, display_names,
+    AttachmentRepo, BuiltSnapshot, FamilyNameParticleUpdate, FamilyNameRename, HistoryRepo,
+    NewRecordVersion, OccupationRename, SnapshotRepo, TreeRepo, db_err, display_names,
 };
 use oxidgene_db::sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter, QuerySelect,
@@ -308,7 +308,10 @@ impl Change {
         let mut before = Vec::with_capacity(RECORD_TYPES.len());
         for record_type in RECORD_TYPES {
             let ids = self.ids(record_type);
-            let built = SnapshotRepo::build(db, self.tree_id, record_type, &ids).await?;
+            let mut built = SnapshotRepo::build(db, self.tree_id, record_type, &ids).await?;
+            // What hangs off each record goes with the state it may store:
+            // read now, while a deletion has not taken it yet.
+            AttachmentRepo::fill(db, record_type, &mut built).await?;
             let built = built.into_iter().map(|b| (b.record_id, b)).collect();
             before.push((record_type, ids, built));
         }
@@ -472,6 +475,12 @@ impl PendingChange {
         self
     }
 
+    /// The links a restore could not bring back.
+    fn skipped(mut self, skipped: Vec<SkippedLink>) -> Self {
+        self.change.details.skipped = skipped;
+        self
+    }
+
     /// Write the audit entry, and store the state each named record had
     /// before the write when the write changed it.
     ///
@@ -505,16 +514,17 @@ enum Outcome {
     Nothing,
     /// Changed: store the state it had, unless the latest stored state is
     /// that one already.
-    Replaced(RecordSnapshot, Vec<RecordLabel>),
+    Replaced(RecordSnapshot, Vec<RecordLabel>, Attachments),
     /// Deleted: store the state it had, whatever was stored before, so that
     /// a deletion always ends on the record's last state.
-    Deleted(RecordSnapshot, Vec<RecordLabel>),
+    Deleted(RecordSnapshot, Vec<RecordLabel>, Attachments),
     /// Brought back by a restore after a deletion: store its deleted state.
     Restored,
 }
 
 /// Judge one record. `before` and `after` are its rows' states, absent when
-/// it had none; `has_history` whether a state of it was ever stored.
+/// it had none; `has_history` whether a state of it was ever stored. Only
+/// the snapshots are compared: what hangs off a record versions nobody.
 fn outcome(
     before: Option<&BuiltSnapshot>,
     after: Option<&BuiltSnapshot>,
@@ -524,11 +534,17 @@ fn outcome(
         // Re-created after a deletion, or created by the write.
         (None, Some(_)) if has_history => Outcome::Restored,
         (None, _) => Outcome::Nothing,
-        (Some(before), None) => Outcome::Deleted(before.snapshot.clone(), before.labels.clone()),
+        (Some(before), None) => Outcome::Deleted(
+            before.snapshot.clone(),
+            before.labels.clone(),
+            before.attachments.clone(),
+        ),
         (Some(before), Some(after)) if after.snapshot == before.snapshot => Outcome::Nothing,
-        (Some(before), Some(_)) => {
-            Outcome::Replaced(before.snapshot.clone(), before.labels.clone())
-        }
+        (Some(before), Some(_)) => Outcome::Replaced(
+            before.snapshot.clone(),
+            before.labels.clone(),
+            before.attachments.clone(),
+        ),
     }
 }
 
@@ -581,24 +597,25 @@ async fn store_replaced(
     for (record_id, outcome) in outcomes {
         let head = heads.get(&record_id);
         let next = head.map_or(1, |head| head.version + 1);
-        let new = |deleted, content| NewRecordVersion {
+        let new = |deleted, content, attachments| NewRecordVersion {
             record_id,
             version: next,
             deleted,
             content,
+            attachments,
         };
         match outcome {
             Outcome::Nothing => {}
-            Outcome::Replaced(snapshot, labels) => {
+            Outcome::Replaced(snapshot, labels, attachments) => {
                 let repeated = head.and_then(|h| stored.get(&h.id)) == Some(&snapshot);
                 if !repeated {
-                    versions.push(new(false, Some((snapshot, labels))));
+                    versions.push(new(false, Some((snapshot, labels)), attachments));
                 }
             }
-            Outcome::Deleted(snapshot, labels) => {
-                versions.push(new(false, Some((snapshot, labels))));
+            Outcome::Deleted(snapshot, labels, attachments) => {
+                versions.push(new(false, Some((snapshot, labels)), attachments));
             }
-            Outcome::Restored => versions.push(new(true, None)),
+            Outcome::Restored => versions.push(new(true, None, Attachments::default())),
         }
     }
     let count = versions.len() as i64;
@@ -959,6 +976,12 @@ async fn revert_inner(
     version: i32,
 ) -> Result<AuditEntry, OxidGeneError> {
     let target = HistoryRepo::get_version(db, tree_id, record_type, record_id, version).await?;
+    // The live state's attachments are the live rows: nothing to bring back.
+    let attachments = if target.current {
+        Attachments::default()
+    } else {
+        HistoryRepo::stored_attachments(db, target.id).await?
+    };
     let Some(snapshot) = target.snapshot.filter(|_| !target.deleted) else {
         return Err(OxidGeneError::Validation(
             "a deleted state cannot be restored; restore the version before it".to_string(),
@@ -981,49 +1004,65 @@ async fn revert_inner(
         version: Some(version),
         ..AuditDetails::default()
     });
+    let restored = Restored {
+        record_id,
+        attachments: &attachments,
+        change,
+    };
     match &snapshot {
         RecordSnapshot::Person(snapshot) => {
-            revert_person(
-                db,
-                profiles,
-                tree_id,
-                record_id,
-                snapshot,
-                &target.labels,
-                change,
-            )
-            .await
+            revert_person(db, profiles, tree_id, snapshot, &target.labels, restored).await
         }
-        other => revert_record(db, profiles, tree_id, record_id, other, change).await,
+        other => revert_record(db, profiles, tree_id, other, restored).await,
     }
 }
 
+/// The record a restore writes back, what hung off it in the state
+/// restored, and the restore's own change.
+struct Restored<'a> {
+    record_id: Uuid,
+    attachments: &'a Attachments,
+    change: Change,
+}
+
 /// Puts a place, a source, a repository or the tree's settings back as
-/// `snapshot` had it, and records `change` for it.
+/// `snapshot` had it, and records the restore's change for it.
 async fn revert_record(
     db: &impl ConnectionTrait,
     profiles: &ProfileService,
     tree_id: Uuid,
-    record_id: Uuid,
     snapshot: &RecordSnapshot,
-    change: Change,
+    restored: Restored<'_>,
 ) -> Result<AuditEntry, OxidGeneError> {
+    let Restored {
+        record_id,
+        attachments,
+        change,
+    } = restored;
     match snapshot {
         RecordSnapshot::Person(_) => Err(OxidGeneError::Internal(
             "a person is restored by revert_person".to_string(),
         )),
         RecordSnapshot::Place(snapshot) => {
-            revert_place(db, profiles, tree_id, record_id, snapshot, change).await
+            let restored = Restored {
+                record_id,
+                attachments,
+                change,
+            };
+            revert_place(db, profiles, tree_id, snapshot, restored).await
         }
         RecordSnapshot::Source(snapshot) => {
             let pending = change.source(record_id).prepare(db).await?;
-            SnapshotRepo::restore_source(db, tree_id, record_id, snapshot).await?;
-            pending.record(db).await
+            let skipped =
+                SnapshotRepo::restore_source(db, tree_id, record_id, snapshot, attachments).await?;
+            pending.skipped(skipped).record(db).await
         }
         RecordSnapshot::Repository(snapshot) => {
             let pending = change.repository(record_id).prepare(db).await?;
-            SnapshotRepo::restore_repository(db, tree_id, record_id, snapshot).await?;
-            pending.record(db).await
+            let skipped =
+                SnapshotRepo::restore_repository(db, tree_id, record_id, snapshot, attachments)
+                    .await?;
+            pending.skipped(skipped).record(db).await
         }
         RecordSnapshot::Tree(snapshot) => {
             if record_id != tree_id {
@@ -1040,22 +1079,23 @@ async fn revert_record(
 }
 
 /// Puts a place back as `snapshot` had it, refreshes the persons whose
-/// events name it, and records `change` for it.
+/// events name it, and records the restore's change for it.
 async fn revert_place(
     db: &impl ConnectionTrait,
     profiles: &ProfileService,
     tree_id: Uuid,
-    place_id: Uuid,
     snapshot: &oxidgene_core::history::PlaceSnapshot,
-    change: Change,
+    restored: Restored<'_>,
 ) -> Result<AuditEntry, OxidGeneError> {
-    let pending = change.place(place_id).prepare(db).await?;
-    SnapshotRepo::restore_place(db, tree_id, place_id, snapshot).await?;
+    let place_id = restored.record_id;
+    let pending = restored.change.place(place_id).prepare(db).await?;
+    let skipped =
+        SnapshotRepo::restore_place(db, tree_id, place_id, snapshot, restored.attachments).await?;
     let affected = invalidation::affected_persons_for_place(db, place_id).await?;
     profiles
         .invalidate_for_mutation(db, tree_id, &affected)
         .await?;
-    pending.record(db).await
+    pending.skipped(skipped).record(db).await
 }
 
 /// Puts a person back as `snapshot` had them, refreshes everyone linked to
@@ -1069,11 +1109,15 @@ async fn revert_person(
     db: &impl ConnectionTrait,
     profiles: &ProfileService,
     tree_id: Uuid,
-    person_id: Uuid,
     snapshot: &PersonSnapshot,
     labels: &[RecordLabel],
-    change: Change,
+    restored: Restored<'_>,
 ) -> Result<AuditEntry, OxidGeneError> {
+    let Restored {
+        record_id: person_id,
+        attachments,
+        change,
+    } = restored;
     let reached = Reached::of(snapshot);
     let before = invalidation::affected_persons(db, person_id).await?;
     let members = family_members(db, &reached.families).await?;
@@ -1086,19 +1130,20 @@ async fn revert_person(
     change.sources.extend(reached.sources);
     let pending = change.prepare(db).await?;
 
-    let touched = SnapshotRepo::restore_person(db, tree_id, person_id, snapshot, labels).await?;
+    let restored =
+        SnapshotRepo::restore_person(db, tree_id, person_id, snapshot, labels, attachments).await?;
     let after = invalidation::affected_persons(db, person_id).await?;
     let affected: Vec<Uuid> = before
         .into_iter()
         .chain(after)
-        .chain(touched)
+        .chain(restored.touched)
         .collect::<HashSet<_>>()
         .into_iter()
         .collect();
     profiles
         .invalidate_for_mutation(db, tree_id, &affected)
         .await?;
-    pending.record(db).await
+    pending.skipped(restored.skipped).record(db).await
 }
 
 /// The records a person snapshot names, which restoring it can write.
@@ -1193,6 +1238,7 @@ mod tests {
                 longitude: None,
             }),
             labels: Vec::new(),
+            attachments: Attachments::default(),
         }
     }
 
@@ -1212,7 +1258,7 @@ mod tests {
         let b = built("Alpha");
         assert_eq!(
             outcome(Some(&alpha), Some(&beta), false),
-            Outcome::Replaced(b.snapshot, b.labels)
+            Outcome::Replaced(b.snapshot, b.labels, b.attachments)
         );
     }
 
@@ -1222,7 +1268,7 @@ mod tests {
         let b = built("Alpha");
         assert_eq!(
             outcome(Some(&alpha), None, true),
-            Outcome::Deleted(b.snapshot, b.labels)
+            Outcome::Deleted(b.snapshot, b.labels, b.attachments)
         );
     }
 

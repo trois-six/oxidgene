@@ -8,8 +8,8 @@ use oxidgene_core::history::{
     AuditAction, AuditAuthor, AuditCategory, AuditDetails, AuditEntity, AuditEntry, AuditSubject,
     ChildLinkSnapshot, CitationSnapshot, EventSnapshot, NameSnapshot, NoteSnapshot, PersonSnapshot,
     PlaceSnapshot, RecordLabel, RecordSnapshot, RecordType, RecordVersion, RepositorySnapshot,
-    SourceRepositorySnapshot, SourceSnapshot, SpouseAgeSnapshot, SpouseLinkSnapshot, TreeSnapshot,
-    UnionSnapshot, VersionChange, WitnessSnapshot,
+    SkippedLink, SkippedLinkKind, SourceRepositorySnapshot, SourceSnapshot, SpouseAgeSnapshot,
+    SpouseLinkSnapshot, TreeSnapshot, UnionSnapshot, VersionChange, WitnessSnapshot,
 };
 
 use super::types::{
@@ -72,8 +72,30 @@ mirror_enum!(
     GqlRecordType => RecordType { Person, Place, Source, Repository, Tree }
 );
 
+mirror_enum!(
+    /// What a restore could not link back, the record at its other end gone.
+    GqlSkippedLinkKind => SkippedLinkKind { Tag, Media, Identification, DistinctPerson }
+);
+
 fn id(uuid: uuid::Uuid) -> ID {
     ID(uuid.to_string())
+}
+
+/// One link a restore skipped.
+#[derive(Debug, Clone, SimpleObject)]
+pub struct GqlSkippedLink {
+    pub kind: GqlSkippedLinkKind,
+    /// The tag, the medium, the box or the person at its other end.
+    pub id: ID,
+}
+
+impl From<SkippedLink> for GqlSkippedLink {
+    fn from(link: SkippedLink) -> Self {
+        Self {
+            kind: link.kind.into(),
+            id: id(link.id),
+        }
+    }
 }
 
 /// Facts about a write beyond what it changed.
@@ -89,6 +111,9 @@ pub struct GqlAuditDetails {
     /// The scope an export was limited to, as its target JSON text; absent
     /// for the whole tree.
     pub scope: Option<String>,
+    /// The links a restore could not bring back, the record at their other
+    /// end gone.
+    pub skipped: Vec<GqlSkippedLink>,
 }
 
 impl From<AuditDetails> for GqlAuditDetails {
@@ -102,6 +127,7 @@ impl From<AuditDetails> for GqlAuditDetails {
             other_label: d.other_label,
             new_label: d.new_label,
             scope: d.scope,
+            skipped: d.skipped.into_iter().map(Into::into).collect(),
         }
     }
 }

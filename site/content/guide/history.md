@@ -63,7 +63,7 @@ A deleted person's profile is gone, but their history stays available.
 3. The page shows a **Deleted** badge beside the title. The current version is the deleted state; it cannot be restored itself.
 4. Select the version just before the deletion and click **Restore this version**.
 
-The person comes back as they were before the deletion — names, events, notes, sources, parents and unions — and their name in the top bar links to their profile again. What a version does not hold does not come back: their tags, their media links and their identifications on photos.
+The person comes back as they were before the deletion — names, events, notes, sources, parents and unions — and their name in the top bar links to their profile again. What hung off them comes back with them: their tags, their media links and portrait, their identifications on photos, the persons you confirmed they differ from, and what their GEDCOM import kept. A link whose other end was deleted since — a tag, a medium, a vignette, a person — cannot come back: the confirmation then says how many links were left out.
 
 ## Use the tree's change log
 

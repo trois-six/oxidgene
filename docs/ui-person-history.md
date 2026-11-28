@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Person History"
 description: "Every state the history kept of a person, and their current one, compared field by field side by side, with the restore of an earlier one."
 tags: [oxidgene, specification, ui, ux, history]
-generated: { by: human:maintainer, at: 2026-11-21T17:19:04Z }
+generated: { by: human:maintainer, at: 2026-11-27T20:40:00Z }
 ---
 
 
@@ -119,9 +119,13 @@ undone. Confirming calls the revert operation of the [API](api.md).
 On success the list reloads, the restore appears as the current version with
 *Restored* and *version N restored*, and the page selects it. Restoring a
 deleted person re-creates them: the topbar name becomes a link to their profile
-again. What a version does not hold — their tags, media links and
-identifications on photos — went with the deletion and does not come back. A
-failure keeps the dialog open with the error.
+again, and what hung off them comes back with them — their tags, media links,
+portrait, identifications on photos, distinct-person confirmations and kept
+GEDCOM ([Data Model §5.2](data-model.md#52-versions-record_version)). The
+comparison does not show these: they are not part of a version's fields. The
+success toast says *Version restored*; when links could not be brought back,
+what they pointed to deleted since, it says how many instead
+(`toast.restored_skipped`). A failure keeps the dialog open with the error.
 
 What a restore writes, and what it deliberately leaves alone — another person
 who no longer exists is never brought back — is defined in

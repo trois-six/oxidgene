@@ -8542,6 +8542,8 @@
     "toast.person_deleted": "Persoon verwijderd.",
     "toast.person_saved": "Persoon opgeslagen.",
     "toast.restored": "Versie hersteld.",
+    "toast.restored_skipped_one": "Versie hersteld. {count} koppeling kon niet worden hersteld: waar ze naar verwees, is intussen verwijderd.",
+    "toast.restored_skipped_other": "Versie hersteld. {count} koppelingen konden niet worden hersteld: waar ze naar verwezen, is intussen verwijderd.",
     "toast.saved": "Wijzigingen opgeslagen.",
     "toast.tree_created": "Stamboom aangemaakt.",
     "toast.tree_deleted": "Stamboom verwijderd.",

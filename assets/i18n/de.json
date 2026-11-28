@@ -8542,6 +8542,8 @@
     "toast.person_deleted": "Person gelöscht.",
     "toast.person_saved": "Person gespeichert.",
     "toast.restored": "Version wiederhergestellt.",
+    "toast.restored_skipped_one": "Version wiederhergestellt. {count} Verknüpfung konnte nicht wiederhergestellt werden: Ihr Ziel wurde inzwischen gelöscht.",
+    "toast.restored_skipped_other": "Version wiederhergestellt. {count} Verknüpfungen konnten nicht wiederhergestellt werden: Ihre Ziele wurden inzwischen gelöscht.",
     "toast.saved": "Änderungen gespeichert.",
     "toast.tree_created": "Stammbaum erstellt.",
     "toast.tree_deleted": "Stammbaum gelöscht.",

@@ -8542,6 +8542,8 @@
     "toast.person_deleted": "Persona eliminada.",
     "toast.person_saved": "Persona guardada.",
     "toast.restored": "Versión restaurada.",
+    "toast.restored_skipped_one": "Versión restaurada. No se pudo recuperar {count} vínculo: lo que enlazaba se eliminó desde entonces.",
+    "toast.restored_skipped_other": "Versión restaurada. No se pudieron recuperar {count} vínculos: lo que enlazaban se eliminó desde entonces.",
     "toast.saved": "Cambios guardados.",
     "toast.tree_created": "Árbol creado.",
     "toast.tree_deleted": "Árbol eliminado.",

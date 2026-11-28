@@ -541,3 +541,202 @@ async fn a_deleted_source_and_repository_are_restored_from_their_history() {
     assert_eq!(history[0]["deleted"], false);
     assert_eq!(history[1]["deleted"], true);
 }
+
+/// What hangs off a deleted person comes back with their restore, on both
+/// surfaces: their tags and their event's, their media link, their portrait,
+/// the identification boxes showing them or standing as evidence for their
+/// event, their distinct-person confirmation and their kept GEDCOM. A tag
+/// deleted meanwhile is skipped, and the restore says so.
+#[tokio::test]
+async fn a_restore_brings_back_what_hung_off_the_deleted_person() {
+    for surface in [Surface::Rest, Surface::Graphql] {
+        let db = setup_db().await;
+        let app = app_on(db.clone());
+        let tree = populated_tree(&app, &db, &format!("Attached {surface:?}"), 1).await;
+        let t = &tree.tree_id;
+        let base = format!("/api/v1/trees/{t}");
+        let person = tree.id("person_id");
+        let event = tree.id("event_id");
+        let other = tree.id("other_person_id");
+        let tag = tree.id("tag_id");
+
+        // Beside the fixture's tag, media link, box and portrait: a tag on
+        // the person's birth, a box standing as evidence for it, a
+        // confirmation that they differ from the witness, kept GEDCOM, and
+        // a second tag that will be deleted before the restore.
+        ok(
+            &app,
+            Method::PUT,
+            &format!("{base}/tags/{tag}/records/event/{event}"),
+            Some(json!({})),
+        )
+        .await;
+        let evidence = ok(
+            &app,
+            Method::POST,
+            &format!("{base}/media/{}/vignettes", tree.id("page_id")),
+            Some(json!({ "x": 30, "y": 30, "width": 10, "height": 10, "event_id": event })),
+        )
+        .await;
+        let evidence = evidence["id"].as_str().unwrap().to_owned();
+        ok(
+            &app,
+            Method::POST,
+            &format!("{base}/persons/{person}/distinct"),
+            Some(json!({ "person_ids": [other] })),
+        )
+        .await;
+        let kept_id = Uuid::now_v7();
+        oxidgene_db::repo::GedcomKeptRepo::insert_many(
+            &db,
+            &[oxidgene_core::types::GedcomKept {
+                id: kept_id,
+                tree_id: t.parse().unwrap(),
+                entity_kind: oxidgene_core::types::KeptEntityKind::Person,
+                entity_id: person.parse().unwrap(),
+                nodes: "[]".to_owned(),
+                created_at: chrono::Utc::now(),
+            }],
+        )
+        .await
+        .unwrap();
+        let doomed = ok(
+            &app,
+            Method::POST,
+            &format!("{base}/tags"),
+            Some(json!({ "label": "doomed" })),
+        )
+        .await;
+        let doomed = doomed["id"].as_str().unwrap().to_owned();
+        ok(
+            &app,
+            Method::PUT,
+            &format!("{base}/tags/{doomed}/records/person/{person}"),
+            Some(json!({})),
+        )
+        .await;
+
+        delete(&app, surface, t, "persons", person).await;
+        assert_gone(&db, "person", person).await;
+        ok(&app, Method::DELETE, &format!("{base}/tags/{doomed}"), None).await;
+
+        let history = versions(&app, t, "person", person).await;
+        let last = history[1]["version"].as_i64().unwrap();
+        let skipped = match surface {
+            Surface::Rest => {
+                let entry = ok(
+                    &app,
+                    Method::POST,
+                    &format!("{base}/history/person/{person}/revert"),
+                    Some(json!({ "version": last })),
+                )
+                .await;
+                entry["details"]["skipped"].clone()
+            }
+            Surface::Graphql => {
+                let data = gql_ok(
+                    &app,
+                    "mutation($t: ID!, $r: ID!, $v: Int!) {
+                        revertRecord(treeId: $t, recordType: PERSON, recordId: $r, version: $v) {
+                            details { skipped { kind id } }
+                        }
+                    }",
+                    json!({ "t": t, "r": person, "v": last }),
+                )
+                .await;
+                let skipped = &data["revertRecord"]["details"]["skipped"];
+                assert_eq!(skipped[0]["kind"], "TAG", "{data}");
+                json!([{ "kind": "tag", "id": skipped[0]["id"] }])
+            }
+        };
+        assert_eq!(
+            skipped,
+            json!([{ "kind": "tag", "id": doomed }]),
+            "{surface:?}"
+        );
+
+        assert_eq!(
+            scalar(
+                &db,
+                "SELECT COUNT(*) AS n FROM record_tag WHERE person_id = $1",
+                person
+            )
+            .await,
+            1,
+            "the person's tag, the deleted one skipped"
+        );
+        assert_eq!(
+            scalar(
+                &db,
+                "SELECT COUNT(*) AS n FROM record_tag WHERE event_id = $1",
+                event
+            )
+            .await,
+            1,
+            "the event's tag"
+        );
+        assert_eq!(
+            scalar(
+                &db,
+                "SELECT COUNT(*) AS n FROM media_link WHERE id = $1",
+                tree.id("media_link_id")
+            )
+            .await,
+            1,
+            "the media link, under its id"
+        );
+        assert_eq!(
+            scalar(
+                &db,
+                "SELECT COUNT(*) AS n FROM vignette WHERE person_id = $1",
+                person
+            )
+            .await,
+            1,
+            "the box showing them"
+        );
+        assert_eq!(
+            scalar(
+                &db,
+                "SELECT COUNT(*) AS n FROM vignette WHERE event_id = $1",
+                event
+            )
+            .await,
+            1,
+            "the box standing as evidence for their birth"
+        );
+        let evidence_back = ids_where(&db, "vignette", "event_id", event).await;
+        assert_eq!(evidence_back, [evidence]);
+        assert_eq!(
+            scalar(
+                &db,
+                "SELECT COUNT(*) AS n FROM person WHERE id = $1 AND portrait_vignette_id IS NOT NULL",
+                person
+            )
+            .await,
+            1,
+            "the portrait"
+        );
+        assert_eq!(
+            scalar(
+                &db,
+                "SELECT COUNT(*) AS n FROM person_distinct \
+                 WHERE person_id = $1 OR other_person_id = $1",
+                person
+            )
+            .await,
+            1,
+            "the distinct-person confirmation"
+        );
+        assert_eq!(
+            scalar(
+                &db,
+                "SELECT COUNT(*) AS n FROM gedcom_kept WHERE id = $1",
+                &kept_id.to_string()
+            )
+            .await,
+            1,
+            "the kept GEDCOM"
+        );
+    }
+}

@@ -879,6 +879,11 @@ type GqlAuditDetails {
 	for the whole tree.
 	"""
 	scope: String
+	"""
+	The links a restore could not bring back, the record at their other
+	end gone.
+	"""
+	skipped: [GqlSkippedLink!]!
 }
 
 """
@@ -3514,6 +3519,27 @@ What sharing made: REST `POST /trees/{tree_id}/members`, a membership
 type GqlShareOutcome {
 	member: GqlTreeMember
 	invitation: GqlTreeInvitation
+}
+
+"""
+One link a restore skipped.
+"""
+type GqlSkippedLink {
+	kind: GqlSkippedLinkKind!
+	"""
+	The tag, the medium, the box or the person at its other end.
+	"""
+	id: ID!
+}
+
+"""
+What a restore could not link back, the record at its other end gone.
+"""
+enum GqlSkippedLinkKind {
+	TAG
+	MEDIA
+	IDENTIFICATION
+	DISTINCT_PERSON
 }
 
 """

@@ -273,6 +273,10 @@ pub struct AuditDetails {
         with = "export_privacy_list"
     )]
     pub privacy: Vec<ExportPrivacyOption>,
+    /// The links a restore could not bring back, the record at their other
+    /// end gone; absent for none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub skipped: Vec<SkippedLink>,
 }
 
 /// A privacy option an export applied, as its audit entry names it
@@ -702,6 +706,118 @@ pub struct TreeSnapshot {
     pub anomaly_thresholds: crate::types::AnomalyThresholds,
     #[serde(default)]
     pub trusted_media_hosts: Vec<String>,
+}
+
+/// What hangs off a versioned record without being one of its fields — its
+/// tags, media links, portrait, identification boxes, distinct-person
+/// confirmations and kept GEDCOM, and those of everything its snapshot holds
+/// (a person's events, notes, citations and unions, a source's notes) —
+/// stored beside each of its states so that a restore brings them back.
+///
+/// Not part of the snapshot: writing any of these versions nobody, so two
+/// states are compared on their snapshots alone, and the history's reads do
+/// not return them.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Attachments {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<TagAttachment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub media_links: Vec<MediaLinkAttachment>,
+    /// The picture a person chose as their portrait.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portrait: Option<PortraitAttachment>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub identifications: Vec<IdentificationAttachment>,
+    /// The persons a person was confirmed to be different from.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub distinct_from: Vec<Uuid>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub kept_gedcom: Vec<KeptGedcomAttachment>,
+}
+
+impl Attachments {
+    /// Whether there is nothing to keep.
+    pub fn is_empty(&self) -> bool {
+        self.tags.is_empty()
+            && self.media_links.is_empty()
+            && self.portrait.is_none()
+            && self.identifications.is_empty()
+            && self.distinct_from.is_empty()
+            && self.kept_gedcom.is_empty()
+    }
+}
+
+/// A tag on the record, or on a record it holds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TagAttachment {
+    pub tag_id: Uuid,
+    pub kind: RecordKind,
+    pub record_id: Uuid,
+}
+
+/// A medium linked to the record, or to a record it holds: a person, an
+/// event, a family or a source.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaLinkAttachment {
+    pub id: Uuid,
+    pub media_id: Uuid,
+    pub kind: RecordKind,
+    pub record_id: Uuid,
+    pub sort_order: i32,
+}
+
+/// A person's chosen portrait: a medium, or one of its boxes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PortraitAttachment {
+    pub media_id: Option<Uuid>,
+    pub vignette_id: Option<Uuid>,
+}
+
+/// An identification box attributed to the person, or standing as evidence
+/// for one of the events the snapshot holds: what of the box is the
+/// record's, the region itself belonging to its page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IdentificationAttachment {
+    pub vignette_id: Uuid,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub person_id: Option<Uuid>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_id: Option<Uuid>,
+}
+
+/// The GEDCOM structures an import kept for the record, or for a family
+/// its snapshot holds, as `gedcom_kept` stores them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KeptGedcomAttachment {
+    pub id: Uuid,
+    pub entity_kind: String,
+    pub entity_id: Uuid,
+    pub nodes: String,
+}
+
+string_enum! {
+    /// What a restore could not link back, the record at its other end gone.
+    pub enum SkippedLinkKind {
+        /// A tag deleted since.
+        Tag => "tag",
+        /// A medium deleted since, or linked to another event since: a
+        /// medium documents one event.
+        Media => "media",
+        /// An identification box deleted since, or attributed to someone,
+        /// or to some event, else since.
+        Identification => "identification",
+        /// A person the restored one was confirmed different from, deleted
+        /// since.
+        DistinctPerson => "distinct_person",
+    }
+}
+
+/// One link a restore skipped, and the record at its other end.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SkippedLink {
+    pub kind: SkippedLinkKind,
+    /// The tag, the medium, the box or the person.
+    pub id: Uuid,
 }
 
 /// A snapshot item that keeps its identity across versions.

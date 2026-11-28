@@ -8542,6 +8542,8 @@
     "toast.person_deleted": "Pessoa eliminada.",
     "toast.person_saved": "Pessoa guardada.",
     "toast.restored": "Versão restaurada.",
+    "toast.restored_skipped_one": "Versão restaurada. Não foi possível recuperar {count} ligação: aquilo para que apontava foi eliminado entretanto.",
+    "toast.restored_skipped_other": "Versão restaurada. Não foi possível recuperar {count} ligações: aquilo para que apontavam foi eliminado entretanto.",
     "toast.saved": "Alterações guardadas.",
     "toast.tree_created": "Árvore criada.",
     "toast.tree_deleted": "Árvore eliminada.",

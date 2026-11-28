@@ -3,7 +3,7 @@ type: "API Specification"
 title: "API Contract"
 description: "REST and GraphQL contract for OxidGene, including endpoints, pagination, and payload conventions."
 tags: [oxidgene, specification, api, contract]
-generated: { by: human:maintainer, at: 2026-11-21T18:29:03Z }
+generated: { by: human:maintainer, at: 2026-11-27T20:40:00Z }
 ---
 
 
@@ -1381,7 +1381,11 @@ name when the write happened. `details` carries only what applies: `format`,
 `file_name` and `count` for imports and exports, `scope` for an export limited
 to a target (the target as JSON text, see [Export scope](#export-scope)), `count` for a tag's merge
 (links moved) and delete (links removed), `event_type` for event writes,
-`version` for a restore, `other_label` for the person a merge absorbed or, on a
+`version` for a restore and `skipped` for the links it could not bring
+back, their other end deleted since (`[{ kind, id }]`, `kind` `tag`,
+`media`, `identification` or `distinct_person`, see [Data Model
+§5.3](data-model.md#53-restoring-a-version); GraphQL's `kind` is the same
+value in upper case), `other_label` for the person a merge absorbed or, on a
 tag merge, the label of the tag kept, `new_label` for the name a family-name
 rename gave (the entry's `label` keeping the old one). A tag merge is a `delete`
 of the absorbed tag.

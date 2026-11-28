@@ -20,6 +20,9 @@ pub struct Model {
     pub deleted: bool,
     pub snapshot: Option<String>,
     pub labels: Option<String>,
+    /// `Attachments` JSON: what hangs off the record besides its snapshot;
+    /// null when nothing does, and for a deleted state.
+    pub attachments: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

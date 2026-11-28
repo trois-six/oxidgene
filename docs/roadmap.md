@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-11-21T18:54:00Z }
+generated: { by: human:maintainer, at: 2026-11-27T20:50:00Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -675,10 +675,11 @@ of the whole application called for, ticked once delivered:
 - [ ] Extend the data model: citations on names, links and places; a
   status and a confidence on parent-child links; a preferred event among
   conflicting ones.
-- [ ] Keep a record's tags, media links, photo identifications, kept
-  GEDCOM and "distinct person" confirmations in its history snapshot, so
-  that restoring a deleted record brings them back
-  ([Data Model §5](data-model.md#5-change-history)).
+- [x] Keep a record's tags, media links, portrait, photo identifications,
+  kept GEDCOM and "distinct person" confirmations with each state its
+  history stores, so that restoring a deleted record brings them back, a
+  link whose other end is gone skipped and reported
+  ([Data Model §5.2](data-model.md#52-versions-record_version)).
 - [ ] Report a dangling reference found by the desktop's integrity check
   as a warning instead of refusing changes: the daily copy is still
   taken, the log names the table and row, and the reader sees a notice at
