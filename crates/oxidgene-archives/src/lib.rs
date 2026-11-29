@@ -24,6 +24,7 @@ pub mod platform;
 pub mod recognize;
 pub mod transport;
 pub mod vocabulary;
+pub mod zoomify;
 
 use std::collections::HashMap;
 use std::fmt;
@@ -47,6 +48,7 @@ pub use transport::{FetchError, Method, PortalFetch, PortalRequest, PortalTransp
 #[cfg(feature = "native")]
 pub use transport::{NativeFetcher, NativeOptions, NativeTransport};
 pub use vocabulary::{Vocabulary, VocabularyError};
+pub use zoomify::{Zoomify, ZoomifyError, ZoomifyLevel, ZoomifyTile};
 
 /// Where a resolved citation opens.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -147,6 +149,25 @@ impl OriginalImage {
         match self {
             Self::File { url } | Self::Iiif { url, .. } => Some(url),
             Self::Zoomify { .. } => None,
+        }
+    }
+
+    /// The address of the properties of a Zoomify pyramid
+    /// (`ImageProperties.xml`), `None` for any other original.
+    pub fn zoomify_properties_url(&self) -> Option<String> {
+        match self {
+            Self::Zoomify { base } => Some(Zoomify::properties_url(base)),
+            Self::File { .. } | Self::Iiif { .. } => None,
+        }
+    }
+
+    /// The pyramid of a Zoomify original, from its `ImageProperties.xml`:
+    /// its largest level's tile grid and tile addresses. `None` for any
+    /// other original.
+    pub fn zoomify(&self, properties: &str) -> Option<Result<Zoomify, ZoomifyError>> {
+        match self {
+            Self::Zoomify { base } => Some(Zoomify::parse(base, properties)),
+            Self::File { .. } | Self::Iiif { .. } => None,
         }
     }
 }

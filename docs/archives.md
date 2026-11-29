@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Archive Portals — Resolving a Cited Source to Its Image"
 description: "The oxidgene-archives crate, which resolves a cited source to the archive portal page showing its image: the per-country catalogue of national, regional, departmental, cantonal and municipal archives, one adapter per portal platform shared by every archive running it, citation recognition in any convention — the normalized form, the words of the source and citation read with vocabularies kept as data per language, repository records, the cited event and portal addresses — for acts, tables and other series (censuses, military registers, conscription lists, succession tables), the cited person's surname sent only to an index of persons searched by name, the "Find in the archives" dialog completing a partial citation, the resolution contract, display in the portal's own viewer for every archive — a desktop archive window or a web tab —, attaching cited views over IIIF as a remote multi-page document that can be cropped, built but not offered until the archives can be browsed freely, caching, access etiquette, testing, delivery phases, and a survey of the platforms behind French departmental portals."
 tags: [oxidgene, specification, archives, sources, integration]
-generated: { by: human:maintainer, at: 2026-11-29T12:40:00Z }
+generated: { by: human:maintainer, at: 2026-11-29T12:34:54Z }
 sources:
   - id: arkotheque
     title: "Arkothèque, publishing software for archive services (1 égal 2)"
@@ -293,6 +293,7 @@ crates/oxidgene-archives/
       visualys/     Visualys, the Côtes-d'Armor "salle virtuelle" (§4.12)
     transport.rs    The request contract, the PortalFetch and PortalTransport
                     traits, and the native implementation
+    zoomify.rs      The tile numbering of a Zoomify pyramid (§5.2)
     live/           The live checks (feature `live`, §9.1): steps 1 to 3,
                     reports, and the bridge transport to a browser page
     bin/archives-live-bridge.rs
@@ -2507,6 +2508,18 @@ declares only a credit: the overlay's text (`viewers.json`,
 `licence_text`) decides there. A licence is never accepted for the reader
 (§8).
 
+A Zoomify `original` is tiles only. `Zoomify::parse(base, properties)`
+(`OriginalImage::zoomify`, over the `ImageProperties.xml` that
+`zoomify_properties_url` names) gives the pyramid's levels, and
+`largest_level()` its full-resolution grid: `columns`, `rows`, and each
+tile's address (`<base>/TileGroup<n / 256>/<z>-<x>-<y>.jpg`, the tiles
+numbered from the smallest level up, each level by rows) with the pixel
+box it fills in the image, its last column and row cropped. Level 0 is the
+first whose image fits one tile, each level above doubling the one below,
+rounding up. A `NUMTILES` the levels do not add up to is an error, the
+numbering then not being the portal's. Downloading the tiles, pacing them
+and stitching them stay the caller's.
+
 The target carries no `terms` and no `display`: both clients embed the
 catalogue and read them from the entry of the citation's archive. So it is with a portal's reuse licence: a target may stand behind one,
 which the adapter declares (§4.12), and both clients ask the embedded
@@ -3137,7 +3150,8 @@ Archive portals are public services whose terms OxidGene follows:
   native cookie jar, the native transport against a portal on the loopback
   address (a refusal's status, title or excerpt and classification as a WAF
   block, a plain `403`, a check; the timeout and the separate text and image
-  bounds), a portal read by its pages sent no request and a
+  bounds), the Zoomify numbering (levels, groups of 256, cropped edge tiles,
+  refused properties), a portal read by its pages sent no request and a
   transport that loads no page refusing one; the desktop's, that a window's answers reach only their
   own request and only from the archive's origin, the waiting for the
   portal's page — a check that clears itself, one left to the reader with
