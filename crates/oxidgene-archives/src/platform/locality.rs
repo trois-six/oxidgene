@@ -24,7 +24,9 @@ pub(crate) enum LocalityStyle {
     /// `Mans - Le`.
     ArticleDash,
     /// `Le Mans (Sarthe, France)`: the name qualified by its department and
-    /// country, searched by the name alone. A hamlet's
+    /// country, searched by the name alone, its article written before it,
+    /// behind it in parentheses (`Mans (Le) (Sarthe, France)`) or after a
+    /// comma (`Mans, Le (Sarthe, France)`). A hamlet's
     /// `Hamlet (Commune, Department, France)` keeps its qualifier, so it is
     /// never read as its commune.
     Qualified,
@@ -52,7 +54,8 @@ impl LocalityStyle {
     /// for `Bourg (Le)` in the `article_suffix` style and for `Bourg, Le` in
     /// the `article_comma` one and `BOURG - LE` in the `article_dash` one
     /// (articles read whatever their case), `Le Bourg` for
-    /// `Le Bourg (Exemple, France)` in the `qualified` one, `05` for `Paris 5e` in the `district` one,
+    /// `Le Bourg (Exemple, France)`, `Bourg (Le) (Exemple, France)` and
+    /// `Bourg, Le (Exemple, France)` in the `qualified` one, `05` for `Paris 5e` in the `district` one,
     /// `EXAMPLEVILLE` for `Saint-Exemple (EXAMPLEVILLE)` in the `enclosing`
     /// one.
     /// Adapters compare a row's locality read this way with the cited one
@@ -66,7 +69,11 @@ impl LocalityStyle {
             Self::ArticleDash => article_in_front(portal, " - ", ""),
             Self::Qualified => {
                 let name = without_qualifier(portal);
-                Some(article_in_front(name, " (", ")").unwrap_or_else(|| name.to_owned()))
+                Some(
+                    article_in_front(name, " (", ")")
+                        .or_else(|| article_in_front(name, ", ", ""))
+                        .unwrap_or_else(|| name.to_owned()),
+                )
             }
             Self::District => district(portal),
             Self::Enclosing => enclosed(portal).map(|(_, city)| city.to_owned()),
@@ -551,6 +558,9 @@ mod tests {
         for (portal, cited) in [
             ("Exampleville (Exemple, France)", "Exampleville"),
             ("Bourg (Le) (Exemple, France)", "Le Bourg"),
+            ("Bourg, Le (Exemple, France)", "Le Bourg"),
+            ("Mas-d'Exemple, La (Exemple, France)", "La Mas-d'Exemple"),
+            ("Exemple, L' (Exemple, France)", "L'Exemple"),
             ("Le Bourg (Exemple, France)", "Le Bourg"),
             ("Exampleville", "Exampleville"),
             // A hamlet is not its commune.

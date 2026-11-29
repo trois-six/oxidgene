@@ -903,6 +903,16 @@ fn a_qualified_locality_is_its_commune_and_never_one_of_its_hamlets() {
 }
 
 #[test]
+fn a_qualified_locality_with_its_article_after_a_comma_is_the_cited_one() {
+    // The Cantal portal writes `Mas-Exemple, La (Cantal, France)` for a
+    // commune cited `La Mas-Exemple`: the search finds the row, which is
+    // the cited locality's.
+    let (target, fetch) = embedded("AD15 - La Mas-Exemple - (aucun) - B - 1770", AD15_QUALIFIED);
+    assert_eq!(opened_record(&target.unwrap()), fixture_record(0xe04));
+    assert!(fetch.requests()[0].contains("%5Bq%5D%5B%5D=La%20Mas-Exemple&"));
+}
+
+#[test]
 fn several_values_of_one_kind_are_searched_together() {
     let registry = ArchiveRegistry::embedded();
     let citation = registry

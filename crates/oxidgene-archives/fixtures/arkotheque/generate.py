@@ -292,7 +292,11 @@ write('ad15-qualified.json', generic(AD15, [
         ('isadg_controlaccess_geogname', 'Hameau (Exampleville, Exemple, France)')]),
     dict(record=record(0xe03), file=940003, images=120, title='1846-1867', cells=[
         ('isadg_unitid', '9 Mi 99/5'), (None, 'Exampleville Collection départementale Etat civil Naissances'),
-        ('isadg_controlaccess_geogname', 'Exampleville (Exemple, France)')])]))
+        ('isadg_controlaccess_geogname', 'Exampleville (Exemple, France)')]),
+    # A leading article written after a comma, before the qualifier.
+    dict(record=record(0xe04), file=940004, images=210, title='1760-1792', cells=[
+        ('isadg_unitid', '9 Mi 97/1'), (None, 'Mas-Exemple Collection départementale Registres paroissiaux Baptêmes, mariages, sépultures'),
+        ('isadg_controlaccess_geogname', 'Mas-Exemple, La (Exemple, France)')])]))
 
 # fr-ad08 `military-registers`: no locality filter, the bureau in a cell, the
 # matricules a volume spans in two cells.
