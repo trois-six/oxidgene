@@ -43,7 +43,7 @@ pub use recognize::{
     CitationEvidence, CitedEvent, Found, HeldAt, Part, PlaceLookup, Recognition, Signal,
     SuppliedParts, Unrecognized,
 };
-pub use transport::{FetchError, Method, PortalFetch, PortalRequest, PortalTransport};
+pub use transport::{FetchError, Method, PortalFetch, PortalRequest, PortalTransport, Refusal};
 #[cfg(feature = "native")]
 pub use transport::{NativeFetcher, NativeOptions, NativeTransport};
 pub use vocabulary::{Vocabulary, VocabularyError};
@@ -212,7 +212,7 @@ pub const GATEWAY_TIMEOUT: u16 = 504;
 
 impl From<FetchError> for ResolveError {
     fn from(error: FetchError) -> Self {
-        match error {
+        match error.plain() {
             // A gateway's own timeout: the portal behind it did not answer.
             FetchError::Timeout | FetchError::Status(GATEWAY_TIMEOUT) => Self::Timeout,
             FetchError::Network => Self::Unreachable,

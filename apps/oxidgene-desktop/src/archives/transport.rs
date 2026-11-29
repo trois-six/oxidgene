@@ -740,7 +740,7 @@ fn fetch_error_code(error: &FetchError) -> &'static str {
     match error {
         FetchError::Timeout => "timeout",
         FetchError::Network => "network",
-        FetchError::Status(_) => "status",
+        FetchError::Status(_) | FetchError::Refused(_) => "status",
         FetchError::Challenged => "challenged",
         FetchError::TooLarge => "too_large",
         FetchError::NotSameOrigin => "not_same_origin",

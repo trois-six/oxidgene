@@ -5,6 +5,9 @@
     { "vendor": "cloudflare", "guard": "block", "markers": ["you are being rate limited"] },
     { "vendor": "cloudflare", "guard": "challenge", "markers": ["_cf_chl_opt"] },
     { "vendor": "cloudflare", "guard": "challenge", "markers": ["<title>just a moment...</title>"] },
+    { "vendor": "cloudflare", "guard": "challenge", "markers": ["<title>un instant"] },
+    { "vendor": "cloudflare", "guard": "challenge", "markers": ["<title>vérification de sécurité"] },
+    { "vendor": "cloudflare", "guard": "challenge", "markers": ["<title>vérification en cours"] },
     { "vendor": "anubis", "guard": "block", "markers": ["/.within.website/", "error code"], "unless": ["anubis_challenge"] },
     { "vendor": "anubis", "guard": "block", "markers": ["/.within.website/", "code d'erreur"], "unless": ["anubis_challenge"] },
     { "vendor": "anubis", "guard": "challenge", "markers": ["anubis"] },
@@ -16,6 +19,7 @@
     { "vendor": "bot-mitigation", "guard": "challenge", "markers": ["bot_mitigation"] },
     { "vendor": "bot-mitigation", "guard": "challenge", "markers": ["window.location.href='/redirect_"] },
     { "vendor": "altcha", "guard": "challenge", "markers": ["altcha-widget"] },
+    { "vendor": "waf", "guard": "block", "markers": ["attack detected"] },
     { "vendor": "waf", "guard": "block", "markers": ["access denied"] }
   ],
   "widgets": [

@@ -39,6 +39,15 @@ pub struct Signature {
     pub unless: Vec<String>,
 }
 
+impl Signature {
+    /// Whether the page is a block, a refusal nobody passes from this
+    /// browser (a WAF's `Attack detected` or `Request Rejected`, Cloudflare's
+    /// error page), rather than a check a browser passes.
+    pub const fn is_block(&self) -> bool {
+        matches!(self.guard, Guard::Block)
+    }
+}
+
 #[derive(Debug, Deserialize)]
 struct Signatures {
     signatures: Vec<Signature>,
@@ -100,16 +109,22 @@ const DOWN_WORDS: [&str; 3] = ["maintenance", "indisponible", "unavailable"];
 /// banner announcing maintenance on the portal's own pages lies in their
 /// body, never in their title.
 pub(crate) fn is_maintenance(answer: &str) -> bool {
-    let lowered = answer.to_lowercase();
-    let Some(start) = lowered.find("<title") else {
-        return false;
-    };
-    let title = &lowered[start..];
-    let Some(text) = title.split_once('>').map(|(_, text)| text) else {
-        return false;
-    };
-    let text = text.split("</title>").next().unwrap_or(text);
-    fold(text).split(' ').any(|word| DOWN_WORDS.contains(&word))
+    title(answer).is_some_and(|title| {
+        fold(&title)
+            .split(' ')
+            .any(|word| DOWN_WORDS.contains(&word))
+    })
+}
+
+/// The text of the first `<title>` of `markup`, tags stripped and
+/// whitespace collapsed, as the page wrote it; `None` when the page has no
+/// title. A title the page never closes ends at the next tag.
+pub(crate) fn title(markup: &str) -> Option<String> {
+    // ASCII lower-casing keeps every byte offset of the original.
+    let start = markup.to_ascii_lowercase().find("<title")?;
+    let text = markup[start..].split_once('>')?.1;
+    let end = text.find('<').unwrap_or(text.len());
+    Some(strip_tags(&text[..end]))
 }
 
 /// The error of an answer an adapter cannot read: `Challenged` when it is
@@ -432,6 +447,32 @@ mod tests {
                 "cloudflare",
                 challenge,
             ),
+            // Cloudflare's interstitial in French, with either ellipsis.
+            (
+                "<html><head><title>Un instant\u{2026}</title></head><body>Vérification en cours</body></html>",
+                "cloudflare",
+                challenge,
+            ),
+            (
+                "<html><head><title>Un instant...</title></head><body></body></html>",
+                "cloudflare",
+                challenge,
+            ),
+            (
+                "<head><TITLE>V\u{e9}rification de s\u{e9}curit\u{e9} en cours</TITLE></head>",
+                "cloudflare",
+                challenge,
+            ),
+            (
+                "<head><title>V\u{e9}rification en cours...</title></head>",
+                "cloudflare",
+                challenge,
+            ),
+            (
+                "<html><head><title>Attack detected</title></head><body>Your request was blocked.</body></html>",
+                "waf",
+                block,
+            ),
             (
                 "<title>Attention Required! | Cloudflare</title><div id=\"cf-error-details\"><h1>Sorry, you have been blocked</h1></div>",
                 "cloudflare",
@@ -496,9 +537,31 @@ mod tests {
             "<title>L'\u{e9}tat civil | Archives</title><script src=\"/TSPD/0000?type=17\"></script><main>Registres</main>",
             "<title>Recherche</title><script>window.__CF$cv$params={r:'0'};a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js'</script>",
             "<frameset><frame src=\"FrmSommaire.asp\"></frameset>",
+            // Titles that merely start like a check's.
+            "<title>Vérification des registres | Archives</title><main>Registres</main>",
+            "<title>Un registre de l'état civil</title><main>Registres</main>",
         ] {
             assert_eq!(anti_bot(page), None, "{page}");
         }
+    }
+
+    #[test]
+    fn reads_the_title_of_a_page() {
+        assert_eq!(
+            title("<HEAD><TITLE lang=\"fr\">\n  Un&amp;  instant\u{2026} </TITLE>").as_deref(),
+            Some("Un& instant\u{2026}")
+        );
+        assert_eq!(
+            title("<title>Never closed<p>text").as_deref(),
+            Some("Never closed")
+        );
+        assert_eq!(title("<p>no title</p>"), None);
+        // The offsets of the original hold across a letter that changes
+        // length when lower-cased in full Unicode.
+        assert_eq!(
+            title("<p>\u{130}stanbul</p><title>Request Rejected</title>").as_deref(),
+            Some("Request Rejected")
+        );
     }
 
     #[test]

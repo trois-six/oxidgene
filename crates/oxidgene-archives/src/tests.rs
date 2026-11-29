@@ -529,6 +529,25 @@ fn errors_have_stable_codes() {
         ResolveError::from(FetchError::Status(404)).code(),
         "unexpected_response"
     );
+    // A refusal with its page resolves as the status or the anti-bot page
+    // it stands for, with no word of the page.
+    let refused = |status, page| FetchError::Refused(crate::Refusal::new(status, page));
+    assert_eq!(
+        ResolveError::from(refused(403, "<title>Attack detected</title>")),
+        ResolveError::Challenged
+    );
+    assert_eq!(
+        ResolveError::from(refused(504, "<title>Gateway Time-out</title>")),
+        ResolveError::Timeout
+    );
+    assert_eq!(
+        ResolveError::from(refused(503, "<title>Down for maintenance</title>")),
+        ResolveError::Unreachable
+    );
+    assert_eq!(
+        ResolveError::from(refused(404, "<title>Not found</title>")),
+        ResolveError::UnexpectedResponse("the portal answered with status 404".to_owned())
+    );
 }
 
 #[test]

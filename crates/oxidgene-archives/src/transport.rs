@@ -24,7 +24,8 @@ pub const USER_AGENT: &str = concat!(
     " (+https://github.com/trois-six/oxidgene)"
 );
 
-/// The bound on one request, connection included. Requests are never retried.
+/// The default bound on one request, connection included
+/// (`NativeOptions::timeout`). Requests are never retried.
 ///
 /// A reader waits for one lookup they asked for: some engines take 15 to 20
 /// seconds to search their most populated localities (100 rows of the Sarthe
@@ -32,8 +33,8 @@ pub const USER_AGENT: &str = concat!(
 /// lookups that need the portal most.
 pub const TIMEOUT: Duration = Duration::from_secs(30);
 
-/// The largest response body read; a search answer is a few hundred
-/// kilobytes at most.
+/// The default largest response body read, and the largest refused page
+/// read to describe it; a search answer is a few hundred kilobytes at most.
 pub const MAX_BODY_BYTES: usize = 8 * 1024 * 1024;
 
 /// The headers an adapter may set, compared without case. Cookies belong to
@@ -148,6 +149,13 @@ pub enum FetchError {
     Network,
     /// The portal answered with an error status.
     Status(u16),
+    /// The native transport's answer to an error status: the status, and
+    /// what its page says ([`Refusal`]), to tell a plain `403` from a WAF's
+    /// block page, or a `429` rate limit from a refusal. Only
+    /// [`NativeFetcher`](crate::NativeFetcher) answers so; the other
+    /// transports report [`Self::Status`] or [`Self::Challenged`]. A
+    /// resolution takes it as the one it stands for ([`Self::plain`]).
+    Refused(Refusal),
     /// An anti-bot challenge answered with an error status in place of the
     /// portal. A challenge answered as a success is the adapter's to tell,
     /// once it cannot read the answer (`markup::unreadable`).
@@ -173,6 +181,7 @@ impl fmt::Display for FetchError {
             Self::Timeout => f.write_str("the portal did not answer in time"),
             Self::Network => f.write_str("the portal could not be reached"),
             Self::Status(status) => write!(f, "the portal answered with status {status}"),
+            Self::Refused(refusal) => refusal.fmt(f),
             Self::Challenged => f.write_str("an anti-bot challenge answered for the portal"),
             Self::TooLarge => f.write_str("the portal's answer is too large"),
             Self::NotSameOrigin => f.write_str("the request left the portal's origins"),
@@ -183,6 +192,104 @@ impl fmt::Display for FetchError {
 }
 
 impl std::error::Error for FetchError {}
+
+impl FetchError {
+    /// The error without the page of a refusal: [`Self::Challenged`] for an
+    /// anti-bot page, [`Self::Status`] for any other, as the transports that
+    /// read no page answer. Any other error is itself.
+    #[must_use]
+    pub fn plain(self) -> Self {
+        match self {
+            Self::Refused(refusal) if refusal.is_anti_bot() => Self::Challenged,
+            Self::Refused(refusal) => Self::Status(refusal.status),
+            other => other,
+        }
+    }
+
+    /// The refusal a page carried, for a caller classifying the answer.
+    pub const fn refusal(&self) -> Option<&Refusal> {
+        match self {
+            Self::Refused(refusal) => Some(refusal),
+            _ => None,
+        }
+    }
+}
+
+/// The longest title or excerpt a [`Refusal`] keeps, in characters.
+pub const REFUSAL_TEXT_CHARS: usize = 200;
+
+/// What an answer with an error status said, enough to classify it without
+/// the body: its status, the title of its page, and whether it is an
+/// anti-bot page.
+///
+/// The page's text may name the client (a WAF writes the refused address on
+/// its block page): log it as the description of a refusal, never as a
+/// record.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    /// The HTTP status.
+    pub status: u16,
+    /// The text of the page's `<title>`, at most [`REFUSAL_TEXT_CHARS`]
+    /// characters: `Attack detected`, `Down for maintenance`.
+    pub title: Option<String>,
+    /// The first words of the page's text, at most [`REFUSAL_TEXT_CHARS`]
+    /// characters, for a page that has no title; empty otherwise.
+    pub excerpt: String,
+    /// The anti-bot signature (`challenges.json`) the page bears, if any.
+    pub signature: Option<&'static Signature>,
+}
+
+impl Refusal {
+    /// Describes an answer with an error `status` and `body`.
+    pub fn new(status: u16, body: &str) -> Self {
+        let title = crate::platform::markup::title(body)
+            .map(|title| bounded(&title))
+            .filter(|title| !title.is_empty());
+        let excerpt = if title.is_some() {
+            String::new()
+        } else {
+            let head = &body[..body.floor_char_boundary(4096)];
+            bounded(&crate::platform::markup::strip_tags(head))
+        };
+        Self {
+            status,
+            title,
+            excerpt,
+            signature: anti_bot(body),
+        }
+    }
+
+    /// Whether the page is an anti-bot page, a challenge or a block.
+    pub const fn is_anti_bot(&self) -> bool {
+        self.signature.is_some()
+    }
+
+    /// Whether the page is a block, a refusal nobody passes from this client:
+    /// a WAF's `Attack detected`, `Request Rejected` or `Access Denied`,
+    /// Cloudflare's error page. A plain `403` — a portal's own refusal — is
+    /// none, nor is a check a browser passes. The classification is the
+    /// `block` signatures of `challenges.json`, the one list the adapters
+    /// and the desktop window read.
+    pub fn is_waf_block(&self) -> bool {
+        self.signature.is_some_and(Signature::is_block)
+    }
+}
+
+impl fmt::Display for Refusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "the portal answered with status {}", self.status)?;
+        match (&self.title, self.excerpt.as_str()) {
+            (Some(title), _) => write!(f, " (\"{title}\")"),
+            (None, "") => Ok(()),
+            (None, excerpt) => write!(f, " (\"{excerpt}\")"),
+        }
+    }
+}
+
+/// `text` cut to [`REFUSAL_TEXT_CHARS`] characters.
+fn bounded(text: &str) -> String {
+    text.chars().take(REFUSAL_TEXT_CHARS).collect()
+}
 
 /// The absolute address of `path_and_query` on `origin`, refusing anything
 /// that is not a path on that origin.
@@ -378,7 +485,7 @@ mod native {
 
     use super::{
         BoxFuture, FetchError, MAX_BODY_BYTES, Method, PortalEndpoint, PortalFetch, PortalRequest,
-        PortalTransport, TIMEOUT, USER_AGENT, check_scheme, origin_of, redirect_url, refusal,
+        PortalTransport, Refusal, TIMEOUT, USER_AGENT, check_scheme, origin_of, redirect_url,
         request_url,
     };
 
@@ -401,8 +508,13 @@ mod native {
         /// each redirect counted; a request past it fails with
         /// [`FetchError::BudgetSpent`] before it is sent.
         pub budget: Option<u32>,
-        /// The largest body read, an image's included.
+        /// The bound on one request, connection and body included.
+        pub timeout: Duration,
+        /// The largest text answer read, a `request` or `get` of an adapter.
         pub max_body_bytes: usize,
+        /// The largest image read ([`NativeFetcher::bytes`]): a view at the
+        /// portal's full resolution is far larger than a search answer.
+        pub max_image_bytes: usize,
     }
 
     impl Default for NativeOptions {
@@ -411,7 +523,9 @@ mod native {
                 user_agent: USER_AGENT.to_owned(),
                 spacing: Duration::ZERO,
                 budget: None,
+                timeout: TIMEOUT,
                 max_body_bytes: MAX_BODY_BYTES,
+                max_image_bytes: MAX_BODY_BYTES,
             }
         }
     }
@@ -438,7 +552,8 @@ mod native {
             Self::with_options(NativeOptions::default())
         }
 
-        /// A transport with the caller's name, spacing and budget.
+        /// A transport with the caller's name, spacing, budget, timeout and
+        /// body bounds.
         ///
         /// # Errors
         ///
@@ -448,7 +563,7 @@ mod native {
         pub fn with_options(options: NativeOptions) -> Result<Self, reqwest::Error> {
             let client = reqwest::Client::builder()
                 .user_agent(options.user_agent.as_str())
-                .timeout(TIMEOUT)
+                .timeout(options.timeout)
                 .retry(reqwest::retry::never())
                 .redirect(reqwest::redirect::Policy::none())
                 // A fresh connection per request: some portals answer
@@ -463,6 +578,7 @@ mod native {
                     spacing: options.spacing,
                     budget: options.budget,
                     max_body_bytes: options.max_body_bytes,
+                    max_image_bytes: options.max_image_bytes,
                     origins: Mutex::new(HashMap::new()),
                 }),
             })
@@ -513,6 +629,7 @@ mod native {
         spacing: Duration,
         budget: Option<u32>,
         max_body_bytes: usize,
+        max_image_bytes: usize,
         origins: Mutex<HashMap<String, Sent>>,
     }
 
@@ -566,7 +683,7 @@ mod native {
                 .get(reqwest::header::CONTENT_TYPE)
                 .and_then(|value| value.to_str().ok())
                 .map(str::to_owned);
-            let body = read_body(response, self.pace.max_body_bytes).await?;
+            let body = read_body(response, self.pace.max_image_bytes).await?;
             Ok((body, content_type))
         }
 
@@ -580,12 +697,13 @@ mod native {
                 let status = response.status();
                 if !status.is_redirection() {
                     if !status.is_success() {
-                        // Read, bounded, only to tell an anti-bot page apart.
+                        // Read, bounded, only to describe the refusal: its
+                        // title, and whether it is an anti-bot page.
                         let body = read_body(response, MAX_BODY_BYTES)
                             .await
                             .map(|body| String::from_utf8_lossy(&body).into_owned())
                             .unwrap_or_default();
-                        return Err(refusal(status.as_u16(), &body));
+                        return Err(FetchError::Refused(Refusal::new(status.as_u16(), &body)));
                     }
                     return Ok(response);
                 }
@@ -735,6 +853,7 @@ mod native {
 
     #[cfg(test)]
     mod tests {
+        use super::super::REFUSAL_TEXT_CHARS;
         use super::*;
 
         #[test]
@@ -752,6 +871,172 @@ mod native {
             let transport = NativeTransport::new().expect("a client");
             assert!(!transport.is_browser());
             assert_eq!(NativeOptions::default().user_agent, USER_AGENT);
+        }
+
+        #[test]
+        fn defaults_to_the_bounds_of_oxidgene() {
+            let options = NativeOptions::default();
+            assert_eq!(options.timeout, Duration::from_secs(30));
+            assert_eq!(options.max_body_bytes, 8 * 1024 * 1024);
+            assert_eq!(options.max_image_bytes, 8 * 1024 * 1024);
+        }
+
+        /// A portal on the loopback address answering each connection in
+        /// turn with `(status line, body)`, after `delay`; its endpoint, over
+        /// plain `http`, which only a catalogue exception allows.
+        fn serve(answers: Vec<(&'static str, Vec<u8>)>, delay: Duration) -> PortalEndpoint {
+            use std::io::{Read, Write};
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
+            let origin = format!("http://{}", listener.local_addr().expect("an address"));
+            std::thread::spawn(move || {
+                for (status, body) in answers {
+                    let Ok((mut stream, _)) = listener.accept() else {
+                        return;
+                    };
+                    let mut request = [0_u8; 4096];
+                    let _ = stream.read(&mut request);
+                    std::thread::sleep(delay);
+                    let head = format!(
+                        "HTTP/1.1 {status}\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                        body.len()
+                    );
+                    let _ = stream.write_all(head.as_bytes());
+                    let _ = stream.write_all(&body);
+                }
+            });
+            PortalEndpoint {
+                start: format!("{origin}/"),
+                origin,
+                other_origins: Vec::new(),
+                access: crate::platform::Access::Any,
+                insecure_http: true,
+            }
+        }
+
+        async fn refused(status: &'static str, page: &str) -> FetchError {
+            let endpoint = serve(vec![(status, page.as_bytes().to_vec())], Duration::ZERO);
+            let transport = NativeTransport::new().expect("a client");
+            let fetcher = transport.fetcher(&endpoint).expect("a fetcher");
+            fetcher.get("/page").await.expect_err("an error status")
+        }
+
+        #[tokio::test]
+        async fn a_refusal_carries_its_status_and_the_title_of_its_page() {
+            let error = refused(
+                "403 Forbidden",
+                "<html><head><title> Attack detected </title></head><body>Your request was blocked.</body></html>",
+            )
+            .await;
+            let refusal = error.refusal().expect("a refusal");
+            assert_eq!(refusal.status, 403);
+            assert_eq!(refusal.title.as_deref(), Some("Attack detected"));
+            assert!(refusal.excerpt.is_empty());
+            assert!(refusal.is_anti_bot() && refusal.is_waf_block());
+            assert_eq!(
+                error.to_string(),
+                "the portal answered with status 403 (\"Attack detected\")"
+            );
+            // A resolution sees what it saw before: an anti-bot page.
+            assert_eq!(error.plain(), FetchError::Challenged);
+        }
+
+        #[tokio::test]
+        async fn a_plain_forbidden_is_no_waf_block() {
+            let error = refused(
+                "403 Forbidden",
+                "<html><head><title>403 Forbidden</title></head><body>Directory listing denied.</body></html>",
+            )
+            .await;
+            let refusal = error.refusal().expect("a refusal");
+            assert_eq!(
+                (refusal.status, refusal.title.as_deref()),
+                (403, Some("403 Forbidden"))
+            );
+            assert!(!refusal.is_anti_bot() && !refusal.is_waf_block());
+            assert_eq!(error.plain(), FetchError::Status(403));
+        }
+
+        #[tokio::test]
+        async fn a_check_is_told_from_a_block_and_keeps_its_status() {
+            let error = refused(
+                "429 Too Many Requests",
+                "<html><head><title>Un instant…</title></head><body>…</body></html>",
+            )
+            .await;
+            let refusal = error.refusal().expect("a refusal");
+            assert_eq!(refusal.status, 429);
+            assert!(refusal.is_anti_bot() && !refusal.is_waf_block());
+        }
+
+        #[tokio::test]
+        async fn a_page_without_a_title_gives_its_first_words_bounded() {
+            let text = "Down for maintenance ".repeat(40);
+            let error = refused("503 Service Unavailable", &format!("<p>{text}</p>")).await;
+            let refusal = error.refusal().expect("a refusal");
+            assert_eq!(refusal.status, 503);
+            assert_eq!(refusal.title, None);
+            assert!(refusal.excerpt.starts_with("Down for maintenance Down"));
+            assert_eq!(refusal.excerpt.chars().count(), REFUSAL_TEXT_CHARS);
+            assert_eq!(error.plain(), FetchError::Status(503));
+            // An empty answer says nothing more than its status.
+            let error = refused("500 Internal Server Error", "").await;
+            assert_eq!(error.to_string(), "the portal answered with status 500");
+        }
+
+        #[tokio::test]
+        async fn a_multibyte_page_is_cut_on_a_character() {
+            let error = refused("502 Bad Gateway", &"é".repeat(5000)).await;
+            let refusal = error.refusal().expect("a refusal");
+            assert_eq!(refusal.excerpt.chars().count(), REFUSAL_TEXT_CHARS);
+        }
+
+        #[tokio::test]
+        async fn gives_up_after_the_timeout_the_caller_set() {
+            let endpoint = serve(
+                vec![("200 OK", b"late".to_vec())],
+                Duration::from_millis(1500),
+            );
+            let transport = NativeTransport::with_options(NativeOptions {
+                timeout: Duration::from_millis(200),
+                ..NativeOptions::default()
+            })
+            .expect("a client");
+            let fetcher = transport.fetcher(&endpoint).expect("a fetcher");
+            assert_eq!(fetcher.get("/slow").await, Err(FetchError::Timeout));
+        }
+
+        #[tokio::test]
+        async fn bounds_text_and_images_apart() {
+            let page = vec![b'a'; 100];
+            let endpoint = serve(
+                vec![
+                    ("200 OK", page.clone()),
+                    ("200 OK", page.clone()),
+                    ("200 OK", page.clone()),
+                ],
+                Duration::ZERO,
+            );
+            let transport = NativeTransport::with_options(NativeOptions {
+                max_body_bytes: 50,
+                max_image_bytes: 200,
+                ..NativeOptions::default()
+            })
+            .expect("a client");
+            let fetcher = transport.fetcher(&endpoint).expect("a fetcher");
+            // Text past its bound is refused; the same size is an image
+            // within its own.
+            assert_eq!(fetcher.get("/text").await, Err(FetchError::TooLarge));
+            let (bytes, content_type) = fetcher.bytes("/image").await.expect("an image");
+            assert_eq!(bytes, page);
+            assert_eq!(content_type.as_deref(), Some("text/html"));
+
+            let strict = NativeTransport::with_options(NativeOptions {
+                max_image_bytes: 99,
+                ..NativeOptions::default()
+            })
+            .expect("a client");
+            let fetcher = strict.fetcher(&endpoint).expect("a fetcher");
+            assert_eq!(fetcher.bytes("/image").await, Err(FetchError::TooLarge));
         }
 
         #[test]

@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Archive Portals — Resolving a Cited Source to Its Image"
 description: "The oxidgene-archives crate, which resolves a cited source to the archive portal page showing its image: the per-country catalogue of national, regional, departmental, cantonal and municipal archives, one adapter per portal platform shared by every archive running it, citation recognition in any convention — the normalized form, the words of the source and citation read with vocabularies kept as data per language, repository records, the cited event and portal addresses — for acts, tables and other series (censuses, military registers, conscription lists, succession tables), the cited person's surname sent only to an index of persons searched by name, the "Find in the archives" dialog completing a partial citation, the resolution contract, display in the portal's own viewer for every archive — a desktop archive window or a web tab —, attaching cited views over IIIF as a remote multi-page document that can be cropped, built but not offered until the archives can be browsed freely, caching, access etiquette, testing, delivery phases, and a survey of the platforms behind French departmental portals."
 tags: [oxidgene, specification, archives, sources, integration]
-generated: { by: human:maintainer, at: 2026-11-29T11:23:00Z }
+generated: { by: human:maintainer, at: 2026-11-29T12:40:00Z }
 sources:
   - id: arkotheque
     title: "Arkothèque, publishing software for archive services (1 égal 2)"
@@ -530,12 +530,33 @@ least `spacing` between two requests to one origin and a `budget` of
 requests per origin over the transport's life, each redirect counted,
 shared by every fetcher the transport opens; a request past the budget
 fails with `FetchError::BudgetSpent` before it is sent, and
-`requests_sent` tells how many an origin was sent. Its `fetcher` also reads
-a binary answer (`NativeFetcher::bytes`, with its `Content-Type`), within
-the same origins, redirects and cookies, under `max_body_bytes`. OxidGene's
-own transport keeps the defaults: its identifying agent, no spacing and no
-budget, a resolution being a handful of requests per click (§8), and it
-never asks for bytes.
+`requests_sent` tells how many an origin was sent. A `timeout` bounds one
+request, body included (30 seconds by default), and two bounds apply to the
+answers read: `max_body_bytes` to a text answer, `max_image_bytes` to a
+binary one (8 MiB each by default), so that a tool downloading views at
+full resolution may allow more of an image than of a search answer. Its
+`fetcher` also reads a binary answer (`NativeFetcher::bytes`, with its
+`Content-Type`), within the same origins, redirects and cookies.
+OxidGene's own transport keeps the defaults: its identifying agent, no
+spacing and no budget, a resolution being a handful of requests per click
+(§8), and it never asks for bytes.
+
+**A refused answer.** The native transport answers an error status with
+`FetchError::Refused(Refusal)` in place of `Status` or `Challenged`: the
+`status`, the `title` of the page (or, for a page without one, the first
+words of its text as an `excerpt`; each at most 200 characters), and the
+anti-bot `signature` the page bears, if any. `is_waf_block()` tells a WAF's
+block page — `Attack detected`, `Request Rejected`, `Access Denied`,
+Cloudflare's error page, every `block` signature of `challenges.json` — from
+a plain `403` and from a check a browser passes, `is_anti_bot()` an anti-bot
+page of either kind. The classification is the signatures' own, so a new
+vendor is one entry, for the adapters, the window and a tool built on the
+crate alike. A resolution takes a refusal as the error it stands for
+(`FetchError::plain()`: `Challenged` for an anti-bot page, `Status`
+otherwise), so `ResolveError` and the logs carry no word of the page. The
+page's text may name the client: a tool logs a refusal as the description of
+a failure, never as a record. The window and the live checks' bridge read no
+status page and keep `Status` and `Challenged`.
 
 The `window` transport ([§6.1](#61-desktop)) first loads the endpoint's
 `start` page, a page of the portal's origin, and waits until the window
@@ -590,13 +611,15 @@ the reader to answer. A new vendor is one entry.
 
 | Vendor | Challenge | Block |
 |---|---|---|
-| Cloudflare | `_cf_chl_opt`, or the title `Just a moment...` | `cf-error-details`, `Sorry, you have been blocked`, or `You are being rate limited` |
+| Cloudflare | `_cf_chl_opt`, or the title of its interstitial: `Just a moment...`, `Un instant…` (either ellipsis), `Vérification de sécurité…`, `Vérification en cours…` | `cf-error-details`, `Sorry, you have been blocked`, or `You are being rate limited` |
 | Anubis | `anubis`, or `Making sure you` | a `/.within.website/` page with an error code and no `anubis_challenge` |
 | F5 (TSPD, ASM) | `bobcmn`, or a `/TSPD/` script with `enable JavaScript` | `Request Rejected`, or `The requested URL was rejected` |
 | Bot-mitigation redirect (Arkothèque) | `bot_mitigation`, or `window.location.href='/redirect_` | — |
 | Altcha | `altcha-widget` | — |
-| Other WAFs | — | `Access Denied` |
+| Other WAFs | — | `Attack detected`, `Access Denied` |
 
+A title marker starts at the opening of the title (`<title>un instant`),
+so a portal's page whose title merely contains those words is none.
 A signature describes the check's own page, not a page behind it: F5 and
 Cloudflare add their scripts (`/TSPD/…`, `/cdn-cgi/challenge-platform/…`)
 to every page a browser reaches once it has passed, so those addresses alone
@@ -3043,7 +3066,7 @@ Archive portals are public services whose terms OxidGene follows:
 - Requests of the `native` transport identify OxidGene in their
   `User-Agent`, `OxidGene/<version> (+https://github.com/trois-six/oxidgene)`;
   the `window` transport's are the portal page's own. Both time out
-  after 30 seconds — a reader waits for the one lookup they asked for, and
+  after 30 seconds (a tool's own `NativeOptions` may allow more) — a reader waits for the one lookup they asked for, and
   some engines take 15 to 25 seconds to search their most populated
   locality —, read at most 8 MiB, and are never retried
   automatically. The one exception is reader-driven: a request of the
@@ -3111,7 +3134,10 @@ Archive portals are public services whose terms OxidGene follows:
 - Transport tests check the declared origins, the header allow-list, plain
   `http` refused but for an endpoint marked `insecure_http` (native, bridge
   and desktop window alike), the
-  native cookie jar, a portal read by its pages sent no request and a
+  native cookie jar, the native transport against a portal on the loopback
+  address (a refusal's status, title or excerpt and classification as a WAF
+  block, a plain `403`, a check; the timeout and the separate text and image
+  bounds), a portal read by its pages sent no request and a
   transport that loads no page refusing one; the desktop's, that a window's answers reach only their
   own request and only from the archive's origin, the waiting for the
   portal's page — a check that clears itself, one left to the reader with
@@ -3337,8 +3363,9 @@ does: it waits out a check that clears itself, and fails with
 `FetchError::Challenged` on a block, or on a check still on screen when its
 30 seconds end — a live check answers no check, and a check left for a
 reader is not answered for them. An error status whose body is an anti-bot
-page is `FetchError::Challenged` too, for the native transport, the bridge
-and the desktop window alike (`PageAnswer`); and an answer a success status
+page is `FetchError::Challenged` too, for the bridge and the desktop window
+alike (`PageAnswer`), and a `Refused` error whose page bears a signature for
+the native transport (§4.2), which a resolution takes as `Challenged`; and an answer a success status
 let through is the adapter's or the probe's to tell, once it cannot read it
 (`markup::unreadable`). Each becomes `ResolveError::Challenged`, and the
 collection `challenged` rather than `drift` or `unreachable`. An unreadable
