@@ -1857,6 +1857,8 @@ impl From<ArchiveTarget> for GqlArchiveTarget {
                 call_number,
                 attribution,
                 renumbering,
+                // A library field the REST target leaves out too.
+                licence: _,
             } => Self {
                 kind: GqlArchiveTargetKind::View,
                 url,

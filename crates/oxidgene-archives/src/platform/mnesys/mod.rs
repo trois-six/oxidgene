@@ -912,19 +912,16 @@ async fn resolve(
         fetch,
     )
     .await?;
-    let mut target = view_target(
+    // The viewer shows its reuse conditions, to accept, before any image.
+    Ok(view_target(
         archive,
         citation,
         row.call_number.as_deref(),
         usize::from(image_count),
         ark.image(&settings.origin, &ark.first_image),
         views,
-    );
-    // The viewer shows its reuse conditions, to accept, before any image.
-    if let ArchiveTarget::View { licence, .. } = &mut target {
-        *licence = Some(DeclaredLicence::viewer());
-    }
-    Ok(target)
+    )
+    .declaring(Some(DeclaredLicence::viewer())))
 }
 
 /// The cited views of a register of `image_count` images.

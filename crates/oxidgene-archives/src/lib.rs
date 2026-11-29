@@ -75,6 +75,15 @@ pub enum ArchiveTarget {
 }
 
 impl ArchiveTarget {
+    /// The target with what the portal declares for the register's images:
+    /// a `View` takes `licence`, `Results` holds no register.
+    pub(crate) fn declaring(mut self, declared: Option<DeclaredLicence>) -> Self {
+        if let Self::View { licence, .. } = &mut self {
+            *licence = declared;
+        }
+        self
+    }
+
     /// The page to open.
     pub fn url(&self) -> &str {
         match self {

@@ -372,20 +372,17 @@ async fn resolve(
             original: source.map(|source| original(&settings, source)),
         });
     }
-    let mut target = view_target(
+    let declared =
+        declared.and_then(|text| DeclaredLicence::declared(LicenceSource::ViewerAnswer, &text));
+    Ok(view_target(
         archive,
         citation,
         row.call_number.as_deref(),
         image_count,
         settings.view_url(record, &anchor(0)),
         views,
-    );
-    if let ArchiveTarget::View { licence, .. } = &mut target {
-        *licence = declared
-            .as_deref()
-            .and_then(|text| DeclaredLicence::declared(LicenceSource::ViewerAnswer, text));
-    }
-    Ok(target)
+    )
+    .declaring(declared))
 }
 
 /// A view's whole image: the image path the viewer lists is an IIIF Image
