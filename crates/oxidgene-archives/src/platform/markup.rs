@@ -546,6 +546,28 @@ mod tests {
     }
 
     #[test]
+    fn a_viewer_page_carrying_an_idle_altcha_widget_is_not_a_check() {
+        // A Ligeo viewer (Bas-Rhin's) whose footer form holds a spam check
+        // that runs on submit: the reader sees the working viewer, with
+        // nothing to answer.
+        let viewer = include_str!("../../fixtures/ligeo/viewer-altcha-form.html");
+        assert!(viewer.contains("altcha-widget"));
+        assert_eq!(anti_bot(viewer), None);
+        assert!(!is_challenge(viewer));
+        // The Binocle viewer's page, too.
+        let binocle = "<div class=\"bn-gallery-counter\"></div><altcha-widget></altcha-widget>";
+        assert_eq!(anti_bot(binocle), None);
+        // The same widget on a page that is nothing else stands in place of
+        // the content.
+        assert_eq!(
+            verdict(
+                "<html><body><form><altcha-widget auto=\"onload\"></altcha-widget></form></body></html>"
+            ),
+            Some(("altcha", Guard::Challenge))
+        );
+    }
+
+    #[test]
     fn reads_the_title_of_a_page() {
         assert_eq!(
             title("<HEAD><TITLE lang=\"fr\">\n  Un&amp;  instant\u{2026} </TITLE>").as_deref(),

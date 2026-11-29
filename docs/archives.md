@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Archive Portals — Resolving a Cited Source to Its Image"
 description: "The oxidgene-archives crate, which resolves a cited source to the archive portal page showing its image: the per-country catalogue of national, regional, departmental, cantonal and municipal archives, one adapter per portal platform shared by every archive running it, citation recognition in any convention — the normalized form, the words of the source and citation read with vocabularies kept as data per language, repository records, the cited event and portal addresses — for acts, tables and other series (censuses, military registers, conscription lists, succession tables), the cited person's surname sent only to an index of persons searched by name, the "Find in the archives" dialog completing a partial citation, the resolution contract, display in the portal's own viewer for every archive — a desktop archive window or a web tab —, attaching cited views over IIIF as a remote multi-page document that can be cropped, built but not offered until the archives can be browsed freely, caching, access etiquette, testing, delivery phases, and a survey of the platforms behind French departmental portals."
 tags: [oxidgene, specification, archives, sources, integration]
-generated: { by: human:maintainer, at: 2026-11-29T12:34:54Z }
+generated: { by: human:maintainer, at: 2026-11-29T12:54:34Z }
 sources:
   - id: arkotheque
     title: "Arkothèque, publishing software for archive services (1 égal 2)"
@@ -616,8 +616,17 @@ the reader to answer. A new vendor is one entry.
 | Anubis | `anubis`, or `Making sure you` | a `/.within.website/` page with an error code and no `anubis_challenge` |
 | F5 (TSPD, ASM) | `bobcmn`, or a `/TSPD/` script with `enable JavaScript` | `Request Rejected`, or `The requested URL was rejected` |
 | Bot-mitigation redirect (Arkothèque) | `bot_mitigation`, or `window.location.href='/redirect_` | — |
-| Altcha | `altcha-widget` | — |
+| Altcha | `altcha-widget`, on a page that does not load a Ligeo viewer (Monocle or Binocle) | — |
 | Other WAFs | — | `Attack detected`, `Access Denied` |
+
+A signature marks a check only where it stands in place of the content:
+the portal's pages carry widgets and scripts of their own, so a signature
+whose marker a working page may hold lists in `unless` what such a page
+has. A Ligeo viewer's footer form may hold an Altcha widget that runs on
+submit (the Bas-Rhin's), which the reader never answers to view the
+images: a page loading the viewer (`monocle`, `binocle`, `bn-gallery`) is
+the portal's, whatever else it carries. The window's page script and the
+adapters read the same `unless`.
 
 A title marker starts at the opening of the title (`<title>un instant`),
 so a portal's page whose title merely contains those words is none.

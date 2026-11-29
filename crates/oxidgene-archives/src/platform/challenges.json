@@ -18,7 +18,7 @@
     { "vendor": "f5", "guard": "challenge", "markers": ["/tspd/", "enable javascript"] },
     { "vendor": "bot-mitigation", "guard": "challenge", "markers": ["bot_mitigation"] },
     { "vendor": "bot-mitigation", "guard": "challenge", "markers": ["window.location.href='/redirect_"] },
-    { "vendor": "altcha", "guard": "challenge", "markers": ["altcha-widget"] },
+    { "vendor": "altcha", "guard": "challenge", "markers": ["altcha-widget"], "unless": ["monocle", "binocle", "bn-gallery"] },
     { "vendor": "waf", "guard": "block", "markers": ["attack detected"] },
     { "vendor": "waf", "guard": "block", "markers": ["access denied"] }
   ],

@@ -154,3 +154,20 @@ test("a portal heading starting with a number is the portal", () => {
     }));
     assert.deepEqual(run.posted, [{ kind: "page", state: "portal" }]);
 });
+
+test("a Ligeo viewer whose footer form holds an idle Altcha widget is the portal", async () => {
+    const html = await readFile(
+        new URL("../../../crates/oxidgene-archives/fixtures/ligeo/viewer-altcha-form.html", import.meta.url),
+        "utf8",
+    );
+    assert.ok(html.includes("altcha-widget"));
+    const run = classify(page({ html, text: "Vue 5 sur 29" }));
+    assert.deepEqual(run.posted, [{ kind: "page", state: "portal" }]);
+    assert.equal(run.waiting, false);
+});
+
+test("an Altcha widget standing alone is a check the reader answers", () => {
+    const html = "<html><body><form><altcha-widget auto=\"onload\"></altcha-widget></form></body></html>";
+    const run = classify(page({ html, text: "Vérification" }));
+    assert.deepEqual(run.posted, [{ kind: "page", state: "challenge", vendor: "altcha", interactive: false }]);
+});

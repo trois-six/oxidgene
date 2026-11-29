@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Registre de l'état civil, Exampleville 1880 | Archives de l'Exampledept</title>
+  <link rel="stylesheet" href="/static/monocle/monocle.css">
+  <script src="/static/monocle/monocle.min.js"></script>
+</head>
+<body>
+  <header>
+    <nav><a href="/">Accueil</a> <a href="/archive/recherche/etatcivil/n:88">Recherche</a></nav>
+  </header>
+  <main>
+    <div id="viewer" class="monocle-Viewer">
+      <div class="monocle-PageNav">
+        <input type="text" role="spinbutton" value="5" aria-label="Vue">
+        <span class="monocle-PageNav-total">sur 29</span>
+      </div>
+      <div class="monocle-Canvas" data-source="/iiif/ark:/00000/example1/f5/full/max/0/default.jpg"></div>
+    </div>
+  </main>
+  <footer>
+    <!-- A contact form of the portal, whose spam check is an Altcha widget
+         that stays idle until the form is sent: not a check of the page. -->
+    <form class="contact" action="/contact" method="post">
+      <label>Votre message <textarea name="message"></textarea></label>
+      <altcha-widget challengeurl="/altcha/challenge" auto="onsubmit"></altcha-widget>
+      <button type="submit">Envoyer</button>
+    </form>
+  </footer>
+</body>
+</html>
