@@ -704,3 +704,39 @@ fn a_class_is_followed_and_dates_its_lists() {
         }
     );
 }
+
+#[test]
+fn the_viewer_page_and_the_image_service_give_the_cited_views_originals() {
+    let title = "AD09 - Exampleville - (aucun) - N - 1850 - 9 NUM / 4 E 1 - vue 2/3";
+    let viewer = "/mdr/index.php/docnumViewer/calculHierarchieDocNum/900301/900001:900102:900202:900301/900/1400";
+    let service = "/mdr/index.php/docnumserv";
+    let mut routes = births(ONE).routes;
+    routes.push(get(viewer, VIEWER));
+    routes.push(get(
+        &format!("{service}/getImageSrcDimension/ZXhlbXBsZQ"),
+        br#"{"width":2880,"height":1920}"#,
+    ));
+    let portal = portal(routes);
+    let registry = ArchiveRegistry::embedded();
+    let citation = registry.parse(title).expect("a normalized citation");
+    let (archive, collections) = registry.candidates(&citation).expect("a catalogued act");
+    let mut target = resolve(title, &portal).unwrap();
+    let platform = registry.platform(&collections[0].platform).unwrap();
+    block_on(platform.originals(archive, collections[0], &citation, &mut target, &portal)).unwrap();
+    let ArchiveTarget::View { views, .. } = &target else {
+        panic!("expected a view, got {target:?}");
+    };
+    // The viewer has no address per view: the cited view opens the
+    // register's viewer, its whole image the part spanning it.
+    assert_eq!(views.len(), 1);
+    assert_eq!(views[0].view, 2);
+    assert_eq!(views[0].url, format!("{ARIEGE}{viewer}"));
+    assert_eq!(
+        views[0].original,
+        Some(crate::OriginalImage::File {
+            url: format!("{ARIEGE}{service}/getImagePart/ZXhlbXBsZQ/0/0/2880/1920/2880/1920"),
+        })
+    );
+    assert_eq!(page::image_size("{\"width\":0,\"height\":1}"), None);
+    assert_eq!(page::view_sources(&lossy(MAINTENANCE)), None);
+}

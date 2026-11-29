@@ -251,6 +251,42 @@ fn viewer(chunk: &str, settings: &Settings) -> Option<String> {
         .then(|| format!("{}{MARKER}{unit}/{hierarchy}/", settings.base))
 }
 
+/// The image of each view of a viewer's page, in order: the `src` of each
+/// object of its `docs` array, an opaque token the image service takes.
+/// `None` for a page without the array or a token of another shape.
+pub(super) fn view_sources(viewer: &str) -> Option<Vec<String>> {
+    let (_, docs) = viewer.split_once("docs :")?;
+    let docs = docs.split("numPage").next()?;
+    let docs = docs.trim().trim_end_matches(',').trim_end();
+    let entries: Vec<serde_json::Value> = serde_json::from_str(docs).ok()?;
+    let sources: Option<Vec<String>> = entries
+        .iter()
+        .map(|entry| {
+            entry
+                .get("src")
+                .and_then(serde_json::Value::as_str)
+                .filter(|src| {
+                    !src.is_empty() && src.bytes().all(|byte| byte.is_ascii_alphanumeric())
+                })
+                .map(str::to_owned)
+        })
+        .collect();
+    sources.filter(|sources| !sources.is_empty())
+}
+
+/// The full size of an image, as the image service's
+/// `getImageSrcDimension` answers it: `{"width": …, "height": …}`.
+pub(super) fn image_size(answer: &str) -> Option<(u32, u32)> {
+    let size: serde_json::Value = serde_json::from_str(answer).ok()?;
+    let side = |name: &str| {
+        size.get(name)
+            .and_then(serde_json::Value::as_u64)
+            .and_then(|side| u32::try_from(side).ok())
+            .filter(|side| *side > 0)
+    };
+    Some((side("width")?, side("height")?))
+}
+
 /// The number of views of a viewer's page: one object per view in its
 /// `docs` array.
 #[cfg(any(test, feature = "live"))]

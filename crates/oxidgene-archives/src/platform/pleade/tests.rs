@@ -610,7 +610,15 @@ fn the_manifest_gives_the_originals_and_the_licence_it_declares() {
     let mut target = resolved(title, 0, &portal);
     let registry = ArchiveRegistry::embedded();
     let archive = registry.archive("AD53").expect("a catalogued archive");
-    block_on(Pleade.originals(archive, &archive.collections[0], &mut target, &portal)).unwrap();
+    let citation = registry.parse(title).expect("a normalized citation");
+    block_on(Pleade.originals(
+        archive,
+        &archive.collections[0],
+        &citation,
+        &mut target,
+        &portal,
+    ))
+    .unwrap();
     let ArchiveTarget::View { views, licence, .. } = &target else {
         panic!("expected a view, got {target:?}");
     };

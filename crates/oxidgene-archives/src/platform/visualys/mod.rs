@@ -513,6 +513,7 @@ impl Platform for Visualys {
         &'a self,
         _archive: &'a Archive,
         collection: &'a Collection,
+        _citation: &'a CitationParts,
         target: &'a mut ArchiveTarget,
         fetch: &'a dyn PortalFetch,
     ) -> BoxFuture<'a, Result<(), ResolveError>> {

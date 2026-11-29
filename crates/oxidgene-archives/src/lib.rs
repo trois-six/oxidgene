@@ -586,7 +586,7 @@ impl<'r> Resolver<'r> {
         }
         if self.originals && matches!(target, ArchiveTarget::View { .. }) {
             platform
-                .originals(archive, collection, &mut target, fetch.as_ref())
+                .originals(archive, collection, citation, &mut target, fetch.as_ref())
                 .await?;
         }
         Ok(target)

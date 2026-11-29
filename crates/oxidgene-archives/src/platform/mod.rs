@@ -198,10 +198,13 @@ pub trait Platform: Send + Sync {
         fetch: &'a dyn PortalFetch,
     ) -> BoxFuture<'a, Result<ArchiveTarget, ResolveError>>;
 
-    /// Completes a resolved `target` of this collection with each view's
-    /// [`original`](crate::ArchiveView::original) image, where its address
-    /// takes requests the resolution did not send — a register's manifest,
-    /// a view's viewer page —, over the fetcher that resolved it. Only a
+    /// Completes a resolved `target` of `citation` in this collection with
+    /// each view's [`original`](crate::ArchiveView::original) image, where
+    /// its address takes requests the resolution did not send — a
+    /// register's manifest, a view's viewer page —, over the fetcher that
+    /// resolved it. A viewer without an address per view, whose target
+    /// lists no view, gets the cited views, each addressed by the register's
+    /// viewer. Only a
     /// [`Resolver`](crate::Resolver) built
     /// [`with_originals`](crate::Resolver::with_originals) calls it, never
     /// OxidGene's own (Archive Portals §8). Nothing more by default.
@@ -209,6 +212,7 @@ pub trait Platform: Send + Sync {
         &'a self,
         _archive: &'a Archive,
         _collection: &'a Collection,
+        _citation: &'a CitationParts,
         _target: &'a mut ArchiveTarget,
         _fetch: &'a dyn PortalFetch,
     ) -> BoxFuture<'a, Result<(), ResolveError>> {

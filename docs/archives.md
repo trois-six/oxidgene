@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Archive Portals — Resolving a Cited Source to Its Image"
 description: "The oxidgene-archives crate, which resolves a cited source to the archive portal page showing its image: the per-country catalogue of national, regional, departmental, cantonal and municipal archives, one adapter per portal platform shared by every archive running it, citation recognition in any convention — the normalized form, the words of the source and citation read with vocabularies kept as data per language, repository records, the cited event and portal addresses — for acts, tables and other series (censuses, military registers, conscription lists, succession tables), the cited person's surname sent only to an index of persons searched by name, the "Find in the archives" dialog completing a partial citation, the resolution contract, display in the portal's own viewer for every archive — a desktop archive window or a web tab —, attaching cited views over IIIF as a remote multi-page document that can be cropped, built but not offered until the archives can be browsed freely, caching, access etiquette, testing, delivery phases, and a survey of the platforms behind French departmental portals."
 tags: [oxidgene, specification, archives, sources, integration]
-generated: { by: human:maintainer, at: 2026-11-29T11:06:00Z }
+generated: { by: human:maintainer, at: 2026-11-29T11:15:00Z }
 sources:
   - id: arkotheque
     title: "Arkothèque, publishing software for archive services (1 égal 2)"
@@ -398,6 +398,7 @@ pub trait Platform: Send + Sync {
         &'a self,
         archive: &'a Archive,
         collection: &'a Collection,
+        citation: &'a CitationParts,
         target: &'a mut ArchiveTarget,
         fetch: &'a dyn PortalFetch,
     ) -> BoxFuture<'a, Result<(), ResolveError>>;
@@ -1229,8 +1230,17 @@ The pages are ISO-8859-1 (Aude's database labels are UTF-8 inside them),
 answer a plain client with a cookie jar, and have no anti-bot check. The
 viewer draws a register's images on a canvas: it has no address per view
 and always opens on the first image, and serves no IIIF and no persistent
-identifier, so every archive is `display: "portal"`. The `portal` settings
-are:
+identifier, so every archive is `display: "portal"`. It draws each view from
+its page's `docs` array, whose `src` is an opaque token of the image
+service under `<base>/index.php/docnumserv/`: a reduced picture first
+(`getImageVisualiseur/<ressourceCode>/<ressourceVignette>/<chemin>/N/T17/<compr>/<idDocnum>`),
+then parts of the image as the reader zooms (`getImagePart/<src>/<x>/<y>/<x1>/<y1>/<width>/<height>`),
+the image's full size answered by `getImageSrcDimension/<src>` as
+`{"width", "height"}` (Seine-et-Marne, 2026-11-29). A view's original
+(§5.2) is the part spanning the whole image at its full size, which a
+resolver built `with_originals` reads: the viewer page, then the size of
+each cited view, the target gaining the cited views, each addressed by the
+register's viewer. The `portal` settings are:
 
 | Setting | Content |
 |---|---|
@@ -2451,9 +2461,10 @@ viewer loads at full size: an Arkothèque viewer's image path (§4.3), a
 Mnesys manifest's service or its viewer's `location.original` (§4.4), a
 Ligeo canvas's service (§4.5), a Bach viewer's list (§4.11), a THOT slide's
 Zoomify image (§4.9), a Pleade canvas's service (§4.10), a Visualys
-viewer's file (§4.12) — only on the portal's origins, `None` elsewhere.
-Where its address takes requests a resolution does not send (a Ligeo
-`portal` archive's manifest, a Pleade manifest, a Visualys viewer page),
+viewer's file (§4.12), a GAIA image service's whole part (§4.8) — only on
+the portal's origins, `None` elsewhere. Where its address takes requests a
+resolution does not send (a Ligeo `portal` archive's manifest, a Pleade
+manifest, a Visualys viewer page, a GAIA viewer page and image sizes),
 only a `Resolver` built `with_originals` sends them, after the resolution
 and over its fetcher (`Platform::originals`, §4.2). `licence` is what the
 portal declares: an Arkothèque viewer answer's `medias[].licence`, a

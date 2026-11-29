@@ -2276,7 +2276,7 @@ fn a_portal_archive_s_originals_are_read_from_the_register_s_manifest() {
             .iter()
             .any(|url| url.ends_with("/manifest"))
     );
-    block_on(Ligeo.originals(archive, collections[0], &mut target, &fetch)).unwrap();
+    block_on(Ligeo.originals(archive, collections[0], &citation, &mut target, &fetch)).unwrap();
     let ArchiveTarget::View { views, .. } = &target else {
         panic!("expected a view, got {target:?}");
     };

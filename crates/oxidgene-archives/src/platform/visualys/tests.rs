@@ -657,7 +657,10 @@ fn the_viewer_page_names_each_view_s_file() {
     if let ArchiveTarget::View { views, .. } = &mut target {
         views.push(view);
     }
-    block_on(Visualys.originals(archive, collection, &mut target, &portal)).unwrap();
+    let citation = registry
+        .parse("AD22 - Exampleville - (aucun) - N - 1850 - vue 2/40")
+        .expect("a normalized citation");
+    block_on(Visualys.originals(archive, collection, &citation, &mut target, &portal)).unwrap();
     let ArchiveTarget::View { views, .. } = &target else {
         panic!("expected a view, got {target:?}");
     };

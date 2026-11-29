@@ -27,7 +27,7 @@ use super::{Access, BoxFuture, Platform, PortalEndpoint, Query, is_https_origin}
 use crate::catalog::{Archive, CatalogError, Collection};
 use crate::citation::{Act, CitationParts};
 use crate::transport::{PortalFetch, PortalRequest};
-use crate::{ArchiveTarget, ResolveError};
+use crate::{ArchiveTarget, ArchiveView, OriginalImage, ResolveError};
 
 pub(crate) use page::Row;
 
@@ -277,6 +277,71 @@ impl Platform for Gaia {
     ) -> BoxFuture<'a, Result<ArchiveTarget, ResolveError>> {
         Box::pin(resolve(archive, collection, citation, fetch))
     }
+
+    /// The viewer draws each view on a canvas from its page's `docs`: the
+    /// cited views are read there, each one's full size asked of the image
+    /// service (`getImageSrcDimension`), and its whole image is the part
+    /// spanning it (`getImagePart`). The viewer page, then one request per
+    /// cited view.
+    fn originals<'a>(
+        &'a self,
+        _archive: &'a Archive,
+        collection: &'a Collection,
+        citation: &'a CitationParts,
+        target: &'a mut ArchiveTarget,
+        fetch: &'a dyn PortalFetch,
+    ) -> BoxFuture<'a, Result<(), ResolveError>> {
+        Box::pin(originals(collection, citation, target, fetch))
+    }
+}
+
+/// The cited views of a register's viewer, with their whole images.
+async fn originals(
+    collection: &Collection,
+    citation: &CitationParts,
+    target: &mut ArchiveTarget,
+    fetch: &dyn PortalFetch,
+) -> Result<(), ResolveError> {
+    let settings = Settings::read(collection).map_err(|_| ResolveError::NoAdapter)?;
+    let ArchiveTarget::View { url, views, .. } = target else {
+        return Ok(());
+    };
+    if !views.is_empty() || citation.views.is_empty() {
+        return Ok(());
+    }
+    let Some(path) = url.strip_prefix(settings.origin.as_str()) else {
+        return Ok(());
+    };
+    let sources = page::view_sources(&fetch.get(path).await?)
+        .ok_or_else(|| unexpected("the viewer page lists no view"))?;
+    for cited in &citation.views {
+        let Some(source) = usize::from(cited.view)
+            .checked_sub(1)
+            .and_then(|index| sources.get(index))
+        else {
+            continue;
+        };
+        let service = format!("{}/index.php/docnumserv", settings.base);
+        let (width, height) = page::image_size(
+            &fetch
+                .get(&format!("{service}/getImageSrcDimension/{source}"))
+                .await?,
+        )
+        .ok_or_else(|| unexpected("the image service names no size"))?;
+        views.push(ArchiveView {
+            view: cited.view,
+            url: url.clone(),
+            ark: None,
+            image: None,
+            original: Some(OriginalImage::File {
+                url: format!(
+                    "{}{service}/getImagePart/{source}/0/0/{width}/{height}/{width}/{height}",
+                    settings.origin
+                ),
+            }),
+        });
+    }
+    Ok(())
 }
 
 /// What a search is run for.
