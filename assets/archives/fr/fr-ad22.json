@@ -33,6 +33,16 @@
         "mode": "search",
         "acts": { "RM": "Registre matricule" }
       }
+    },
+    {
+      "id": "censuses",
+      "acts": ["RP"],
+      "platform": "bach",
+      "portal": {
+        "origin": "https://recherche.archives.cotesdarmor.fr",
+        "viewer": "https://v-recherche.archives.cotesdarmor.fr",
+        "inventory": { "kind": "document", "document": "FRAD022_IR_6M", "level": 3 }
+      }
     }
   ]
 }
