@@ -452,5 +452,6 @@ async fn resolve(
     Ok(ArchiveTarget::Results {
         url: format!("{}{}", settings.origin, settings.search_path(citation)),
         matches: Some(matches),
+        candidates: Vec::new(),
     })
 }

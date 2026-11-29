@@ -297,12 +297,14 @@ async fn resolve(
         return Ok(ArchiveTarget::Results {
             url: form,
             matches: None,
+            candidates: Vec::new(),
         });
     }
     let Some(found) = search(&settings, citation, fetch).await? else {
         return Ok(ArchiveTarget::Results {
             url: form,
             matches: Some(0),
+            candidates: Vec::new(),
         });
     };
     // Every row is of the commune searched, as the form lists it.
@@ -325,10 +327,12 @@ async fn resolve(
         [] => Ok(ArchiveTarget::Results {
             url: results,
             matches: Some(0),
+            candidates: Vec::new(),
         }),
         many => Ok(ArchiveTarget::Results {
             url: results,
             matches: Some(many.len()),
+            candidates: Vec::new(),
         }),
     }
 }

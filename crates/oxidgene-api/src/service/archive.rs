@@ -303,6 +303,7 @@ fn unfinished(registry: &ArchiveRegistry, recognition: &Recognition<'_>) -> Arch
         .unwrap_or_else(|| ArchiveTarget::Results {
             url: recognition.archive.website.clone(),
             matches: None,
+            candidates: Vec::new(),
         })
 }
 

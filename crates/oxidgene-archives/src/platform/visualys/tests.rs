@@ -264,7 +264,8 @@ fn opens_only_the_blocks_holding_the_act_that_are_closed() {
         target,
         ArchiveTarget::Results {
             url: format!("{SITE}{BOURG}"),
-            matches: Some(4)
+            matches: Some(4),
+            candidates: Vec::new(),
         }
     );
     assert_eq!(portal.paths()[3..], [parish.clone(), civil.clone()]);
@@ -311,7 +312,8 @@ fn chooses_the_row_of_the_parish_or_the_locality_s_own() {
         target,
         ArchiveTarget::Results {
             url: ENTRY.to_owned(),
-            matches: Some(2)
+            matches: Some(2),
+            candidates: Vec::new(),
         }
     );
 }
@@ -324,7 +326,8 @@ fn a_locality_the_list_does_not_name_finds_nothing() {
         target,
         ArchiveTarget::Results {
             url: ENTRY.to_owned(),
-            matches: Some(0)
+            matches: Some(0),
+            candidates: Vec::new(),
         }
     );
     assert_eq!(portal.paths().len(), 2);
@@ -408,7 +411,8 @@ fn searches_the_military_registers_by_class_and_office() {
         target,
         ArchiveTarget::Results {
             url: MILITARY_ENTRY.to_owned(),
-            matches: Some(2)
+            matches: Some(2),
+            candidates: Vec::new(),
         }
     );
 
@@ -435,7 +439,8 @@ fn searches_the_military_registers_by_class_and_office() {
         target,
         ArchiveTarget::Results {
             url: MILITARY_ENTRY.to_owned(),
-            matches: Some(0)
+            matches: Some(0),
+            candidates: Vec::new(),
         }
     );
 }
@@ -489,7 +494,8 @@ fn a_military_citation_without_a_class_or_an_office_is_not_searched() {
         target,
         ArchiveTarget::Results {
             url: MILITARY_ENTRY.to_owned(),
-            matches: None
+            matches: None,
+            candidates: Vec::new(),
         }
     );
     assert_eq!(portal.paths().len(), 2);

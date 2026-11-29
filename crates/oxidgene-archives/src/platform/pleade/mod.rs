@@ -535,5 +535,6 @@ async fn resolve(
         } else {
             left
         }),
+        candidates: Vec::new(),
     })
 }

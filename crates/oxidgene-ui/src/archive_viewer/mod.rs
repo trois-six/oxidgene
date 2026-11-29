@@ -308,10 +308,12 @@ impl Landing {
             Ok(ArchiveTarget::Results {
                 url,
                 matches: Some(0),
+                ..
             }) => (url, Some(LandingBanner::of("archive_viewer.not_found"))),
             Ok(ArchiveTarget::Results {
                 url,
                 matches: Some(2..),
+                ..
             }) => (url, Some(LandingBanner::of("archive_viewer.ambiguous"))),
             Ok(ArchiveTarget::View {
                 url,
@@ -744,6 +746,7 @@ mod tests {
         let results = |matches| ArchiveTarget::Results {
             url: "https://archives.example.org/search".to_owned(),
             matches,
+            candidates: Vec::new(),
         };
         assert_eq!(Landing::of(&cited, Ok(results(Some(1)))).banner, None);
         assert_eq!(Landing::of(&cited, Ok(results(None))).banner, None);

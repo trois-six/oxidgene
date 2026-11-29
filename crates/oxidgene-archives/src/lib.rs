@@ -73,7 +73,49 @@ pub enum ArchiveTarget {
     },
     /// Several or no registers matched: the portal's filtered results.
     /// `matches` is `None` when the address was built without a request.
-    Results { url: String, matches: Option<usize> },
+    Results {
+        url: String,
+        matches: Option<usize>,
+        /// The registers the citation could not tell apart, when the
+        /// adapter lists them: what each shows and which parts of the
+        /// citation it agrees with. A library field: the interfaces neither
+        /// send nor read it.
+        #[serde(skip)]
+        candidates: Vec<RegisterCandidate>,
+    },
+}
+
+/// A register a citation matched without choosing it (Archive Portals
+/// §4.3, step 3): what the portal shows of it, and how it fares against
+/// each part of the citation, so that a reader can tell why several remain.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RegisterCandidate {
+    /// The record's title, when the portal's answer carries one.
+    pub title: Option<String>,
+    pub locality: Option<String>,
+    pub call_number: Option<String>,
+    /// The acts as displayed.
+    pub act: Option<String>,
+    pub parish: Option<String>,
+    /// The period as displayed.
+    pub period: Option<String>,
+    /// The register's image count.
+    pub images: Option<u16>,
+    /// The act or matricule numbers the register spans.
+    pub numbers: Option<(u32, u32)>,
+    /// The citation's parts, in the order selection tests them, with the
+    /// register's verdict on each.
+    pub agreement: Vec<Agreement>,
+}
+
+/// One part of a citation and a register's verdict on it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Agreement {
+    /// `call number`, `act`, `parish`, `year`, `period`, `number`, `images`.
+    pub part: &'static str,
+    /// Whether the register agrees with the part: `None` when the citation
+    /// lacks it or the register shows nothing to compare.
+    pub agrees: Option<bool>,
 }
 
 impl ArchiveTarget {
@@ -425,7 +467,11 @@ impl ArchiveRegistry {
                     .results_url(collection, citation)
             })
             .unwrap_or_else(|| archive.website.clone());
-        Ok(ArchiveTarget::Results { url, matches: None })
+        Ok(ArchiveTarget::Results {
+            url,
+            matches: None,
+            candidates: Vec::new(),
+        })
     }
 
     /// The viewer a resolved target of `citation` opens in: that of the
@@ -593,7 +639,11 @@ impl<'r> Resolver<'r> {
             let url = platform
                 .results_url(collection, citation)
                 .unwrap_or_else(|| archive.website.clone());
-            return Ok(ArchiveTarget::Results { url, matches: None });
+            return Ok(ArchiveTarget::Results {
+                url,
+                matches: None,
+                candidates: Vec::new(),
+            });
         }
         let fetch = transport.connect(&endpoint).await?;
         let mut target = platform
@@ -605,6 +655,7 @@ impl<'r> Resolver<'r> {
                     .results_url(collection, citation)
                     .unwrap_or_else(|| archive.website.clone()),
                 matches: Some(0),
+                candidates: Vec::new(),
             });
         }
         if let ArchiveTarget::View { licence, .. } = &mut target

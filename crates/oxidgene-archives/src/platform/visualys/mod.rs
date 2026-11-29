@@ -569,6 +569,7 @@ async fn resolve(
                 return Ok(ArchiveTarget::Results {
                     url: settings.entry(),
                     matches: None,
+                    candidates: Vec::new(),
                 });
             }
         },
@@ -610,6 +611,7 @@ async fn resolve(
     Ok(ArchiveTarget::Results {
         url,
         matches: Some(matches),
+        candidates: Vec::new(),
     })
 }
 

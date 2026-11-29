@@ -160,10 +160,12 @@ impl Platform for Scripted {
                 "none" => Ok(ArchiveTarget::Results {
                     url,
                     matches: Some(0),
+                    candidates: Vec::new(),
                 }),
                 "several" => Ok(ArchiveTarget::Results {
                     url,
                     matches: Some(2),
+                    candidates: Vec::new(),
                 }),
                 "timeout" => Err(FetchError::Timeout.into()),
                 _ => Err(ResolveError::UnexpectedResponse("no rows".to_owned())),
@@ -288,6 +290,7 @@ fn a_cited_view_beyond_the_chosen_register_gives_the_results() {
         Ok(ArchiveTarget::Results {
             url: "https://archives.example.org/civil-status?act=M".to_owned(),
             matches: Some(0),
+            candidates: Vec::new(),
         })
     );
     // Within its images, the register opens as it is.
@@ -367,6 +370,7 @@ fn falls_back_to_the_first_search_results() {
         Ok(ArchiveTarget::Results {
             url: "https://archives.example.org/parish-registers?act=M".to_owned(),
             matches: Some(2),
+            candidates: Vec::new(),
         })
     );
     // Results are kept too.
@@ -413,6 +417,7 @@ fn a_browser_portal_without_a_browser_gives_the_offline_results() {
         Ok(ArchiveTarget::Results {
             url: "https://archives.example.org/parish-registers?act=M".to_owned(),
             matches: None,
+            candidates: Vec::new(),
         })
     );
     assert_eq!(transport.connects.load(Ordering::SeqCst), 0);
@@ -475,6 +480,7 @@ fn offers_links_for_catalogued_archives_holding_the_act() {
         Ok(ArchiveTarget::Results {
             url: "https://archives.example.org/parish-registers?act=BMS".to_owned(),
             matches: None,
+            candidates: Vec::new(),
         })
     );
     assert!(registry.link("Parish register of Exampleville").is_none());
@@ -555,6 +561,7 @@ fn targets_serialize_with_their_kind() {
     let target = ArchiveTarget::Results {
         url: "https://archives.example.org/search".to_owned(),
         matches: Some(2),
+        candidates: Vec::new(),
     };
     assert_eq!(
         serde_json::to_value(&target).unwrap(),

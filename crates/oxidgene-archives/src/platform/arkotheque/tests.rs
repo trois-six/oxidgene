@@ -383,7 +383,7 @@ fn a_register_bound_with_earlier_years_opens_on_the_estimated_view() {
 #[test]
 fn several_registers_give_the_filtered_results_unless_the_citation_tells_them_apart() {
     let (target, fetch) = embedded("AD44 - Exampletown - (aucun) - B - 1700", AD44_SEVERAL);
-    let Ok(ArchiveTarget::Results { url, matches }) = target else {
+    let Ok(ArchiveTarget::Results { url, matches, .. }) = target else {
         panic!("expected results, got {target:?}");
     };
     assert_eq!(matches, Some(4));
@@ -860,6 +860,7 @@ const AD24_CENSUS_ENGINE: &str =
     include_str!("../../../fixtures/arkotheque/ad24-census-engine.json");
 const AD36_SHARED_ACTS: &str = include_str!("../../../fixtures/arkotheque/ad36-shared-acts.json");
 const AD65_CODES: &str = include_str!("../../../fixtures/arkotheque/ad65-codes.json");
+const AD65_DUPLICATE: &str = include_str!("../../../fixtures/arkotheque/ad65-duplicate.json");
 const AD72_CENSUS: &str = include_str!("../../../fixtures/arkotheque/ad72-census.json");
 const AD72_PAGE_1: &str = include_str!("../../../fixtures/arkotheque/ad72-page-1.json");
 const AD72_PAGE_2: &str = include_str!("../../../fixtures/arkotheque/ad72-page-2.json");
@@ -1023,6 +1024,61 @@ fn a_title_holds_the_call_number_before_the_locality_or_the_period() {
             "{end} in {search}"
         );
     }
+}
+
+#[test]
+fn a_register_held_twice_is_left_unresolved_with_its_candidates_described() {
+    // Two rows carry the cited call number, kind and year: only their image
+    // counts differ, which the citation does not give. The result lists both,
+    // with what each shows and how it fares against the citation.
+    let (target, _) = embedded(
+        "AD65 - Exampleville - (aucun) - N - 1802 - 9 E 9/7",
+        AD65_DUPLICATE,
+    );
+    let Ok(ArchiveTarget::Results {
+        matches,
+        candidates,
+        ..
+    }) = target
+    else {
+        panic!("expected results, got {target:?}");
+    };
+    assert_eq!(matches, Some(2));
+    assert_eq!(candidates.len(), 2);
+    assert_eq!(
+        candidates.iter().map(|row| row.images).collect::<Vec<_>>(),
+        [Some(8), Some(9)]
+    );
+    let first = &candidates[0];
+    assert_eq!(first.call_number.as_deref(), Some("9 E 9/7"));
+    assert_eq!(first.title.as_deref(), Some("9 E 9/7 1802 - 1803"));
+    assert_eq!(first.period.as_deref(), Some("1802 - 1803"));
+    assert_eq!(first.act.as_deref(), Some("N"));
+    let verdicts: Vec<(&str, Option<bool>)> = first
+        .agreement
+        .iter()
+        .map(|part| (part.part, part.agrees))
+        .collect();
+    assert_eq!(
+        verdicts,
+        [
+            ("call number", Some(true)),
+            ("act", Some(true)),
+            ("parish", None),
+            ("year", Some(true)),
+            ("period", Some(true)),
+            ("number", None),
+            ("images", None),
+        ]
+    );
+    assert_eq!(first.agreement, candidates[1].agreement);
+
+    // The cited image count tells them apart again.
+    let (target, _) = embedded(
+        "AD65 - Exampleville - (aucun) - N - 1802 - 9 E 9/7 - vue 2/9",
+        AD65_DUPLICATE,
+    );
+    assert_eq!(opened_record(&target.unwrap()), fixture_record(0xb12));
 }
 
 #[test]
@@ -1327,7 +1383,7 @@ fn a_rendered_page_without_rows_or_kept_by_an_anti_bot_page() {
         "AD40 - Exampleville - (aucun) - N - 1650",
         &Pages::new(AD40_RENDERED_NONE),
     );
-    let Ok(ArchiveTarget::Results { url, matches }) = target else {
+    let Ok(ArchiveTarget::Results { url, matches, .. }) = target else {
         panic!("results: {target:?}");
     };
     assert_eq!(matches, Some(0));
@@ -1563,7 +1619,7 @@ fn a_commune_listed_under_a_shorter_name_is_searched_again() {
     let mut fetch = Fixtures::new(AD44_ONE);
     fetch.answers = vec![("Exampleville-sous-Bois", AD44_NONE)];
     match resolve(ArchiveRegistry::embedded(), title, &fetch) {
-        Ok(ArchiveTarget::Results { url, matches }) => {
+        Ok(ArchiveTarget::Results { url, matches, .. }) => {
             assert_eq!(matches, Some(0));
             assert!(!url.contains("sous-Bois"), "{url}");
         }

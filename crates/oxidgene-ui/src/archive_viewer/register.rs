@@ -235,6 +235,7 @@ mod tests {
         let results = ArchiveTarget::Results {
             url: "https://archives.example.org/search".to_owned(),
             matches: Some(2),
+            candidates: Vec::new(),
         };
         assert!(ArchiveRegister::of(Uuid::nil(), &link, &results).is_none());
     }

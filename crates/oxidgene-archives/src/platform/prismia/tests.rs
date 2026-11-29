@@ -197,7 +197,7 @@ fn a_cited_year_is_optional_and_the_key_is_not_part_of_the_settings() {
 #[test]
 fn several_registers_are_told_apart_by_the_citation_parts() {
     let (target, portal) = ok("AD47 - Exampleville - (aucun) - B - 1750");
-    let ArchiveTarget::Results { url, matches } = &target else {
+    let ArchiveTarget::Results { url, matches, .. } = &target else {
         panic!("expected results, got {target:?}");
     };
     assert_eq!(*matches, Some(3));
@@ -392,6 +392,7 @@ fn the_api_origin_is_declared_for_the_transport() {
         Ok(ArchiveTarget::Results {
             url: "https://lotetgaronne.archives.prismia.fr/Recherche/Etat%20civil".to_owned(),
             matches: None,
+            candidates: Vec::new(),
         })
     );
 }

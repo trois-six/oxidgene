@@ -144,7 +144,7 @@ fn tells_the_kinds_of_a_year_apart_by_their_labels() {
         Ok(register("commune=SAINT-EXEMPLE&annee=1852&typeacte=AC_MA"))
     );
     // A combined register none of the year's holds is not there.
-    let Ok(ArchiveTarget::Results { url, matches }) =
+    let Ok(ArchiveTarget::Results { url, matches, .. }) =
         resolve("ANOM - Saint-Exemple - (aucun) - BMS - 1852", &portal)
     else {
         panic!("the results");
@@ -161,6 +161,7 @@ fn several_years_give_the_results() {
         Ok(ArchiveTarget::Results {
             url: format!("{ORIGIN}{}", search("EXAMPLEVILLE", "")),
             matches: Some(3),
+            candidates: Vec::new(),
         })
     );
 }
@@ -173,6 +174,7 @@ fn a_commune_without_registers_or_unlisted_gives_no_match() {
         Ok(ArchiveTarget::Results {
             url: format!("{ORIGIN}{}", search("EXAMPLEVILLE", "1999")),
             matches: Some(0),
+            candidates: Vec::new(),
         })
     );
     let portal = Portal::new(&[(GUYANE_FORM, FORM)]);
@@ -181,6 +183,7 @@ fn a_commune_without_registers_or_unlisted_gives_no_match() {
         Ok(ArchiveTarget::Results {
             url: format!("{ORIGIN}{GUYANE_FORM}"),
             matches: Some(0),
+            candidates: Vec::new(),
         })
     );
     assert_eq!(portal.paths(), [GUYANE_FORM]);
@@ -216,6 +219,7 @@ fn a_territory_s_code_leaves_the_other_territories_unsearched() {
         Ok(ArchiveTarget::Results {
             url: format!("{ORIGIN}{GUYANE_FORM}"),
             matches: None,
+            candidates: Vec::new(),
         })
     );
     assert!(portal.paths().is_empty());

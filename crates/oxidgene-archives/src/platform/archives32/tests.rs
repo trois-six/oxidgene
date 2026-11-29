@@ -112,6 +112,7 @@ fn results(module: &str, matches: usize) -> ArchiveTarget {
     ArchiveTarget::Results {
         url: format!("{ORIGIN}{PORTAL}/{module}/recherche/"),
         matches: Some(matches),
+        candidates: Vec::new(),
     }
 }
 

@@ -1869,7 +1869,7 @@ impl From<ArchiveTarget> for GqlArchiveTarget {
                 renumbering: renumbering.map(GqlRenumbering::from),
                 matches: None,
             },
-            ArchiveTarget::Results { url, matches } => Self {
+            ArchiveTarget::Results { url, matches, .. } => Self {
                 kind: GqlArchiveTargetKind::Results,
                 url,
                 views: None,

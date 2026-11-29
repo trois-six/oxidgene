@@ -90,6 +90,7 @@ fn results(url: String, matches: usize) -> ArchiveTarget {
     ArchiveTarget::Results {
         url,
         matches: Some(matches),
+        candidates: Vec::new(),
     }
 }
 

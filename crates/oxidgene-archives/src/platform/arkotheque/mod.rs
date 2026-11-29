@@ -26,7 +26,7 @@ use super::iiif::image_info;
 use super::licence::{DeclaredLicence, LicenceSource};
 use super::locality::{self, OtherNames};
 use super::markup::fold;
-use super::select::{Candidate, Selection, period_ranges, select};
+use super::select::{Candidate, Selection, describe, narrow, period_ranges, select};
 use super::view::{cited_views, view_target};
 use super::{BoxFuture, Platform, PortalEndpoint, Query};
 use crate::catalog::{Archive, CatalogError, Collection, Display};
@@ -240,6 +240,10 @@ fn rows(
     Ok((rows, total))
 }
 
+/// The rows of a search no register of which matched that an unresolved
+/// result describes at most.
+const LISTED_UNMATCHED: usize = 10;
+
 /// The pages a search reads at most: a cited call number missing from the
 /// first page of a populated locality is looked for on the next ones.
 const MAX_PAGES: usize = 3;
@@ -287,11 +291,13 @@ async fn resolve(
         return Ok(ArchiveTarget::Results {
             url: settings.results_page(citation, &Keys::default()),
             matches: Some(0),
+            candidates: Vec::new(),
         });
     };
     let results = |matches| ArchiveTarget::Results {
         url: settings.results_page(citation, &keys),
         matches: Some(matches),
+        candidates: Vec::new(),
     };
 
     let rows = search(&settings, citation, &keys, MAX_PAGES, fetch).await?;
@@ -319,12 +325,15 @@ async fn resolve(
         Some((url, _)) => ArchiveTarget::Results {
             url: url.clone(),
             matches: Some(matches),
+            candidates: Vec::new(),
         },
         None => results(matches),
     };
     let row = match select(rows, citation, &localities) {
         Selection::One(row) => row,
-        Selection::Many(matches) => return Ok(results(matches)),
+        Selection::Many(matches) => {
+            return Ok(listing(results(matches), rows, citation, &localities));
+        }
     };
     let record = &row.payload.record;
     // A register listed without images cannot be opened on a view.
@@ -383,6 +392,30 @@ async fn resolve(
         views,
     )
     .declaring(declared))
+}
+
+/// A `Results` target with the registers it left described (§5.2): those the
+/// citation could not tell apart, or, where none matched, the rows the
+/// search listed first, so the reader sees what the portal holds instead.
+fn listing(
+    mut target: ArchiveTarget,
+    rows: &[Candidate<Register>],
+    citation: &CitationParts,
+    localities: &[&str],
+) -> ArchiveTarget {
+    if let ArchiveTarget::Results { candidates, .. } = &mut target {
+        let kept = narrow(rows, citation, localities);
+        let shown: Vec<&Candidate<Register>> = if kept.is_empty() {
+            rows.iter().take(LISTED_UNMATCHED).collect()
+        } else {
+            kept
+        };
+        *candidates = shown
+            .into_iter()
+            .map(|row| describe(row, citation, row.payload.title.clone()))
+            .collect();
+    }
+    target
 }
 
 /// A view's whole image: the image path the viewer lists is an IIIF Image

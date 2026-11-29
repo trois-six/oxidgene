@@ -2061,6 +2061,7 @@ mod tests {
         let target = ArchiveTarget::Results {
             url: "https://archives.example.org/search".to_owned(),
             matches: Some(0),
+            candidates: Vec::new(),
         };
         let quick = within(deadline, std::future::ready(Ok(target.clone()))).await;
         assert_eq!(quick, Ok(target));
@@ -2073,6 +2074,7 @@ mod tests {
             target: ArchiveTarget::Results {
                 url: "https://archives.example.org/search".to_owned(),
                 matches: Some(1),
+                candidates: Vec::new(),
             },
             hint: "Keep the view.".to_owned(),
             label: "Attach".to_owned(),

@@ -161,6 +161,7 @@ async fn resolve(
     let results = |matches| ArchiveTarget::Results {
         url: format!("{}{path}", settings.origin),
         matches: Some(matches),
+        candidates: Vec::new(),
     };
 
     // More answers than rows: the portal paginates, and the cited register

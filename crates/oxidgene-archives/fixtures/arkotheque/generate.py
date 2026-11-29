@@ -328,6 +328,15 @@ write('ad65-codes.json', generic(AD65, [
     for index, (volume, kind, count, localities) in enumerate([
         (4, 'N', 3, ['Exampleville']), (5, 'M', 2, ['Sampleton', 'Exampleville']), (6, 'D', 4, ['Exampleville'])])]))
 
+# fr-ad65 `civil-status`, a register held twice: the same call number, period
+# and kind on two rows, told apart only by their image counts and a row of
+# another year.
+write('ad65-duplicate.json', generic(AD65, [
+    dict(record=record(0xb11 + index), file=971001 + index, images=count, title=f'9 E 9/{volume} {period}', cells=[
+        ('commune', ['Exampleville']), ('titre_court', 'N'), ('fr_date_publication', period)])
+    for index, (volume, period, count) in enumerate([
+        (7, '1802 - 1803', 8), (7, '1802 - 1803', 9), (8, '1804 - 1805', 8)])]))
+
 # fr-ad72 `censuses`: several lists a year — by alphabetical part, by
 # collection —, told apart by call number and image count.
 AD72_CENSUS = dict(engine='arko_default_6319dda7da548', image_field='arko_default_0000000007201')

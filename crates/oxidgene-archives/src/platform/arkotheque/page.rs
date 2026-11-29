@@ -30,6 +30,9 @@ pub(super) struct Register {
     /// Every locality the row names, the first being the candidate's: a
     /// register of several communes or parishes is each one's.
     pub(super) localities: Vec<String>,
+    /// The record's title, when the answer carries it: a rendered page does
+    /// not.
+    pub(super) title: Option<String>,
 }
 
 /// Where a row shows one of its parts: a cell setting.
@@ -237,7 +240,7 @@ fn candidate(
     let html = html.split("</tr>").next().unwrap_or(html);
     let row = Row {
         html,
-        title,
+        title: title.clone(),
         champs: markup::labelled_texts(html, "data-champ"),
     };
     let period = row.first(cells.period.as_ref());
@@ -281,6 +284,7 @@ fn candidate(
             record,
             localities,
             viewer,
+            title,
         },
     }
 }

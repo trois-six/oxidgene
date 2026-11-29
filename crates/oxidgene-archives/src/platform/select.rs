@@ -33,6 +33,8 @@ use crate::citation::{
     republican_start,
 };
 
+use crate::{Agreement, RegisterCandidate};
+
 use super::locality::OtherNames;
 use super::markup::fold;
 
@@ -156,6 +158,91 @@ pub(crate) fn narrow<'c, T>(
         }
     }
     nearest_image_count(kept, citation)
+}
+
+/// What a candidate shows and its verdict on each part of the citation, for
+/// the reader of an unresolved result: the parts [`narrow`] tests, in its
+/// order. `title` is the record's, which the candidate does not hold.
+pub(crate) fn describe<T>(
+    candidate: &Candidate<T>,
+    citation: &CitationParts,
+    title: Option<String>,
+) -> RegisterCandidate {
+    let cited_period = citation.period.as_deref().map(period_spans);
+    let agreement = [
+        (
+            "call number",
+            citation
+                .call_number
+                .as_ref()
+                .zip(candidate.call_number.as_deref())
+                .map(|(cited, written)| cited.matches(written)),
+        ),
+        (
+            "act",
+            candidate
+                .act
+                .as_deref()
+                .filter(|text| Act::from_code(text.trim()).is_some())
+                .map(|text| holds_act(Some(text), &citation.act)),
+        ),
+        (
+            "parish",
+            citation
+                .parish
+                .as_deref()
+                .zip(candidate.parish.as_deref())
+                .map(|(cited, written)| parish_key(cited) == parish_key(written)),
+        ),
+        (
+            "year",
+            citation
+                .year
+                .zip(candidate.period.as_deref())
+                .map(|(year, period)| covers(period, year)),
+        ),
+        (
+            "period",
+            cited_period
+                .zip(candidate.period.as_deref())
+                .map(|(cited, period)| {
+                    let spans = period_spans(period);
+                    cited.iter().any(|cited| {
+                        spans
+                            .iter()
+                            .any(|span| span.0 <= cited.1 && cited.0 <= span.1)
+                    })
+                }),
+        ),
+        (
+            "number",
+            citation
+                .number
+                .zip(candidate.numbers)
+                .map(|(number, (first, last))| (first..=last).contains(&number)),
+        ),
+        (
+            "images",
+            citation
+                .view_count
+                .zip(candidate.images)
+                .map(|(count, images)| images == count),
+        ),
+    ]
+    .into_iter()
+    .map(|(part, agrees)| Agreement { part, agrees })
+    .collect();
+    RegisterCandidate {
+        title,
+        locality: candidate.locality.clone(),
+        call_number: candidate.call_number.clone(),
+        act: candidate.act.clone(),
+        parish: candidate.parish.clone(),
+        period: candidate.period.clone(),
+        images: candidate.images,
+        numbers: candidate.numbers,
+        agreement,
+    }
 }
 
 /// Whether a register shows both another call number than every cited one

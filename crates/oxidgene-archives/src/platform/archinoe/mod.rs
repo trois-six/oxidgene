@@ -551,10 +551,12 @@ async fn resolve(
         Found::Many(matches) => ArchiveTarget::Results {
             url: settings.search_page(),
             matches: Some(matches),
+            candidates: Vec::new(),
         },
         Found::ReaderStep => ArchiveTarget::Results {
             url: settings.search_page(),
             matches: None,
+            candidates: Vec::new(),
         },
     })
 }

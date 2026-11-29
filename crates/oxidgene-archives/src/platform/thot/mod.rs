@@ -642,5 +642,6 @@ async fn resolve(
     Ok(ArchiveTarget::Results {
         url: settings.home(),
         matches: Some(matches),
+        candidates: Vec::new(),
     })
 }

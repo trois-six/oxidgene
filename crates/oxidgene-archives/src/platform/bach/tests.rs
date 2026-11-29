@@ -215,6 +215,7 @@ fn results(url: &str, matches: usize) -> ArchiveTarget {
     ArchiveTarget::Results {
         url: url.to_owned(),
         matches: Some(matches),
+        candidates: Vec::new(),
     }
 }
 

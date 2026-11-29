@@ -463,5 +463,6 @@ async fn resolve(
     Ok(ArchiveTarget::Results {
         url: settings.search_page(),
         matches: Some(matches),
+        candidates: Vec::new(),
     })
 }

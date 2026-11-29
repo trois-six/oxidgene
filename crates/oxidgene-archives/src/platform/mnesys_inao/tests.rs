@@ -155,6 +155,7 @@ fn reads_the_place_parish_and_act_of_each_node() {
                 "{ORIGIN}/?form_search_geogname=Exampleville&form_op_geogname=ET&form_search_dao=oui&form_search_v2_field_16994445147VTDcz=Mariages&form_op_v2_field_16994445147VTDcz=ET&form_req_v2_field_16994445147VTDcz=%7B%3Aunittitle%7D__VAL_&display_thesaurus=autocomplete&action=search&id=recherche_guidee_etat_civil_web"
             ),
             matches: Some(2),
+            candidates: Vec::new(),
         }
     );
 }

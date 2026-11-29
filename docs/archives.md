@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Archive Portals — Resolving a Cited Source to Its Image"
 description: "The oxidgene-archives crate, which resolves a cited source to the archive portal page showing its image: the per-country catalogue of national, regional, departmental, cantonal and municipal archives, one adapter per portal platform shared by every archive running it, citation recognition in any convention — the normalized form, the words of the source and citation read with vocabularies kept as data per language, repository records, the cited event and portal addresses — for acts, tables and other series (censuses, military registers, conscription lists, succession tables), the cited person's surname sent only to an index of persons searched by name, the "Find in the archives" dialog completing a partial citation, the resolution contract, display in the portal's own viewer for every archive — a desktop archive window or a web tab —, attaching cited views over IIIF as a remote multi-page document that can be cropped, built but not offered until the archives can be browsed freely, caching, access etiquette, testing, delivery phases, and a survey of the platforms behind French departmental portals."
 tags: [oxidgene, specification, archives, sources, integration]
-generated: { by: human:maintainer, at: 2026-11-29T12:54:34Z }
+generated: { by: human:maintainer, at: 2026-11-29T16:31:46Z }
 sources:
   - id: arkotheque
     title: "Arkothèque, publishing software for archive services (1 égal 2)"
@@ -1267,7 +1267,7 @@ identifier, so every archive is `display: "portal"`. It draws each view from
 its page's `docs` array, whose `src` is an opaque token of the image
 service under `<base>/index.php/docnumserv/`: a reduced picture first
 (`getImageVisualiseur/<ressourceCode>/<ressourceVignette>/<chemin>/N/T17/<compr>/<idDocnum>`),
-then parts of the image as the reader zooms (`getImagePart/<src>/<x>/<y>/<x1>/<y1>/<width>/<height>`),
+then parts of the image as the reader zooms (`getImagePart/<src>/<parameters>`, the parameters `x/y/x1/y1/width/height` written as one base64 segment, padding kept, as the viewer's `btoa` does: the same numbers as separate path segments are answered with an empty page, Seine-et-Marne, 2026-11-29),
 the image's full size answered by `getImageSrcDimension/<src>` as
 `{"width", "height"}` (Seine-et-Marne, 2026-11-29). A view's original
 (§5.2) is the part spanning the whole image at its full size, which a
@@ -2436,7 +2436,35 @@ pub enum ArchiveTarget {
         licence: Option<DeclaredLicence>,
     },
     /// Several or no registers matched: the portal's filtered results.
-    Results { url: Url, matches: Option<usize> },
+    Results {
+        url: Url,
+        matches: Option<usize>,
+        /// The registers the citation could not tell apart, where the
+        /// adapter lists them (below). Not serialized.
+        candidates: Vec<RegisterCandidate>,
+    },
+}
+
+/// What a register shows and how it fares against each part of the citation.
+pub struct RegisterCandidate {
+    pub title: Option<String>,
+    pub locality: Option<String>,
+    pub call_number: Option<String>,
+    pub act: Option<String>,
+    pub parish: Option<String>,
+    pub period: Option<String>,
+    pub images: Option<u16>,
+    pub numbers: Option<(u32, u32)>,
+    /// `call number`, `act`, `parish`, `year`, `period`, `number`,
+    /// `images`, in the order selection tests them: `Some(true)` the
+    /// register agrees, `Some(false)` it differs, `None` the citation lacks
+    /// the part or the register shows nothing to compare.
+    pub agreement: Vec<Agreement>,
+}
+
+pub struct Agreement {
+    pub part: &'static str,
+    pub agrees: Option<bool>,
 }
 
 pub struct Renumbering {
@@ -2489,7 +2517,13 @@ the screen where the service allows it, the full image otherwise — and
 catalogue template filled with the call number and views. `renumbering` is
 left out of the serialized target when absent.
 
-**For a library caller.** `original` and `licence` are for a tool built on
+**For a library caller.** `candidates` lists, for a `Results` of several
+registers, those the citation left (Arkothèque only so far): what each
+shows and its verdict on each part of the citation, so that a tool can tell
+why a result stayed ambiguous — two copies of a register, a combined volume
+beside a single kind, a cited call number carried by neither. Where none
+matched it lists the first ten rows the search returned instead. It is
+empty elsewhere and never serialized. `original` and `licence` are for a tool built on
 the crate that downloads the views a reader may read, the owner's own
 inventory of a tree's cited acts for instance; OxidGene never requests an
 original, and neither the REST nor the GraphQL target carries them, nor
@@ -3850,7 +3884,7 @@ only, and *unconfirmed* means no evidence was found.
 | 58 | Nièvre | `archives.nievre.fr` | [`archives.nievre.fr/search/form/9430efb3-399f-4de3-a3e7-004e232d8601`](https://archives.nievre.fr/search/form/9430efb3-399f-4de3-a3e7-004e232d8601) | Mnesys Expo | Naoned customer list; URL pattern; catalogued (§4.4): registers, censuses, military registers, succession tables; live-checked 2026-10-05 |
 | 59 | Nord | `archivesdepartementales.lenord.fr` | [`archivesdepartementales.lenord.fr/search/form/dc4e871d-0b62-41fb-9921-5ded573781b8`](https://archivesdepartementales.lenord.fr/search/form/dc4e871d-0b62-41fb-9921-5ded573781b8) | Mnesys Expo | Naoned case study; URL pattern; catalogued (§4.4): registers, decennial tables, censuses, military registers and their tables, succession tables; live-checked 2026-10-05 |
 | 60 | Oise | `archives.oise.fr` | [`ressources.archives.oise.fr/v2/ad60/registre.html`](https://ressources.archives.oise.fr/v2/ad60/registre.html) | Archinoë | URL pattern; catalogued, searched 2026-10-05; redirects any agent identifying itself, so its live check ends `challenged` (§9.1) |
-| 61 | Orne | `archives.orne.fr` | [`archives.orne.fr/etat-civil`](https://archives.orne.fr/etat-civil), embedding [`gaia.orne.fr/mdr/index.php/rechercheTheme/requeteConstructor/1/1/R/0/0`](https://gaia.orne.fr/mdr/index.php/rechercheTheme/requeteConstructor/1/1/R/0/0) | GAIA 9 | Observed and live-checked (§4.8): parish registers, civil status, TD, RP, RM, TSA |
+| 61 | Orne | `archives.orne.fr` | [`archives.orne.fr/etat-civil`](https://archives.orne.fr/etat-civil), embedding [`gaia.orne.fr/mdr/index.php/rechercheTheme/requeteConstructor/1/1/R/0/0`](https://gaia.orne.fr/mdr/index.php/rechercheTheme/requeteConstructor/1/1/R/0/0) | GAIA 9 | Observed and live-checked (§4.8): parish registers, civil status, TD, RP, RM, TSA. Off-line since the archive replaces its archival information system: `gaia.orne.fr` no longer resolves and the archive announces the database and the digitised documents unavailable until March 2027 (its site, 2026-11-29); the catalogue keeps the address until the new portal is published |
 | 62 | Pas-de-Calais | `www.archivespasdecalais.fr` | [`archivesenligne.pasdecalais.fr/console/ir_seriel.php?id=56&p=formulaire_etat_civil`](https://archivesenligne.pasdecalais.fr/console/ir_seriel.php?id=56&p=formulaire_etat_civil) | Archinoë | 2014 panorama; URL pattern; catalogued, searched 2026-10-05 |
 | 63 | Puy-de-Dôme | `www.archivesdepartementales.puy-de-dome.fr` | [`www.archivesdepartementales.puy-de-dome.fr/archive/recherche/etatcivil/n:13`](https://www.archivesdepartementales.puy-de-dome.fr/archive/recherche/etatcivil/n:13) | Ligeo Diffusion (since 2001) | Ligeo references; archive's own account; catalogued, searched 2026-10-05: parish and civil registers, military registers |
 | 64 | Pyrénées-Atlantiques | `earchives.le64.fr` | [`earchives.le64.fr/archives-en-ligne/ead.html?id=FRAD064003_IR0002&c=FRAD064003_IR0002_e0000030&qid=`](https://earchives.le64.fr/archives-en-ligne/ead.html?id=FRAD064003_IR0002&c=FRAD064003_IR0002_e0000030&qid=) | Pleade | Observed (§4.10); catalogued 2026-10-06: registers of acts and tables (`tree`); the military registers' page answered an error, no other digitized series |

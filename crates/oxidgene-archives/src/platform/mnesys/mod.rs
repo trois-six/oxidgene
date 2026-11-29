@@ -850,12 +850,14 @@ async fn resolve(
         return Ok(ArchiveTarget::Results {
             url: settings.search_page(&filters),
             matches: Some(0),
+            candidates: Vec::new(),
         });
     };
     let filters = settings.filters(citation, &labels.sent);
     let results = |matches| ArchiveTarget::Results {
         url: settings.search_page(&filters),
         matches: Some(matches),
+        candidates: Vec::new(),
     };
 
     let page = settings.search(&filters, fetch).await?;

@@ -296,6 +296,7 @@ async fn resolve(
     let results = |matches| ArchiveTarget::Results {
         url: settings.search_page(),
         matches: Some(matches),
+        candidates: Vec::new(),
     };
 
     let key = page::api_key(&fetch.get(CONFIG_PATH).await?)?;

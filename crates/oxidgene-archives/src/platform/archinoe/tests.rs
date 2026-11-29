@@ -335,6 +335,7 @@ fn a_licence_is_left_to_the_reader() {
         ArchiveTarget::Results {
             url: "https://ressources.archives.oise.fr/v2/ad60/registre.html".to_owned(),
             matches: None,
+            candidates: Vec::new(),
         }
     );
     // Nothing is sent to accept the licence for the reader.
@@ -809,7 +810,8 @@ fn the_search_page_is_the_results_page() {
             registry.offline_target(&citation),
             Ok(ArchiveTarget::Results {
                 url: url.to_owned(),
-                matches: None
+                matches: None,
+                candidates: Vec::new(),
             }),
             "{title}"
         );
