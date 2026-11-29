@@ -399,6 +399,8 @@ mod tests {
     fn counts_the_images_of_one_lot_only() {
         assert_eq!(image_count("315 medias"), Some(315));
         assert_eq!(image_count("1 media"), Some(1));
+        // The Nord portal writes the thousands with a narrow no-break space.
+        assert_eq!(image_count("1\u{202f}104 medias"), Some(1104));
         assert_eq!(image_count("2 lots 892 medias"), None);
         assert_eq!(
             viewer_count(r#"{"counts": {"media": 891, "group": 2}}"#),

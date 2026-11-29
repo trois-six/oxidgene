@@ -277,15 +277,36 @@ pub(crate) fn strip_tags(html: &str) -> String {
         .join(" ")
 }
 
-/// The first whole number in `text`: `46` in `(46 images)`.
+/// The first whole number in `text`: `46` in `(46 images)`, `1104` in
+/// `1 104 medias`, whose groups of three digits a no-break space (narrow or
+/// not) separates, as French typography writes thousands.
 pub(crate) fn first_number<N: std::str::FromStr>(text: &str) -> Option<N> {
     let start = text.find(|c: char| c.is_ascii_digit())?;
-    let digits = &text[start..];
-    let end = digits
-        .find(|c: char| !c.is_ascii_digit())
-        .unwrap_or(digits.len());
-    digits[..end].parse().ok()
+    let mut number = String::new();
+    let mut rest = &text[start..];
+    loop {
+        let end = rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len());
+        number.push_str(&rest[..end]);
+        rest = &rest[end..];
+        let Some(after) = rest.strip_prefix(THOUSANDS_SEPARATORS) else {
+            break;
+        };
+        let group = after
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(after.len());
+        if group != 3 {
+            break;
+        }
+        rest = after;
+    }
+    number.parse().ok()
 }
+
+/// The spaces that separate the thousands of a number in French text: the
+/// narrow no-break space and the no-break space.
+const THOUSANDS_SEPARATORS: [char; 2] = ['\u{202f}', '\u{a0}'];
 
 /// Decodes the character references of markup: the named ones a server
 /// emits and every numeric one. Anything else is kept as written.
@@ -336,6 +357,19 @@ fn entity(name: &str) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reads_a_number_whose_thousands_a_no_break_space_separates() {
+        assert_eq!(first_number::<u32>("(46 images)"), Some(46));
+        assert_eq!(first_number::<u32>("1\u{202f}104 medias"), Some(1104));
+        assert_eq!(
+            first_number::<u32>("12\u{a0}345\u{a0}678 vues"),
+            Some(12_345_678)
+        );
+        // A plain space, or a group of another length, ends the number.
+        assert_eq!(first_number::<u32>("2 lots 892 medias"), Some(2));
+        assert_eq!(first_number::<u32>("1\u{202f}10 medias"), Some(1));
+    }
 
     #[test]
     fn tells_an_anti_bot_challenge_from_a_changed_shape() {
