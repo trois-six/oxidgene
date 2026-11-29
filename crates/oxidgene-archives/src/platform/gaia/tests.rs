@@ -257,6 +257,7 @@ fn several_registers_are_told_apart_by_call_number_or_period() {
         ArchiveTarget::Results {
             url: format!("{ARIEGE}{WIZARD}/1/1/R/E/0"),
             matches: Some(2),
+            candidates: Vec::new(),
         }
     );
 }
@@ -269,6 +270,7 @@ fn no_register_no_locality_and_no_type_give_no_match() {
             ArchiveTarget::Results {
                 url: format!("{ARIEGE}{WIZARD}/1/1/R/E/0"),
                 matches: Some(0),
+                candidates: Vec::new(),
             },
             "{title}"
         );
@@ -364,6 +366,7 @@ fn a_census_without_a_year_form_is_searched_through_its_pages() {
         ArchiveTarget::Results {
             url: format!("https://gaia.orne.fr{WIZARD}/2/1/R/E/0"),
             matches: Some(45),
+            candidates: Vec::new(),
         }
     );
 }
@@ -408,6 +411,7 @@ fn a_search_without_localities_reads_the_locality_from_the_titles() {
         ArchiveTarget::Results {
             url: format!("https://gaia.orne.fr{WIZARD}/3/1/R/0/0"),
             matches: Some(2),
+            candidates: Vec::new(),
         }
     );
 }
@@ -701,6 +705,7 @@ fn a_class_is_followed_and_dates_its_lists() {
         ArchiveTarget::Results {
             url: format!("https://archives-en-ligne.seine-et-marne.fr{WIZARD}/31/1/R/0/0"),
             matches: Some(0),
+            candidates: Vec::new(),
         }
     );
 }
@@ -734,9 +739,29 @@ fn the_viewer_page_and_the_image_service_give_the_cited_views_originals() {
     assert_eq!(
         views[0].original,
         Some(crate::OriginalImage::File {
-            url: format!("{ARIEGE}{service}/getImagePart/ZXhlbXBsZQ/0/0/2880/1920/2880/1920"),
+            url: format!(
+                "{ARIEGE}{service}/getImagePart/ZXhlbXBsZQ/MC8wLzI4ODAvMTkyMC8yODgwLzE5MjA="
+            ),
         })
     );
     assert_eq!(page::image_size("{\"width\":0,\"height\":1}"), None);
     assert_eq!(page::view_sources(&lossy(MAINTENANCE)), None);
+}
+
+#[test]
+fn a_part_is_asked_for_in_one_base64_segment_as_the_viewer_does() {
+    // Observed on the Seine-et-Marne portal (2026-11-29): the whole image of
+    // a view, 5024 by 3936 pixels, came back from this address and from none
+    // that spread the six numbers over separate path segments.
+    assert_eq!(
+        page::part_parameters(0, 0, 5024, 3936, 5024, 3936),
+        "MC8wLzUwMjQvMzkzNi81MDI0LzM5MzY="
+    );
+    // Every padding length: 1, 2 and 0 bytes left in the last group.
+    assert_eq!(page::part_parameters(0, 0, 1, 1, 1, 1), "MC8wLzEvMS8xLzE=");
+    assert_eq!(page::part_parameters(0, 0, 10, 1, 1, 1), "MC8wLzEwLzEvMS8x");
+    assert_eq!(
+        page::part_parameters(0, 0, 10, 10, 1, 1),
+        "MC8wLzEwLzEwLzEvMQ=="
+    );
 }

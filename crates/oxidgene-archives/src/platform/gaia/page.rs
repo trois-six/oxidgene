@@ -287,6 +287,30 @@ pub(super) fn image_size(answer: &str) -> Option<(u32, u32)> {
     Some((side("width")?, side("height")?))
 }
 
+/// The parameters of a `getImagePart` request as the viewer sends them: the
+/// part's `x/y/x1/y1/width/height` written as one path segment, base64
+/// encoded with its padding (`btoa` in the viewer's `contentManager.js`).
+/// The service answers an empty page for the parameters as separate path
+/// segments, which the viewer sends for no request but its overview.
+pub(super) fn part_parameters(x: u32, y: u32, x1: u32, y1: u32, width: u32, height: u32) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let text = format!("{x}/{y}/{x1}/{y1}/{width}/{height}");
+    let mut encoded = String::with_capacity(text.len().div_ceil(3) * 4);
+    for group in text.as_bytes().chunks(3) {
+        let bits = group.iter().enumerate().fold(0_u32, |bits, (at, byte)| {
+            bits | u32::from(*byte) << (16 - 8 * at)
+        });
+        for at in 0..4 {
+            if at <= group.len() {
+                encoded.push(char::from(ALPHABET[(bits >> (18 - 6 * at) & 63) as usize]));
+            } else {
+                encoded.push('=');
+            }
+        }
+    }
+    encoded
+}
+
 /// The number of views of a viewer's page: one object per view in its
 /// `docs` array.
 #[cfg(any(test, feature = "live"))]

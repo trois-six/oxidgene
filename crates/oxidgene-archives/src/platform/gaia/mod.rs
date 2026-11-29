@@ -335,8 +335,9 @@ async fn originals(
             image: None,
             original: Some(OriginalImage::File {
                 url: format!(
-                    "{}{service}/getImagePart/{source}/0/0/{width}/{height}/{width}/{height}",
-                    settings.origin
+                    "{}{service}/getImagePart/{source}/{}",
+                    settings.origin,
+                    page::part_parameters(0, 0, width, height, width, height)
                 ),
             }),
         });
@@ -402,6 +403,7 @@ async fn resolve(
     let results = |matches| ArchiveTarget::Results {
         url: settings.absolute(&settings.locality_list(citation)),
         matches: Some(matches),
+        candidates: Vec::new(),
     };
     let (answer, others) = match start(&settings, citation, fetch).await? {
         Start::Page { answer, others } => (answer, others),
