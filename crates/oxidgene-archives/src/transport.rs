@@ -152,7 +152,7 @@ pub enum FetchError {
     /// The native transport's answer to an error status: the status, and
     /// what its page says ([`Refusal`]), to tell a plain `403` from a WAF's
     /// block page, or a `429` rate limit from a refusal. Only
-    /// [`NativeFetcher`](crate::NativeFetcher) answers so; the other
+    /// `NativeFetcher` answers so; the other
     /// transports report [`Self::Status`] or [`Self::Challenged`]. A
     /// resolution takes it as the one it stands for ([`Self::plain`]).
     Refused(Refusal),
