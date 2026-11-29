@@ -72,7 +72,7 @@
      }
     },
     "arko_default_6a6b489eb7a6c": {
-     "doc_count": 240,
+     "doc_count": 252,
      "arko_default_6a6b489eb7a6c_terms": {
       "doc_count_error_upper_bound": 0,
       "sum_other_doc_count": 0,
@@ -104,6 +104,22 @@
        {
         "key": "Tables décennales[[arko_fiche_6a6b3d7108c8d]]",
         "doc_count": 10
+       },
+       {
+        "key": "Tables des mariages[[arko_fiche_6a6b3d710af8d]]",
+        "doc_count": 4
+       },
+       {
+        "key": "Tables des baptêmes[[arko_fiche_6a6b3d7109417]]",
+        "doc_count": 4
+       },
+       {
+        "key": "Tables des sépultures[[arko_fiche_6a6b3d710be4a]]",
+        "doc_count": 3
+       },
+       {
+        "key": "Tables des naissances[[arko_fiche_6a6b3d7109ad5]]",
+        "doc_count": 1
        }
       ]
      }

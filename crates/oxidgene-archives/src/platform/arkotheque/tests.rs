@@ -913,6 +913,40 @@ fn a_qualified_locality_with_its_article_after_a_comma_is_the_cited_one() {
 }
 
 #[test]
+fn a_parish_table_is_searched_by_its_own_act_value() {
+    // The Loire-Atlantique engine lists the tables of baptisms, marriages
+    // and burials of a parish under their own act values.
+    for (code, value) in [
+        (
+            "TB",
+            "Tables%20des%20bapt%C3%AAmes%5B%5Barko_fiche_6a6b3d7109417%5D%5D",
+        ),
+        (
+            "TM",
+            "Tables%20des%20mariages%5B%5Barko_fiche_6a6b3d710af8d%5D%5D",
+        ),
+        (
+            "TS",
+            "Tables%20des%20s%C3%A9pultures%5B%5Barko_fiche_6a6b3d710be4a%5D%5D",
+        ),
+    ] {
+        let (_, fetch) = embedded(
+            &format!("AD44 - Exampleville - Saint-Exemple - {code} - 1700-1709 - vue 12/345"),
+            AD44_NONE,
+        );
+        let search = fetch
+            .requests()
+            .into_iter()
+            .find(|request| request.starts_with("/_recherche-api/moteur?"))
+            .expect("a search");
+        assert!(
+            search.contains(&format!("%5Bq%5D%5B%5D={value}&")),
+            "{search}"
+        );
+    }
+}
+
+#[test]
 fn several_values_of_one_kind_are_searched_together() {
     let registry = ArchiveRegistry::embedded();
     let citation = registry

@@ -231,7 +231,11 @@ write('ad44-engine.json', {
                                  ("Mariages[[arko_fiche_6a6b3d7104771]]", 30),
                                  ("Sépultures[[arko_fiche_6a6b3d71061cb]]", 20),
                                  ("Décès[[arko_fiche_6a6b3d7107318]]", 20),
-                                 ("Tables décennales[[arko_fiche_6a6b3d7108c8d]]", 10)])}]}})
+                                 ("Tables décennales[[arko_fiche_6a6b3d7108c8d]]", 10),
+                                 ("Tables des mariages[[arko_fiche_6a6b3d710af8d]]", 4),
+                                 ("Tables des baptêmes[[arko_fiche_6a6b3d7109417]]", 4),
+                                 ("Tables des sépultures[[arko_fiche_6a6b3d710be4a]]", 3),
+                                 ("Tables des naissances[[arko_fiche_6a6b3d7109ad5]]", 1)])}]}})
 
 # The shapes the other portals' engines render (Archive Portals §4.3): cells
 # named by `data-champ`, several spans of one name, bare cells read by their

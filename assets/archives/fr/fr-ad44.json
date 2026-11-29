@@ -11,7 +11,7 @@
   "collections": [
     {
       "id": "registers",
-      "acts": ["B", "N", "M", "S", "D", "TD"],
+      "acts": ["B", "N", "M", "S", "D", "TD", "TB", "TM", "TS", "TN"],
       "period": [null, 1925],
       "platform": "arkotheque",
       "portal": {
@@ -31,7 +31,11 @@
           "M": "Mariages[[arko_fiche_6a6b3d7104771]]",
           "S": "Sépultures[[arko_fiche_6a6b3d71061cb]]",
           "D": "Décès[[arko_fiche_6a6b3d7107318]]",
-          "TD": "Tables décennales[[arko_fiche_6a6b3d7108c8d]]"
+          "TD": "Tables décennales[[arko_fiche_6a6b3d7108c8d]]",
+          "TB": "Tables des baptêmes[[arko_fiche_6a6b3d7109417]]",
+          "TM": "Tables des mariages[[arko_fiche_6a6b3d710af8d]]",
+          "TS": "Tables des sépultures[[arko_fiche_6a6b3d710be4a]]",
+          "TN": "Tables des naissances[[arko_fiche_6a6b3d7109ad5]]"
         },
         "locality_style": "article_comma",
         "cells": {
