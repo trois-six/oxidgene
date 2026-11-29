@@ -344,6 +344,9 @@ pub(super) struct Slides {
     pub(super) ark: Option<String>,
     /// Each view's `LIENARK`, `<name>/<register>/<view>`.
     pub(super) links: Vec<String>,
+    /// Each view's `MEDIA`, the Zoomify image the viewer draws by its tiles,
+    /// `None` for a slide naming none on `https`.
+    pub(super) media: Vec<Option<String>>,
 }
 
 pub(super) fn slides(file: &str) -> Result<Slides, ResolveError> {
@@ -361,9 +364,17 @@ pub(super) fn slides(file: &str) -> Result<Slides, ResolveError> {
         .iter()
         .filter_map(|slide| attribute(&slide[..slide.find('>').unwrap_or(slide.len())], "LIENARK"))
         .collect();
+    let media = views
+        .iter()
+        .map(|slide| {
+            attribute(&slide[..slide.find('>').unwrap_or(slide.len())], "MEDIA")
+                .filter(|media| media.starts_with("https://") && !media.contains(['?', '#', ' ']))
+        })
+        .collect();
     Ok(Slides {
         count: views.len(),
         ark: attribute(file, "URLARK"),
         links,
+        media,
     })
 }

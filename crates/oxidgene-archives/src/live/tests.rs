@@ -500,6 +500,7 @@ fn an_uncounted_register_without_an_address_per_view_is_cited_at_its_first_view(
     assert_eq!(citation.view_count, None);
     let url = "https://archives.isula.corsica/Internet_THOT/FrmLotDocFrame.asp?idlot=1";
     let target = ArchiveTarget::View {
+        licence: None,
         url: url.to_owned(),
         views: Vec::new(),
         view_count: None,
@@ -537,8 +538,10 @@ fn an_uncounted_register_with_an_address_per_view_is_cited_at_its_second_view() 
     assert_eq!(citation.view_count, None);
     let url = "https://viewer.example.org/ark:/99999/a1?vue=2";
     let target = ArchiveTarget::View {
+        licence: None,
         url: url.to_owned(),
         views: vec![crate::ArchiveView {
+            original: None,
             view: 2,
             url: url.to_owned(),
             ark: None,
@@ -598,6 +601,7 @@ fn a_viewer_without_an_address_per_view_is_checked_on_its_first_view() {
         .unwrap();
     let url = "https://archives.example.org/viewer/1/2/900/1400".to_owned();
     let register = |views: Vec<crate::ArchiveView>| ArchiveTarget::View {
+        licence: None,
         url: url.clone(),
         views,
         view_count: None,
@@ -621,6 +625,7 @@ fn a_viewer_without_an_address_per_view_is_checked_on_its_first_view() {
     // A platform with an address per view must address the cited one.
     assert!(check_view(archive, collection, &citation, &register(Vec::new()), true).is_err());
     let view = crate::ArchiveView {
+        original: None,
         view: 20,
         url: url.clone(),
         ark: None,

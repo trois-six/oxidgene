@@ -31,7 +31,7 @@ use super::{BoxFuture, Platform, PortalEndpoint};
 use crate::catalog::{Archive, CatalogError, Collection, Display};
 use crate::citation::{Act, CitationParts, CitedPerson, Series};
 use crate::transport::PortalFetch;
-use crate::{ArchiveImage, ArchiveTarget, ArchiveView, ResolveError};
+use crate::{ArchiveImage, ArchiveTarget, ArchiveView, OriginalImage, ResolveError};
 use page::Row;
 use settings::Settings;
 #[cfg(test)]
@@ -80,6 +80,73 @@ impl Platform for Ligeo {
     ) -> BoxFuture<'a, Result<ArchiveTarget, ResolveError>> {
         Box::pin(resolve(archive, collection, citation, fetch))
     }
+
+    /// A `display: "portal"` archive's resolution reads no manifest: the
+    /// register's, which its viewer loads, names each canvas's image
+    /// service. One request per register.
+    fn originals<'a>(
+        &'a self,
+        _archive: &'a Archive,
+        collection: &'a Collection,
+        target: &'a mut ArchiveTarget,
+        fetch: &'a dyn PortalFetch,
+    ) -> BoxFuture<'a, Result<(), ResolveError>> {
+        Box::pin(originals(collection, target, fetch))
+    }
+}
+
+/// The originals of the views of `target` the resolution left without one,
+/// from the register's manifest, read once.
+async fn originals(
+    collection: &Collection,
+    target: &mut ArchiveTarget,
+    fetch: &dyn PortalFetch,
+) -> Result<(), ResolveError> {
+    let settings = Settings::read(collection)
+        .map_err(|_| ResolveError::UnexpectedResponse("ligeo: unusable settings".to_owned()))?;
+    let ArchiveTarget::View { views, .. } = target else {
+        return Ok(());
+    };
+    let mut canvases: Option<Vec<page::Canvas>> = None;
+    for view in views.iter_mut().filter(|view| view.original.is_none()) {
+        if canvases.is_none() {
+            let register = view
+                .url
+                .strip_prefix(settings.origin.as_str())
+                // `<register's viewer>/<view>`.
+                .and_then(|path| path.rsplit_once('/'))
+                .and_then(|(viewer, _)| page::Register::parse(viewer))
+                .ok_or_else(|| {
+                    ResolveError::UnexpectedResponse(
+                        "ligeo: a view's address names no register".to_owned(),
+                    )
+                })?;
+            canvases = Some(page::manifest(&fetch.get(&register.manifest()).await?)?);
+        }
+        let canvas = canvases
+            .as_deref()
+            .and_then(|canvases| canvases.get(usize::from(view.view) - 1))
+            .ok_or_else(|| {
+                ResolveError::UnexpectedResponse(
+                    "ligeo: the manifest lists fewer images than the cited view".to_owned(),
+                )
+            })?;
+        view.original = original(&settings, canvas);
+    }
+    Ok(())
+}
+
+/// A view's whole image: its canvas's image service, an IIIF Image API 2
+/// service on the portal's origin, at its full size.
+fn original(settings: &Settings, canvas: &page::Canvas) -> Option<OriginalImage> {
+    let service = canvas
+        .service
+        .as_deref()
+        .and_then(|service| settings.on_origin(service, "/iiif/"))?;
+    Some(OriginalImage::Iiif {
+        url: format!("{service}/full/full/0/default.jpg"),
+        service,
+    })
 }
 
 async fn resolve(
@@ -133,6 +200,7 @@ async fn resolve(
                 Some(canvas) => Some(image(&settings, canvas, fetch).await?),
                 None => None,
             },
+            original: canvas.and_then(|canvas| original(&settings, canvas)),
         });
     }
     Ok(view_target(

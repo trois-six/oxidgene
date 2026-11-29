@@ -36,15 +36,16 @@ pub use catalog::{Archive, CatalogError, Collection, Display, Level, Period};
 pub use citation::{
     Act, ActKind, CallNumber, CitationGrammar, CitationParts, CitedPerson, CitedView, Series, Side,
 };
+pub use platform::licence::{DeclaredLicence, LICENCES_JSON, LicenceKind, LicenceSource};
 pub use platform::viewer::{GoTo, Submit, VIEWERS_JSON, Viewer};
 pub use platform::{Access, Licence, Platform, PortalEndpoint};
 pub use recognize::{
     CitationEvidence, CitedEvent, Found, HeldAt, Part, PlaceLookup, Recognition, Signal,
     SuppliedParts, Unrecognized,
 };
-#[cfg(feature = "native")]
-pub use transport::NativeTransport;
 pub use transport::{FetchError, Method, PortalFetch, PortalRequest, PortalTransport};
+#[cfg(feature = "native")]
+pub use transport::{NativeFetcher, NativeOptions, NativeTransport};
 pub use vocabulary::{Vocabulary, VocabularyError};
 
 /// Where a resolved citation opens.
@@ -62,6 +63,11 @@ pub enum ArchiveTarget {
         /// the citation: its views may not be the cited pages.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         renumbering: Option<Renumbering>,
+        /// The reuse licence or attribution the portal's answers declare
+        /// for the register (Archive Portals §5.2). A library field: the
+        /// interfaces neither send nor read it.
+        #[serde(skip)]
+        licence: Option<DeclaredLicence>,
     },
     /// Several or no registers matched: the portal's filtered results.
     /// `matches` is `None` when the address was built without a request.
@@ -102,6 +108,38 @@ pub struct ArchiveView {
     pub ark: Option<String>,
     /// Present only for a `display: "iiif"` archive.
     pub image: Option<ArchiveImage>,
+    /// The view's whole image at the portal's full resolution, where the
+    /// portal serves one and the resolution read its address (Archive
+    /// Portals §5.2). A library field: the interfaces neither send nor read
+    /// it, and OxidGene never requests it.
+    #[serde(skip)]
+    pub original: Option<OriginalImage>,
+}
+
+/// Where a view's whole image is served at the portal's full resolution,
+/// as the portal's own viewer loads it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OriginalImage {
+    /// A plain image file, served whole.
+    File { url: String },
+    /// An IIIF Image API service, whose `info.json` is `<service>/info.json`;
+    /// `url` asks it for the whole image at full size (`full/full` in
+    /// version 2, `full/max` in version 3).
+    Iiif { service: String, url: String },
+    /// A Zoomify tile pyramid, served as tiles only: `<base>/ImageProperties.xml`
+    /// gives its size and tile size, and `<base>/TileGroup<g>/<z>-<x>-<y>.jpg`
+    /// its tiles.
+    Zoomify { base: String },
+}
+
+impl OriginalImage {
+    /// The address of the whole image, `None` for a tile pyramid.
+    pub fn url(&self) -> Option<&str> {
+        match self {
+            Self::File { url } | Self::Iiif { url, .. } => Some(url),
+            Self::Zoomify { .. } => None,
+        }
+    }
 }
 
 /// An image OxidGene may show itself, for a `display: "iiif"` archive.
@@ -407,6 +445,7 @@ const CACHE_CAPACITY: usize = 256;
 pub struct Resolver<'r> {
     registry: &'r ArchiveRegistry,
     cache: Mutex<HashMap<CitationParts, ArchiveTarget>>,
+    originals: bool,
 }
 
 impl<'r> Resolver<'r> {
@@ -414,7 +453,20 @@ impl<'r> Resolver<'r> {
         Self {
             registry,
             cache: Mutex::new(HashMap::new()),
+            originals: false,
         }
+    }
+
+    /// A resolver that also gives each resolved view its
+    /// [`original`](ArchiveView::original) image where the adapter needs
+    /// more requests to find it ([`Platform::originals`]), on the same
+    /// fetcher, so with the same cookies. For a tool downloading the views
+    /// a reader may read; OxidGene's own resolver is never built so (Archive
+    /// Portals §8).
+    #[must_use]
+    pub fn with_originals(mut self) -> Self {
+        self.originals = true;
+        self
     }
 
     pub fn registry(&self) -> &'r ArchiveRegistry {
@@ -514,19 +566,30 @@ impl<'r> Resolver<'r> {
             return Ok(ArchiveTarget::Results { url, matches: None });
         }
         let fetch = transport.connect(&endpoint).await?;
-        let target = platform
+        let mut target = platform
             .resolve(archive, collection, citation, fetch.as_ref())
             .await?;
-        Ok(if beyond_the_register(&target, citation) {
-            ArchiveTarget::Results {
+        if beyond_the_register(&target, citation) {
+            return Ok(ArchiveTarget::Results {
                 url: platform
                     .results_url(collection, citation)
                     .unwrap_or_else(|| archive.website.clone()),
                 matches: Some(0),
-            }
-        } else {
-            target
-        })
+            });
+        }
+        if let ArchiveTarget::View { licence, .. } = &mut target
+            && licence.is_none()
+        {
+            *licence = platform
+                .licence(collection)
+                .map(|page| DeclaredLicence::page(&page));
+        }
+        if self.originals && matches!(target, ArchiveTarget::View { .. }) {
+            platform
+                .originals(archive, collection, &mut target, fetch.as_ref())
+                .await?;
+        }
+        Ok(target)
     }
 
     fn cached(&self, citation: &CitationParts) -> Option<ArchiveTarget> {

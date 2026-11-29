@@ -205,6 +205,14 @@ fn resolves_a_register_to_the_ark_of_the_cited_view() {
     );
     assert_eq!(*view_count, Some(3));
     assert_eq!(call_number.as_deref(), Some("9 NUM 99001 12"));
+    // The slide names the view's Zoomify image, which the viewer draws by
+    // its tiles.
+    assert_eq!(
+        views[0].original,
+        Some(crate::OriginalImage::Zoomify {
+            base: "https://archives.example.org/LOT/EXAMPLE/VIEW_0002".to_owned()
+        })
+    );
 
     // The session, the module, its form, the search, the viewer and the
     // slide file, in this order.
@@ -486,6 +494,7 @@ fn opens_a_corsican_register_on_its_first_view_without_opening_it() {
     assert_eq!(
         target,
         ArchiveTarget::View {
+            licence: None,
             url: format!(
                 "{CORSE}/FrmLotDocFrame.asp?idlot=THOTDESC_740003&idfic=940003&ref=740003&appliCindoc=THOTDESC&resX=1400&resY=900&init=1&visionneuseHTML5=0"
             ),

@@ -11,8 +11,9 @@
     "block_images": true
   },
   "arkotheque": {
-    "comment": "Arkothèque 8: the viewer's own test hooks.",
+    "comment": "Arkothèque 8: the viewer's own test hooks. It draws its licence overlay about a second after the page loads, so a viewer is read once its `licence` or its `view` is in the document. The overlay's button stands beside a mere attribution too (`© Archives départementales de …`), which asks nothing: the text of `licence_text` tells them apart (`licences.json`); a cookie consent dialog is no licence.",
     "licence": "button[data-cy=\"accept-license\"]",
+    "licence_text": ".visionneuse_arkotheque.licence_clic .viewer-container",
     "view": "input[data-cy=\"input-position-image\"]",
     "view_count": "[data-cy=\"nb-total-images\"]"
   },
@@ -39,12 +40,14 @@
   "ligeo": {
     "comment": "Ligeo: the Monocle viewer's page navigation, or the Binocle viewer's gallery counter (`<input value=\"5\"> sur 29`) on the portals that run it (Hautes-Alpes). A portal enables the Monocle clickwrap, a reuse licence dialog over the viewer, in the viewer's own configuration (`licence_wall`).",
     "licence_wall": "\"monocle-clickwrap\"\\s*:\\s*\\{\\s*\"active\"\\s*:\\s*true",
+    "licence_text": "[class*=\"clickwrap\" i], [id*=\"clickwrap\" i]",
     "view": ".monocle-PageNav input[role=\"spinbutton\"], .bn-gallery-counter input.bn-gallery-counter-current",
     "view_count": ".monocle-PageNav-total, .bn-gallery-counter"
   },
   "mnesys": {
     "comment": "Mnesys Expo: the media browser, behind the reuse conditions' dialog.",
     "licence": "input.btn.primary[value=\"Accepter\"]",
+    "licence_text": ".modal",
     "view": ".media-browse .pagination-form input",
     "view_count": ".media-browse .page-count",
     "block_images": true
@@ -56,7 +59,9 @@
     "block_images": true
   },
   "pleade": {
-    "comment": "Pleade: Mirador 3 (`Vue <input> / 269` in the canvas navigation) or Mirador 2 (the highlighted thumbnail's label, `82 objets`), both of which number their views from the manifest, without the images.",
+    "comment": "Pleade: Mirador 3 (`Vue <input> / 269` in the canvas navigation) or Mirador 2 (the highlighted thumbnail's label, `82 objets`), both of which number their views from the manifest, without the images. Its manifest declares the viewer's click-through licence (`license`), which `licence_wall` names in its pages.",
+    "licence_text": "[role=\"dialog\"], .modal",
+    "licence_wall": "module-img-viewer-licence-clic",
     "view": ".mirador-canvas-nav input[type=\"number\"], li.highlight .thumb-label",
     "view_count": ".mirador-canvas-nav label, .canvas-count",
     "block_images": true
@@ -76,6 +81,7 @@
   "visualys": {
     "comment": "Visualys (the Côtes-d'Armor \"salle virtuelle\"): the target stands behind the site's reuse licence, which the check accepts from the site's entry before opening the viewer, whose `30 / 248` gives the view and the count.",
     "licence": "#btnAccepter",
+    "licence_text": "#frmLicence .licence, .licence, #frmLicence",
     "view": "span#LabelImage",
     "view_count": "span#LabelImage",
     "block_images": true

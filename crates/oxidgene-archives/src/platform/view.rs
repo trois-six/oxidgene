@@ -118,6 +118,7 @@ pub(crate) fn view_target(
             shifted_by: opened.view.saturating_sub(cited.view),
         });
     ArchiveTarget::View {
+        licence: None,
         url: views.first().map_or(register_url, |view| view.url.clone()),
         attribution: archive.attribution_for(call_number.as_deref(), &numbers),
         views,
@@ -183,6 +184,7 @@ mod tests {
         let cited =
             citation("AD44 - Exampleville - (aucun) - N - 1832-1851 - 4E 999 - vue 38d/184");
         let opened = |view: u16| ArchiveView {
+            original: None,
             view,
             url: format!("https://archives.example.org/register#{view}"),
             ark: None,
@@ -223,6 +225,7 @@ mod tests {
         let archive = ArchiveRegistry::embedded().archive("AD44").unwrap();
         let cited = citation("AD44 - Exampleville - (aucun) - B - 1660 - 9 E 1 / 2");
         let view = ArchiveView {
+            original: None,
             view: 3,
             url: "https://archives.example.org/register#3".to_owned(),
             ark: None,
@@ -238,6 +241,7 @@ mod tests {
                 vec![view.clone()]
             ),
             ArchiveTarget::View {
+                licence: None,
                 url: view.url.clone(),
                 views: vec![view],
                 view_count: Some(40),

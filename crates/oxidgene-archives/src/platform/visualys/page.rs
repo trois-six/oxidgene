@@ -273,3 +273,58 @@ pub(super) fn thumbnail(sheet: &str, view: u16) -> Result<Option<String>, Resolv
             .then(|| id.to_owned())
     }))
 }
+
+/// The picture files a page names, in order, whatever the markup: quoted or
+/// bare, an attribute's or a script's.
+fn files_named(page: &str) -> Vec<&str> {
+    let mut found: Vec<(usize, &str)> = Vec::new();
+    let lower = page.to_ascii_lowercase();
+    for extension in [".jpg", ".jpeg", ".png"] {
+        let mut from = 0;
+        while let Some(at) = lower[from..].find(extension) {
+            let end = from + at + extension.len();
+            let start = page[..from + at]
+                .rfind(|c: char| c.is_whitespace() || "\"'()=<>,".contains(c))
+                .map_or(0, |i| i + 1);
+            let file = &page[start..end];
+            if !file.is_empty() && !found.iter().any(|(_, known)| *known == file) {
+                found.push((start, file));
+            }
+            from = end;
+        }
+    }
+    found.sort_by_key(|(at, _)| *at);
+    found.into_iter().map(|(_, file)| file).collect()
+}
+
+/// The image a viewer page (`consult.aspx?image=<id>`) shows: the first
+/// picture file it names that is neither a thumbnail (a `tn` directory or
+/// name) nor one of the site's own pictures (`images/`, `/img/`).
+pub(super) fn viewer_file(page: &str) -> Option<String> {
+    files_named(page)
+        .into_iter()
+        .find(|file| {
+            let lower = file.to_ascii_lowercase();
+            !lower.contains("/tn") && !lower.contains("images/") && !lower.contains("/img/")
+        })
+        .map(str::to_owned)
+}
+
+/// The path on `origin` of `file` as the page at `page` (a path and query
+/// on the origin) writes it: an absolute address on the origin, a path
+/// from the root, or a path relative to the page's directory. `None` for a
+/// file elsewhere or a path climbing out of the site.
+pub(super) fn file_path(page: &str, file: &str, origin: &str) -> Option<String> {
+    if file.starts_with("https://") {
+        return super::super::path_on(file, origin).map(str::to_owned);
+    }
+    if file.starts_with('/') {
+        return Some(file.to_owned());
+    }
+    if file.contains("://") || file.contains("..") {
+        return None;
+    }
+    let page = page.split(['?', '#']).next()?;
+    let (directory, _) = page.rsplit_once('/')?;
+    Some(format!("{directory}/{}", file.trim_start_matches("./")))
+}

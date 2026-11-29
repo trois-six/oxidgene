@@ -44,7 +44,7 @@ use super::{
 use crate::catalog::{Archive, CatalogError, Collection};
 use crate::citation::{Act, ActKind, CitationParts};
 use crate::transport::{PortalFetch, PortalRequest};
-use crate::{ArchiveTarget, ArchiveView, ResolveError};
+use crate::{ArchiveTarget, ArchiveView, OriginalImage, ResolveError};
 use page::{Blocks, Locality};
 
 /// The Visualys adapter.
@@ -506,6 +506,48 @@ impl Platform for Visualys {
     ) -> BoxFuture<'a, Result<ArchiveTarget, ResolveError>> {
         Box::pin(resolve(archive, collection, citation, fetch))
     }
+
+    /// The viewer of each view (`consult.aspx?image=<id>`) is a page naming
+    /// the plain JPEG file it shows: one request per view.
+    fn originals<'a>(
+        &'a self,
+        _archive: &'a Archive,
+        collection: &'a Collection,
+        target: &'a mut ArchiveTarget,
+        fetch: &'a dyn PortalFetch,
+    ) -> BoxFuture<'a, Result<(), ResolveError>> {
+        Box::pin(originals(collection, target, fetch))
+    }
+}
+
+/// The file each view's viewer page shows, on the portal's origin.
+async fn originals(
+    collection: &Collection,
+    target: &mut ArchiveTarget,
+    fetch: &dyn PortalFetch,
+) -> Result<(), ResolveError> {
+    let settings = Settings::read(collection).map_err(|_| ResolveError::NoAdapter)?;
+    let ArchiveTarget::View { views, .. } = target else {
+        return Ok(());
+    };
+    for view in views.iter_mut().filter(|view| view.original.is_none()) {
+        let Some(path) = view.url.strip_prefix(settings.origin.as_str()) else {
+            continue;
+        };
+        let viewer = get(fetch, path).await?;
+        let file = page::viewer_file(&viewer).ok_or_else(|| {
+            ResolveError::UnexpectedResponse("visualys: the viewer names no image file".to_owned())
+        })?;
+        let file = page::file_path(path, &file, &settings.origin).ok_or_else(|| {
+            ResolveError::UnexpectedResponse(
+                "visualys: the viewer's image file is off the portal".to_owned(),
+            )
+        })?;
+        view.original = Some(OriginalImage::File {
+            url: format!("{}{file}", settings.origin),
+        });
+    }
+    Ok(())
 }
 
 async fn resolve(
@@ -598,6 +640,7 @@ async fn cited(
             return Ok(Vec::new());
         };
         views.push(ArchiveView {
+            original: None,
             view: cited.view,
             url: settings.site(&format!("consult.aspx?image={image}")),
             ark: None,

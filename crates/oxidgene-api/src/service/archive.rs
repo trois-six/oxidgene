@@ -209,6 +209,7 @@ pub async fn archive_target(
     }
     if let Some(address) = &recognition.address {
         return Ok(ArchiveTarget::View {
+            licence: None,
             url: address.clone(),
             views: Vec::new(),
             view_count: None,

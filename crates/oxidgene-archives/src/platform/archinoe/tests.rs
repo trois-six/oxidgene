@@ -161,9 +161,11 @@ fn a_register_is_found_with_the_locality_list_and_one_search() {
     assert_eq!(
         target,
         ArchiveTarget::View {
+            licence: None,
             url: "https://archinoe.com/v2/ad17/visualiseur/registre.html?id=100000101&vue=5"
                 .to_owned(),
             views: vec![ArchiveView {
+                original: None,
                 view: 5,
                 url: "https://archinoe.com/v2/ad17/visualiseur/registre.html?id=100000101&vue=5"
                     .to_owned(),
@@ -530,10 +532,10 @@ fn the_finding_aid_is_browsed_from_the_commune_to_its_register_block() {
     );
     assert_eq!(
         target,
-        ArchiveTarget::View {
+        ArchiveTarget::View { licence: None,
             url: "https://archives.cotedor.fr/v2/ad21/visualiseur/ir_ead_visu_lien.html?ir=26564&id=400000201&vue=5"
                 .to_owned(),
-            views: vec![ArchiveView {
+            views: vec![ArchiveView { original: None,
                 view: 5,
                 url: "https://archives.cotedor.fr/v2/ad21/visualiseur/ir_ead_visu_lien.html?ir=26564&id=400000201&vue=5"
                     .to_owned(),

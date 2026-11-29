@@ -180,10 +180,12 @@ mod tests {
 
     fn target(views: &[(u16, bool)]) -> ArchiveTarget {
         ArchiveTarget::View {
+            licence: None,
             url: "https://archives.example.org/ark:/00000/a1".to_owned(),
             views: views
                 .iter()
                 .map(|&(view, with_image)| ArchiveView {
+                    original: None,
                     view,
                     url: format!("https://archives.example.org/ark:/00000/a1/{view}"),
                     ark: None,

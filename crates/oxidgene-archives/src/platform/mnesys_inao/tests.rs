@@ -101,6 +101,7 @@ fn view(views: &[u16], call_number: &str) -> ArchiveTarget {
     let views: Vec<ArchiveView> = views
         .iter()
         .map(|view| ArchiveView {
+            original: None,
             view: *view,
             url: format!("{ARK}?vue={view}"),
             ark: None,
@@ -108,6 +109,7 @@ fn view(views: &[u16], call_number: &str) -> ArchiveTarget {
         })
         .collect();
     ArchiveTarget::View {
+        licence: None,
         url: views
             .first()
             .map_or_else(|| ARK.to_owned(), |view| view.url.clone()),

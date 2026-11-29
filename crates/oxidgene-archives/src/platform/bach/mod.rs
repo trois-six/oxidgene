@@ -27,7 +27,8 @@ use crate::catalog::{Archive, CatalogError, Collection};
 use crate::citation::CitationParts;
 use crate::platform::markup::fold;
 use crate::transport::PortalFetch;
-use crate::{ArchiveTarget, ArchiveView, ResolveError};
+use crate::transport::origin_of;
+use crate::{ArchiveTarget, ArchiveView, OriginalImage, ResolveError};
 use page::{Entry, unexpected};
 use register::{Register, same_place};
 use settings::{CLASSIFICATION_PATH, Inventory, Label, Settings, Views};
@@ -245,16 +246,24 @@ async fn resolve(
         links => return Ok(results(format!("{landing}#{id}"), links.len().max(1))),
     };
 
-    let names = image_names(&settings, &link, fetch).await?;
+    let (names, files) = image_names(&settings, &link, fetch).await?;
     if names.is_empty() && settings.views == Views::Api {
         return Ok(results(format!("{landing}#{id}"), 1));
     }
+    // The viewer's list names each file on the viewer's origin.
+    let files: Vec<Option<String>> = match origin_of(&settings.viewer) {
+        Some(origin) => files
+            .into_iter()
+            .map(|file| file.map(|path| format!("{origin}{path}")))
+            .collect(),
+        None => Vec::new(),
+    };
     Ok(target(
         archive,
         citation,
         (chosen.call_number.as_deref(), chosen.period.as_deref()),
         link,
-        &names,
+        (&names, &files),
     ))
 }
 
@@ -265,15 +274,16 @@ async fn image_names(
     settings: &Settings,
     link: &str,
     fetch: &dyn PortalFetch,
-) -> Result<Vec<String>, ResolveError> {
+) -> Result<(Vec<String>, Vec<Option<String>>), ResolveError> {
     match settings.views {
         Views::Api => {
             let list = settings
                 .image_list(link)
                 .ok_or_else(|| unexpected("a viewer link without a folder"))?;
-            page::image_names(&fetch.get(&list).await?)
+            let answer = fetch.get(&list).await?;
+            Ok((page::image_names(&answer)?, page::image_files(&answer)))
         }
-        Views::Range => Ok(page::range_names(link).unwrap_or_default()),
+        Views::Range => Ok((page::range_names(link).unwrap_or_default(), Vec::new())),
     }
 }
 
@@ -284,7 +294,7 @@ fn target(
     citation: &CitationParts,
     (call_number, period): (Option<&str>, Option<&str>),
     link: String,
-    names: &[String],
+    (names, files): (&[String], &[Option<String>]),
 ) -> ArchiveTarget {
     let count = if names.is_empty() {
         usize::MAX
@@ -294,12 +304,18 @@ fn target(
     let views = cited_views(citation, count, period)
         .iter()
         .filter_map(|cited| {
-            let name = names.get(usize::from(cited.view).checked_sub(1)?)?;
+            let index = usize::from(cited.view).checked_sub(1)?;
+            let name = names.get(index)?;
             Some(ArchiveView {
                 view: cited.view,
                 url: on_image(&link, name),
                 ark: None,
                 image: None,
+                original: files
+                    .get(index)
+                    .cloned()
+                    .flatten()
+                    .map(|url| OriginalImage::File { url }),
             })
         })
         .collect();

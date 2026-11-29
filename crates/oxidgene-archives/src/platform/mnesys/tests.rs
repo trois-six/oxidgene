@@ -159,8 +159,13 @@ fn one_register_opens_on_the_cited_image_with_its_own_ark() {
     assert_eq!(
         target,
         Ok(ArchiveTarget::View {
+            // The viewer shows its reuse conditions.
+            licence: Some(DeclaredLicence::viewer()),
             url: ark.clone(),
             views: vec![ArchiveView {
+                // The window names the file on another host than the
+                // portal's: no original is taken from elsewhere.
+                original: None,
                 view: 150,
                 url: ark.clone(),
                 ark: Some(ark),
@@ -421,6 +426,23 @@ fn a_decennial_table_is_not_a_register_of_births() {
 }
 
 #[test]
+fn the_viewer_window_names_each_image_file_on_the_portal() {
+    let id = image_id(100);
+    let answer = format!(
+        r#"[{{"uuid": "{id}", "location": {{"original": "{AD37_ORIGIN}/images/{id}.jpg"}}}}]"#
+    );
+    let (uuid, file) = page::window_image(&answer, 0, 0).unwrap();
+    assert_eq!(uuid, id);
+    let file = file.unwrap();
+    assert_eq!(
+        super::super::path_on(&file, AD37_ORIGIN),
+        Some(format!("/images/{id}.jpg").as_str())
+    );
+    let without = format!(r#"[{{"uuid": "{id}"}}]"#);
+    assert_eq!(page::window_image(&without, 0, 0).unwrap().1, None);
+}
+
+#[test]
 fn a_view_beyond_the_register_opens_its_first_image() {
     // View 316 of a register the citation counts at 400 images, while the
     // portal lists 315.
@@ -433,6 +455,8 @@ fn a_view_beyond_the_register_opens_its_first_image() {
     assert_eq!(
         target,
         Ok(ArchiveTarget::View {
+            // The viewer shows its reuse conditions.
+            licence: Some(DeclaredLicence::viewer()),
             url: first,
             views: Vec::new(),
             view_count: Some(315),

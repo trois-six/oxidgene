@@ -23,6 +23,7 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::iiif::image_info;
+use super::licence::DeclaredLicence;
 use super::locality::{LocalityStyle, OtherNames, forms};
 use super::markup::{self, fold};
 use super::select::{Candidate, Selection, number_range, select};
@@ -31,7 +32,7 @@ use super::{Access, BoxFuture, Platform, PortalEndpoint, Query, is_https_origin}
 use crate::catalog::{Archive, CatalogError, Collection, Display};
 use crate::citation::{Act, ActKind, CallNumber, CitationParts, Series};
 use crate::transport::PortalFetch;
-use crate::{ArchiveImage, ArchiveTarget, ArchiveView, ResolveError};
+use crate::{ArchiveImage, ArchiveTarget, ArchiveView, OriginalImage, ResolveError};
 
 /// The rows one results page asks for: the portal serves 20, 40 or 80.
 const RESULTS_PER_PAGE: usize = 80;
@@ -911,14 +912,19 @@ async fn resolve(
         fetch,
     )
     .await?;
-    Ok(view_target(
+    let mut target = view_target(
         archive,
         citation,
         row.call_number.as_deref(),
         usize::from(image_count),
         ark.image(&settings.origin, &ark.first_image),
         views,
-    ))
+    );
+    // The viewer shows its reuse conditions, to accept, before any image.
+    if let ArchiveTarget::View { licence, .. } = &mut target {
+        *licence = Some(DeclaredLicence::viewer());
+    }
+    Ok(target)
 }
 
 /// The cited views of a register of `image_count` images.
@@ -947,15 +953,47 @@ async fn views(
                 Display::Iiif => Some(iiif_image(settings, ark, &image, fetch).await?),
                 Display::Portal => None,
             },
+            original: original(settings, ark, &image),
         });
     }
     Ok(views)
 }
 
-/// One cited image: its identifier and, when the source gives it, its size.
+/// One cited image: its identifier and, when the source gives them, its
+/// size and the address of its file at full size.
 struct Image {
     id: String,
     size: Option<(u32, u32)>,
+    file: Option<String>,
+}
+
+/// A view's whole image: from a manifest, the image service it names, at
+/// its full size (Image API 3, `full/max`); from the viewer's window, the
+/// file it names on the portal's origin.
+fn original(settings: &Settings, ark: &page::Ark, image: &Image) -> Option<OriginalImage> {
+    match settings.image_source {
+        ImageSource::Manifest => {
+            let service = format!(
+                "{}/iiif/ark:/{}/{}/{}",
+                settings.origin, ark.naan, ark.name, image.id
+            );
+            Some(OriginalImage::Iiif {
+                url: format!("{service}/full/max/0/default.jpg"),
+                service,
+            })
+        }
+        ImageSource::Visualizer => {
+            let file = image.file.as_deref()?;
+            let path = if file.starts_with('/') {
+                file
+            } else {
+                super::path_on(file, &settings.origin)?
+            };
+            Some(OriginalImage::File {
+                url: format!("{}{path}", settings.origin),
+            })
+        }
+    }
 }
 
 /// The identifiers of the cited views' images, in order.
@@ -986,6 +1024,7 @@ async fn images(
                     Ok(Image {
                         id: canvas.image.clone(),
                         size: Some((canvas.width, canvas.height)),
+                        file: None,
                     })
                 })
                 .collect()
@@ -1002,9 +1041,11 @@ async fn images(
                     ))
                     .await?;
                 for view in views.iter().filter(|view| (start..=end).contains(view)) {
+                    let (id, file) = page::window_image(&answer, start - 1, view - 1)?;
                     images.push(Image {
-                        id: page::window_image(&answer, start - 1, view - 1)?,
+                        id,
                         size: None,
+                        file,
                     });
                 }
             }

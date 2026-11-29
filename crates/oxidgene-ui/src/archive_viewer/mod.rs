@@ -822,6 +822,7 @@ mod tests {
     #[test]
     fn a_register_without_an_address_per_view_names_the_cited_view() {
         let register = |view_count| ArchiveTarget::View {
+            licence: None,
             url: "https://archives.example.org/register".to_owned(),
             views: Vec::new(),
             view_count,
@@ -886,8 +887,10 @@ mod tests {
         )
         .unwrap();
         let target = |renumbering| ArchiveTarget::View {
+            licence: None,
             url: "https://archives.example.org/register#155".to_owned(),
             views: vec![oxidgene_archives::ArchiveView {
+                original: None,
                 view: 155,
                 url: "https://archives.example.org/register#155".to_owned(),
                 ark: None,
@@ -932,8 +935,10 @@ mod tests {
         let site = "https://sallevirtuelle.cotesdarmor.fr/EC/ecx";
         let view = format!("{site}/consult.aspx?image=910020100000036");
         let target = ArchiveTarget::View {
+            licence: None,
             url: view.clone(),
             views: vec![oxidgene_archives::ArchiveView {
+                original: None,
                 view: 36,
                 url: view.clone(),
                 ark: None,
@@ -962,6 +967,7 @@ mod tests {
         // The locality's lots, the register opening on its first view: the
         // view to go to, once there.
         let lots = ArchiveTarget::View {
+            licence: None,
             url: format!("{site}/plage.aspx?id=900000000000021"),
             views: Vec::new(),
             view_count: None,

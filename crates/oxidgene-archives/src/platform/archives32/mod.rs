@@ -377,6 +377,7 @@ async fn view(
                 Views::Listed => *ids.get(index)?,
             };
             Some(ArchiveView {
+                original: None,
                 view: cited.view,
                 url: format!(
                     "{}{}",

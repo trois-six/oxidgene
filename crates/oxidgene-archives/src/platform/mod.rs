@@ -21,6 +21,7 @@ mod bach;
 mod caomec2;
 mod gaia;
 pub(crate) mod iiif;
+pub mod licence;
 mod ligeo;
 pub(crate) mod locality;
 pub(crate) mod markup;
@@ -196,6 +197,23 @@ pub trait Platform: Send + Sync {
         citation: &'a CitationParts,
         fetch: &'a dyn PortalFetch,
     ) -> BoxFuture<'a, Result<ArchiveTarget, ResolveError>>;
+
+    /// Completes a resolved `target` of this collection with each view's
+    /// [`original`](crate::ArchiveView::original) image, where its address
+    /// takes requests the resolution did not send — a register's manifest,
+    /// a view's viewer page —, over the fetcher that resolved it. Only a
+    /// [`Resolver`](crate::Resolver) built
+    /// [`with_originals`](crate::Resolver::with_originals) calls it, never
+    /// OxidGene's own (Archive Portals §8). Nothing more by default.
+    fn originals<'a>(
+        &'a self,
+        _archive: &'a Archive,
+        _collection: &'a Collection,
+        _target: &'a mut ArchiveTarget,
+        _fetch: &'a dyn PortalFetch,
+    ) -> BoxFuture<'a, Result<(), ResolveError>> {
+        Box::pin(async { Ok(()) })
+    }
 }
 
 /// Every adapter OxidGene ships.
@@ -227,6 +245,20 @@ pub(crate) fn refuse_series(platform: &str, collection: &Collection) -> Result<(
         ))),
         None => Ok(()),
     }
+}
+
+/// The path of an absolute address on the portal's `origin`, its host
+/// written with or without `www.`, as some portals write their own
+/// addresses; `None` for an address elsewhere.
+pub(crate) fn path_on<'a>(address: &'a str, origin: &str) -> Option<&'a str> {
+    let host = |url: &'a str| {
+        url.strip_prefix("https://")
+            .map(|rest| rest.trim_start_matches("www."))
+    };
+    let rest = host(address)?;
+    let origin_host = origin.strip_prefix("https://")?.trim_start_matches("www.");
+    rest.strip_prefix(origin_host)
+        .filter(|path| path.starts_with('/'))
 }
 
 /// Whether `text` is an `https` origin: a scheme and a host, no path.

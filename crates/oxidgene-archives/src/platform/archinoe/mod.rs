@@ -462,6 +462,7 @@ fn view(
     let views = cited_views(citation, count, chosen.period.as_deref())
         .iter()
         .map(|cited| ArchiveView {
+            original: None,
             view: cited.view,
             url: settings.view_url(&chosen.id, Some(cited.view)),
             ark: None,

@@ -350,9 +350,9 @@ async fn images(
         .get(viewer)
         .await
         .map_err(|error| Failure::fetch(step, expected, error))?;
-    let sources = page::viewer_sources(&answer, &settings.origin)
+    let images = page::viewer_sources(&answer, &settings.origin)
         .map_err(|error| Failure::from_error(step, expected, &error))?;
-    Ok(u16::try_from(sources.len()).ok())
+    Ok(u16::try_from(images.sources.len()).ok())
 }
 
 impl Probe for Arkotheque {

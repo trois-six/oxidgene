@@ -4,6 +4,7 @@
 
 use serde::Deserialize;
 use serde::de::IgnoredAny;
+use serde_json::Value;
 
 use super::unexpected;
 use crate::ResolveError;
@@ -368,6 +369,68 @@ struct Manifest {
 #[derive(Deserialize)]
 struct Sequence {
     canvases: Vec<IgnoredAny>,
+}
+
+/// A register's IIIF Presentation 2 manifest, as read for its images: per
+/// canvas, its image service; and the licence the manifest declares.
+#[derive(Deserialize)]
+struct ImagedManifest {
+    sequences: Vec<ImagedSequence>,
+    #[serde(default)]
+    license: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct ImagedSequence {
+    canvases: Vec<ImagedCanvas>,
+}
+
+#[derive(Deserialize)]
+struct ImagedCanvas {
+    #[serde(default)]
+    images: Vec<Value>,
+}
+
+/// The image services of a register's manifest, one per canvas in order
+/// (`None` for a canvas naming none), and the licence it declares: its
+/// `license`, one address or several.
+pub(super) fn manifest_images(
+    manifest: &str,
+) -> Result<(Vec<Option<String>>, Option<String>), ResolveError> {
+    let read: ImagedManifest = serde_json::from_str(manifest).map_err(|_| {
+        markup::unreadable(
+            manifest,
+            "pleade: the manifest lacks sequences[].canvases".to_owned(),
+        )
+    })?;
+    let services = read
+        .sequences
+        .into_iter()
+        .next()
+        .map(|sequence| {
+            sequence
+                .canvases
+                .iter()
+                .map(|canvas| {
+                    canvas
+                        .images
+                        .first()
+                        .and_then(|image| image.pointer("/resource/service/@id"))
+                        .and_then(Value::as_str)
+                        .map(str::to_owned)
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    let licence = match read.license {
+        Some(Value::String(text)) => Some(text),
+        Some(Value::Array(texts)) => {
+            let texts: Vec<&str> = texts.iter().filter_map(Value::as_str).collect();
+            (!texts.is_empty()).then(|| texts.join(" "))
+        }
+        _ => None,
+    };
+    Ok((services, licence))
 }
 
 /// The number of views of a register's IIIF Presentation 2 manifest.

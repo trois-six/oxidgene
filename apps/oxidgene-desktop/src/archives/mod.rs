@@ -1645,6 +1645,7 @@ mod tests {
         let transport = transport(&link, &messages);
         let register = |url: &str| {
             Ok(ArchiveTarget::View {
+                licence: None,
                 url: url.to_owned(),
                 views: Vec::new(),
                 view_count: None,
@@ -1763,8 +1764,10 @@ mod tests {
         let (link, messages) = (link(), messages());
         let transport = transport(&link, &messages);
         let target = ArchiveTarget::View {
+            licence: None,
             url: "https://archives.example.org/viewer/12".to_owned(),
             views: vec![oxidgene_archives::ArchiveView {
+                original: None,
                 view: 12,
                 url: "https://archives.example.org/viewer/12".to_owned(),
                 ark: None,
@@ -2177,8 +2180,10 @@ mod tests {
         let link = link_of("AD37 - Exampleville - (aucun) - N - 1877 - 3E1/2 - vue 5/13");
         let url = "https://archives.example.org/ark:/00000/a1/5";
         let target = ArchiveTarget::View {
+            licence: None,
             url: url.to_owned(),
             views: vec![oxidgene_archives::ArchiveView {
+                original: None,
                 view: 5,
                 url: url.to_owned(),
                 ark: None,
@@ -2256,8 +2261,10 @@ mod tests {
         let messages = messages();
         let transport = |link: &ArchiveLink| transport(link, &messages);
         let view = |url: &str, view: u16| ArchiveTarget::View {
+            licence: None,
             url: url.to_owned(),
             views: vec![oxidgene_archives::ArchiveView {
+                original: None,
                 view,
                 url: url.to_owned(),
                 ark: None,
@@ -2348,8 +2355,10 @@ mod tests {
         let site = "https://sallevirtuelle.cotesdarmor.fr/EC/ecx";
         let view = format!("{site}/consult.aspx?image=910020100000036");
         let target = ArchiveTarget::View {
+            licence: None,
             url: view.clone(),
             views: vec![oxidgene_archives::ArchiveView {
+                original: None,
                 view: 36,
                 url: view.clone(),
                 ark: None,

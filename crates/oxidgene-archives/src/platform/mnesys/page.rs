@@ -235,9 +235,15 @@ pub(super) fn is_image_id(text: &str) -> bool {
 }
 
 /// The identifier of the image at zero-based `index` in a viewer window that
-/// starts at `start`. The endpoint answers an array for a window that starts
-/// at the first image and an object keyed by index otherwise.
-pub(super) fn window_image(answer: &str, start: u16, index: u16) -> Result<String, ResolveError> {
+/// starts at `start`, and the address of its file at full size
+/// (`location.original`) when the window names one. The endpoint answers an
+/// array for a window that starts at the first image and an object keyed by
+/// index otherwise.
+pub(super) fn window_image(
+    answer: &str,
+    start: u16,
+    index: u16,
+) -> Result<(String, Option<String>), ResolveError> {
     let window: Value = serde_json::from_str(answer)
         .map_err(|_| unreadable(answer, "the viewer window is not JSON"))?;
     let entry = match &window {
@@ -245,12 +251,18 @@ pub(super) fn window_image(answer: &str, start: u16, index: u16) -> Result<Strin
         Value::Object(entries) => entries.get(&index.to_string()),
         _ => None,
     };
-    entry
+    let uuid = entry
         .and_then(|entry| entry.get("uuid"))
         .and_then(Value::as_str)
         .filter(|uuid| is_image_id(uuid))
         .map(str::to_owned)
-        .ok_or_else(|| unexpected("the viewer window lacks the image"))
+        .ok_or_else(|| unexpected("the viewer window lacks the image"))?;
+    let original = entry
+        .and_then(|entry| entry.pointer("/location/original"))
+        .and_then(Value::as_str)
+        .filter(|original| !original.contains(['?', '#', ' ']))
+        .map(str::to_owned);
+    Ok((uuid, original))
 }
 
 /// The image count of a register, from the viewer's state for its first
@@ -354,7 +366,10 @@ mod tests {
     fn a_challenge_in_place_of_json_is_challenged() {
         let challenge = "<html><body>Request Rejected</body></html>";
         assert_eq!(viewer_count(challenge), Err(ResolveError::Challenged));
-        assert_eq!(window_image(challenge, 0, 0), Err(ResolveError::Challenged));
+        assert_eq!(
+            window_image(challenge, 0, 0).map(|(id, _)| id),
+            Err(ResolveError::Challenged)
+        );
         assert!(matches!(
             manifest_canvases(challenge),
             Err(ResolveError::Challenged)

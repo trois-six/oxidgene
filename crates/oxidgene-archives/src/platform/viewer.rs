@@ -35,6 +35,11 @@ pub struct Viewer {
     /// The element showing the register's view count: its last number.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub view_count: Option<String>,
+    /// The element whose text is the reuse licence the viewer shows, read
+    /// to tell a licence from a mere attribution beside the same button
+    /// ([`LicenceKind::of`](crate::LicenceKind::of)).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licence_text: Option<String>,
     /// A regular expression of the viewer page's source showing that it asks
     /// the reader to accept a reuse licence before an image, which the live
     /// check refuses for a `display: "iiif"` archive.

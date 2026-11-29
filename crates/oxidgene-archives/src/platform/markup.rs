@@ -404,6 +404,16 @@ mod tests {
                 block,
             ),
             (
+                "<title>Access denied | archives.example.org used Cloudflare to restrict access</title><h2>You are being rate limited</h2>",
+                "cloudflare",
+                block,
+            ),
+            (
+                "<html><head><title>Request Rejected</title></head><body>The requested URL was rejected. Please consult with your administrator.</body></html>",
+                "f5",
+                block,
+            ),
+            (
                 "<title>V\u{e9}rification que vous n'\u{ea}tes pas un robot !</title><script id=\"anubis_challenge\" type=\"application/json\">{}</script><script src=\"/.within.website/x/cmd/anubis/static/js/main.mjs\"></script>",
                 "anubis",
                 challenge,

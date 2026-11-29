@@ -23,6 +23,7 @@ const AD72_SEVERAL: &str = include_str!("../../../fixtures/arkotheque/ad72-sever
 const AD72_TEXT_MATCH: &str = include_str!("../../../fixtures/arkotheque/ad72-text-match.json");
 const AD72_AFTER_1902: &str = include_str!("../../../fixtures/arkotheque/ad72-after-1902.json");
 
+const AD44_ORIGIN: &str = "https://archives-numerisees.loire-atlantique.fr";
 const AD44_SEARCH_PAGE: &str =
     "https://archives-numerisees.loire-atlantique.fr/chercher/etat-civil-et-registres-paroissiaux";
 const AD44_VIEWER_ADDRESS: &str = "/_recherche-api/visionneuse-infos/arko_default_6a6b4ac0309a5";
@@ -178,8 +179,16 @@ fn one_register_opens_on_the_cited_view() {
     assert_eq!(
         target,
         Ok(ArchiveTarget::View {
+            licence: None,
             url: view_url(record, 900001, 1),
             views: vec![ArchiveView {
+                // The image path the viewer lists is an IIIF service.
+                original: Some(OriginalImage::Iiif {
+                    service: format!("{AD44_ORIGIN}/_recherche-images/show/100001/image/900001/1"),
+                    url: format!(
+                        "{AD44_ORIGIN}/_recherche-images/show/100001/image/900001/1/full/full/0/default.jpg"
+                    ),
+                }),
                 view: 2,
                 url: view_url(record, 900001, 1),
                 ark: Some(format!(
@@ -327,7 +336,9 @@ fn a_register_on_the_iiif_image_server_opens_each_view_in_its_own_file() {
 #[test]
 fn an_iiif_image_without_its_filing_is_addressed_by_its_index() {
     let answer = r#"{"medias": [{"sources": [{"src": "/iiif/2/v1.AAAA"}, {"src": "/iiif/2/v1.AAAB", "infosClasseur": {"idArkoFile": "a file"}, "infosSourcesComplementaire": null}]}]}"#;
-    let sources = page::viewer_sources(answer, "https://archives.example.org").unwrap();
+    let sources = page::viewer_sources(answer, "https://archives.example.org")
+        .unwrap()
+        .sources;
     assert_eq!(sources.len(), 2);
     let viewer = format!(
         "{AD44_VIEWER_ADDRESS}/arko_fiche_0000000000a01/arko_default_6a6b4d70c2bc6/image/900001"
@@ -539,6 +550,7 @@ fn a_view_beyond_the_register_opens_the_register() {
     assert_eq!(
         target,
         Ok(ArchiveTarget::View {
+            licence: None,
             url: view_url(record, 900001, 0),
             views: Vec::new(),
             view_count: Some(3),
@@ -1147,9 +1159,37 @@ fn reads_act_words_cells_and_titles() {
 }
 
 #[test]
+fn reads_the_licence_or_attribution_the_viewer_declares() {
+    let declared = |licence: &str| {
+        let answer = format!(
+            r#"{{"medias": [{{"licence": {licence}, "sources": [{{"src": "/iiif/2/v1.AAAA"}}]}}]}}"#
+        );
+        page::viewer_sources(&answer, "https://archives.example.org")
+            .unwrap()
+            .licence
+            .as_deref()
+            .and_then(|text| DeclaredLicence::declared(LicenceSource::ViewerAnswer, text))
+            .map(|declared| declared.kind)
+    };
+    assert_eq!(declared("null"), None);
+    assert_eq!(declared("false"), None);
+    assert_eq!(declared(r#""""#), None);
+    assert_eq!(
+        declared(r#""© Archives départementales d'Exemple""#),
+        Some(crate::LicenceKind::Attribution)
+    );
+    assert_eq!(
+        declared(r#""Toute réutilisation commerciale est soumise à une licence""#),
+        Some(crate::LicenceKind::Licence)
+    );
+}
+
+#[test]
 fn reads_image_paths_written_on_the_portal_host() {
     let answer = r#"{"medias": [{"sources": [{"src": "https://www.archives.example.org/_recherche-images/show/1/image/2/0"}]}]}"#;
-    let sources = page::viewer_sources(answer, "https://archives.example.org").unwrap();
+    let sources = page::viewer_sources(answer, "https://archives.example.org")
+        .unwrap()
+        .sources;
     assert_eq!(sources[0].src, "/_recherche-images/show/1/image/2/0");
     let elsewhere = r#"{"medias": [{"sources": [{"src": "https://elsewhere.example.org/_recherche-images/show/1/image/2/0"}]}]}"#;
     assert!(page::viewer_sources(elsewhere, "https://archives.example.org").is_err());
@@ -1240,8 +1280,10 @@ fn a_portal_read_by_its_pages_is_searched_by_loading_its_search_page() {
     assert_eq!(
         target,
         Ok(ArchiveTarget::View {
+            licence: None,
             url: url.clone(),
             views: vec![ArchiveView {
+                original: None,
                 view: 12,
                 url,
                 ark: None,

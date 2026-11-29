@@ -218,8 +218,12 @@ fn results(url: &str, matches: usize) -> ArchiveTarget {
     }
 }
 
+/// Where the viewer's list of the fixture's folder names its files.
+const FOLDER_FILES: &str = "https://archives.example.org/viewer/show/full/E/9E/EX_0001_001_01";
+
 fn view(view: u16, url: String) -> ArchiveView {
     ArchiveView {
+        original: None,
         view,
         url,
         ark: None,
@@ -242,6 +246,7 @@ fn a_register_opens_on_its_image_named_in_the_range_of_its_link() {
     assert_eq!(
         resolve(&by_title(), &citation, &portal),
         Ok(ArchiveTarget::View {
+            licence: None,
             url: url.clone(),
             views: vec![view(5, url)],
             view_count: Some(12),
@@ -271,8 +276,23 @@ fn a_register_opens_on_its_image_named_by_the_viewer() {
     assert_eq!(
         resolve(&by_document(DEPARTMENT, Some(2)), &citation, &portal),
         Ok(ArchiveTarget::View {
+            licence: None,
             url: first.clone(),
-            views: vec![view(7, first), view(8, second)],
+            // The viewer's list names each image's file at full size.
+            views: vec![
+                ArchiveView {
+                    original: Some(crate::OriginalImage::File {
+                        url: format!("{FOLDER_FILES}/EX_0001_001_01_0007.jpg?isMobOrTab=undefined"),
+                    }),
+                    ..view(7, first)
+                },
+                ArchiveView {
+                    original: Some(crate::OriginalImage::File {
+                        url: format!("{FOLDER_FILES}/EX_0001_001_01_0008.jpg?isMobOrTab=undefined"),
+                    }),
+                    ..view(8, second)
+                },
+            ],
             view_count: Some(12),
             call_number: Some("9 E 1/3".to_owned()),
             attribution: None,
@@ -509,6 +529,7 @@ fn a_view_beyond_the_register_opens_its_first_image() {
     assert_eq!(
         resolve(&by_title(), &citation, &Portal::communes()),
         Ok(ArchiveTarget::View {
+            licence: None,
             url: RANGE_LINK.to_owned(),
             views: Vec::new(),
             view_count: Some(12),

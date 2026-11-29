@@ -745,6 +745,7 @@ fn fetch_error_code(error: &FetchError) -> &'static str {
         FetchError::TooLarge => "too_large",
         FetchError::NotSameOrigin => "not_same_origin",
         FetchError::NotAllowed => "not_allowed",
+        FetchError::BudgetSpent => "budget_spent",
     }
 }
 

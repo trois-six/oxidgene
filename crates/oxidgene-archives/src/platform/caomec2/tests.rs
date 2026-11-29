@@ -99,6 +99,7 @@ fn resolve(title: &str, portal: &Portal) -> Result<ArchiveTarget, ResolveError> 
 /// The register's viewer, which opens on its first view.
 fn register(query: &str) -> ArchiveTarget {
     ArchiveTarget::View {
+        licence: None,
         url: format!("{ORIGIN}/caomec2/osd.php?territoire=GUYANE&{query}"),
         views: Vec::new(),
         view_count: None,

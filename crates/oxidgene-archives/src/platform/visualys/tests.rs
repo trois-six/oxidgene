@@ -139,6 +139,7 @@ fn registers(list: &'static str, lots: &[(&str, &'static str)]) -> Portal {
 /// A register opened at its locality's list of lots (`path` on the site).
 fn register_target(path: &str, view_count: Option<u16>) -> ArchiveTarget {
     ArchiveTarget::View {
+        licence: None,
         url: format!("{SITE}{path}"),
         views: Vec::new(),
         view_count,
@@ -151,6 +152,7 @@ fn register_target(path: &str, view_count: Option<u16>) -> ArchiveTarget {
 /// The viewer's address of the births lot's view `view`.
 fn births_view(view: u16) -> ArchiveView {
     ArchiveView {
+        original: None,
         view,
         url: format!("{SITE}/EC/ecx/consult.aspx?image=9100201{view:08}"),
         ark: None,
@@ -173,6 +175,7 @@ fn finds_the_cited_view_through_the_lot_s_sheets() {
     assert_eq!(
         target,
         ArchiveTarget::View {
+            licence: None,
             url: births_view(30).url,
             views: vec![births_view(30)],
             view_count: Some(248),
@@ -372,6 +375,7 @@ fn searches_the_military_registers_by_class_and_office() {
     assert_eq!(
         target,
         ArchiveTarget::View {
+            licence: None,
             url: format!("{SITE}/RM/rmx/planche.aspx?id=900000000000302"),
             views: Vec::new(),
             view_count: None,
@@ -628,5 +632,48 @@ fn the_search_pages_are_the_site_entry_and_the_window_starts_on_the_stylesheet()
     assert_eq!(
         endpoint.start,
         "https://sallevirtuelle.cotesdarmor.fr/RM/slv.css"
+    );
+}
+
+/// A viewer page naming its image, beside a thumbnail and the site's own
+/// pictures.
+const VIEWER_PAGE: &str = r#"<html><body>
+<img src="images/logo.png"><img src="../rg_ec/disk00/tn/tnEX_0001.jpg">
+<img id="ImageVue" src="lot9/EXAMPLE_REG/EX_0001.jpg">
+</body></html>"#;
+
+#[test]
+fn the_viewer_page_names_each_view_s_file() {
+    let registry = ArchiveRegistry::embedded();
+    let collection = &registry
+        .archive("AD22")
+        .expect("a catalogued archive")
+        .collections[0];
+    let archive = registry.archive("AD22").expect("a catalogued archive");
+    let view = births_view(2);
+    let path = view.url.strip_prefix(SITE).unwrap().to_owned();
+    let portal = Portal::new(&[(GET, path.as_str(), VIEWER_PAGE)]);
+    let mut target = register_target("/EC/ecx/consult.aspx", None);
+    if let ArchiveTarget::View { views, .. } = &mut target {
+        views.push(view);
+    }
+    block_on(Visualys.originals(archive, collection, &mut target, &portal)).unwrap();
+    let ArchiveTarget::View { views, .. } = &target else {
+        panic!("expected a view, got {target:?}");
+    };
+    assert_eq!(
+        views[0].original,
+        Some(crate::OriginalImage::File {
+            url: format!("{SITE}/EC/ecx/lot9/EXAMPLE_REG/EX_0001.jpg"),
+        })
+    );
+    assert_eq!(page::viewer_file("<img src=\"images/logo.png\">"), None);
+    assert_eq!(
+        page::file_path(
+            "/EC/ecx/consult.aspx?image=1",
+            "https://elsewhere.example.org/a.jpg",
+            SITE
+        ),
+        None
     );
 }

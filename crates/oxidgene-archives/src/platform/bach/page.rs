@@ -226,6 +226,10 @@ struct ImageList {
 #[derive(Debug, Deserialize)]
 struct Image {
     name: String,
+    /// The image file at full size, as the viewer loads it: a path on the
+    /// viewer's origin (`/viewer/show/full/<folder>/<name>?…`).
+    #[serde(default)]
+    url: Option<String>,
 }
 
 /// The image names of a register, in view order, from the viewer's list:
@@ -239,6 +243,25 @@ pub(super) fn image_names(answer: &str) -> Result<Vec<String>, ResolveError> {
         ));
     }
     Ok(list.data.into_iter().map(|image| image.name).collect())
+}
+
+/// The image files of a register, in view order, from the viewer's list:
+/// each image's path on the viewer's origin, `None` where the list names
+/// none or names it elsewhere. Read from the list [`image_names`] read.
+pub(super) fn image_files(answer: &str) -> Vec<Option<String>> {
+    serde_json::from_str::<ImageList>(answer).map_or_else(
+        |_| Vec::new(),
+        |list| {
+            list.data
+                .into_iter()
+                .map(|image| {
+                    image
+                        .url
+                        .filter(|url| url.starts_with('/') && !url.contains(".."))
+                })
+                .collect()
+        },
+    )
 }
 
 /// The image names a viewer link spans with its `s` and `e` parameters,

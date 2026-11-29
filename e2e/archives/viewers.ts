@@ -12,6 +12,10 @@ export interface Viewer {
     // or the one of the licence page a target stands behind (its report's
     // `licence`), which the check passes before opening the target.
     licence?: string;
+    // The element whose text is the licence the viewer shows, which tells a
+    // licence from a mere attribution beside the same button
+    // (crates/oxidgene-archives/src/platform/licences.json).
+    licence_text?: string;
     // The element showing the one-based view number: an input's value or an
     // element's text, whose first number is read.
     view?: string;

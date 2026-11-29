@@ -130,8 +130,10 @@ fn finds_a_register_in_one_search_and_computes_the_view() {
     assert_eq!(
         target,
         ArchiveTarget::View {
+            licence: None,
             url: url.clone(),
             views: vec![ArchiveView {
+                original: None,
                 view: 5,
                 url,
                 ark: None,
@@ -309,8 +311,10 @@ fn reads_a_listed_viewer_for_the_census_views() {
     assert_eq!(
         target,
         ArchiveTarget::View {
+            licence: None,
             url: url.clone(),
             views: vec![ArchiveView {
+                original: None,
                 view: 2,
                 url,
                 ark: None,

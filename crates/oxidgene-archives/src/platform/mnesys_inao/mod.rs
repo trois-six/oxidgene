@@ -369,6 +369,7 @@ async fn view(
         .views
         .iter()
         .map(|cited| ArchiveView {
+            original: None,
             view: cited.view,
             url: format!("{}?vue={}", media.url, cited.view),
             ark: None,

@@ -170,8 +170,13 @@ fn one_register_opens_on_the_cited_view_with_its_images() {
     assert_eq!(
         target,
         Ok(ArchiveTarget::View {
+            licence: None,
             url: format!("{base}/daogrp/0/5"),
             views: vec![ArchiveView {
+                original: Some(OriginalImage::Iiif {
+                    service: image_base.clone(),
+                    url: format!("{image_base}/full/full/0/default.jpg"),
+                }),
                 view: 5,
                 url: format!("{base}/daogrp/0/5"),
                 ark: Some(format!("{base}/img:EX_0011_005")),
@@ -424,6 +429,7 @@ fn civil_status_filters_by_document_type_and_act_and_reads_a_shared_call_number(
     assert_eq!(
         target,
         ArchiveTarget::View {
+            licence: None,
             url: format!("{ARDECHE}/ark:/99999/vtaexample0033/daogrp/0/1"),
             views: Vec::new(),
             // The row's count, with no manifest read for a `portal` archive.
@@ -507,6 +513,7 @@ fn a_view_beyond_the_register_opens_its_first_image() {
     assert_eq!(
         target,
         Ok(ArchiveTarget::View {
+            licence: None,
             url: format!("{ARDECHE}/ark:/99999/vtaexample0041/daoloc/0/1"),
             views: Vec::new(),
             view_count: Some(6),
@@ -1322,6 +1329,7 @@ fn an_index_of_persons_finds_the_person_by_the_cited_matricule() {
     assert_eq!(
         target,
         ArchiveTarget::View {
+            licence: None,
             url: format!("{EXAMPLE}/ark:/99999/vtaexample0091/daoloc/0/1"),
             views: Vec::new(),
             view_count: Some(1),
@@ -2251,4 +2259,37 @@ fn a_call_number_in_the_link_s_title_names_no_act() {
         .map(|register| register.period.as_deref())
         .collect();
     assert_eq!(periods, [Some("1836"), Some("1841"), Some("1846")]);
+}
+
+#[test]
+fn a_portal_archive_s_originals_are_read_from_the_register_s_manifest() {
+    let registry = ArchiveRegistry::embedded();
+    let title = "AD01 - Exampleville - (aucun) - N - 1880 - 9 E 99 - vue 5/6";
+    let citation = registry.parse(title).expect("a normalized citation");
+    let (archive, collections) = registry.candidates(&citation).expect("a catalogued act");
+    let fetch = Fixtures::new(AIN_ONE);
+    let mut target = block_on(Ligeo.resolve(archive, collections[0], &citation, &fetch)).unwrap();
+    // A `portal` archive's resolution reads no manifest.
+    assert!(
+        !fetch
+            .requests()
+            .iter()
+            .any(|url| url.ends_with("/manifest"))
+    );
+    block_on(Ligeo.originals(archive, collections[0], &mut target, &fetch)).unwrap();
+    let ArchiveTarget::View { views, .. } = &target else {
+        panic!("expected a view, got {target:?}");
+    };
+    let service = format!("{AIN}/iiif/EC/EX_0011/EX_0011_005.jpg");
+    assert_eq!(
+        views[0].original,
+        Some(crate::OriginalImage::Iiif {
+            url: format!("{service}/full/full/0/default.jpg"),
+            service,
+        })
+    );
+    assert_eq!(
+        fetch.requests().last().map(String::as_str),
+        Some("/ark:/99999/vtaexample0011/manifest")
+    );
 }

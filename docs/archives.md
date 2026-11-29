@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Archive Portals — Resolving a Cited Source to Its Image"
 description: "The oxidgene-archives crate, which resolves a cited source to the archive portal page showing its image: the per-country catalogue of national, regional, departmental, cantonal and municipal archives, one adapter per portal platform shared by every archive running it, citation recognition in any convention — the normalized form, the words of the source and citation read with vocabularies kept as data per language, repository records, the cited event and portal addresses — for acts, tables and other series (censuses, military registers, conscription lists, succession tables), the cited person's surname sent only to an index of persons searched by name, the "Find in the archives" dialog completing a partial citation, the resolution contract, display in the portal's own viewer for every archive — a desktop archive window or a web tab —, attaching cited views over IIIF as a remote multi-page document that can be cropped, built but not offered until the archives can be browsed freely, caching, access etiquette, testing, delivery phases, and a survey of the platforms behind French departmental portals."
 tags: [oxidgene, specification, archives, sources, integration]
-generated: { by: human:maintainer, at: 2026-11-29T10:52:00Z }
+generated: { by: human:maintainer, at: 2026-11-29T11:06:00Z }
 sources:
   - id: arkotheque
     title: "Arkothèque, publishing software for archive services (1 égal 2)"
@@ -275,6 +275,8 @@ crates/oxidgene-archives/
       locality.rs   The forms in which a portal may write a cited locality, and its other names (§5.1)
       select.rs     Choosing the cited register among search results (§4.3)
       iiif.rs       Reading an image service and building a view's image
+      licence.rs    The licences portals declare, told from an attribution
+                    by licences.json (§5.2)
       view.rs       The View target of a chosen register (§5.2, §7)
       arkotheque/   Arkothèque (1 égal 2) (§4.3); each adapter's live.rs is its live probe (§9.1)
       archinoe/     Archinoë (EidoPolis): `registre`, `seriel` and `ead` searches (§4.6)
@@ -305,7 +307,8 @@ crates/oxidgene-archives/
 
 `oxidgene-archives` depends on `oxidgene-core` only, for the Republican
 calendar, plus `serde`, `serde_json` and, behind a feature, `reqwest` from the
-workspace. It has no
+workspace, with `tokio`'s timer, the runtime `reqwest` already runs on, for
+the spacing a caller may set (§4.2). It has no
 Dioxus and no SeaORM dependency, and compiles to `wasm32-unknown-unknown`
 without the native transport, so `oxidgene-ui` may use its parser and
 catalogue on the web build (§6.2). Responses are read with `serde_json` and a
@@ -388,6 +391,16 @@ pub trait Platform: Send + Sync {
         citation: &'a CitationParts,
         fetch: &'a dyn PortalFetch,
     ) -> BoxFuture<'a, Result<ArchiveTarget, ResolveError>>;
+    /// Completes a resolved target's views with their original images where
+    /// that takes requests the resolution did not send (§5.2); nothing by
+    /// default. Called only by a `Resolver` built `with_originals`.
+    fn originals<'a>(
+        &'a self,
+        archive: &'a Archive,
+        collection: &'a Collection,
+        target: &'a mut ArchiveTarget,
+        fetch: &'a dyn PortalFetch,
+    ) -> BoxFuture<'a, Result<(), ResolveError>>;
 }
 
 pub struct PortalEndpoint {
@@ -510,6 +523,19 @@ request: the Pas-de-Calais portal answers `HTTP/1.0` with `Connection:
 Keep-Alive`, then drops a reused connection in the middle of its next
 answer, and a resolution's handful of requests gains little from reuse.
 
+A tool built on the crate that reads more of a portal than a reader's click
+builds the transport with its own `NativeOptions`: its `User-Agent`, a
+least `spacing` between two requests to one origin and a `budget` of
+requests per origin over the transport's life, each redirect counted,
+shared by every fetcher the transport opens; a request past the budget
+fails with `FetchError::BudgetSpent` before it is sent, and
+`requests_sent` tells how many an origin was sent. Its `fetcher` also reads
+a binary answer (`NativeFetcher::bytes`, with its `Content-Type`), within
+the same origins, redirects and cookies, under `max_body_bytes`. OxidGene's
+own transport keeps the defaults: its identifying agent, no spacing and no
+budget, a resolution being a handful of requests per click (§8), and it
+never asks for bytes.
+
 The `window` transport ([§6.1](#61-desktop)) first loads the endpoint's
 `start` page, a page of the portal's origin, and waits until the window
 shows that page rather than an anti-bot check. The adapter chooses the
@@ -563,9 +589,9 @@ the reader to answer. A new vendor is one entry.
 
 | Vendor | Challenge | Block |
 |---|---|---|
-| Cloudflare | `_cf_chl_opt`, or the title `Just a moment...` | `cf-error-details`, or `Sorry, you have been blocked` |
+| Cloudflare | `_cf_chl_opt`, or the title `Just a moment...` | `cf-error-details`, `Sorry, you have been blocked`, or `You are being rate limited` |
 | Anubis | `anubis`, or `Making sure you` | a `/.within.website/` page with an error code and no `anubis_challenge` |
-| F5 (TSPD, ASM) | `bobcmn`, or a `/TSPD/` script with `enable JavaScript` | `Request Rejected` |
+| F5 (TSPD, ASM) | `bobcmn`, or a `/TSPD/` script with `enable JavaScript` | `Request Rejected`, or `The requested URL was rejected` |
 | Bot-mitigation redirect (Arkothèque) | `bot_mitigation`, or `window.location.href='/redirect_` | — |
 | Altcha | `altcha-widget` | — |
 | Other WAFs | — | `Access Denied` |
@@ -732,9 +758,11 @@ Resolution:
    several files, each image naming its own file and its position
    within it (Maine-et-Loire: 109, 1 and 248 images; the Yvelines'
    censuses: one file per image), while the row's viewer address names the
-   first file only. Nothing else of the answer is read:
-   `infosImage["@id"]`, `imageLienComplet` and the file names name internal
-   hosts and paths.
+   first file only. Each image path is also the view's original, an Image
+   API 2 service whose `full/full` is the whole image, and
+   `medias[0].licence` the register's declared licence or credit (§5.2).
+   Nothing else of the answer is read: `infosImage["@id"]`,
+   `imageLienComplet` and the file names name internal hosts and paths.
 8. The target is the record page opened on the view:
    `<search_path>?detail=<record>#<viewer address>/<position>`, the viewer
    address naming the image's file (`…/image/<file>`) and `<position>` the
@@ -1010,7 +1038,7 @@ Resolution:
    - its **image count** and viewer, from the first viewer link, `/ark:/<naan>/<id>/<tag>/<group>` followed by named segments (`/layout:table|linear`, `/idsearch:…`), whose `title` reads `120 vues  dont 104 indexées - <label> (ouvre la visionneuse)`. A row without one lists a register not digitised.
 4. One register is selected as for Arkothèque (§4.3, step 3), among the rows with a viewer link, each read as the citation names it: a row one of whose places is the cited locality, or lies within it, has the cited locality, the place within it being its parish (the cited `Exampleville` finds `Hameau (Exampleville, …)` with the parish `Hameau`), failing which a place naming it under another name is the row's locality, for selection to weigh (§4.3, step 5), and a row naming the cited parish among its places or parishes has it. Then act kind, parish, period, number and image count. A collection whose rows show no locality — a series searched by year alone, a select of bureaux — keeps every row whatever the cited locality. A military register is thus found by its bureau and class and the volume whose matricules hold the cited one, a person's row by the matricule itself. In an index of persons, the rows naming the cited person come first, whatever rows have a viewer link: the cited surname's words all among the row's surname (`EXEMPLE (de la)` for `de la Exemple`) and the first cited given name among the row's, case, accents and punctuation ignored; when no row names them — the tree and the register spelling the name differently — every row is kept. A row of the cited person without a viewer link (a recent class listed without its sheets) is thus never replaced by another person's sheet: the filtered results open, without a register. The **call number only breaks a tie**: the first selection ignores it, and it is applied only when that leaves several rows or none (a renamed commune's register, kept on its cited call number), choosing one only if exactly one carries it. The portals disagree on what it is: Ain shows an internal reference, not a call number; some show one shared by the registers of every locality of the same kind and year, or by a commune's volumes; a citation of a military register often gives the original's while the portal shows its microfilm. A cited call number no row carries therefore does not discard them.
 5. The target is `<origin>/ark:/<naan>/<id>/<tag>/<group>/<view>`, the view one-based. `<tag>/<group>` is kept from the row's viewer link: `daogrp/0` normally, `daoloc/0` on some parish registers and a person's row, `dao/0` on others. The portal answers with a redirect to the same path and `?id=<canvas ark>`; its Monocle viewer opens on that view, and a reload keeps it. A view beyond the register's images gives `View` with no views, which the resolver takes for another register (§7); a person's row of an index, which carries the cited call number, opens on the person's own view whatever view of the register the citation counts.
-6. For a `display: "iiif"` archive, `GET /ark:/<naan>/<id>/manifest` (IIIF Presentation 2, `Access-Control-Allow-Origin: *`, not cacheable, 0.25 to 1 MB) gives the image count and, per canvas, the image service and the view's own persistent address (`…/img:<image name>`, returned as `ark`). The canvases' declared sizes are not their images': the live checks found canvases of 1392 × 1212 over images of 2704 × 1780 (Ain), and other proportions on every portal. Each cited view's size is therefore its service's `info.json` (`<service>/info.json`, Image API 3 context, served as `text/html`), one request per view; the manifest's other fields (renderings, thumbnails, file paths) name server paths and are not read. The services are Image API 2 level 1 under the portal's `/iiif/` path, rebuilt on the portal's origin whatever host the manifest declares. Level 1 sizes by width or height, never by a bounding box and never above the image's own size (`404`): the picture is `full/2048,/0/default.jpg` (`,2048` for a portrait image) when the long side exceeds 2048 pixels and `full` otherwise, the thumbnail `full/150,/0/default.jpg`. Images carry `Access-Control-Allow-Origin: *`. A `display: "portal"` archive reads the count from the row and fetches no manifest.
+6. For a `display: "iiif"` archive, `GET /ark:/<naan>/<id>/manifest` (IIIF Presentation 2, `Access-Control-Allow-Origin: *`, not cacheable, 0.25 to 1 MB) gives the image count and, per canvas, the image service — also the view's original at `full/full` (§5.2), which for a `display: "portal"` archive only a resolver built `with_originals` reads from the same manifest, the view's address naming the register — and the view's own persistent address (`…/img:<image name>`, returned as `ark`). The canvases' declared sizes are not their images': the live checks found canvases of 1392 × 1212 over images of 2704 × 1780 (Ain), and other proportions on every portal. Each cited view's size is therefore its service's `info.json` (`<service>/info.json`, Image API 3 context, served as `text/html`), one request per view; the manifest's other fields (renderings, thumbnails, file paths) name server paths and are not read. The services are Image API 2 level 1 under the portal's `/iiif/` path, rebuilt on the portal's origin whatever host the manifest declares. Level 1 sizes by width or height, never by a bounding box and never above the image's own size (`404`): the picture is `full/2048,/0/default.jpg` (`,2048` for a portrait image) when the long side exceeds 2048 pixels and `full` otherwise, the thumbnail `full/150,/0/default.jpg`. Images carry `Access-Control-Allow-Origin: *`. A `display: "portal"` archive reads the count from the row and fetches no manifest.
 
 The viewer shows the current view in `.monocle-PageNav input[role="spinbutton"]` (`aria-valuenow`) and the total in `.monocle-PageNav-total`, which the live check reads; the Hautes-Alpes portal runs Binocle instead, whose gallery counter shows them (`.bn-gallery-counter-current`, ` sur 29`); the portals observed show no licence step. A live check finds a locality to probe from what backs the locality input, read from the page, not set: a thesaurus named in the page script (`new VT_Control("ArchivesRECHCommune",{…"str":"…"…})`), whose autocomplete `POST <prefix>/xhr/gettheslist/<thesaurus>/0/<search>/<input>_Index` lists the localities starting with three letters; a typed facet (`new VT_Control(…,{…"url":"/arcfacette.php?…&id=<input>&autoc=1"…})`), whose answer to that address and the letters, or no letters for a short list such as bureaux, lists them as `button.facette-select-<input>`, those qualified by the department a shared portal's `params` filter first; a list button where the page declares no autocomplete (`new VT_Control("…Liste",{…"url":"<prefix>/recherche/<search>","name":"<input>_Liste","event":"click"…})`), whose answer to that address with `type=<search>&<input>_Liste=1` lists every locality of the thesaurus, each a `span.arc_thesaurus_libel` followed by its record count, whatever letters are typed; the input's own options or checkboxes, those written as names first (a form's bureaux may include `liste nominative`); the branches of a finding aid's tree (`title="Détail de la branche <locality>"`). A locality typed in a plain input nothing backs is probed with the three letters themselves, which the portal matches as text, and a search by year alone with no locality; a sparse series (Protestant registers) holding nothing of the first locality a shared thesaurus lists, or a portal two archives share answering an error for a locality of the other department, is probed for every locality. An index of persons is probed with the matricule 1, which each class has. The registers listed are read oldest first, whatever the portal's order, and only those of the act searched: a search by act also lists that act's decennial tables.
 
@@ -2356,6 +2384,9 @@ pub enum ArchiveTarget {
         /// Present when the register counts another number of images than
         /// the citation (§7).
         renumbering: Option<Renumbering>,
+        /// What the portal declares applies to the register's images
+        /// (below). Not serialized.
+        licence: Option<DeclaredLicence>,
     },
     /// Several or no registers matched: the portal's filtered results.
     Results { url: Url, matches: Option<usize> },
@@ -2378,6 +2409,9 @@ pub struct ArchiveView {
     pub ark: Option<Url>,
     /// Present only for a `display: "iiif"` archive.
     pub image: Option<ArchiveImage>,
+    /// The whole image at the portal's full resolution (below). Not
+    /// serialized.
+    pub original: Option<OriginalImage>,
 }
 
 pub struct ArchiveImage {
@@ -2385,6 +2419,18 @@ pub struct ArchiveImage {
     pub thumbnail: Url,
     pub width: u32,
     pub height: u32,
+}
+
+pub enum OriginalImage {
+    File { url: Url },                  // a plain image file
+    Iiif { service: Url, url: Url },    // an Image API service, `url` its full size
+    Zoomify { base: Url },              // a tile pyramid, no whole file
+}
+
+pub struct DeclaredLicence {
+    pub kind: LicenceKind,              // `Licence` or `Attribution`
+    pub source: LicenceSource,          // `ViewerAnswer`, `Manifest`, `Viewer`, `LicencePage`
+    pub text: Option<String>,
 }
 ```
 
@@ -2395,6 +2441,33 @@ the screen where the service allows it, the full image otherwise — and
 `thumbnail` the smallest address the archive serves. `attribution` is the
 catalogue template filled with the call number and views. `renumbering` is
 left out of the serialized target when absent.
+
+**For a library caller.** `original` and `licence` are for a tool built on
+the crate that downloads the views a reader may read, the owner's own
+inventory of a tree's cited acts for instance; OxidGene never requests an
+original, and neither the REST nor the GraphQL target carries them, nor
+does the interface read them. `original` is the address the portal's own
+viewer loads at full size: an Arkothèque viewer's image path (§4.3), a
+Mnesys manifest's service or its viewer's `location.original` (§4.4), a
+Ligeo canvas's service (§4.5), a Bach viewer's list (§4.11), a THOT slide's
+Zoomify image (§4.9), a Pleade canvas's service (§4.10), a Visualys
+viewer's file (§4.12) — only on the portal's origins, `None` elsewhere.
+Where its address takes requests a resolution does not send (a Ligeo
+`portal` archive's manifest, a Pleade manifest, a Visualys viewer page),
+only a `Resolver` built `with_originals` sends them, after the resolution
+and over its fetcher (`Platform::originals`, §4.2). `licence` is what the
+portal declares: an Arkothèque viewer answer's `medias[].licence`, a
+Pleade manifest's `license` (read with the manifest), the Mnesys Expo
+viewer's reuse conditions (`Viewer`, whose text only its page holds), or
+the licence page a collection stands behind (`LicencePage`, `Platform::licence`).
+A declared text is a licence or a mere attribution by one rule kept as
+data, `platform/licences.json`: shorter than 200 characters and naming none
+of its words (`licen`, `reutilis`, `condition`, `autoris`, `interdit`,
+`commerci`, `gratuit`, `redevance`, folded), it is an attribution. An
+Arkothèque portal may show its licence overlay over a viewer whose answer
+declares only a credit: the overlay's text (`viewers.json`,
+`licence_text`) decides there. A licence is never accepted for the reader
+(§8).
 
 The target carries no `terms` and no `display`: both clients embed the
 catalogue and read them from the entry of the citation's archive. So it is with a portal's reuse licence: a target may stand behind one,
@@ -2980,6 +3053,10 @@ Archive portals are public services whose terms OxidGene follows:
 - Adding a view to a document being attached is a click too: one resolution of that one view, kept by the
   session cache like any other. No neighbouring view is asked for ahead of
   the reader.
+- OxidGene builds no `Resolver` `with_originals`, sends no request for an
+  original image, and never reads a portal answer as bytes (§5.2): those
+  capabilities exist for a tool built on the crate, which sets its own
+  `User-Agent`, spacing and budget (§4.2) and answers for its own pace.
 - Image bytes are cached only by the browser's or WebView's HTTP cache,
   under the archive's own cache headers. The server never fetches, proxies
   or stores them, and a cropped region is cut by the client from the
@@ -3327,6 +3404,10 @@ check, in three places; archives are then picked up from the catalogue:
    portal's viewer by platform id: the element showing the view number, and
    the licence button and the view-count element where the viewer has them —
    for a target behind a reuse licence, the licence page's button —; and,
+   for a viewer behind a licence, the element whose text is the licence
+   (`licence_text`), read to tell it from an attribution by
+   `platform/licences.json` (§5.2) — a viewer drawing its licence late
+   (Arkothèque) is read once its `licence` or its `view` is in the document;
    for a viewer without an address per view, its `go_to` (§6.1), which the
    `every_viewer_without_an_address_per_view_can_be_driven` test requires.
 

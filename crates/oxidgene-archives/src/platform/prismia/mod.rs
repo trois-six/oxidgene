@@ -325,6 +325,7 @@ async fn resolve(
     let views = cited_views(citation, count, row.period.as_deref())
         .iter()
         .map(|cited| ArchiveView {
+            original: None,
             view: cited.view,
             url: settings.view_url(manifest, Some(cited.view)),
             ark: None,

@@ -145,6 +145,7 @@ fn births(answer: &'static [u8]) -> Portal {
 
 fn register(path: &str, call_number: &str) -> ArchiveTarget {
     ArchiveTarget::View {
+        licence: None,
         url: format!("{ARIEGE}/mdr/index.php/docnumViewer/calculHierarchieDocNum/{path}/900/1400"),
         views: Vec::new(),
         view_count: None,
@@ -432,6 +433,7 @@ fn a_search_without_kinds_reads_the_acts_from_the_titles() {
     assert_eq!(
         target,
         ArchiveTarget::View {
+            licence: None,
             url: format!(
                 "{origin}/mdr/index.php/docnumViewer/calculHierarchieDocNum/900803/900004:900007:900701:900803/900/1400"
             ),

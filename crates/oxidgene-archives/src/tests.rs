@@ -73,6 +73,35 @@ impl Platform for Scripted {
         collection.portal["by_name"].as_bool() == Some(true)
     }
 
+    fn licence(&self, collection: &Collection) -> Option<Licence> {
+        (collection.portal["licence"].as_bool() == Some(true)).then(|| Licence {
+            entry: "https://archives.example.org/enter".to_owned(),
+            page: "https://archives.example.org/licence".to_owned(),
+            scope: "https://archives.example.org/".to_owned(),
+        })
+    }
+
+    /// One request more, naming each view's file.
+    fn originals<'a>(
+        &'a self,
+        _archive: &'a Archive,
+        collection: &'a Collection,
+        target: &'a mut ArchiveTarget,
+        fetch: &'a dyn PortalFetch,
+    ) -> BoxFuture<'a, Result<(), ResolveError>> {
+        Box::pin(async move {
+            fetch.get(&format!("/{}/viewer", collection.id)).await?;
+            if let ArchiveTarget::View { views, .. } = target {
+                for view in views {
+                    view.original = Some(OriginalImage::File {
+                        url: format!("https://archives.example.org/{}.jpg", view.view),
+                    });
+                }
+            }
+            Ok(())
+        })
+    }
+
     fn resolve<'a>(
         &'a self,
         archive: &'a Archive,
@@ -84,7 +113,27 @@ impl Platform for Scripted {
             fetch.get(&format!("/{}/search", collection.id)).await?;
             let url = self.results_url(collection, citation).unwrap();
             match Self::outcome(collection) {
+                "views" => Ok(ArchiveTarget::View {
+                    licence: None,
+                    url: format!("{url}#view"),
+                    views: citation
+                        .views
+                        .iter()
+                        .map(|cited| ArchiveView {
+                            view: cited.view,
+                            url: format!("{url}#{}", cited.view),
+                            ark: None,
+                            image: None,
+                            original: None,
+                        })
+                        .collect(),
+                    view_count: citation.view_count,
+                    call_number: None,
+                    attribution: None,
+                    renumbering: None,
+                }),
                 "view" => Ok(ArchiveTarget::View {
+                    licence: None,
                     url: format!("{url}#view"),
                     views: Vec::new(),
                     view_count: citation.view_count,
@@ -95,6 +144,7 @@ impl Platform for Scripted {
                 // A register of fewer images than the cited view, showing
                 // another call number, or the cited one (a person's row).
                 outcome @ ("short" | "short-cited") => Ok(ArchiveTarget::View {
+                    licence: None,
                     url: format!("{url}#first"),
                     views: Vec::new(),
                     view_count: Some(10),
@@ -601,4 +651,59 @@ fn the_catalogue_trusts_the_hosts_its_portals_answer_on() {
     for host in ["archives.example.org", "orne.fr", "x.gaia.orne.fr", ""] {
         assert_eq!(registry.host_trust(host), HostTrust::Unknown, "{host}");
     }
+}
+
+#[test]
+fn a_resolver_with_originals_asks_the_adapter_for_them_and_others_do_not() {
+    let registry = registry(outcome("none"), outcome("views"));
+    let citation = citation(&registry, MARRIAGE_1792);
+    let transport = Counting::default();
+    let target = block_on(Resolver::new(&registry).resolve(&citation, &transport)).unwrap();
+    let ArchiveTarget::View { views, .. } = &target else {
+        panic!("expected a view, got {target:?}");
+    };
+    assert_eq!(views[0].original, None);
+    assert_eq!(transport.requests.load(Ordering::SeqCst), 2);
+
+    let transport = Counting::default();
+    let resolver = Resolver::new(&registry).with_originals();
+    let target = block_on(resolver.resolve(&citation, &transport)).unwrap();
+    let ArchiveTarget::View { views, .. } = &target else {
+        panic!("expected a view, got {target:?}");
+    };
+    assert_eq!(
+        views[0].original.as_ref().and_then(OriginalImage::url),
+        Some("https://archives.example.org/5.jpg")
+    );
+    // The search of each collection, then the viewer of the one found, on
+    // the fetcher that found it.
+    assert_eq!(transport.requests.load(Ordering::SeqCst), 3);
+    assert_eq!(transport.connects.load(Ordering::SeqCst), 2);
+}
+
+#[test]
+fn a_target_behind_a_licence_page_declares_it() {
+    let mut behind = outcome("views");
+    behind["licence"] = serde_json::Value::Bool(true);
+    let registry = registry(outcome("none"), behind);
+    let target = block_on(
+        Resolver::new(&registry).resolve(&citation(&registry, MARRIAGE_1792), &Counting::default()),
+    )
+    .unwrap();
+    let ArchiveTarget::View { licence, .. } = &target else {
+        panic!("expected a view, got {target:?}");
+    };
+    assert_eq!(
+        licence.as_ref(),
+        Some(&DeclaredLicence {
+            kind: LicenceKind::Licence,
+            source: LicenceSource::LicencePage,
+            text: Some("https://archives.example.org/licence".to_owned()),
+        })
+    );
+    // A target serialized for the interfaces leaves the library's fields
+    // out.
+    let json = serde_json::to_value(&target).unwrap();
+    assert!(json.get("licence").is_none(), "{json}");
+    assert!(json["views"][0].get("original").is_none(), "{json}");
 }

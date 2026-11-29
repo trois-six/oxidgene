@@ -589,3 +589,44 @@ fn validates_its_settings() {
         );
     }
 }
+
+/// A manifest naming each canvas's image service, and a click-through
+/// licence.
+const MANIFEST_IMAGED: &str = r#"{
+  "license": "https://archives.example.org/theme/module-img-viewer-licence-clic.html",
+  "sequences": [{"canvases": [
+    {"images": [{"resource": {"service": {"@id": "https://archives.lamayenne.fr/archives-en-ligne/iiif/ark:/99999/rexample0001/f1"}}}]},
+    {"images": [{"resource": {"service": {"@id": "https://archives.lamayenne.fr/archives-en-ligne/iiif/ark:/99999/rexample0001/f2"}}}]}
+  ]}]
+}"#;
+
+#[test]
+fn the_manifest_gives_the_originals_and_the_licence_it_declares() {
+    let title = "AD53 - Exampleville-sur-Mer - (aucun) - N - 1850 - 9 E 99/11 - vue 2/269";
+    let portal = Portal::new(|url| match url {
+        "/archives-en-ligne/iiif/ark:/99999/rexample0001/manifest.json" => Some(MANIFEST_IMAGED),
+        _ => mayenne(url),
+    });
+    let mut target = resolved(title, 0, &portal);
+    let registry = ArchiveRegistry::embedded();
+    let archive = registry.archive("AD53").expect("a catalogued archive");
+    block_on(Pleade.originals(archive, &archive.collections[0], &mut target, &portal)).unwrap();
+    let ArchiveTarget::View { views, licence, .. } = &target else {
+        panic!("expected a view, got {target:?}");
+    };
+    let service = format!("{MAY}/iiif/ark:/99999/rexample0001/f2");
+    assert_eq!(
+        views[0].original,
+        Some(crate::OriginalImage::Iiif {
+            url: format!("{service}/full/full/0/default.jpg"),
+            service,
+        })
+    );
+    assert_eq!(
+        licence
+            .as_ref()
+            .map(|licence| (licence.kind, licence.source)),
+        Some((crate::LicenceKind::Licence, crate::LicenceSource::Manifest))
+    );
+    assert_eq!(portal.count("/archives-en-ligne/iiif/"), 1);
+}

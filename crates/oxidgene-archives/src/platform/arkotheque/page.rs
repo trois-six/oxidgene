@@ -609,43 +609,41 @@ struct ViewerAnswer {
 #[derive(Deserialize)]
 struct Media {
     sources: Vec<Source>,
+    /// The viewer's « licence clic »: a text, or `null` or `false` for none.
+    #[serde(default)]
+    licence: Value,
+}
+
+/// A register's images, as the viewer endpoint lists them, and the licence
+/// or attribution it declares for them (`medias[0].licence`).
+pub(super) struct ViewerImages {
+    pub(super) sources: Vec<Source>,
+    pub(super) licence: Option<String>,
 }
 
 /// The prefixes of an image path: the platform's own image route, and its
 /// IIIF image server's, which names each image by an opaque identifier.
 const IMAGE_PATHS: [&str; 2] = ["/_recherche-images/", "/iiif/2/"];
 
-/// The path of an absolute address on the portal's `origin`, its host
-/// written with or without `www.`.
-fn path_on<'a>(address: &'a str, origin: &str) -> Option<&'a str> {
-    let host = |url: &'a str| {
-        url.strip_prefix("https://")
-            .map(|rest| rest.trim_start_matches("www."))
-    };
-    let rest = host(address)?;
-    let origin_host = origin.strip_prefix("https://")?.trim_start_matches("www.");
-    rest.strip_prefix(origin_host)
-        .filter(|path| path.starts_with('/'))
-}
-
 /// The images of a register, in order, their paths on the portal's
 /// `origin`, which some portals write in full. Nothing else of the answer is
 /// read: its other fields name internal hosts and files.
-pub(super) fn viewer_sources(answer: &str, origin: &str) -> Result<Vec<Source>, ResolveError> {
+pub(super) fn viewer_sources(answer: &str, origin: &str) -> Result<ViewerImages, ResolveError> {
     let answer: ViewerAnswer = serde_json::from_str(answer).map_err(|_| {
         markup::unreadable(
             answer,
             "arkotheque: the viewer answer lacks medias[].sources".to_owned(),
         )
     })?;
-    let mut sources = answer
+    let (mut sources, licence) = answer
         .medias
         .into_iter()
         .next()
-        .map(|media| media.sources)
+        .map(|media| (media.sources, media.licence))
         .unwrap_or_default();
+    let licence = licence.as_str().map(str::to_owned);
     for source in &mut sources {
-        if let Some(path) = path_on(&source.src, origin) {
+        if let Some(path) = super::super::path_on(&source.src, origin) {
             source.src = path.to_owned();
         }
     }
@@ -665,5 +663,5 @@ pub(super) fn viewer_sources(answer: &str, origin: &str) -> Result<Vec<Source>, 
             .take()
             .filter(|ark| ark.starts_with("/ark:") && !ark.contains(['?', '#', ' ']));
     }
-    Ok(sources)
+    Ok(ViewerImages { sources, licence })
 }

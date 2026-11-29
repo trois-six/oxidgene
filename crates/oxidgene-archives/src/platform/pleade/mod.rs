@@ -25,6 +25,7 @@ mod tree;
 
 use serde::Deserialize;
 
+use super::licence::{DeclaredLicence, LicenceSource};
 use super::locality::forms;
 use super::markup;
 use super::select::{Candidate, narrow};
@@ -33,7 +34,7 @@ use super::{Access, BoxFuture, Platform, PortalEndpoint, is_https_origin, refuse
 use crate::catalog::{Archive, CatalogError, Collection};
 use crate::citation::CitationParts;
 use crate::transport::PortalFetch;
-use crate::{ArchiveTarget, ArchiveView, ResolveError};
+use crate::{ArchiveTarget, ArchiveView, OriginalImage, ResolveError};
 use page::Ark;
 
 /// The Pleade adapter.
@@ -401,6 +402,7 @@ fn view(
                 chosen.ark.view_path(&settings.path, cited.view)
             );
             ArchiveView {
+                original: None,
                 view: cited.view,
                 ark: Some(url.clone()),
                 url,
@@ -457,6 +459,55 @@ impl Platform for Pleade {
     ) -> BoxFuture<'a, Result<ArchiveTarget, ResolveError>> {
         Box::pin(resolve(archive, collection, citation, fetch))
     }
+
+    /// The register's manifest, which the viewer loads, names each canvas's
+    /// image service and the licence the viewer asks the reader to accept.
+    /// One request per register.
+    fn originals<'a>(
+        &'a self,
+        _archive: &'a Archive,
+        collection: &'a Collection,
+        target: &'a mut ArchiveTarget,
+        fetch: &'a dyn PortalFetch,
+    ) -> BoxFuture<'a, Result<(), ResolveError>> {
+        Box::pin(originals(collection, target, fetch))
+    }
+}
+
+/// The originals of `target`'s views and the licence of its register, from
+/// the register's manifest.
+async fn originals(
+    collection: &Collection,
+    target: &mut ArchiveTarget,
+    fetch: &dyn PortalFetch,
+) -> Result<(), ResolveError> {
+    let settings = Settings::read(collection).map_err(|_| ResolveError::NoAdapter)?;
+    let ArchiveTarget::View { views, licence, .. } = target else {
+        return Ok(());
+    };
+    let Some(first) = views.first() else {
+        return Ok(());
+    };
+    let ark = Ark::of_link(&first.url, &format!("{}{}", settings.origin, settings.path))
+        .ok_or_else(|| unexpected("a view's address names no register"))?;
+    let (services, declared) =
+        page::manifest_images(&get(fetch, &ark.manifest_path(&settings.path)).await?)?;
+    for view in views.iter_mut() {
+        let service = services
+            .get(usize::from(view.view) - 1)
+            .and_then(Option::as_deref)
+            .and_then(|service| super::path_on(service, &settings.origin))
+            .ok_or_else(|| unexpected("the manifest names no image service for a cited view"))?;
+        let service = format!("{}{service}", settings.origin);
+        view.original = Some(OriginalImage::Iiif {
+            url: format!("{service}/full/full/0/default.jpg"),
+            service,
+        });
+    }
+    if let Some(text) = declared {
+        *licence = DeclaredLicence::declared(LicenceSource::Manifest, &text);
+    }
+    Ok(())
 }
 
 async fn resolve(

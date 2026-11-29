@@ -23,6 +23,7 @@ mod settings;
 mod tests;
 
 use super::iiif::image_info;
+use super::licence::{DeclaredLicence, LicenceSource};
 use super::locality::{self, OtherNames};
 use super::markup::fold;
 use super::select::{Candidate, Selection, period_ranges, select};
@@ -31,7 +32,7 @@ use super::{BoxFuture, Platform, PortalEndpoint, Query};
 use crate::catalog::{Archive, CatalogError, Collection, Display};
 use crate::citation::CitationParts;
 use crate::transport::{FetchError, PortalFetch};
-use crate::{ArchiveImage, ArchiveTarget, ArchiveView, ResolveError};
+use crate::{ArchiveImage, ArchiveTarget, ArchiveView, OriginalImage, ResolveError};
 use page::Register;
 use settings::{Keys, Settings};
 
@@ -334,12 +335,12 @@ async fn resolve(
     // script, which would cost the next pages too: the row's count stands
     // for it, a row without one leaving the viewer to bound the view, and
     // the views go without their ARKs. Its archives are `portal`.
-    let (sources, image_count) = if settings.reads_pages() {
-        (Vec::new(), row.images.map_or(usize::MAX, usize::from))
+    let (sources, image_count, declared) = if settings.reads_pages() {
+        (Vec::new(), row.images.map_or(usize::MAX, usize::from), None)
     } else {
-        let sources = page::viewer_sources(&fetch.get(viewer).await?, &settings.origin)?;
-        let count = sources.len();
-        (sources, count)
+        let images = page::viewer_sources(&fetch.get(viewer).await?, &settings.origin)?;
+        let count = images.sources.len();
+        (images.sources, count, images.licence)
     };
 
     // The viewer's address of image `index` (zero-based): the image's own
@@ -368,16 +369,34 @@ async fn resolve(
                 .and_then(|source| source.ark.as_ref())
                 .map(|ark| format!("{}{ark}", settings.origin)),
             image,
+            original: source.map(|source| original(&settings, source)),
         });
     }
-    Ok(view_target(
+    let mut target = view_target(
         archive,
         citation,
         row.call_number.as_deref(),
         image_count,
         settings.view_url(record, &anchor(0)),
         views,
-    ))
+    );
+    if let ArchiveTarget::View { licence, .. } = &mut target {
+        *licence = declared
+            .as_deref()
+            .and_then(|text| DeclaredLicence::declared(LicenceSource::ViewerAnswer, text));
+    }
+    Ok(target)
+}
+
+/// A view's whole image: the image path the viewer lists is an IIIF Image
+/// API 2 service on the portal's origin, on the platform's own route or its
+/// image server, whose `full/full` is the image at its full size.
+fn original(settings: &Settings, source: &page::Source) -> OriginalImage {
+    let service = format!("{}{}", settings.origin, source.src);
+    OriginalImage::Iiif {
+        url: format!("{service}/full/full/0/default.jpg"),
+        service,
+    }
 }
 
 /// The name the collection is searched for once more when the rows found

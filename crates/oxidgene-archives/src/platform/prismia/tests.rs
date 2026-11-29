@@ -119,8 +119,10 @@ fn a_register_opens_in_the_viewer_on_the_cited_canvas() {
     assert_eq!(
         target,
         ArchiveTarget::View {
+            licence: None,
             url: url.clone(),
             views: vec![ArchiveView {
+                original: None,
                 view: 5,
                 url,
                 ark: None,

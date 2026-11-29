@@ -1,0 +1,14 @@
+{
+  "comment": "How a reuse licence a portal declares is told from a mere attribution (Archive Portals §5.2). A declared text is an attribution when it is shorter than `attribution_max_chars` characters, once trimmed, and holds none of `licence_words`; a licence otherwise. The words are stems, matched within the text folded: lower case, accents removed. Read by `platform/licence.rs` and by any browser tool that sorts what a viewer shows the same way.",
+  "attribution_max_chars": 200,
+  "licence_words": [
+    "licen",
+    "reutilis",
+    "redevance",
+    "condition",
+    "autoris",
+    "interdit",
+    "commerci",
+    "gratuit"
+  ]
+}

@@ -161,6 +161,10 @@ pub enum FetchError {
     /// only; a page load through a transport that loads no page; or plain
     /// `http` to a portal the catalogue does not mark `insecure_http`.
     NotAllowed,
+    /// The request budget a caller set on the native transport
+    /// (`NativeOptions::budget`) is spent for the portal's origin: refused
+    /// before it is sent.
+    BudgetSpent,
 }
 
 impl fmt::Display for FetchError {
@@ -173,6 +177,7 @@ impl fmt::Display for FetchError {
             Self::TooLarge => f.write_str("the portal's answer is too large"),
             Self::NotSameOrigin => f.write_str("the request left the portal's origins"),
             Self::NotAllowed => f.write_str("the request carries what a portal request may not"),
+            Self::BudgetSpent => f.write_str("the request budget for the portal is spent"),
         }
     }
 }
@@ -363,11 +368,13 @@ pub fn origin_of(url: &str) -> Option<&str> {
 }
 
 #[cfg(feature = "native")]
-pub use native::NativeTransport;
+pub use native::{NativeFetcher, NativeOptions, NativeTransport};
 
 #[cfg(feature = "native")]
 mod native {
-    use std::sync::Mutex;
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+    use std::time::{Duration, Instant};
 
     use super::{
         BoxFuture, FetchError, MAX_BODY_BYTES, Method, PortalEndpoint, PortalFetch, PortalRequest,
@@ -378,6 +385,37 @@ mod native {
     /// The most redirects followed, all within the endpoint's origins.
     const MAX_REDIRECTS: usize = 5;
 
+    /// How the native transport names itself and paces its requests. The
+    /// default is OxidGene's: its identifying `User-Agent`, no spacing and
+    /// no budget, a resolution sending a handful of requests per reader's
+    /// click (Archive Portals §8). A tool that reads more of a portal sets
+    /// its own name, spacing and budget.
+    #[derive(Debug, Clone, PartialEq, Eq)]
+    pub struct NativeOptions {
+        /// The `User-Agent` of every request.
+        pub user_agent: String,
+        /// The least time between two requests to one origin, each redirect
+        /// counted, over every fetcher of the transport.
+        pub spacing: Duration,
+        /// The most requests sent to one origin over the transport's life,
+        /// each redirect counted; a request past it fails with
+        /// [`FetchError::BudgetSpent`] before it is sent.
+        pub budget: Option<u32>,
+        /// The largest body read, an image's included.
+        pub max_body_bytes: usize,
+    }
+
+    impl Default for NativeOptions {
+        fn default() -> Self {
+            Self {
+                user_agent: USER_AGENT.to_owned(),
+                spacing: Duration::ZERO,
+                budget: None,
+                max_body_bytes: MAX_BODY_BYTES,
+            }
+        }
+    }
+
     /// Requests from this process over `reqwest`, for portals whose access is
     /// `any`.
     ///
@@ -386,16 +424,30 @@ mod native {
     /// cookies a redirect sets reach the fetcher's jar.
     pub struct NativeTransport {
         client: reqwest::Client,
+        pace: Arc<Pace>,
     }
 
     impl NativeTransport {
+        /// OxidGene's transport, with the default [`NativeOptions`].
+        ///
         /// # Errors
         ///
         /// The `reqwest` error when the client cannot be built (its TLS
         /// backend fails to initialise), for the caller to log.
         pub fn new() -> Result<Self, reqwest::Error> {
+            Self::with_options(NativeOptions::default())
+        }
+
+        /// A transport with the caller's name, spacing and budget.
+        ///
+        /// # Errors
+        ///
+        /// The `reqwest` error when the client cannot be built: its TLS
+        /// backend fails to initialise, or the `User-Agent` is no header
+        /// value.
+        pub fn with_options(options: NativeOptions) -> Result<Self, reqwest::Error> {
             let client = reqwest::Client::builder()
-                .user_agent(USER_AGENT)
+                .user_agent(options.user_agent.as_str())
                 .timeout(TIMEOUT)
                 .retry(reqwest::retry::never())
                 .redirect(reqwest::redirect::Policy::none())
@@ -405,7 +457,39 @@ mod native {
                 // sends a handful of requests, so pooling saves little.
                 .pool_max_idle_per_host(0)
                 .build()?;
-            Ok(Self { client })
+            Ok(Self {
+                client,
+                pace: Arc::new(Pace {
+                    spacing: options.spacing,
+                    budget: options.budget,
+                    max_body_bytes: options.max_body_bytes,
+                    origins: Mutex::new(HashMap::new()),
+                }),
+            })
+        }
+
+        /// The requests sent to `origin` so far, each redirect counted.
+        pub fn requests_sent(&self, origin: &str) -> u32 {
+            self.pace.origins.lock().map_or(0, |origins| {
+                origins.get(origin).map_or(0, |sent| sent.count)
+            })
+        }
+
+        /// A fetcher bound to the endpoint's origins, which also reads binary
+        /// answers ([`NativeFetcher::bytes`]).
+        ///
+        /// # Errors
+        ///
+        /// [`FetchError::NotAllowed`] for an endpoint whose origins are not
+        /// `https` and that the catalogue does not mark `insecure_http`.
+        pub fn fetcher(&self, endpoint: &PortalEndpoint) -> Result<NativeFetcher, FetchError> {
+            check_scheme(endpoint)?;
+            Ok(NativeFetcher {
+                client: self.client.clone(),
+                endpoint: endpoint.clone(),
+                jar: CookieJar::default(),
+                pace: Arc::clone(&self.pace),
+            })
         }
     }
 
@@ -418,26 +502,76 @@ mod native {
             &'a self,
             endpoint: &'a PortalEndpoint,
         ) -> BoxFuture<'a, Result<Box<dyn PortalFetch + 'a>, FetchError>> {
-            if let Err(error) = check_scheme(endpoint) {
-                return Box::pin(async move { Err(error) });
-            }
-            let fetch = NativeFetch {
-                client: self.client.clone(),
-                endpoint: endpoint.clone(),
-                jar: CookieJar::default(),
-            };
-            Box::pin(async move { Ok(Box::new(fetch) as Box<dyn PortalFetch>) })
+            let fetch = self.fetcher(endpoint);
+            Box::pin(async move { fetch.map(|fetch| Box::new(fetch) as Box<dyn PortalFetch>) })
         }
     }
 
-    struct NativeFetch {
+    /// What the transport's fetchers share: the spacing and the budget per
+    /// origin, and when each origin may be sent its next request.
+    struct Pace {
+        spacing: Duration,
+        budget: Option<u32>,
+        max_body_bytes: usize,
+        origins: Mutex<HashMap<String, Sent>>,
+    }
+
+    #[derive(Default)]
+    struct Sent {
+        count: u32,
+        next: Option<Instant>,
+    }
+
+    impl Pace {
+        /// Counts one request to `origin` against the budget and reserves
+        /// its turn: how long to wait before sending it.
+        fn reserve(&self, origin: &str) -> Result<Duration, FetchError> {
+            let mut origins = self.origins.lock().map_err(|_| FetchError::Network)?;
+            let sent = origins.entry(origin.to_owned()).or_default();
+            if self.budget.is_some_and(|budget| sent.count >= budget) {
+                return Err(FetchError::BudgetSpent);
+            }
+            sent.count += 1;
+            let now = Instant::now();
+            let at = sent.next.filter(|next| *next > now).unwrap_or(now);
+            sent.next = Some(at + self.spacing);
+            Ok(at - now)
+        }
+    }
+
+    /// Requests on one portal within one resolution, or one download: the
+    /// cookies its answers set are sent back by its following requests.
+    pub struct NativeFetcher {
         client: reqwest::Client,
         endpoint: PortalEndpoint,
         jar: CookieJar,
+        pace: Arc<Pace>,
     }
 
-    impl NativeFetch {
-        async fn send(&self, request: &PortalRequest) -> Result<String, FetchError> {
+    impl NativeFetcher {
+        /// The body of a `GET` of `url`, a path and query on the portal's
+        /// origin or an absolute address on one of the endpoint's origins,
+        /// as bytes with the answer's `Content-Type`: an image, for a tool
+        /// downloading the views. OxidGene itself never requests one
+        /// (Archive Portals §8).
+        ///
+        /// # Errors
+        ///
+        /// As [`PortalFetch::request`]: an error status, a redirect off the
+        /// endpoint's origins, a body past the bound, a spent budget.
+        pub async fn bytes(&self, url: &str) -> Result<(Vec<u8>, Option<String>), FetchError> {
+            let response = self.send(&PortalRequest::get(url)).await?;
+            let content_type = response
+                .headers()
+                .get(reqwest::header::CONTENT_TYPE)
+                .and_then(|value| value.to_str().ok())
+                .map(str::to_owned);
+            let body = read_body(response, self.pace.max_body_bytes).await?;
+            Ok((body, content_type))
+        }
+
+        /// The final answer to `request`, a success, after its redirects.
+        async fn send(&self, request: &PortalRequest) -> Result<reqwest::Response, FetchError> {
             let mut hop = request.clone();
             hop.url = request_url(&self.endpoint, request)?;
             let mut redirect = 0;
@@ -447,10 +581,13 @@ mod native {
                 if !status.is_redirection() {
                     if !status.is_success() {
                         // Read, bounded, only to tell an anti-bot page apart.
-                        let body = read_body(response).await.unwrap_or_default();
+                        let body = read_body(response, MAX_BODY_BYTES)
+                            .await
+                            .map(|body| String::from_utf8_lossy(&body).into_owned())
+                            .unwrap_or_default();
                         return Err(refusal(status.as_u16(), &body));
                     }
-                    return read_body(response).await;
+                    return Ok(response);
                 }
                 let location = response
                     .headers()
@@ -472,10 +609,20 @@ mod native {
             Err(FetchError::Status(redirect))
         }
 
+        async fn text(&self, request: &PortalRequest) -> Result<String, FetchError> {
+            let response = self.send(request).await?;
+            let body = read_body(response, self.pace.max_body_bytes).await?;
+            Ok(String::from_utf8_lossy(&body).into_owned())
+        }
+
         /// One hop, with the jar's cookies for its origin, keeping the
-        /// cookies its response sets.
+        /// cookies its response sets, once its turn on the origin has come.
         async fn send_one(&self, hop: &PortalRequest) -> Result<reqwest::Response, FetchError> {
             let origin = origin_of(&hop.url).ok_or(FetchError::NotSameOrigin)?;
+            let wait = self.pace.reserve(origin)?;
+            if !wait.is_zero() {
+                tokio::time::sleep(wait).await;
+            }
             let method = match hop.method {
                 Method::Get => reqwest::Method::GET,
                 Method::Post => reqwest::Method::POST,
@@ -500,24 +647,27 @@ mod native {
         }
     }
 
-    impl PortalFetch for NativeFetch {
+    impl PortalFetch for NativeFetcher {
         fn request<'a>(
             &'a self,
             request: &'a PortalRequest,
         ) -> BoxFuture<'a, Result<String, FetchError>> {
-            Box::pin(self.send(request))
+            Box::pin(self.text(request))
         }
     }
 
-    async fn read_body(mut response: reqwest::Response) -> Result<String, FetchError> {
+    async fn read_body(
+        mut response: reqwest::Response,
+        bound: usize,
+    ) -> Result<Vec<u8>, FetchError> {
         let mut body = Vec::new();
         while let Some(chunk) = response.chunk().await.map_err(classify)? {
-            if body.len() + chunk.len() > MAX_BODY_BYTES {
+            if body.len() + chunk.len() > bound {
                 return Err(FetchError::TooLarge);
             }
             body.extend_from_slice(&chunk);
         }
-        Ok(String::from_utf8_lossy(&body).into_owned())
+        Ok(body)
     }
 
     /// A `reqwest` failure as the transport reports it: a request it could
@@ -601,6 +751,36 @@ mod native {
         fn builds_a_client_that_is_not_a_browser() {
             let transport = NativeTransport::new().expect("a client");
             assert!(!transport.is_browser());
+            assert_eq!(NativeOptions::default().user_agent, USER_AGENT);
+        }
+
+        #[test]
+        fn spaces_and_counts_the_requests_of_each_origin() {
+            let transport = NativeTransport::with_options(NativeOptions {
+                user_agent: "example-tool/1".to_owned(),
+                spacing: Duration::from_secs(8),
+                budget: Some(2),
+                ..NativeOptions::default()
+            })
+            .expect("a client");
+            let pace = &transport.pace;
+            let portal = "https://archives.example.org";
+            // The first request goes at once, the next waits its turn.
+            assert_eq!(pace.reserve(portal), Ok(Duration::ZERO));
+            let wait = pace.reserve(portal).expect("within the budget");
+            assert!(wait > Duration::from_secs(7) && wait <= Duration::from_secs(8));
+            // Another origin has its own turn and budget.
+            assert_eq!(pace.reserve("https://api.example.org"), Ok(Duration::ZERO));
+            // The budget spent, nothing more is sent to the origin.
+            assert_eq!(pace.reserve(portal), Err(FetchError::BudgetSpent));
+            assert_eq!(transport.requests_sent(portal), 2);
+            assert_eq!(transport.requests_sent("https://api.example.org"), 1);
+            // OxidGene's own transport neither spaces nor counts against a
+            // budget.
+            let own = NativeTransport::new().expect("a client");
+            for _ in 0..3 {
+                assert_eq!(own.pace.reserve(portal), Ok(Duration::ZERO));
+            }
         }
 
         #[test]

@@ -30,7 +30,7 @@ use super::{Access, BoxFuture, Platform, PortalEndpoint, Query, is_https_origin}
 use crate::catalog::{Archive, CatalogError, Collection};
 use crate::citation::{Act, CitationParts};
 use crate::transport::{PortalFetch, PortalRequest};
-use crate::{ArchiveTarget, ArchiveView, ResolveError};
+use crate::{ArchiveTarget, ArchiveView, OriginalImage, ResolveError};
 use page::{Form, Lot, Row};
 
 /// The THOT adapter.
@@ -477,6 +477,8 @@ fn candidate(row: &Row, label: &str, citation: &CitationParts) -> Candidate<Lot>
 struct ArkView {
     ark: String,
     resolver: String,
+    /// The view's Zoomify image, its tiles beside it.
+    media: Option<String>,
 }
 
 /// Reads a register's slide file for its views: the viewer page names the
@@ -513,7 +515,9 @@ async fn ark_views(
     Ok(slides
         .links
         .iter()
-        .map(|link| ArkView {
+        .zip(slides.media)
+        .map(|(link, media)| ArkView {
+            media,
             ark: format!("{prefix}{naan}/{link}"),
             resolver: format!(
                 "{}{}/gestionARK.asp?a={}",
@@ -561,6 +565,7 @@ async fn view(
                         url: at.resolver.clone(),
                         ark: Some(at.ark.clone()),
                         image: None,
+                        original: at.media.clone().map(|base| OriginalImage::Zoomify { base }),
                     })
                 })
                 .collect();
