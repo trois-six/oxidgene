@@ -26,11 +26,11 @@ use std::collections::{HashMap, HashSet};
 use chrono::{Datelike, Utc};
 use oxidgene_core::enums::{HiddenDisplay, NameType, Privacy, TreeDefaultPrivacy};
 use oxidgene_core::history::ExportPrivacyOption;
-use oxidgene_core::privacy::{Withheld, derive_records, withheld};
+use oxidgene_core::privacy::{EventFacts, Withheld, derive_facts, withheld};
 use oxidgene_core::types::{KeptEntityKind, PersonName, Tree};
 use uuid::Uuid;
 
-use super::TreeRecords;
+use super::export_cut::Skeleton;
 
 /// The privacy options of one export.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -151,30 +151,41 @@ fn initials_of(primary: &PersonName) -> Option<PersonName> {
 }
 
 /// Who the options leave out, and why.
-struct Hidden {
+#[derive(Debug, Default)]
+pub(super) struct Hidden {
     /// Every person left out.
-    persons: HashSet<Uuid>,
+    pub(super) persons: HashSet<Uuid>,
     /// Those left out because they are excluded: never shown with initials.
-    excluded: HashSet<Uuid>,
+    pub(super) excluded: HashSet<Uuid>,
+    /// How the tree shows them.
+    pub(super) display: HiddenDisplay,
 }
 
 fn hidden_persons(
-    records: &TreeRecords,
+    records: &Skeleton,
     tree: &Tree,
     options: ExportPrivacy,
     excluded: &HashSet<Uuid>,
     current_year: i32,
 ) -> Hidden {
-    let visibility = derive_records(
-        &records.persons,
-        &records.events,
-        &records.family_spouses,
-        &records.family_children,
+    let persons: Vec<(Uuid, Privacy)> = records.persons.iter().map(|p| (p.id, p.privacy)).collect();
+    let events: Vec<EventFacts> = records.events.iter().map(|e| e.facts()).collect();
+    let visibility = derive_facts(
+        &persons,
+        &events,
+        records
+            .family_spouses
+            .iter()
+            .map(|l| (l.family_id, l.person_id)),
+        records
+            .family_children
+            .iter()
+            .map(|l| (l.family_id, l.person_id)),
     );
     let rule = tree.privacy.contemporary_rule();
     let mut hidden = Hidden {
-        persons: HashSet::new(),
-        excluded: HashSet::new(),
+        display: tree.privacy.hidden_display,
+        ..Hidden::default()
     };
     for person in &records.persons {
         let contemporary = visibility
@@ -202,31 +213,31 @@ fn hidden_persons(
 }
 
 /// Cut `records` down as `options` say, for tree `tree`: the persons left
-/// out removed or made placeholders, and what only they reach left out.
-/// `excluded` is the tree's union of exclusions, read when
-/// `leave_out_excluded` is set.
+/// out removed or made placeholders, and what only they reach left out; and
+/// who they are. `excluded` is the tree's union of exclusions, read when
+/// `leave_out_excluded` is set. The placeholders' names are each page's to
+/// change (see [`initials_of_stubs`]).
 pub(super) fn apply(
-    records: &mut TreeRecords,
+    records: &mut Skeleton,
     tree: &Tree,
     options: ExportPrivacy,
     excluded: &HashSet<Uuid>,
-) {
+) -> Hidden {
     if !options.applies() {
-        return;
+        return Hidden::default();
     }
     if options.leave_out_confidential {
         records.notes.retain(|note| !note.confidential);
     }
     if !(options.leave_out_private || options.leave_out_excluded) {
-        return;
+        return Hidden::default();
     }
     let current_year = Utc::now().year();
     let hidden = hidden_persons(records, tree, options, excluded, current_year);
-    let display = tree.privacy.hidden_display;
     let places_before = places_used(records);
     let cited_before: HashSet<Uuid> = records.citations.iter().map(|c| c.source_id).collect();
     let reached_before = media_reached(records);
-    strip_persons(records, &hidden.persons, &hidden.excluded, display);
+    strip_persons(records, &hidden.persons);
     strip_families(records, &hidden.persons, options, tree.default_privacy);
     // A medium linked to a record left out — an event of a placeholder, a
     // withheld family or one of its events — shows what was left out.
@@ -243,16 +254,17 @@ pub(super) fn apply(
         options,
         tree.default_privacy,
     );
-    if display == HiddenDisplay::Hidden {
+    if hidden.display == HiddenDisplay::Hidden {
         remove_persons(records, &hidden.persons);
     } else {
         records.withheld_persons = hidden.persons.iter().copied().collect();
     }
     drop_orphans(records, &places_before, &cited_before);
+    hidden
 }
 
 /// Each media link and vignette, by its id, with the medium it reaches.
-fn media_reached(records: &TreeRecords) -> HashMap<Uuid, Uuid> {
+fn media_reached(records: &Skeleton) -> HashMap<Uuid, Uuid> {
     records
         .media_links
         .iter()
@@ -267,7 +279,7 @@ fn media_reached(records: &TreeRecords) -> HashMap<Uuid, Uuid> {
 }
 
 /// The places events and media use.
-fn places_used(records: &TreeRecords) -> HashSet<Uuid> {
+fn places_used(records: &Skeleton) -> HashSet<Uuid> {
     records
         .events
         .iter()
@@ -279,7 +291,7 @@ fn places_used(records: &TreeRecords) -> HashSet<Uuid> {
 /// `hidden` mode: the placeholders `persons` go altogether, with the links
 /// through them, so a child whose parent is hidden shows one parent; a
 /// family left without a member goes too.
-fn remove_persons(records: &mut TreeRecords, persons: &HashSet<Uuid>) {
+fn remove_persons(records: &mut Skeleton, persons: &HashSet<Uuid>) {
     if persons.is_empty() {
         return;
     }
@@ -330,46 +342,45 @@ fn remove_persons(records: &mut TreeRecords, persons: &HashSet<Uuid>) {
     });
 }
 
-/// Make `stubs` placeholders: their sex and family links, nothing else, and
-/// the initials of their name in `initials` mode unless they are excluded.
-fn strip_persons(
-    records: &mut TreeRecords,
+/// The names placeholders `stubs` carry in `initials` mode, from their
+/// `names` (those of other persons ignored): the initials of each one's
+/// primary name, unless they are `excluded`.
+pub(super) fn initials_of_stubs(
+    names: &[PersonName],
     stubs: &HashSet<Uuid>,
     excluded: &HashSet<Uuid>,
-    display: HiddenDisplay,
-) {
+) -> Vec<PersonName> {
+    // Each stub's primary name, found in one pass over the names.
+    let rank = |name: &PersonName| (!name.is_primary, name.sort_order);
+    let mut primary: HashMap<Uuid, &PersonName> = HashMap::new();
+    for name in names
+        .iter()
+        .filter(|name| stubs.contains(&name.person_id) && !excluded.contains(&name.person_id))
+    {
+        primary
+            .entry(name.person_id)
+            .and_modify(|best| {
+                if rank(name) < rank(best) {
+                    *best = name;
+                }
+            })
+            .or_insert(name);
+    }
+    primary.into_values().filter_map(initials_of).collect()
+}
+
+/// Make `stubs` placeholders: their sex and family links, nothing else. Their
+/// names are left out, or replaced by their initials, as each page is read
+/// (see [`initials_of_stubs`]).
+fn strip_persons(records: &mut Skeleton, stubs: &HashSet<Uuid>) {
     if stubs.is_empty() {
         return;
     }
-    let initials: Vec<PersonName> =
-        if display == HiddenDisplay::Initials {
-            // Each stub's primary name, found in one pass over the names.
-            let rank = |name: &PersonName| (!name.is_primary, name.sort_order);
-            let mut primary: HashMap<Uuid, &PersonName> = HashMap::new();
-            for name in records.person_names.iter().filter(|name| {
-                stubs.contains(&name.person_id) && !excluded.contains(&name.person_id)
-            }) {
-                primary
-                    .entry(name.person_id)
-                    .and_modify(|best| {
-                        if rank(name) < rank(best) {
-                            *best = name;
-                        }
-                    })
-                    .or_insert(name);
-            }
-            primary.into_values().filter_map(initials_of).collect()
-        } else {
-            Vec::new()
-        };
-    records
-        .person_names
-        .retain(|name| !stubs.contains(&name.person_id));
-    records.person_names.extend(initials);
     for person in records.persons.iter_mut().filter(|p| stubs.contains(&p.id)) {
-        person.tags.clear();
+        person.tags_cleared = true;
         person.portrait_media_id = None;
         person.portrait_vignette_id = None;
+        person.portrait_cleared = true;
     }
     let events: HashSet<Uuid> = records
         .events
@@ -391,7 +402,7 @@ fn strip_persons(
 
 /// Leave out `events` and what hangs from them: their witnesses, notes,
 /// citations and media links.
-fn drop_events(records: &mut TreeRecords, events: &HashSet<Uuid>) {
+fn drop_events(records: &mut Skeleton, events: &HashSet<Uuid>) {
     if events.is_empty() {
         return;
     }
@@ -410,7 +421,7 @@ fn drop_events(records: &mut TreeRecords, events: &HashSet<Uuid>) {
 /// themselves: their links stay, their events, notes, citations, media and
 /// tags go.
 fn strip_families(
-    records: &mut TreeRecords,
+    records: &mut Skeleton,
     stubs: &HashSet<Uuid>,
     options: ExportPrivacy,
     default: TreeDefaultPrivacy,
@@ -446,7 +457,7 @@ fn strip_families(
         .iter_mut()
         .filter(|f| hidden.contains(&f.id))
     {
-        family.tags.clear();
+        family.tags_cleared = true;
     }
     records.notes.retain(|note| !on(note.family_id));
     records.citations.retain(|cite| !on(cite.family_id));
@@ -460,7 +471,7 @@ fn strip_families(
 /// linked to them or cropped on them — and `left_out`, those linked to a
 /// record left out, with the pages of each.
 fn strip_media(
-    records: &mut TreeRecords,
+    records: &mut Skeleton,
     stubs: &HashSet<Uuid>,
     left_out: &HashSet<Uuid>,
     options: ExportPrivacy,
@@ -529,6 +540,7 @@ fn strip_media(
         {
             person.portrait_media_id = None;
             person.portrait_vignette_id = None;
+            person.portrait_cleared = true;
         }
     }
     records.gedcom_kept.retain(|kept| {
@@ -540,7 +552,7 @@ fn strip_media(
 /// only left-out records cited, and the repositories only such sources
 /// reached (§3.2).
 fn drop_orphans(
-    records: &mut TreeRecords,
+    records: &mut Skeleton,
     places_before: &HashSet<Uuid>,
     cited_before: &HashSet<Uuid>,
 ) {
@@ -611,25 +623,16 @@ mod tests {
     #[test]
     fn initials_come_from_each_stubs_primary_name_alone() {
         let (stub, other, excluded) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        let mut records = TreeRecords {
-            person_names: vec![
-                name(stub, "Zephyr Alder", "Ashgrove", false, 0),
-                name(stub, "Quillon Brae", "Canary", true, 1),
-                name(other, "Ottoline", "Wrenfield", false, 2),
-                name(other, "Marlow", "Wrenfield", false, 1),
-                name(excluded, "Thistle", "Canary", true, 0),
-            ],
-            ..TreeRecords::default()
-        };
+        let names = vec![
+            name(stub, "Zephyr Alder", "Ashgrove", false, 0),
+            name(stub, "Quillon Brae", "Canary", true, 1),
+            name(other, "Ottoline", "Wrenfield", false, 2),
+            name(other, "Marlow", "Wrenfield", false, 1),
+            name(excluded, "Thistle", "Canary", true, 0),
+        ];
         let stubs = HashSet::from([stub, other, excluded]);
-        strip_persons(
-            &mut records,
-            &stubs,
-            &HashSet::from([excluded]),
-            HiddenDisplay::Initials,
-        );
-        let mut initials: Vec<(Uuid, Option<&str>, Option<&str>)> = records
-            .person_names
+        let named = initials_of_stubs(&names, &stubs, &HashSet::from([excluded]));
+        let mut initials: Vec<(Uuid, Option<&str>, Option<&str>)> = named
             .iter()
             .map(|n| (n.person_id, n.given_names.as_deref(), n.surname.as_deref()))
             .collect();

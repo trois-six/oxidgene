@@ -68,10 +68,11 @@ struct Budget {
 /// renamed took 28 s before its refresh stopped reading the tree. A size
 /// without an entry is reported only. The import is streamed, and peaked at
 /// 125 MiB for 100,000 persons and 257 MiB for 300,000 where it held its
-/// parsed file, 1,018 and 3,008 MiB; the export at 1,461 and 3,480 MiB,
-/// reading the records whole. Beyond the cache, read whole, the
-/// statistics, the anomalies and the duplicates peaked at 888, 1,278 and
-/// 1,285 MiB; read by pages, at 629, 592 and 544 MiB, within what the
+/// parsed file, 1,018 and 3,008 MiB; the export at 1,461 and 3,480 MiB
+/// while it read the records whole, which it reads a page at a time since
+/// (`export_memory_test` measures it alone). Beyond the cache, read whole,
+/// the statistics, the anomalies and the duplicates peaked at 888, 1,278
+/// and 1,285 MiB; read by pages, at 629, 592 and 544 MiB, within what the
 /// process held already.
 const BUDGETS: &[Budget] = &[
     Budget {

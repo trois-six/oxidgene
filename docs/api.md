@@ -3,7 +3,7 @@ type: "API Specification"
 title: "API Contract"
 description: "REST and GraphQL contract for OxidGene, including endpoints, pagination, and payload conventions."
 tags: [oxidgene, specification, api, contract]
-generated: { by: human:maintainer, at: 2026-11-28T13:44:30Z }
+generated: { by: human:maintainer, at: 2026-11-30T18:52:06Z }
 ---
 
 
@@ -2280,6 +2280,12 @@ its `import` permission, as its REST route does. A caller polls
 ## 4. GEDCOM Compatibility Reference
 
 The API handles GEDCOM import/export via the `oxidged` crate (see [Architecture](architecture.md) §1), which reads any file as it is and writes conformant GEDCOM. See [Data Model §2](data-model.md#2-enums) for the rules mapping the enums onto GEDCOM.
+
+An export numbers the records of each type in the order of their ids
+(`@I1@` the first person, `@F1@` the first family, and so on) and writes
+them in that order; the tree is read a page of rows at a time while the file
+is written, and the file does not depend on the size of the pages
+([Architecture §6.2](architecture.md#62-export-job-flow)).
 
 ### Round-trip fidelity
 

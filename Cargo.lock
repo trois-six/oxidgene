@@ -5408,9 +5408,9 @@ dependencies = [
 
 [[package]]
 name = "oxidged"
-version = "0.3.6"
+version = "0.3.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf5cebc0600cac3d14b1b9ac91c195b70692757b52757ec8111ee39aac5dd125"
+checksum = "717e727a5ab7c36b8a392285ba3e33b99774b74f23605ab0f3e6999f1a6a7ddd"
 dependencies = [
  "calendrical_calculations",
  "calendrier",

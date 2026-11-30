@@ -306,6 +306,20 @@ import-memory:
     TMPDIR="$work" cargo nextest run --locked --release -p oxidgene-api --test integration \
       --run-ignored only --no-capture -E 'test(/^import_memory_test::/)'
 
+# Measure the memory of the export jobs of a large generated tree, in
+# release mode, and fail over its budget (see docs/development.md): 100,000
+# persons, or those given (`just export-memory 300000`). The fixture and the
+# database are staged under target/, on disk rather than in a RAM-backed /tmp.
+export-memory persons="100000":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    work="$PWD/target/export-memory"
+    trap 'rm -rf "$work"' EXIT
+    mkdir -p "$work"
+    OXIDGENE_EXPORT_MEMORY_PERSONS="{{ persons }}" TMPDIR="$work" \
+      cargo nextest run --locked --release -p oxidgene-api --test integration \
+        --run-ignored only --no-capture -E 'test(/^export_memory_test::/)'
+
 # Fail when the share of duplicated Rust code grows past its budget
 # (scripts/duplication.py); `just duplication --report` lists the blocks.
 duplication *args:

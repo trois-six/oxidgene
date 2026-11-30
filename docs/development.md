@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-11-30T16:38:16Z }
+generated: { by: human:maintainer, at: 2026-11-30T20:21:47Z }
 ---
 
 # Development Environment and Workflows
@@ -91,6 +91,7 @@ the repository root.
 | `just scaling` | Time the tree-wide computations on two tree sizes in release mode (§2.1). |
 | `just real-import [args]` | Import your own exports end to end through the desktop's backend, in release mode (§3, *Real-data import check*). |
 | `just import-memory` | Import a generated, fictitious Geneanet tree in release mode and fail when its peak or retained memory exceeds its budget (§2.8). |
+| `just export-memory [PERSONS]` | Import a generated, fictitious tree of PERSONS persons, 100,000 by default, then export it as a `.ged`, a GEDZIP and a `.ged` leaving out the private persons, in release mode, and fail when an export of 100,000 persons peaks over its budget ([Architecture §6.2](architecture.md#62-export-job-flow)). |
 | `just crop-bench` | Time a pedigree view's portraits on a generated tree of camera-sized photographs, cut (cold) and read back from their stored crops (warm), in release mode, and report the crops' sizes ([Architecture §4.2](architecture.md#42-stored-crops)). |
 | `just bench` | Run the opt-in benchmarks of the profile service, the person search, the person visibility, the access scopes and the kept redactions, in release mode. |
 | `just test-postgres` | Migrate the disposable PostgreSQL database named by `OXIDGENE_TEST_DATABASE_URL` up and down, then run the repository and API functional tests on it (§2.7), and follow jobs on it across processes: a cancellation through the database, progress through notifications, a job queued by another process waking an idle worker, and a notification written by another process waking a long poll. |
@@ -411,6 +412,7 @@ an update, open a text PDF and a scanned PDF on the web and the desktop.
 | Performance | The `#[ignore]`d timing tests of `algorithm_scaling_test.rs`, in release mode (§2.1) | `just scaling` | Weekly: Scaling and import memory | No |
 | Memory | The `#[ignore]`d `import_memory_test.rs`: a Geneanet import of a generated tree, in release mode, against its memory budgets (§2.8) | `just import-memory` | Weekly: Scaling and import memory | No |
 | Large trees | The `#[ignore]`d `large_tree_test.rs`: a generated tree of 100,000 persons imported, rebuilt, read, edited and exported, in release mode, against its time and memory budgets (§2.1) | `just scale-large` | Weekly: Large trees | No |
+| Export memory | The `#[ignore]`d `export_memory_test.rs`: the export jobs of a generated tree of 100,000 persons, in release mode, against their memory budget ([Architecture §6.2](architecture.md#62-export-job-flow)) | `just export-memory` | None | No |
 | Crop timing | The `#[ignore]`d benchmark of `portrait_crop_test.rs`: a pedigree view's portraits cut and then read back stored, in release mode | `just crop-bench` | None | No |
 | End-to-end | The Playwright suite of `e2e/`, driving every page and major dialog of the web application in Chromium, its request budgets and trace continuity included | `just e2e` | Nightly: E2E (chromium); Release: End-to-end tests of the images (§6) | No |
 | End-to-end, other engines | The same suite in WebKit, the engine of the desktop's window on Linux and macOS and of Safari (`webkit` project), and the touch gestures of the pedigree chart with real touches in a phone-sized Chromium (`touch` project) | `E2E_BROWSERS=webkit just e2e --project=webkit`, `just e2e --project=touch` | Weekly: E2E (webkit), E2E (touch) | No |
@@ -476,6 +478,7 @@ The opt-in tests and the golden checks read these variables:
 | `OXIDGENE_TEST_DATABASE_URL` | `just test-postgres`: an empty disposable PostgreSQL database, which `oxidgene-db`'s `migration_test` migrates up and down; the recipe then passes it on as `OXIDGENE_TEST_POSTGRES_URL` |
 | `OXIDGENE_TEST_POSTGRES_URL` | The functional tests of `oxidgene-db` and `oxidgene-api`: set, `setup_db` and `setup_app` give each test a migrated schema of its own in that PostgreSQL database instead of a SQLite one, so the suite exercises the SQL the web deployments run. The schemas are left behind, hundreds per run, and a container needs more shared memory than Docker's default 64 MB (`--shm-size=1g`). The few tests that read SQLite's own catalogue or statistics, its FTS5 key table or its read pool keep SQLite (`setup_sqlite_db`) |
 | `OXIDGENE_LARGE_TREE_PERSONS` | `large_tree_test.rs` (§2.1): the number of persons of the generated tree, which `just scale-large` sets; unset, the run skips itself. Its database and files go under `target/tmp/large-tree-N`, deleted afterwards |
+| `OXIDGENE_EXPORT_MEMORY_PERSONS` | `export_memory_test.rs`: the number of persons of the generated tree, which `just export-memory` sets; unset, the run skips itself. Its database and files go under `target/tmp/export-memory-N`, deleted afterwards |
 | `OXIDGENE_REAL_*` | `just real-import` (§3, *Real-data import check*), which also sets `OXIDGENE_REAL_WORKDIR` to its staging directory under `target/` |
 | `OXIDGENE_GENEANET_ARCHIVES`, `OXIDGENE_RENDITION_WIDTH` | `oxidgene-geneanet`'s `phash_separation` (§3, *Geneanet content matching*); the width of the simulated rendition defaults to 600 pixels |
 | `OXIDGENE_GW`, `OXIDGENE_REFERENCES` | `oxidgene-geneanet`'s `unkeyed_references`: a `.gw` export and a dump of Geneanet's media references, to measure which unkeyed references the name alone would join |

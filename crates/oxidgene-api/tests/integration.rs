@@ -25,8 +25,10 @@ mod dictionary_exact_title_test;
 mod entry_lookup_test;
 #[cfg(feature = "auth")]
 mod exclusion_test;
+mod export_memory_test;
 mod export_privacy_test;
 mod export_scope_test;
+mod export_stream_test;
 mod family_name_descent_test;
 mod family_name_test;
 mod gedcom_place_test;

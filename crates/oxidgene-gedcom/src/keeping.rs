@@ -16,7 +16,9 @@ use uuid::Uuid;
 #[cfg(test)]
 use crate::ImportResult;
 use crate::ImportedSubmitter;
-use crate::export::{self, ExportChoices, ExportOptions, ExportTarget, SubmitterSettings};
+use crate::export::{
+    self, ExportChoices, ExportContext, ExportOptions, ExportTarget, SubmitterSettings,
+};
 use crate::kept::{self, KeptNode};
 
 /// The entity an original xref names: its kind and id.
@@ -290,71 +292,230 @@ struct Chosen {
     nodes: Vec<KeptNode>,
 }
 
-/// Puts what is kept back beneath `structures`, the records of an export, and
-/// returns how many kept nodes were left out: an anchor no longer exported,
-/// or a pointer to an entity the export does not write.
+/// The kept rows of an export, looked at once, in their order, before its
+/// records are written ([`KeptGedcom::scan`]): whether there are any, the
+/// tree's submitter, the records kept whole, and how many kept structures
+/// name a record the export does not write.
 ///
-/// `xrefs` is the export's xref of every record it writes, mapped to the entity
-/// id (the submitter to `Uuid::nil()`). Records kept for the tree are added as
-/// `@K…@` records before the trailer, and their ids resolve as the others do.
-/// A row that cannot be read is a warning.
-pub(crate) fn put_back(
-    structures: &mut Vec<Structure>,
-    rows: &[GedcomKept],
-    choices: ExportChoices,
-    xrefs: &HashMap<String, Uuid>,
-    warnings: &mut Vec<String>,
-) -> usize {
-    let chosen = choose(rows, choices, warnings);
-    let submitter = rows
-        .iter()
-        .find(|row| row.entity_kind == KeptEntityKind::Submitter)
-        .map_or(Uuid::nil(), |row| row.entity_id);
-    let table = Table::new(xrefs, &chosen, submitter);
-    let xref_of = |id: Uuid| table.by_id.get(&id).cloned();
-    let resolve = |xref: &str| table.by_xref.get(xref).copied();
+/// The rows of the records an export writes are put back beneath them a
+/// page at a time; the records kept whole are written
+/// after the records of their type.
+#[derive(Debug, Default)]
+pub struct KeptGedcom {
+    any: bool,
+    /// The entity of the first submitter row: what the export's submitter
+    /// stands for.
+    submitter: Option<Uuid>,
+    /// The rows of the records kept whole that the export writes, in their
+    /// order.
+    records: Vec<GedcomKept>,
+    /// The kept structures whose record the export does not write.
+    left_out: usize,
+}
 
-    let mut left_out = 0;
-    for row in chosen
-        .iter()
-        .filter(|row| row.kind == KeptEntityKind::Record)
-    {
-        let Some(node) = row.nodes.first() else {
-            continue;
-        };
-        // A record the file gave no xref is written without one.
-        let xref = if node.xref {
-            match xref_of(row.id) {
-                Some(xref) => Some(xref),
-                None => {
-                    left_out += 1;
-                    continue;
+impl KeptGedcom {
+    /// Look at `rows`, the next of the tree's kept rows, in their order,
+    /// for an export with `choices` of the records `ctx` numbers. A row that
+    /// cannot be read is a warning.
+    pub fn scan(
+        &mut self,
+        rows: &[GedcomKept],
+        ctx: &ExportContext,
+        choices: ExportChoices,
+        warnings: &mut Vec<String>,
+    ) {
+        for row in rows {
+            self.any = true;
+            if row.entity_kind == KeptEntityKind::Submitter && self.submitter.is_none() {
+                self.submitter = Some(row.entity_id);
+            }
+            for chosen in choose(std::slice::from_ref(row), choices, warnings) {
+                if chosen.kind == KeptEntityKind::Record {
+                    self.records.push(row.clone());
+                } else if !self.writes(&chosen, ctx) {
+                    self.left_out += chosen.nodes.len();
                 }
             }
-        } else {
-            None
-        };
-        match kept::to_structure(node, &xref_of) {
-            Some(mut record) => {
-                record.xref = xref.map(Xref::from);
-                insert_before_trailer(structures, record);
-            }
-            None => left_out += 1,
         }
     }
 
+    /// Whether the export writes the record `row` is kept beneath.
+    fn writes(&self, row: &Chosen, ctx: &ExportContext) -> bool {
+        Some(row.id) == self.submitter || ctx.xref_of(row.id).is_some()
+    }
+
+    /// Whether the tree keeps nothing: the export writes its records as it
+    /// builds them.
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        !self.any
+    }
+
+    /// The entity the tree's submitter rows are kept for.
+    #[must_use]
+    pub fn submitter(&self) -> Option<Uuid> {
+        self.submitter
+    }
+
+    /// The kept structures whose record the export does not write.
+    pub(crate) fn left_out(&self) -> usize {
+        self.left_out
+    }
+
+    /// The xrefs kept structures are written with, for an export with
+    /// `choices` of the records `ctx` numbers.
+    pub(crate) fn xrefs<'c>(
+        &self,
+        ctx: &'c ExportContext,
+        choices: ExportChoices,
+    ) -> KeptXrefs<'c> {
+        let mut kept_ids = Vec::new();
+        let mut kept_numbers = HashMap::new();
+        for row in &self.records {
+            for chosen in choose(std::slice::from_ref(row), choices, &mut Vec::new()) {
+                if chosen.nodes.first().is_some_and(|node| node.xref) {
+                    kept_ids.push(chosen.id);
+                    kept_numbers.entry(chosen.id).or_insert(kept_ids.len());
+                }
+            }
+        }
+        KeptXrefs {
+            ctx,
+            submitter: self.submitter.unwrap_or_else(Uuid::nil),
+            kept_ids,
+            kept_numbers,
+        }
+    }
+}
+
+/// The xref of each entity an export writes, both ways: the record's own,
+/// the submitter's, and `@K…@` for the records kept whole. Notes are the one
+/// kind an entity may have several xrefs for (one shared record per text);
+/// the first in the order of their text stands for the group.
+pub(crate) struct KeptXrefs<'c> {
+    ctx: &'c ExportContext,
+    submitter: Uuid,
+    /// The records kept whole with an xref, in order: `@K1@` first.
+    kept_ids: Vec<Uuid>,
+    kept_numbers: HashMap<Uuid, usize>,
+}
+
+impl KeptXrefs<'_> {
+    fn xref_of(&self, id: Uuid) -> Option<String> {
+        self.ctx
+            .xref_of(id)
+            .or_else(|| (id == self.submitter).then(|| export::SUBMITTER_XREF.to_owned()))
+            .or_else(|| self.kept_numbers.get(&id).map(|n| format!("@K{n}@")))
+    }
+
+    fn resolve(&self, xref: &str) -> Option<Uuid> {
+        if xref == export::SUBMITTER_XREF {
+            return Some(self.submitter);
+        }
+        let kept = xref
+            .strip_prefix("@K")
+            .and_then(|rest| rest.strip_suffix('@'))
+            .and_then(|number| number.parse::<usize>().ok())
+            .filter(|number| format!("@K{number}@") == xref);
+        match kept {
+            Some(number) => self.kept_ids.get(number.checked_sub(1)?).copied(),
+            None => self.ctx.id_of(xref),
+        }
+    }
+}
+
+/// The records kept whole that an export with `choices` writes, as
+/// structures, and how many kept nodes were left out: a record whose xref
+/// or whose content points at an entity the export does not write.
+pub(crate) fn kept_records(
+    kept: &KeptGedcom,
+    choices: ExportChoices,
+    xrefs: &KeptXrefs<'_>,
+) -> (Vec<Structure>, usize) {
+    let xref_of = |id: Uuid| xrefs.xref_of(id);
+    let mut records = Vec::new();
+    let mut left_out = 0;
+    for row in &kept.records {
+        for chosen in choose(std::slice::from_ref(row), choices, &mut Vec::new()) {
+            let Some(node) = chosen.nodes.first() else {
+                continue;
+            };
+            // A record the file gave no xref is written without one.
+            let xref = if node.xref {
+                match xref_of(chosen.id) {
+                    Some(xref) => Some(xref),
+                    None => {
+                        left_out += 1;
+                        continue;
+                    }
+                }
+            } else {
+                None
+            };
+            match kept::to_structure(node, &xref_of) {
+                Some(mut record) => {
+                    record.xref = xref.map(Xref::from);
+                    records.push(record);
+                }
+                None => left_out += 1,
+            }
+        }
+    }
+    (records, left_out)
+}
+
+/// `data`, records of an export, with the kept `rows` of its records put back
+/// beneath them and `records` kept whole added at the end, read again from
+/// its text so that the writer sees the records as they are written; and how
+/// many kept nodes were left out. The rows of the records kept whole, and
+/// those of records the export does not write, are the scan's
+/// ([`KeptGedcom`]).
+pub(crate) fn read_again(
+    data: &Dataset,
+    rows: &[GedcomKept],
+    choices: ExportChoices,
+    xrefs: &KeptXrefs<'_>,
+    records: Vec<Structure>,
+) -> (Dataset, usize) {
+    let mut structures = data.to_structures();
+    let left_out = put_back(&mut structures, rows, choices, xrefs);
+    for record in records {
+        insert_before_trailer(&mut structures, record);
+    }
+    let text: String = structures
+        .iter()
+        .map(|structure| structure.to_gedcom(0, GedcomVersion::V5_5_1))
+        .collect();
+    (Dataset::parse(text), left_out)
+}
+
+/// Puts the kept `rows` of the records an export writes back beneath
+/// `structures`, its records, and returns how many kept nodes were left
+/// out: a pointer to an entity the export does not write.
+fn put_back(
+    structures: &mut [Structure],
+    rows: &[GedcomKept],
+    choices: ExportChoices,
+    xrefs: &KeptXrefs<'_>,
+) -> usize {
+    let xref_of = |id: Uuid| xrefs.xref_of(id);
+    let resolve = |xref: &str| xrefs.resolve(xref);
     let index: HashMap<String, usize> = structures
         .iter()
         .enumerate()
         .filter_map(|(at, s)| Some((s.xref.as_ref()?.as_str().to_owned(), at)))
         .collect();
-    for row in chosen
-        .iter()
-        .filter(|row| row.kind != KeptEntityKind::Record)
-    {
-        let at = xref_of(row.id).and_then(|xref| index.get(&xref).copied());
-        match at {
-            Some(at) => {
+    let mut left_out = 0;
+    for row in choose(rows, choices, &mut Vec::new()) {
+        if row.kind == KeptEntityKind::Record {
+            continue;
+        }
+        // A row of a record the export does not write is the scan's.
+        let Some(xref) = xref_of(row.id) else {
+            continue;
+        };
+        match index.get(&xref) {
+            Some(&at) => {
                 left_out += kept::merge(&mut structures[at], &row.nodes, &xref_of, &resolve);
             }
             None => left_out += row.nodes.len(),
@@ -443,38 +604,5 @@ fn insert_before_trailer(structures: &mut Vec<Structure>, record: Structure) {
             structures.insert(at, record);
         }
         _ => structures.push(record),
-    }
-}
-
-/// The xref of each entity an export writes, both ways. Notes are the one
-/// kind an entity may have several xrefs for (one shared record per text);
-/// the first in xref order stands for the group.
-#[derive(Default)]
-struct Table {
-    by_id: HashMap<Uuid, String>,
-    by_xref: HashMap<String, Uuid>,
-}
-
-impl Table {
-    fn new(xrefs: &HashMap<String, Uuid>, chosen: &[Chosen], submitter: Uuid) -> Self {
-        let mut table = Self::default();
-        let mut sorted: Vec<(&String, &Uuid)> = xrefs.iter().collect();
-        sorted.sort();
-        for (xref, id) in sorted {
-            let id = if id.is_nil() { submitter } else { *id };
-            table.insert(xref.clone(), id);
-        }
-        let records = chosen.iter().filter(|row| {
-            row.kind == KeptEntityKind::Record && row.nodes.first().is_some_and(|node| node.xref)
-        });
-        for (n, row) in records.enumerate() {
-            table.insert(format!("@K{}@", n + 1), row.id);
-        }
-        table
-    }
-
-    fn insert(&mut self, xref: String, id: Uuid) {
-        self.by_id.entry(id).or_insert_with(|| xref.clone());
-        self.by_xref.insert(xref, id);
     }
 }

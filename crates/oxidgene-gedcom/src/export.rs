@@ -36,7 +36,14 @@ use oxidgene_core::types::{
 };
 use oxidgene_core::{ChildType, Confidence, EventType, NameType, Privacy, Sex, SpouseRole};
 
-use crate::keeping;
+mod context;
+mod paged;
+
+use self::context::Document;
+pub use self::context::{ExportContext, ExportContextBuilder, Numbering};
+use self::paged::WholeTarget;
+pub use self::paged::{PagedExport, Pass, Streamed, Whole, streams};
+pub use crate::keeping::KeptGedcom;
 use crate::{
     DestinationReport, DocumentExtension, DocumentMetadataExtension, ExportLimit, ExportLoss,
     ExportResult, MediaMetadataExtension, MediaNoteExtension, MediaPlaceExtension, TagExtension,
@@ -244,278 +251,253 @@ pub fn export_gedcom(
     records: &ExportRecords<'_>,
     options: &ExportOptions<'_>,
 ) -> Result<ExportResult, ExportError> {
-    let built = build(records, options)?;
-    let (gedcom, report) = write_gedcom(
-        &built.data,
-        options.target,
-        options.choices.destination,
-        &built.kept,
-    )?;
+    let (ctx, mut warnings) = ExportContext::of(records, options);
+    let mut kept = KeptGedcom::default();
+    kept.scan(records.gedcom_kept, &ctx, options.choices, &mut warnings);
+    let export = PagedExport::new(&ctx, *options, &kept);
+    let mut pass = export.whole();
+    pass.page(records, &ExportPart::ALL, records.gedcom_kept)?;
+    let (gedcom, report, built) = pass.into_whole().into_text()?;
+    warnings.extend(built);
     Ok(ExportResult {
         gedcom,
-        warnings: built.warnings,
+        warnings,
         report,
-        xrefs: built.xrefs,
+        xrefs: ctx.exported_xrefs(),
     })
 }
 
-/// What an export reports beside its text, when the text is written
-/// elsewhere than in memory ([`write_gedcom_to`], [`write_gedzip_gedcom`]):
-/// as [`ExportResult`] reports it.
-#[derive(Debug, Clone)]
-pub struct Exported {
-    pub warnings: Vec<String>,
-    pub report: Option<DestinationReport>,
-    pub xrefs: HashMap<String, Uuid>,
-}
-
-/// [`export_gedcom`] for a `.ged`, its text written into `out` as the
-/// destination's export profile writes it rather than held as a string.
-///
-/// # Errors
-///
-/// [`ExportError::Write`] if the GEDCOM writer or `out` fails.
-pub fn write_gedcom_to(
-    records: &ExportRecords<'_>,
-    options: &ExportOptions<'_>,
+/// The `.ged` of `data`, a whole export, written into `out` as the export
+/// profile of `destination` writes it, and what it lost.
+pub(crate) fn write_ged_to(
+    data: &Dataset,
+    destination: &'static ExportProfile,
     out: &mut dyn std::io::Write,
-) -> Result<Exported, ExportError> {
-    let built = build(records, options)?;
-    let destination = options.choices.destination;
+) -> Result<DestinationReport, ExportError> {
     let report = tracing::info_span!("export.write", export.destination = destination.id())
         .in_scope(|| {
             Exporter::new(destination)
                 .options(ProfileOptions::default())
-                .write(out, &built.data)
+                .write(out, data)
         })
         .map_err(ExportError::Write)?;
-    Ok(Exported {
-        warnings: built.warnings,
-        report: Some(destination_report(destination, &report)),
-        xrefs: built.xrefs,
-    })
+    Ok(destination_report(destination, &report))
 }
 
-/// [`export_gedcom`] for the `gedcom.ged` of a GEDZIP, written straight
-/// into its entry of `archive` as the writer produces it. When some media
-/// are kept as extensions, the records are rewritten for them first, and
-/// their text goes through the file at `spill` rather than through memory.
+/// The `gedcom.ged` of `data`, a whole export, written straight into its
+/// entry of `archive` as the writer produces it. When some media are kept
+/// as extensions (`kept`, by xref), the records are rewritten for them
+/// first, and their text goes through the file at `spill` rather than
+/// through memory.
 ///
 /// # Errors
 ///
 /// [`ExportError::Write`] if the GEDCOM writer fails, [`ExportError::Gedzip`]
 /// or [`ExportError::Io`] if the archive or `spill` cannot be written.
-pub fn write_gedzip_gedcom<W: std::io::Write + std::io::Seek>(
-    records: &ExportRecords<'_>,
-    options: &ExportOptions<'_>,
+pub(crate) fn write_gedzip_gedcom<W: std::io::Write + std::io::Seek>(
+    data: Dataset,
+    kept: &HashSet<String>,
     archive: &mut GedzipFileWriter<W>,
     spill: &std::path::Path,
-) -> Result<Exported, ExportError> {
-    let built = build(records, options)?;
+) -> Result<(), ExportError> {
     let writer = GedcomWriter::new()
         .gedcom_version(GedcomVersion::V7_0)
         .bom(Bom::Always);
     let span = tracing::info_span!("export.write", export.destination = "gedzip");
     let _entered = span.enter();
-    if built.kept.is_empty() {
-        archive.writer.write_dataset_with(&built.data, &writer)?;
-    } else {
-        let mut structures = built.data.to_structures();
-        drop(built.data);
-        keep_as_extensions(&mut structures, &built.kept);
-        let mut file = std::io::BufWriter::new(std::fs::File::create(spill)?);
-        writer
-            .write_structures(&mut file, &structures)
-            .map_err(ExportError::Write)?;
-        drop(structures);
-        std::io::Write::flush(&mut file)?;
-        drop(file);
-        let mut text = std::fs::File::open(spill)?;
-        let written = archive.writer.write_gedcom_from(&mut text);
-        drop(text);
-        let _ = std::fs::remove_file(spill);
-        written?;
+    if kept.is_empty() {
+        archive.writer.write_dataset_with(&data, &writer)?;
+        return Ok(());
     }
-    Ok(Exported {
-        warnings: built.warnings,
-        report: None,
-        xrefs: built.xrefs,
-    })
+    let mut structures = data.to_structures();
+    drop(data);
+    keep_as_extensions(&mut structures, kept);
+    let mut file = std::io::BufWriter::new(std::fs::File::create(spill)?);
+    writer
+        .write_structures(&mut file, &structures)
+        .map_err(ExportError::Write)?;
+    drop(structures);
+    std::io::Write::flush(&mut file)?;
+    drop(file);
+    archive.write_gedcom_file(spill)
 }
 
-/// An export built, not written yet: its dataset, what building it warned
-/// of, the xref of each record, and the media a GEDZIP keeps as extensions.
-struct Built {
-    data: Dataset,
-    warnings: Vec<String>,
-    xrefs: HashMap<String, Uuid>,
-    kept: HashSet<String>,
+/// One part of an export's records, built from a page of rows
+/// ([`build_parts`]). The parts are written in the order of
+/// [`ExportPart::ALL`], which is the order of a dataset's records by type.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExportPart<'p> {
+    /// The submitter record, named after the "Who am I?" person, whose
+    /// names the page holds.
+    Submitter,
+    /// The individual record of each person of the page.
+    Individuals,
+    /// The family record of each family of the page.
+    Families,
+    /// The shared note records the context numbers.
+    SharedNotes,
+    /// The source record of each source of the page.
+    Sources,
+    /// The repository record of each repository of the page.
+    Repositories,
+    /// The multimedia record of each page of a document the page holds,
+    /// or of those of them `only` lists (sorted).
+    Multimedia { only: Option<&'p [Uuid]> },
+    /// The OxidGene place record of each place of the page no event written
+    /// names, numbered after those of the pages before.
+    Places,
+    /// No record: the warnings of the vignettes of the page that cannot be
+    /// written.
+    Vignettes,
 }
 
-/// Build the dataset `records` export as `options` say (see
-/// [`export_gedcom`]).
-fn build(records: &ExportRecords<'_>, options: &ExportOptions<'_>) -> Result<Built, ExportError> {
-    let ExportOptions {
-        choices,
-        target,
-        self_person_id,
-        submitter,
-    } = *options;
-    let media_paths = match target {
+impl ExportPart<'_> {
+    /// Every part, in the order an export writes them.
+    pub const ALL: [ExportPart<'static>; 9] = [
+        ExportPart::Submitter,
+        ExportPart::Individuals,
+        ExportPart::Families,
+        ExportPart::SharedNotes,
+        ExportPart::Sources,
+        ExportPart::Repositories,
+        ExportPart::Multimedia { only: None },
+        ExportPart::Places,
+        ExportPart::Vignettes,
+    ];
+}
+
+/// What building an export's pages gathered so far: their warnings, and
+/// how many place records they wrote.
+#[derive(Debug, Default)]
+pub struct BuildState {
+    pub warnings: Vec<String>,
+    places: usize,
+}
+
+/// The dataset an export's pages are built into: its header alone, the
+/// submitter of `ctx` named in it.
+pub(crate) fn front(ctx: &ExportContext, options: &ExportOptions<'_>) -> Dataset {
+    let mut data = Dataset::new(GedcomVersion::V5_5_1);
+    let submitter = intern(data.store_mut(), SUBMITTER_XREF);
+    let packs = matches!(options.target, ExportTarget::Gedzip { .. });
+    data.set_header(Some(gedcom_header(submitter, packs && ctx.any_media)));
+    data
+}
+
+/// Build into `data` the records of `parts` from the rows of `records`, a
+/// page of an export whose whole `ctx` describes, written with `options`.
+///
+/// The rows of a page are those of its records and whatever they hold or
+/// show: a person's names, events, family links, citations, notes, media
+/// links and crops, with the places, media and witnesses these name.
+/// Records of other pages are pointed at by the numbers `ctx` gives them.
+pub fn build_parts(
+    data: &mut Dataset,
+    ctx: &ExportContext,
+    records: &ExportRecords<'_>,
+    options: &ExportOptions<'_>,
+    parts: &[ExportPart<'_>],
+    state: &mut BuildState,
+) {
+    let records = records.chosen(options.choices);
+    let media_paths = match options.target {
         ExportTarget::Gedcom => None,
         ExportTarget::Gedzip { media_paths } => Some(media_paths),
     };
-    let ExportRecords {
-        persons,
-        person_names,
-        families,
-        family_spouses,
-        family_children,
-        events,
-        event_witnesses,
-        places,
-        sources,
-        repositories,
-        source_repositories,
-        citations,
-        media,
-        media_links,
-        vignettes,
-        notes,
-        gedcom_kept,
-        withheld_persons,
-    } = records.chosen(choices);
-    let mut warnings: Vec<String> = Vec::new();
     let build_span = tracing::info_span!(
         "export.build_model",
-        export.person_count = persons.len(),
-        export.family_count = families.len(),
-        export.event_count = events.len(),
-        export.source_count = sources.len(),
-        export.citation_count = citations.len(),
-        export.media_count = media.len(),
+        export.person_count = records.persons.len(),
+        export.family_count = records.families.len(),
+        export.event_count = records.events.len(),
+        export.source_count = records.sources.len(),
+        export.citation_count = records.citations.len(),
+        export.media_count = records.media.len(),
     );
-    let build_guard = build_span.enter();
-
-    let mut data = Dataset::new(GedcomVersion::V5_5_1);
-    let xrefs = Xrefs::new(
-        data.store_mut(),
-        persons,
-        families,
-        sources,
-        repositories,
-        media,
-        notes,
-    );
-    let person_tag = data.store_mut().intern_tag(PERSON_TAG);
-    let tag_tag = data.store_mut().intern_tag(TAG_TAG);
-    // GEDCOM 7.x writes a witness beneath its event; a 5.5.1 file beneath
-    // an individual record. A GEDZIP's `gedcom.ged` is 7.0 whatever the
-    // destination.
-    let under_events = match target {
-        ExportTarget::Gedzip { .. } => true,
-        ExportTarget::Gedcom => choices.destination.target().version().is_v7(),
-    };
-    let media_by_id: HashMap<Uuid, &Media> = media.iter().map(|m| (m.id, m)).collect();
-    let written_events = written_events(persons, families, events);
-    let linked = linked_events(
-        media_links,
-        vignettes,
-        &xrefs,
-        &media_by_id,
-        &written_events,
-    );
-    let ordinances: HashSet<Uuid> = events
-        .iter()
-        .filter(|evt| ordinance_written_as(evt, linked.contains(&evt.id)).is_some())
-        .map(|evt| evt.id)
-        .collect();
-    let witnessed = associations(events, event_witnesses, &ordinances, under_events, &xrefs);
-    let mut index = ExportIndex {
-        withheld: withheld_persons.iter().copied().collect(),
-        withheld_resn: withheld_restriction(under_events),
-        place_map: places.iter().map(|p| (p.id, p)).collect(),
-        media_by_id,
-        pages_of: pages_of(media),
-        names_by_person: group_by(person_names, |pn| Some(pn.person_id)),
-        events_by_person: group_by(events, |evt| evt.person_id),
-        events_by_family: group_by(events, |evt| evt.family_id),
-        assoc_by_person: witnessed.by_person,
-        assoc_by_event: witnessed.by_event,
-        cites_by_person: group_by(citations, |cite| cite.person_id),
-        cites_by_event: group_by(citations, |cite| cite.event_id),
-        // A family's own citations: those on its events are written there.
-        cites_by_family: group_by(citations, |cite| {
-            cite.family_id.filter(|_| cite.event_id.is_none())
-        }),
-        notes_by_person: group_by(notes, |note| note.person_id),
-        notes_by_family: group_by(notes, |note| note.family_id),
-        notes_by_source: group_by(notes, |note| note.source_id),
-        notes_by_event: group_by(notes, |note| note.event_id),
-        notes_by_media: group_by(notes, |note| note.media_id),
-        notes_by_repository: group_by(notes, |note| note.repository_id),
-        repos_by_source: {
-            let mut links = group_by(source_repositories, |l| Some(l.source_id));
-            for links in links.values_mut() {
-                links.sort_by_key(|l| (l.sort_order, l.id));
-            }
-            links
-        },
-        mlinks_by_person: group_by(media_links, |ml| ml.person_id),
-        mlinks_by_event: group_by(media_links, |ml| ml.event_id),
-        mlinks_by_family: group_by(media_links, |ml| ml.family_id),
-        spouses_by_family: group_by(family_spouses, |fs| Some(fs.family_id)),
-        sex_by_person: persons.iter().map(|p| (p.id, p.sex)).collect(),
-        children_by_family: group_by(family_children, |fc| Some(fc.family_id)),
-        // person_id → families (for INDI-level FAMS/FAMC back-links, without
-        // which the exported file has no individual↔family linkage at all —
-        // most GEDCOM readers rely on FAMS/FAMC rather than cross-referencing
-        // FAM's own HUSB/WIFE/CHIL back to individuals).
-        fams_by_person: group_by(family_spouses, |fs| Some(fs.person_id)),
-        famc_by_person: group_by(family_children, |fc| Some(fc.person_id)),
-        written_events,
-        vignettes_by_id: HashMap::new(),
-        crops_by_person: HashMap::new(),
-        crops_by_event: HashMap::new(),
-        person_tag,
-        tag_tag,
-        xrefs,
-    };
-    index.group_vignettes(vignettes);
-
-    let (mut extensions, extension_warnings) =
-        media_extensions(data.store_mut(), media, vignettes, &index);
-    warnings.extend(extension_warnings);
-    warnings.extend(untaggable_documents(media));
-
-    data.set_header(Some(gedcom_header(
-        index.xrefs.submitter,
-        media_paths.is_some() && !media.is_empty(),
-    )));
+    let _build_guard = build_span.enter();
+    let index = ExportIndex::new(ctx, &records, options, parts, data.store_mut());
+    let warnings = &mut state.warnings;
     // Each record is stored in the dataset's tables as it is built; `push`
     // adds it unchecked, as reading does, since a record points at records
-    // pushed after it.
-    data.push(Record::Submitter(Box::new(
-        index.submitter(submitter, self_person_id),
-    )));
-    for shared in &index.xrefs.shared_notes {
-        data.push(Record::Note(Box::new(GedSharedNote {
-            xref: Some(shared.xref),
-            text: Text::from(shared.text.as_str()),
-            extra: tag_nodes(tag_tag, &shared.tags).into(),
-            ..GedSharedNote::default()
-        })));
+    // of other pages.
+    for part in parts {
+        match *part {
+            ExportPart::Submitter => {
+                let submitter = index.submitter(options.submitter, options.self_person_id);
+                data.push(Record::Submitter(Box::new(submitter)));
+            }
+            ExportPart::Individuals => {
+                for person in records.persons {
+                    let individual = index.individual(person, warnings);
+                    data.push(Record::Individual(Box::new(individual)));
+                }
+            }
+            ExportPart::Families => {
+                for fam in records.families {
+                    data.push(Record::Family(Box::new(index.family(fam, warnings))));
+                }
+            }
+            ExportPart::SharedNotes => {
+                for (at, shared) in ctx.shared_notes.iter().enumerate() {
+                    data.push(Record::Note(Box::new(GedSharedNote {
+                        xref: index.xrefs.shared_notes.get(at).copied(),
+                        text: Text::from(shared.text.as_str()),
+                        extra: tag_nodes(index.tag_tag, &shared.tags).into(),
+                        ..GedSharedNote::default()
+                    })));
+                }
+            }
+            ExportPart::Sources => {
+                for src in records.sources {
+                    data.push(Record::Source(Box::new(index.source(src))));
+                }
+            }
+            ExportPart::Repositories => {
+                for repo in records.repositories {
+                    data.push(Record::Repository(Box::new(index.repository(repo))));
+                }
+            }
+            ExportPart::Multimedia { only } => {
+                push_multimedia(data, &records, &index, media_paths, only, warnings);
+            }
+            ExportPart::Places => {
+                state.places += push_standalone_places(
+                    data,
+                    records.places,
+                    records.events,
+                    &index.written_events,
+                    index.tag_tag,
+                    state.places,
+                );
+            }
+            ExportPart::Vignettes => warnings.extend(vignette_warnings(&records, &index)),
+        }
     }
-    for src in sources {
-        data.push(Record::Source(Box::new(index.source(src))));
-    }
-    for repo in repositories {
-        data.push(Record::Repository(Box::new(index.repository(repo))));
-    }
-    push_standalone_places(&mut data, places, events, &index.written_events, tag_tag);
+}
+
+/// Push the `OBJE` record of each page of a document `records` holds, or of
+/// those of them `only` lists, with the OxidGene extensions beneath it.
+fn push_multimedia(
+    data: &mut Dataset,
+    records: &ExportRecords<'_>,
+    index: &ExportIndex<'_>,
+    media_paths: Option<&HashMap<Uuid, String>>,
+    only: Option<&[Uuid]>,
+    warnings: &mut Vec<String>,
+) {
+    let mut extensions = media_extensions(
+        data.store_mut(),
+        records.media,
+        records.vignettes,
+        index,
+        warnings,
+    );
     // A document is dissolved into its pages, which carry the bytes; see
     // `pages_of`.
-    for m in media.iter().filter(|m| !m.is_document()) {
+    let pages = records
+        .media
+        .iter()
+        .filter(|m| !m.is_document() && only.is_none_or(|only| only.binary_search(&m.id).is_ok()));
+    for m in pages {
         let extra = extensions.remove(&m.id).unwrap_or_default();
         data.push(Record::Multimedia(Box::new(index.multimedia(
             m,
@@ -523,69 +505,29 @@ fn build(records: &ExportRecords<'_>, options: &ExportOptions<'_>) -> Result<Bui
             extra,
         ))));
     }
-    for person in persons {
-        let individual = index.individual(person, &mut warnings);
-        data.push(Record::Individual(Box::new(individual)));
-    }
-    for fam in families {
-        data.push(Record::Family(Box::new(index.family(fam, &mut warnings))));
-    }
-
-    // The media a GEDZIP keeps as extensions: those it neither packs nor
-    // reaches at a web address.
-    let kept: HashSet<String> = media_paths
-        .map(|paths| {
-            media
-                .iter()
-                .filter(|m| {
-                    !m.is_document() && !paths.contains_key(&m.id) && !is_web_address(&m.file_path)
-                })
-                .filter_map(|m| index.xrefs.media.get(&m.id))
-                .map(|xref| data.store().xref(*xref).to_string())
-                .collect()
-        })
-        .unwrap_or_default();
-
-    drop(build_guard);
-
-    let xrefs = index.exported_xrefs(data.store());
-    if !gedcom_kept.is_empty() {
-        data = with_kept(&data, gedcom_kept, choices, &xrefs, &mut warnings);
-    }
-    Ok(Built {
-        data,
-        warnings,
-        xrefs,
-        kept,
-    })
 }
 
-/// `data` with what the import kept put back beneath its records (see
-/// [`keeping::put_back`]), rebuilt from its text so that the writer sees the
-/// records as they are written. The header is written anew by the writer.
-fn with_kept(
-    data: &Dataset,
-    gedcom_kept: &[GedcomKept],
-    choices: ExportChoices,
-    xrefs: &HashMap<String, Uuid>,
-    warnings: &mut Vec<String>,
-) -> Dataset {
-    let mut structures = data.to_structures();
-    let left_out = keeping::put_back(&mut structures, gedcom_kept, choices, xrefs, warnings);
-    if left_out > 0 {
-        warnings.push(format!(
-            "{left_out} kept GEDCOM structures had no place left in the tree and were left out"
-        ));
-    }
-    let text: String = structures
+/// The warning of each crop of `records` that cannot be written.
+fn vignette_warnings(records: &ExportRecords<'_>, index: &ExportIndex<'_>) -> Vec<String> {
+    records
+        .vignettes
         .iter()
-        .map(|structure| structure.to_gedcom(0, GedcomVersion::V5_5_1))
-        .collect();
-    Dataset::parse(text)
+        .filter_map(|vignette| {
+            vignette_problem(
+                vignette,
+                &index.xrefs,
+                &index.media_by_id,
+                &index.written_events,
+            )
+            .map(|problem| format!("Vignette {} {problem}", vignette.id))
+        })
+        .collect()
 }
 
-/// The GEDCOM cross-reference of every record the export writes, by id,
-/// interned in the dataset's store.
+/// The GEDCOM cross-reference of every record a page refers to, by id,
+/// interned in its dataset's store under the number the export's context
+/// gives the record. Within a type, the cross-references are interned in
+/// the order of their numbers, which is the order an `XrefId` compares in.
 struct Xrefs {
     person: HashMap<Uuid, XrefId>,
     family: HashMap<Uuid, XrefId>,
@@ -596,81 +538,127 @@ struct Xrefs {
     /// and text a note is written as points at. A group whose notes say
     /// different things has one record per text.
     note_text: HashMap<(Uuid, String), XrefId>,
-    /// Every shared note record the export writes, in xref order.
-    shared_notes: Vec<SharedNoteRecord>,
+    /// Every shared note record, in xref order, when the page writes them.
+    shared_notes: Vec<XrefId>,
     /// The one `SUBM` record an export writes.
     submitter: XrefId,
 }
 
-/// A shared note record the export writes: its xref and the text it holds.
-struct SharedNoteRecord {
-    xref: XrefId,
-    text: String,
-    /// The tags of every note the record stands for, once each.
-    tags: Vec<TagRef>,
-}
-
 impl Xrefs {
+    /// The cross-references of every record `records` refer to, of those
+    /// `ctx` numbers; with `shared`, every shared note record's.
     fn new(
         store: &mut Store,
-        persons: &[Person],
-        families: &[Family],
-        sources: &[Source],
-        repositories: &[Repository],
-        media: &[Media],
-        notes: &[Note],
+        ctx: &ExportContext,
+        records: &ExportRecords<'_>,
+        shared: bool,
     ) -> Self {
-        // Each distinct (group, text) of the notes the export writes as
-        // pointers is one shared record, numbered in group then text order.
-        let mut shared: Vec<(Uuid, &str)> = notes
+        let ExportRecords {
+            persons,
+            families,
+            family_spouses,
+            family_children,
+            events,
+            event_witnesses,
+            sources,
+            repositories,
+            source_repositories,
+            citations,
+            media,
+            media_links,
+            vignettes,
+            notes,
+            ..
+        } = *records;
+        let person_ids = persons
             .iter()
-            .filter(|note| is_written_as_pointer(note))
-            .filter_map(|note| note.shared_group.map(|group| (group, note.text.as_str())))
-            .collect();
-        shared.sort_unstable();
-        shared.dedup();
-        // The tags of the notes each record stands for: the record is written
-        // once, so it carries their union (docs/api.md, `_OXIDGENE_TAG`).
-        let mut tags_of: HashMap<(Uuid, &str), Vec<&TagRef>> = HashMap::new();
-        for note in notes.iter().filter(|note| is_written_as_pointer(note)) {
-            if let Some(group) = note.shared_group {
-                tags_of
-                    .entry((group, note.text.as_str()))
-                    .or_default()
-                    .extend(note.tags.iter());
+            .map(|p| p.id)
+            .chain(family_spouses.iter().map(|l| l.person_id))
+            .chain(family_children.iter().map(|l| l.person_id))
+            .chain(event_witnesses.iter().map(|w| w.person_id))
+            .chain(vignettes.iter().filter_map(|v| v.person_id))
+            .chain(
+                events
+                    .iter()
+                    .flat_map(|e| e.spouse_ages.iter().map(|a| a.person_id)),
+            );
+        let family_ids = families
+            .iter()
+            .map(|f| f.id)
+            .chain(family_spouses.iter().map(|l| l.family_id))
+            .chain(family_children.iter().map(|l| l.family_id))
+            .chain(events.iter().filter_map(|e| e.family_id))
+            .chain(events.iter().filter_map(|e| e.related_family_id));
+        let source_ids = sources
+            .iter()
+            .map(|s| s.id)
+            .chain(citations.iter().map(|c| c.source_id))
+            .chain(source_repositories.iter().map(|l| l.source_id));
+        let repository_ids = repositories
+            .iter()
+            .map(|r| r.id)
+            .chain(source_repositories.iter().map(|l| l.repository_id));
+        let media_ids = media
+            .iter()
+            .map(|m| m.id)
+            .chain(media_links.iter().map(|l| l.media_id))
+            .chain(vignettes.iter().map(|v| v.media_id));
+
+        let mut shared_numbers: Vec<usize> = if shared {
+            (1..=ctx.shared_notes.len()).collect()
+        } else {
+            notes
+                .iter()
+                .filter(|note| is_written_as_pointer(note))
+                .filter_map(|note| ctx.shared_note(note.shared_group?, &note.text))
+                .collect()
+        };
+        shared_numbers.sort_unstable();
+        shared_numbers.dedup();
+        let mut note_text = HashMap::new();
+        let mut shared_notes = Vec::new();
+        for number in shared_numbers {
+            let xref = intern(store, &format!("@N{number}@"));
+            let note = &ctx.shared_notes[number - 1];
+            note_text.insert((note.group, note.text.clone()), xref);
+            if shared {
+                shared_notes.push(xref);
             }
         }
-        let mut note_text = HashMap::new();
-        let mut shared_notes = Vec::with_capacity(shared.len());
-        for (i, (group, text)) in shared.into_iter().enumerate() {
-            let xref = intern(store, &format!("@N{}@", i + 1));
-            note_text.insert((group, text.to_string()), xref);
-            let tags = tags_of.remove(&(group, text)).unwrap_or_default();
-            shared_notes.push(SharedNoteRecord {
-                xref,
-                text: text.to_string(),
-                tags: union_tags(tags),
-            });
-        }
         Self {
-            person: numbered(store, "I", persons.iter().map(|p| p.id)),
-            family: numbered(store, "F", families.iter().map(|f| f.id)),
-            source: numbered(store, "S", sources.iter().map(|s| s.id)),
-            repository: numbered(store, "R", repositories.iter().map(|r| r.id)),
+            person: numbered_in(store, "I", &ctx.persons, person_ids),
+            family: numbered_in(store, "F", &ctx.families, family_ids),
+            source: numbered_in(store, "S", &ctx.sources, source_ids),
+            repository: numbered_in(store, "R", &ctx.repositories, repository_ids),
             // Only pages become records: a document holds no bytes and is
             // dissolved into them. Numbering just the pages keeps the xrefs
             // contiguous rather than leaving a gap wherever a document sat in
             // the list.
-            media: numbered(
-                store,
-                "M",
-                media.iter().filter(|m| !m.is_document()).map(|m| m.id),
-            ),
+            media: numbered_in(store, "M", &ctx.media, media_ids),
             note_text,
             shared_notes,
             submitter: intern(store, SUBMITTER_XREF),
         }
     }
+}
+
+/// `@{prefix}{n}@` for each of `ids` `numbering` numbers, `n` its number,
+/// interned in the order of the numbers.
+fn numbered_in(
+    store: &mut Store,
+    prefix: &str,
+    numbering: &Numbering,
+    ids: impl Iterator<Item = Uuid>,
+) -> HashMap<Uuid, XrefId> {
+    let mut numbers: Vec<(usize, Uuid)> = ids
+        .filter_map(|id| Some((numbering.number(id)?, id)))
+        .collect();
+    numbers.sort_unstable();
+    numbers.dedup();
+    numbers
+        .into_iter()
+        .map(|(number, id)| (id, intern(store, &format!("@{prefix}{number}@"))))
+        .collect()
 }
 
 /// Whether the export writes `note` as a record's note, rather than as a
@@ -695,17 +683,6 @@ fn intern(store: &mut Store, xref: &str) -> XrefId {
     store
         .intern_xref(xref)
         .expect("a store holds four billion identifiers")
-}
-
-/// `@{prefix}{n}@` for each id, numbered from 1 in order.
-fn numbered(
-    store: &mut Store,
-    prefix: &str,
-    ids: impl Iterator<Item = Uuid>,
-) -> HashMap<Uuid, XrefId> {
-    ids.enumerate()
-        .map(|(i, id)| (id, intern(store, &format!("@{prefix}{}@", i + 1))))
-        .collect()
 }
 
 /// The rows of a slice grouped by the record `key` attaches each to, in slice
@@ -836,7 +813,7 @@ fn pages_of(media: &[Media]) -> HashMap<Uuid, Vec<&Media>> {
 }
 
 /// The xref of the one `SUBM` record an export writes.
-const SUBMITTER_XREF: &str = "@SUBM1@";
+pub(crate) const SUBMITTER_XREF: &str = "@SUBM1@";
 
 /// Where OxidGene's GEDCOM extensions are documented: the anchors of the
 /// API contract's section on them.
@@ -913,7 +890,7 @@ fn gedcom_header(submitter: XrefId, extensions: bool) -> Header {
 /// their links as OxidGene extensions.
 fn write_gedcom(
     data: &Dataset,
-    target: ExportTarget<'_>,
+    target: WholeTarget,
     destination: &'static ExportProfile,
     kept: &HashSet<String>,
 ) -> Result<(String, Option<DestinationReport>), ExportError> {
@@ -925,13 +902,13 @@ fn write_gedcom(
     );
     let written = write_span
         .in_scope(|| match target {
-            ExportTarget::Gedcom => {
+            WholeTarget::Gedcom => {
                 // The credentials are left out, as `oxidged` does by default.
                 let exporter = Exporter::new(destination).options(ProfileOptions::default());
                 let (gedcom, report) = exporter.write_to_string(data)?;
                 Ok((gedcom, Some(destination_report(destination, &report))))
             }
-            ExportTarget::Gedzip { .. } => {
+            WholeTarget::Gedzip => {
                 let writer = GedcomWriter::new()
                     .gedcom_version(GedcomVersion::V7_0)
                     .bom(Bom::Always);
@@ -1065,11 +1042,13 @@ fn is_web_address(path: &str) -> bool {
     })
 }
 
-/// Every lookup the export reads, built once from the rows it writes.
+/// Every lookup the export reads, built once from the rows of a page.
 struct ExportIndex<'a> {
     xrefs: Xrefs,
     /// The persons written as placeholders for privacy.
-    withheld: HashSet<Uuid>,
+    withheld: &'a HashSet<Uuid>,
+    /// The documents the pages written belong to.
+    documents: &'a HashMap<Uuid, Document>,
     /// The `RESN` a placeholder carries in the version written.
     withheld_resn: Restriction,
     sex_by_person: HashMap<Uuid, Sex>,
@@ -1123,6 +1102,116 @@ fn texts<C: FromIterator<Text>>(value: Option<&str>) -> C {
 }
 
 impl<'a> ExportIndex<'a> {
+    /// The lookups of the rows of `records`, a page of the export `ctx`
+    /// describes, written with `options`, for building `parts`.
+    fn new(
+        ctx: &'a ExportContext,
+        records: &ExportRecords<'a>,
+        options: &ExportOptions<'_>,
+        parts: &[ExportPart<'_>],
+        store: &mut Store,
+    ) -> Self {
+        let ExportRecords {
+            persons,
+            person_names,
+            family_spouses,
+            family_children,
+            events,
+            event_witnesses,
+            places,
+            source_repositories,
+            citations,
+            media,
+            media_links,
+            vignettes,
+            notes,
+            ..
+        } = *records;
+        let xrefs = Xrefs::new(
+            store,
+            ctx,
+            records,
+            parts.contains(&ExportPart::SharedNotes),
+        );
+        let person_tag = store.intern_tag(PERSON_TAG);
+        let tag_tag = store.intern_tag(TAG_TAG);
+        // GEDCOM 7.x writes a witness beneath its event; a 5.5.1 file beneath
+        // an individual record. A GEDZIP's `gedcom.ged` is 7.0 whatever the
+        // destination.
+        let under_events = match options.target {
+            ExportTarget::Gedzip { .. } => true,
+            ExportTarget::Gedcom => options.choices.destination.target().version().is_v7(),
+        };
+        let media_by_id: HashMap<Uuid, &Media> = media.iter().map(|m| (m.id, m)).collect();
+        let written_events = written_events(ctx, events);
+        let linked = linked_events(
+            media_links,
+            vignettes,
+            &xrefs,
+            &media_by_id,
+            &written_events,
+        );
+        let ordinances: HashSet<Uuid> = events
+            .iter()
+            .filter(|evt| ordinance_written_as(evt, linked.contains(&evt.id)).is_some())
+            .map(|evt| evt.id)
+            .collect();
+        let witnessed = associations(events, event_witnesses, &ordinances, under_events, &xrefs);
+        let mut index = ExportIndex {
+            withheld: &ctx.withheld,
+            documents: &ctx.documents,
+            withheld_resn: withheld_restriction(under_events),
+            place_map: places.iter().map(|p| (p.id, p)).collect(),
+            media_by_id,
+            pages_of: pages_of(media),
+            names_by_person: group_by(person_names, |pn| Some(pn.person_id)),
+            events_by_person: group_by(events, |evt| evt.person_id),
+            events_by_family: group_by(events, |evt| evt.family_id),
+            assoc_by_person: witnessed.by_person,
+            assoc_by_event: witnessed.by_event,
+            cites_by_person: group_by(citations, |cite| cite.person_id),
+            cites_by_event: group_by(citations, |cite| cite.event_id),
+            // A family's own citations: those on its events are written there.
+            cites_by_family: group_by(citations, |cite| {
+                cite.family_id.filter(|_| cite.event_id.is_none())
+            }),
+            notes_by_person: group_by(notes, |note| note.person_id),
+            notes_by_family: group_by(notes, |note| note.family_id),
+            notes_by_source: group_by(notes, |note| note.source_id),
+            notes_by_event: group_by(notes, |note| note.event_id),
+            notes_by_media: group_by(notes, |note| note.media_id),
+            notes_by_repository: group_by(notes, |note| note.repository_id),
+            repos_by_source: {
+                let mut links = group_by(source_repositories, |l| Some(l.source_id));
+                for links in links.values_mut() {
+                    links.sort_by_key(|l| (l.sort_order, l.id));
+                }
+                links
+            },
+            mlinks_by_person: group_by(media_links, |ml| ml.person_id),
+            mlinks_by_event: group_by(media_links, |ml| ml.event_id),
+            mlinks_by_family: group_by(media_links, |ml| ml.family_id),
+            spouses_by_family: group_by(family_spouses, |fs| Some(fs.family_id)),
+            sex_by_person: persons.iter().map(|p| (p.id, p.sex)).collect(),
+            children_by_family: group_by(family_children, |fc| Some(fc.family_id)),
+            // person_id → families (for INDI-level FAMS/FAMC back-links, without
+            // which the exported file has no individual↔family linkage at all —
+            // most GEDCOM readers rely on FAMS/FAMC rather than cross-referencing
+            // FAM's own HUSB/WIFE/CHIL back to individuals).
+            fams_by_person: group_by(family_spouses, |fs| Some(fs.person_id)),
+            famc_by_person: group_by(family_children, |fc| Some(fc.person_id)),
+            written_events,
+            vignettes_by_id: HashMap::new(),
+            crops_by_person: HashMap::new(),
+            crops_by_event: HashMap::new(),
+            person_tag,
+            tag_tag,
+            xrefs,
+        };
+        index.group_vignettes(vignettes);
+        index
+    }
+
     /// Index the vignettes that can be written, by person and by event: the
     /// crops of a person name no event, the others name one.
     fn group_vignettes(&mut self, vignettes: &'a [Vignette]) {
@@ -1200,12 +1289,6 @@ impl<'a> ExportIndex<'a> {
 }
 
 impl ExportIndex<'_> {
-    /// The `SUBM` record: who the file is from.
-    ///
-    /// The tree's submitter name; else the display name of its "Who am I?"
-    /// person; else `Not Provided` — Gramps' wording for the same gap — when
-    /// the tree names nobody, or somebody nameless. Its email and its
-    /// address, over several lines, when the settings hold them.
     /// The shared note record `note` is written as, when it was read from
     /// one; its own text otherwise.
     fn note_for(&self, note: &Note) -> GedNote {
@@ -1231,30 +1314,12 @@ impl ExportIndex<'_> {
             .collect()
     }
 
-    /// The xref text of every record the export writes, mapped to the entity
-    /// it was written for: the submitter to the nil UUID, a shared note
-    /// record to its group.
-    fn exported_xrefs(&self, store: &Store) -> HashMap<String, Uuid> {
-        let text = |xref: XrefId| store.xref(xref).to_string();
-        let mut xrefs = HashMap::new();
-        for map in [
-            &self.xrefs.person,
-            &self.xrefs.family,
-            &self.xrefs.source,
-            &self.xrefs.repository,
-            &self.xrefs.media,
-        ] {
-            for (&id, &xref) in map {
-                xrefs.insert(text(xref), id);
-            }
-        }
-        for (&(group, _), &xref) in &self.xrefs.note_text {
-            xrefs.insert(text(xref), group);
-        }
-        xrefs.insert(text(self.xrefs.submitter), Uuid::nil());
-        xrefs
-    }
-
+    /// The `SUBM` record: who the file is from.
+    ///
+    /// The tree's submitter name; else the display name of its "Who am I?"
+    /// person; else `Not Provided` — Gramps' wording for the same gap — when
+    /// the tree names nobody, or somebody nameless. Its email and its
+    /// address, over several lines, when the settings hold them.
     fn submitter(
         &self,
         settings: SubmitterSettings<'_>,
@@ -1926,20 +1991,23 @@ fn standalone_places<'a>(
 }
 
 /// Writes each tagged place no event names as a record of its own, since no
-/// `PLAC` would carry its tags.
+/// `PLAC` would carry its tags, numbered after the `before` written already;
+/// how many.
 fn push_standalone_places(
     data: &mut Dataset,
     places: &[Place],
     events: &[Event],
     written: &HashSet<Uuid>,
     tag_tag: TagId,
-) {
+    before: usize,
+) -> usize {
     let unnamed = standalone_places(places, events, written);
-    let xrefs = numbered(data.store_mut(), "P", unnamed.iter().map(|p| p.id));
-    for place in unnamed {
-        let node = standalone_place(data.store_mut(), place, xrefs[&place.id], tag_tag);
+    for (at, place) in unnamed.iter().enumerate() {
+        let xref = intern(data.store_mut(), &format!("@P{}@", before + at + 1));
+        let node = standalone_place(data.store_mut(), place, xref, tag_tag);
         data.push(Record::Other(Box::new(node)));
     }
+    unnamed.len()
 }
 
 /// The record a tagged place no event names is written as: a `_OXIDGENE_PLACE`
@@ -1978,29 +2046,6 @@ fn tag_values(tags: &[TagRef]) -> Vec<TagExtension> {
         .collect()
 }
 
-/// A warning for each tagged document with no page to carry its tags.
-///
-/// A document's tags are written beneath its first page's `OBJE` (see
-/// docs/api.md, OxidGene extensions), and a document holding no page has no `OBJE` to carry
-/// them: they are not exported, and the export says so.
-fn untaggable_documents(media: &[Media]) -> Vec<String> {
-    media
-        .iter()
-        .filter(|m| m.is_document() && !m.tags.is_empty())
-        .filter(|document| {
-            !media
-                .iter()
-                .any(|m| m.parent_media_id == Some(document.id) && m.page_index == 0)
-        })
-        .map(|document| {
-            format!(
-                "Media {} tags are not exported: the document has no page to carry them",
-                document.id
-            )
-        })
-        .collect()
-}
-
 /// The OxidGene extensions written beneath each page's `OBJE` record, by
 /// page id: `_OXIDGENE_MEDIA` (what the page says about itself),
 /// `_OXIDGENE_DOC` (the document it belongs to) and one `_OXIDGENE_VIGNETTE`
@@ -2012,12 +2057,12 @@ fn media_extensions(
     media: &[Media],
     vignettes: &[Vignette],
     index: &ExportIndex,
-) -> (HashMap<Uuid, Vec<Node>>, Vec<String>) {
+    warnings: &mut Vec<String>,
+) -> HashMap<Uuid, Vec<Node>> {
     let media_tag = store.intern_tag(MEDIA_TAG);
     let document_tag = store.intern_tag(DOCUMENT_TAG);
     let vignette_tag = store.intern_tag(VIGNETTE_TAG);
     let tag_tag = store.intern_tag(TAG_TAG);
-    let mut warnings = Vec::new();
     let mut by_media = HashMap::<Uuid, Vec<Node>>::new();
     let ExportIndex {
         xrefs,
@@ -2040,20 +2085,6 @@ fn media_extensions(
             })
             .collect()
     };
-
-    // A token per document, stable within this file and meaningless outside
-    // it: the pages of one document are grouped by it on the way back in.
-    let mut document_token = HashMap::<Uuid, String>::new();
-    let mut page_count_of = HashMap::<Uuid, i32>::new();
-    for item in media.iter().filter(|item| !item.is_document()) {
-        if let Some(document_id) = item.parent_media_id {
-            let next = document_token.len() + 1;
-            document_token
-                .entry(document_id)
-                .or_insert_with(|| format!("D{next}"));
-            *page_count_of.entry(document_id).or_insert(0) += 1;
-        }
-    }
 
     for item in media.iter().filter(|item| !item.is_document()) {
         if !xrefs.media.contains_key(&item.id) {
@@ -2084,7 +2115,10 @@ fn media_extensions(
         let Some(document_id) = item.parent_media_id else {
             continue;
         };
-        let Some(token) = document_token.get(&document_id) else {
+        // The document's token, stable within this file and meaningless
+        // outside it: the pages of one document are grouped by it on the
+        // way back in.
+        let Some(document) = index.documents.get(&document_id) else {
             continue;
         };
         let meta = (item.page_index == 0)
@@ -2114,9 +2148,9 @@ fn media_extensions(
             });
         let container = DocumentExtension {
             version: 1,
-            doc: token.clone(),
+            doc: format!("D{}", document.token),
             index: item.page_index,
-            count: page_count_of.get(&document_id).copied().unwrap_or(0),
+            count: document.pages,
             meta,
         };
         match serde_json::to_string(&container) {
@@ -2142,10 +2176,8 @@ fn media_extensions(
     }
 
     for vignette in vignettes {
-        if let Some(problem) =
-            vignette_problem(vignette, xrefs, &index.media_by_id, &index.written_events)
-        {
-            warnings.push(format!("Vignette {} {problem}", vignette.id));
+        // A vignette that cannot be written is the `Vignettes` part's warning.
+        if vignette_problem(vignette, xrefs, &index.media_by_id, &index.written_events).is_some() {
             continue;
         }
         // An attributed crop is a `CROP` beneath its link, not this record.
@@ -2163,20 +2195,22 @@ fn media_extensions(
                 ),
             ));
     }
-    (by_media, warnings)
+    by_media
 }
 
-/// The events that are written: those beneath a person or a family the export
-/// writes. An event of a person or family left out (one an export scope leaves out, say) is
-/// not written, and names nothing that a `PLAC` would carry.
-fn written_events(persons: &[Person], families: &[Family], events: &[Event]) -> HashSet<Uuid> {
-    let person_ids: HashSet<Uuid> = persons.iter().map(|p| p.id).collect();
-    let family_ids: HashSet<Uuid> = families.iter().map(|f| f.id).collect();
+/// The events of `events` that are written: those beneath a person or a
+/// family the export writes. An event of a person or family left out (one an
+/// export scope leaves out, say) is not written, and names nothing that a
+/// `PLAC` would carry.
+fn written_events(ctx: &ExportContext, events: &[Event]) -> HashSet<Uuid> {
     events
         .iter()
         .filter(|evt| {
-            evt.person_id.is_some_and(|id| person_ids.contains(&id))
-                || evt.family_id.is_some_and(|id| family_ids.contains(&id))
+            evt.person_id
+                .is_some_and(|id| ctx.persons.number(id).is_some())
+                || evt
+                    .family_id
+                    .is_some_and(|id| ctx.families.number(id).is_some())
         })
         .map(|evt| evt.id)
         .collect()
@@ -2317,8 +2351,9 @@ pub struct GedzipFileWriter<W: std::io::Write + std::io::Seek = std::fs::File> {
 }
 
 impl GedzipFileWriter {
-    /// Create an archive file, its `gedcom.ged` to be written by
-    /// [`write_gedzip_gedcom`].
+    /// Create an archive file, its `gedcom.ged` to be written by an export
+    /// ([`Whole::write_gedzip`], or [`GedzipFileWriter::write_gedcom_file`]
+    /// of a streamed text).
     ///
     /// # Errors
     ///
@@ -2366,6 +2401,22 @@ impl<W: std::io::Write + std::io::Seek> GedzipFileWriter<W> {
     /// # Errors
     ///
     /// [`ExportError::Gedzip`] if the archive cannot be finalized.
+    /// Write the GEDCOM text of the file at `path` as the archive's
+    /// `gedcom.ged`, as it is read, then remove the file.
+    ///
+    /// # Errors
+    ///
+    /// [`ExportError::Io`] or [`ExportError::Gedzip`] if the file cannot be
+    /// read or the archive written.
+    pub fn write_gedcom_file(&mut self, path: &std::path::Path) -> Result<(), ExportError> {
+        let mut text = std::fs::File::open(path)?;
+        let written = self.writer.write_gedcom_from(&mut text);
+        drop(text);
+        let _ = std::fs::remove_file(path);
+        written?;
+        Ok(())
+    }
+
     pub fn finish(self) -> Result<W, ExportError> {
         Ok(self.writer.finish()?)
     }

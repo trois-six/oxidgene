@@ -15,15 +15,16 @@ use std::collections::HashSet;
 use oxidgene_core::types::KeptEntityKind;
 use uuid::Uuid;
 
-use super::TreeRecords;
+use super::export_cut::{LightCitation, LightMediaLink, Skeleton};
 
 /// Cuts `records` down to the persons `persons` names and what they reach.
 ///
-/// The names of `self_person` (the tree's "Who am I?") stay even when the
-/// scope leaves that person out: the submitter's name falls back to them, so
-/// a scoped export names the same submitter as the whole-tree one. Their
-/// names write no record, since only kept persons get an `INDI`.
-pub(super) fn cut_to(records: &mut TreeRecords, persons: &[Uuid], self_person: Option<Uuid>) {
+/// The names of the kept persons stay, and those of the tree's "Who am I?"
+/// even when the scope leaves that person out: the submitter's name falls
+/// back to them, so a scoped export names the same submitter as the
+/// whole-tree one (`export_cut`). Their names write no record, since only
+/// kept persons get an `INDI`.
+pub(super) fn cut_to(records: &mut Skeleton, persons: &[Uuid]) {
     let persons: HashSet<Uuid> = persons.iter().copied().collect();
     let families = kept_families(records, &persons);
     let events = kept_events(records, &persons, &families);
@@ -33,9 +34,6 @@ pub(super) fn cut_to(records: &mut TreeRecords, persons: &[Uuid], self_person: O
     let places = kept_places(records, &events, &media);
 
     records.persons.retain(|p| persons.contains(&p.id));
-    records
-        .person_names
-        .retain(|n| persons.contains(&n.person_id) || Some(n.person_id) == self_person);
     records
         .family_spouses
         .retain(|l| families.contains(&l.family_id) && persons.contains(&l.person_id));
@@ -100,7 +98,7 @@ fn is(set: &HashSet<Uuid>, id: Option<Uuid>) -> bool {
 }
 
 /// The families a kept person belongs to as a spouse or a child.
-fn kept_families(records: &TreeRecords, persons: &HashSet<Uuid>) -> HashSet<Uuid> {
+fn kept_families(records: &Skeleton, persons: &HashSet<Uuid>) -> HashSet<Uuid> {
     records
         .family_spouses
         .iter()
@@ -118,7 +116,7 @@ fn kept_families(records: &TreeRecords, persons: &HashSet<Uuid>) -> HashSet<Uuid
 
 /// The events of a kept person or of a kept family.
 fn kept_events(
-    records: &TreeRecords,
+    records: &Skeleton,
     persons: &HashSet<Uuid>,
     families: &HashSet<Uuid>,
 ) -> HashSet<Uuid> {
@@ -132,7 +130,7 @@ fn kept_events(
 
 /// Whether a citation sits on a kept person, family or event.
 fn citation_kept(
-    citation: &oxidgene_core::types::Citation,
+    citation: &LightCitation,
     persons: &HashSet<Uuid>,
     families: &HashSet<Uuid>,
     events: &HashSet<Uuid>,
@@ -144,7 +142,7 @@ fn citation_kept(
 
 /// The sources a kept record cites.
 fn kept_sources(
-    records: &TreeRecords,
+    records: &Skeleton,
     persons: &HashSet<Uuid>,
     families: &HashSet<Uuid>,
     events: &HashSet<Uuid>,
@@ -160,7 +158,7 @@ fn kept_sources(
 /// The media linked to a kept person, family, event or source, with the
 /// pages of those documents and the document of each page kept.
 fn kept_media(
-    records: &TreeRecords,
+    records: &Skeleton,
     persons: &HashSet<Uuid>,
     families: &HashSet<Uuid>,
     events: &HashSet<Uuid>,
@@ -192,7 +190,7 @@ fn kept_media(
 
 /// Whether a media link sits on a kept person, family, event or source.
 fn media_link_kept(
-    link: &oxidgene_core::types::MediaLink,
+    link: &LightMediaLink,
     persons: &HashSet<Uuid>,
     families: &HashSet<Uuid>,
     events: &HashSet<Uuid>,
@@ -205,7 +203,7 @@ fn media_link_kept(
 }
 
 /// The repositories of the kept sources.
-fn kept_repositories(records: &TreeRecords, sources: &HashSet<Uuid>) -> HashSet<Uuid> {
+fn kept_repositories(records: &Skeleton, sources: &HashSet<Uuid>) -> HashSet<Uuid> {
     records
         .source_repositories
         .iter()
@@ -215,11 +213,7 @@ fn kept_repositories(records: &TreeRecords, sources: &HashSet<Uuid>) -> HashSet<
 }
 
 /// The places of the kept events and of the kept media.
-fn kept_places(
-    records: &TreeRecords,
-    events: &HashSet<Uuid>,
-    media: &HashSet<Uuid>,
-) -> HashSet<Uuid> {
+fn kept_places(records: &Skeleton, events: &HashSet<Uuid>, media: &HashSet<Uuid>) -> HashSet<Uuid> {
     records
         .events
         .iter()

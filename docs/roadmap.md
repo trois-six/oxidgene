@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-11-30T16:38:16Z }
+generated: { by: human:maintainer, at: 2026-11-30T20:21:47Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -689,9 +689,11 @@ of the whole application called for, ticked once delivered:
   streams of `oxidged` 0.3.5 (`open_media_file`, `add_media_file_from`),
   bumping the dependency, and drop the synchronous `.ged` export: every
   export is a job ([Architecture §6.1, §6.2](architecture.md#61-import-job-flow)).
-- [ ] Stream exports too: read the tree a page of rows at a time while the
+- [x] Stream exports too: read the tree a page of rows at a time while the
   GEDCOM is written, instead of loading it whole (1.5 GiB at 100,000
-  persons, 3.5 GiB at 300,000).
+  persons, 3.5 GiB at 300,000), through the streaming writer and export
+  profiles of `oxidged` 0.3.8 ([Architecture §6.2](architecture.md#62-export-job-flow);
+  `just export-memory`).
 - [x] Compute statistics, anomalies and duplicates over pages of rows for a
   tree above the cache budget, instead of decoding it whole per request
   ([Architecture §4.1](architecture.md#41-tree-cache), Tree-wide reads).

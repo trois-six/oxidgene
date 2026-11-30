@@ -1332,17 +1332,19 @@ impl BackgroundJobWorker {
         let payload = export_payload_of(job)?;
         let scope = payload.scope.clone();
         let privacy = self.export_privacy(job, &payload).await?;
-        let loaded = self
+        let paging = gedcom::ExportPaging::default();
+        let plan = self
             .with_heartbeat(
                 job.id,
                 "loading",
-                gedcom::load_export(
+                gedcom::plan_export(
                     &self.db,
                     job.tree_id,
                     choices_of(job, &payload)?,
                     scope.as_ref(),
                     format == ExportFormat::Gedzip,
                     privacy,
+                    paging,
                 ),
             )
             .await?;
@@ -1355,7 +1357,7 @@ impl BackgroundJobWorker {
             job.id,
             format,
             scratch.path(),
-            loaded,
+            std::sync::Arc::new(plan),
             &artifact_path,
             cancel,
         ))
@@ -1405,54 +1407,36 @@ impl BackgroundJobWorker {
         .await
     }
 
-    /// Writes the file of `loaded`, of `format`, at `artifact_path`.
+    /// Writes the file of the export `plan` describes, of `format`, at
+    /// `artifact_path`: the tree read a page of rows at a time while the
+    /// file is written; a GEDZIP's media then streamed from the store one at
+    /// a time through a file of `scratch`, reporting the progress and
+    /// stopping at a cancellation between two media.
     async fn write_export(
         &self,
         job_id: Uuid,
         format: ExportFormat,
         scratch: &Path,
-        loaded: gedcom::LoadedExport,
+        plan: std::sync::Arc<gedcom::ExportPlan>,
         artifact_path: &Path,
         cancel: &CancelToken,
     ) -> Result<gedcom::Exported, OxidGeneError> {
-        match format {
-            ExportFormat::Gedzip => {
-                Box::pin(self.write_gedzip(job_id, scratch, loaded, artifact_path, cancel)).await
-            }
-            ExportFormat::Gedcom => {
-                let path = artifact_path.to_path_buf();
-                let span = tracing::info_span!("export.serialize", export.format = "gedcom");
-                self.with_heartbeat(job_id, "writing", async {
-                    crate::service::blocking::run(span, move || loaded.write_ged(&path)).await?
-                })
-                .await
-            }
-        }
-    }
-
-    /// Writes the GEDZIP of `loaded` at `artifact_path`: its `gedcom.ged`
-    /// straight into the archive, then its media streamed from the store
-    /// one at a time through a file of `scratch`, reporting the progress and
-    /// stopping at a cancellation between two media.
-    async fn write_gedzip(
-        &self,
-        job_id: Uuid,
-        scratch: &Path,
-        loaded: gedcom::LoadedExport,
-        artifact_path: &Path,
-        cancel: &CancelToken,
-    ) -> Result<gedcom::Exported, OxidGeneError> {
-        let path = artifact_path.to_path_buf();
-        let spill = scratch.join("gedcom.ged");
-        let serialize = tracing::info_span!("export.serialize", export.format = "gedzip");
-        let (archive, mut exported) = self
+        let output = match format {
+            ExportFormat::Gedzip => gedcom::ExportOutput::Gedzip {
+                path: artifact_path.to_path_buf(),
+                spill: scratch.join("gedcom.ged"),
+            },
+            ExportFormat::Gedcom => gedcom::ExportOutput::Ged(artifact_path.to_path_buf()),
+        };
+        let mut exported = self
             .with_heartbeat(job_id, "writing", async {
-                crate::service::blocking::run(serialize, move || loaded.start_gedzip(&path, &spill))
-                    .await?
+                gedcom::write_export(&self.db, plan, output, gedcom::ExportPaging::default()).await
             })
             .await?;
         cancel.check()?;
-
+        let Some(archive) = exported.archive.take() else {
+            return Ok(exported);
+        };
         let media_files = std::mem::take(&mut exported.media_files);
         let archive = self
             .pack_gedzip_media(job_id, scratch, archive, &media_files, cancel)

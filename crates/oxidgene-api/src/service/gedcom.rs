@@ -5,14 +5,17 @@
 //! half — `persist_import_result_in` — is format-agnostic: it takes the
 //! output of the GEDCOM, GEDZIP and GeneWeb readers alike.
 
+mod export_cut;
+mod export_pages;
 mod export_privacy;
 mod export_scope;
 mod import_stream;
 
+pub use export_pages::{ExportOutput, ExportPaging, ExportPlan, Exported, PAGE_SIZE};
 pub use export_privacy::ExportPrivacy;
 pub(crate) use import_stream::{ImportFile, stream_import};
 
-use crate::service::tag_bulk::{self, TagTargetSpec};
+use crate::service::tag_bulk::TagTargetSpec;
 use chrono::{DateTime, Utc};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
@@ -23,15 +26,12 @@ use oxidgene_db::entities::{
     source_repository, vignette,
 };
 use oxidgene_db::html::sanitize_note_html;
-use oxidgene_db::repo::{
-    CitationRepo, EventRepo, EventWitnessRepo, FamilyChildRepo, FamilyRepo, FamilySpouseRepo,
-    GedcomKeptRepo, MediaLinkRepo, MediaRepo, NoteRepo, PersonNameRepo, PersonRepo, PlaceRepo,
-    RepositoryRepo, SourceRepo, SourceRepositoryRepo, TagRepo, TreeRepo, VignetteRepo, db_err,
-};
+use oxidgene_db::repo::{GedcomKeptRepo, PersonRepo, TagRepo, TreeRepo, db_err};
 pub use oxidgene_gedcom::export::ExportChoices;
 use sea_orm::{ActiveModelTrait, ConnectionTrait, DatabaseConnection, EntityTrait, Set};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+use std::sync::Arc;
 use uuid::Uuid;
 
 /// Maximum number of rows per `insert_many` batch.
@@ -1003,13 +1003,12 @@ pub fn scope_details(scope: Option<&TagTargetSpec>) -> Result<Option<String>, Ox
         .transpose()
 }
 
-/// Load all entities from a tree and export them as a GEDCOM string: a
-/// `.ged` written for the chosen destination, GEDCOM 7.0 for the
-/// `gedcom.ged` of a GEDZIP (`for_archive`). A text held whole, for a tree
-/// duplicated through it; an export job writes its file instead
-/// ([`LoadedExport`]).
+/// Export tree `tree_id` as GEDCOM text held whole: a `.ged` written for
+/// the chosen destination, GEDCOM 7.0 for the `gedcom.ged` of a GEDZIP
+/// (`for_archive`). For a tree duplicated through it; an export job writes
+/// its file instead ([`write_export`]).
 ///
-/// See [`load_export`] for what the choices, the scope and the privacy
+/// See [`plan_export`] for what the choices, the scope and the privacy
 /// options do.
 pub async fn load_and_export(
     db: &DatabaseConnection,
@@ -1019,211 +1018,70 @@ pub async fn load_and_export(
     for_archive: bool,
     privacy: ExportPrivacy,
 ) -> Result<ExportData, OxidGeneError> {
-    let loaded = load_export(db, tree_id, choices, scope, for_archive, privacy).await?;
-    let span = tracing::info_span!("export.serialize", export.format = "gedcom");
-    super::blocking::run(span, move || loaded.into_text()).await?
+    let paging = ExportPaging::default();
+    let plan = plan_export(db, tree_id, choices, scope, for_archive, privacy, paging).await?;
+    let exported = write_export(db, Arc::new(plan), ExportOutput::Text, paging).await?;
+    Ok(ExportData {
+        gedcom: exported.text.unwrap_or_default(),
+        warnings: exported.warnings,
+        report: exported.report,
+        media_files: exported.media_files,
+    })
 }
 
-/// Load the records of tree `tree_id` an export writes, to be written off
-/// the async workers ([`LoadedExport`]).
+/// Plan the export of tree `tree_id`: what it leaves out, the numbers of
+/// the records it writes, read a page of ids at a time as `paging` says.
 ///
-/// Verifies the tree exists and loads all entities. `choices` says what
-/// the file holds and how it writes it: the destination program (a `.ged`'s
-/// only), the notes and sources or the media left out (see
-/// `oxidgene_gedcom::export::export_gedcom`). An archive without its media
-/// packs no file. A `scope` keeps the persons it names and the records they
-/// reach, and no record pointing at one left out (`export_scope`); the
-/// media of a GEDZIP are those kept. `privacy` leaves out the persons the
-/// tree's privacy rules hide, or those excluded from sharing
-/// (`export_privacy`).
+/// Verifies the tree exists. `choices` says what the file holds and how it
+/// writes it: the destination program (a `.ged`'s only), the notes and
+/// sources or the media left out (see `oxidgene_gedcom::export`). An
+/// archive without its media packs no file. A `scope` keeps the persons it
+/// names and the records they reach, and no record pointing at one left out
+/// (`export_scope`); the media of a GEDZIP are those kept. `privacy` leaves
+/// out the persons the tree's privacy rules hide, or those excluded from
+/// sharing (`export_privacy`).
 #[tracing::instrument(name = "export.load", skip_all, fields(export.for_archive = for_archive))]
-pub async fn load_export(
+pub async fn plan_export(
     db: &DatabaseConnection,
     tree_id: Uuid,
     choices: ExportChoices,
     scope: Option<&TagTargetSpec>,
     for_archive: bool,
     privacy: ExportPrivacy,
-) -> Result<LoadedExport, OxidGeneError> {
-    // Verify tree exists; its "Who am I?" person names the submitter.
-    let tree = TreeRepo::get(db, tree_id).await?;
-    let records = TreeRecords::load(db, tree_id).await?;
-    // The persons each cut keeps, read here; the cutting itself runs off
-    // the async workers, with the writing.
-    let mut cuts: Vec<Vec<Uuid>> = Vec::new();
-    if let Some(spec) = scope {
-        cuts.push(tag_bulk::export_persons(db, tree_id, spec).await?);
-    }
-    // Only the web build has access scopes: the exporter's own, and the
-    // visitor scope when the export is the tree as a Visitor sees it.
-    #[cfg(feature = "auth")]
-    for scope in [
-        privacy.access_scope,
-        tree.visitor_scope_id
-            .filter(|_| privacy.apply_visitor_rules),
-    ]
-    .into_iter()
-    .flatten()
-    {
-        cuts.push(
-            crate::service::access_scope::scope_persons(db, scope)
-                .await?
-                .into_iter()
-                .collect(),
-        );
-    }
-    let excluded = excluded_persons(db, tree_id, privacy).await?;
-    Ok(LoadedExport {
-        tree,
-        records,
-        cuts,
-        excluded,
-        privacy,
+    paging: ExportPaging,
+) -> Result<ExportPlan, OxidGeneError> {
+    export_pages::plan(
+        db,
+        tree_id,
         choices,
+        scope,
         for_archive,
-        media_paths: HashMap::new(),
-        media_files: Vec::new(),
-    })
+        privacy,
+        paging.page_size.max(1),
+    )
+    .await
 }
 
-/// A tree's records loaded for an export ([`load_export`]), written by one
-/// of its methods: blocking, CPU and file work, run on the blocking pool.
-pub struct LoadedExport {
-    tree: oxidgene_core::types::Tree,
-    records: TreeRecords,
-    cuts: Vec<Vec<Uuid>>,
-    excluded: HashSet<Uuid>,
-    privacy: ExportPrivacy,
-    choices: ExportChoices,
-    for_archive: bool,
-    /// The archive entry of each medium a GEDZIP packs, once cut.
-    media_paths: HashMap<Uuid, String>,
-    /// What a GEDZIP of this export must contain, as (storage key, path
-    /// inside the archive).
-    media_files: Vec<(String, String)>,
-}
-
-impl LoadedExport {
-    /// Cut the records to the export's scope and privacy, and name the
-    /// archive entry of each medium a GEDZIP packs.
-    fn cut(&mut self) {
-        for persons in &self.cuts {
-            export_scope::cut_to(&mut self.records, persons, self.tree.self_person_id);
-        }
-        export_privacy::apply(&mut self.records, &self.tree, self.privacy, &self.excluded);
-
-        // A GEDZIP carries the bytes, so its `FILE` lines name entries
-        // inside the archive rather than the paths whatever produced the
-        // record used. Media we hold no bytes for keep their original
-        // value — there is nothing to pack for them and nothing better to
-        // say.
-        let packed = self.for_archive && self.choices.include_media;
-        for medium in self.records.media.iter().filter(|_| packed) {
-            let (Some(path), Some(key)) = (
-                oxidgene_gedcom::export::archive_path(medium),
-                medium.storage_key.clone(),
-            ) else {
-                continue;
-            };
-            self.media_paths.insert(medium.id, path.clone());
-            self.media_files.push((key, path));
-        }
-    }
-
-    /// The options the export writes with.
-    fn options(&self) -> oxidgene_gedcom::export::ExportOptions<'_> {
-        oxidgene_gedcom::export::ExportOptions {
-            choices: self.choices,
-            target: if self.for_archive {
-                oxidgene_gedcom::export::ExportTarget::Gedzip {
-                    media_paths: &self.media_paths,
-                }
-            } else {
-                oxidgene_gedcom::export::ExportTarget::Gedcom
-            },
-            self_person_id: self.tree.self_person_id,
-            submitter: oxidgene_gedcom::export::SubmitterSettings {
-                name: self.tree.submitter_name.as_deref(),
-                email: self.tree.submitter_email.as_deref(),
-                address: self.tree.submitter_address.as_deref(),
-            },
-        }
-    }
-
-    /// The export as GEDCOM text held whole.
-    fn into_text(mut self) -> Result<ExportData, OxidGeneError> {
-        self.cut();
-        let exported = oxidgene_gedcom::export::export_gedcom(
-            &self.records.export_records(),
-            &self.options(),
-        )?;
-        Ok(ExportData {
-            gedcom: exported.gedcom,
-            warnings: exported.warnings,
-            report: exported.report,
-            media_files: self.media_files,
-        })
-    }
-
-    /// Write the `.ged` of the export to the file at `path`, as the writer
-    /// produces it.
-    pub(crate) fn write_ged(mut self, path: &Path) -> Result<Exported, OxidGeneError> {
-        self.cut();
-        let mut out = std::io::BufWriter::new(std::fs::File::create(path)?);
-        let exported = oxidgene_gedcom::export::write_gedcom_to(
-            &self.records.export_records(),
-            &self.options(),
-            &mut out,
-        )?;
-        std::io::Write::flush(&mut out)?;
-        Ok(Exported {
-            warnings: exported.warnings,
-            report: exported.report,
-            media_files: Vec::new(),
-        })
-    }
-
-    /// Start the GEDZIP of the export at `path`: its `gedcom.ged` written
-    /// into the archive, the records released after; its media are to add
-    /// ([`add_gedzip_media`]), then the archive to finish. A text the
-    /// archive keeps media as extensions in goes through the file `spill`.
-    pub(crate) fn start_gedzip(
-        mut self,
-        path: &Path,
-        spill: &Path,
-    ) -> Result<(GedzipArchiveWriter, Exported), OxidGeneError> {
-        self.cut();
-        let mut archive = Box::new(oxidgene_gedcom::export::GedzipFileWriter::create(path)?);
-        let exported = oxidgene_gedcom::export::write_gedzip_gedcom(
-            &self.records.export_records(),
-            &self.options(),
-            &mut *archive,
-            spill,
-        )?;
-        Ok((
-            archive,
-            Exported {
-                warnings: exported.warnings,
-                report: None,
-                media_files: self.media_files,
-            },
-        ))
-    }
+/// Write the export `plan` describes to `output`, the tree read a page of
+/// rows at a time as `paging` says: streamed by `oxidged` when the
+/// destination writes a record reading that record alone, collected into
+/// one dataset otherwise (docs/architecture.md §6.2).
+///
+/// # Errors
+///
+/// What reading the tree or writing the file answers.
+pub async fn write_export(
+    db: &DatabaseConnection,
+    plan: Arc<ExportPlan>,
+    output: ExportOutput,
+    paging: ExportPaging,
+) -> Result<Exported, OxidGeneError> {
+    export_pages::write(db, plan, output, paging).await
 }
 
 /// The archive file of a GEDZIP export being written: boxed, as it holds
 /// the ZIP writer's buffers across the awaits of its media.
-pub(crate) type GedzipArchiveWriter = Box<oxidgene_gedcom::export::GedzipFileWriter>;
-
-/// What an export written to a file reports: its warnings, what a `.ged`
-/// lost for its destination, and the media a GEDZIP is to pack, as (storage
-/// key, path inside the archive).
-#[derive(Debug)]
-pub(crate) struct Exported {
-    pub(crate) warnings: Vec<String>,
-    pub(crate) report: Option<oxidgene_gedcom::DestinationReport>,
-    pub(crate) media_files: Vec<(String, String)>,
-}
+pub type GedzipArchiveWriter = Box<oxidgene_gedcom::export::GedzipFileWriter>;
 
 /// Add the media of an export, `media_files` as [`Exported`] lists them,
 /// from `store` to `archive`, one at a time: each copied to the file
@@ -1285,26 +1143,8 @@ where
     Ok(archive)
 }
 
-/// The persons of `tree_id` excluded from sharing, when `privacy` leaves
-/// them out; a build without accounts has none.
-async fn excluded_persons(
-    db: &DatabaseConnection,
-    tree_id: Uuid,
-    privacy: ExportPrivacy,
-) -> Result<HashSet<Uuid>, OxidGeneError> {
-    if !privacy.leave_out_excluded {
-        return Ok(HashSet::new());
-    }
-    #[cfg(feature = "auth")]
-    return crate::service::exclusion::excluded_persons(db, tree_id).await;
-    #[cfg(not(feature = "auth"))]
-    {
-        let _ = (db, tree_id);
-        Ok(HashSet::new())
-    }
-}
-
-/// Every record of a tree an export writes.
+/// A page of the records an export writes, and of what they hold and name
+/// (see `export_pages`).
 #[derive(Default)]
 struct TreeRecords {
     persons: Vec<oxidgene_core::types::Person>,
@@ -1323,13 +1163,11 @@ struct TreeRecords {
     media_links: Vec<oxidgene_core::types::MediaLink>,
     vignettes: Vec<oxidgene_core::types::Vignette>,
     notes: Vec<oxidgene_core::types::Note>,
-    gedcom_kept: Vec<oxidgene_core::types::GedcomKept>,
-    /// The persons written as placeholders for privacy.
-    withheld_persons: Vec<Uuid>,
 }
 
 impl TreeRecords {
-    /// The records as the exporter takes them.
+    /// The records as the exporter takes them: the kept GEDCOM of a page,
+    /// and the placeholders, go apart.
     fn export_records(&self) -> oxidgene_gedcom::export::ExportRecords<'_> {
         oxidgene_gedcom::export::ExportRecords {
             persons: &self.persons,
@@ -1348,67 +1186,9 @@ impl TreeRecords {
             media_links: &self.media_links,
             vignettes: &self.vignettes,
             notes: &self.notes,
-            gedcom_kept: &self.gedcom_kept,
-            withheld_persons: &self.withheld_persons,
+            gedcom_kept: &[],
+            withheld_persons: &[],
         }
-    }
-
-    async fn load(db: &DatabaseConnection, tree_id: Uuid) -> Result<Self, OxidGeneError> {
-        let mut records = Self::default();
-        records.load_lineage(db, tree_id).await?;
-        records.load_events(db, tree_id).await?;
-        records.load_documentation(db, tree_id).await?;
-        records.gedcom_kept = GedcomKeptRepo::list_by_tree(db, tree_id).await?;
-        Ok(records)
-    }
-
-    /// The persons, their names, the families and their members.
-    async fn load_lineage(
-        &mut self,
-        db: &DatabaseConnection,
-        tree_id: Uuid,
-    ) -> Result<(), OxidGeneError> {
-        self.persons = PersonRepo::list_all(db, tree_id).await?;
-        let person_ids: Vec<_> = self.persons.iter().map(|p| p.id).collect();
-        self.person_names = PersonNameRepo::list_by_persons(db, &person_ids).await?;
-        self.families = FamilyRepo::list_all(db, tree_id).await?;
-        let family_ids: Vec<_> = self.families.iter().map(|f| f.id).collect();
-        self.family_spouses = FamilySpouseRepo::list_by_families(db, &family_ids).await?;
-        self.family_children = FamilyChildRepo::list_by_families(db, &family_ids).await?;
-        Ok(())
-    }
-
-    /// The events, their witnesses, and the places.
-    async fn load_events(
-        &mut self,
-        db: &DatabaseConnection,
-        tree_id: Uuid,
-    ) -> Result<(), OxidGeneError> {
-        self.events = EventRepo::list_all(db, tree_id).await?;
-        let event_ids: Vec<_> = self.events.iter().map(|e| e.id).collect();
-        self.event_witnesses = EventWitnessRepo::list_by_events(db, &event_ids).await?;
-        self.places = PlaceRepo::list_all(db, tree_id).await?;
-        Ok(())
-    }
-
-    /// The sources and citations, the media with their links and crops, and
-    /// the notes.
-    async fn load_documentation(
-        &mut self,
-        db: &DatabaseConnection,
-        tree_id: Uuid,
-    ) -> Result<(), OxidGeneError> {
-        self.sources = SourceRepo::list_all(db, tree_id).await?;
-        let source_ids: Vec<_> = self.sources.iter().map(|s| s.id).collect();
-        self.citations = CitationRepo::list_by_sources(db, &source_ids).await?;
-        self.repositories = RepositoryRepo::list_all(db, tree_id).await?;
-        self.source_repositories = SourceRepositoryRepo::list_by_sources(db, &source_ids).await?;
-        self.media = MediaRepo::list_all(db, tree_id).await?;
-        let media_ids: Vec<_> = self.media.iter().map(|m| m.id).collect();
-        self.media_links = MediaLinkRepo::list_by_medias(db, &media_ids).await?;
-        self.vignettes = VignetteRepo::list_for_medias(db, &media_ids).await?;
-        self.notes = NoteRepo::list_all(db, tree_id).await?;
-        Ok(())
     }
 }
 
@@ -1450,21 +1230,11 @@ mod tests {
             oxidgene_gedcom::export::GedzipFileWriter::create(&archive_path)
                 .expect("creates the archive"),
         );
-        let media_paths = HashMap::new();
-        oxidgene_gedcom::export::write_gedzip_gedcom(
-            &oxidgene_gedcom::export::ExportRecords::default(),
-            &oxidgene_gedcom::export::ExportOptions {
-                choices: ExportChoices::default(),
-                target: oxidgene_gedcom::export::ExportTarget::Gedzip {
-                    media_paths: &media_paths,
-                },
-                self_person_id: None,
-                submitter: oxidgene_gedcom::export::SubmitterSettings::default(),
-            },
-            &mut *archive,
-            &scratch.path().join("spill"),
-        )
-        .expect("writes gedcom.ged");
+        let spill = scratch.path().join("spill");
+        std::fs::write(&spill, "0 HEAD\n1 GEDC\n2 VERS 7.0\n0 TRLR\n").expect("writes the text");
+        archive
+            .write_gedcom_file(&spill)
+            .expect("writes gedcom.ged");
         let archive = add_gedzip_media(
             &store,
             archive,
