@@ -214,6 +214,28 @@ fn is_end_of_life(kind: EventType) -> bool {
     )
 }
 
+/// What the evidence of a life reads of an event: whose it is, what it
+/// records, and the span its date allows. 52 bytes, where the event is
+/// several hundred: what a reader of a whole tree's events keeps.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EventFacts {
+    pub person_id: Option<Uuid>,
+    pub family_id: Option<Uuid>,
+    pub event_type: EventType,
+    pub span: Option<YearSpan>,
+}
+
+impl From<&Event> for EventFacts {
+    fn from(event: &Event) -> Self {
+        Self {
+            person_id: event.person_id,
+            family_id: event.family_id,
+            event_type: event.event_type,
+            span: YearSpan::of_event(event),
+        }
+    }
+}
+
 impl LifeEvidence {
     /// The evidence of a person's own events and of the family events of
     /// the unions they are a spouse in. Deleted events must not be given.
@@ -224,6 +246,17 @@ impl LifeEvidence {
     pub fn from_events<'a>(
         own: impl IntoIterator<Item = &'a Event>,
         unions: impl IntoIterator<Item = &'a Event>,
+    ) -> Self {
+        Self::from_facts(
+            own.into_iter().map(EventFacts::from),
+            unions.into_iter().map(EventFacts::from),
+        )
+    }
+
+    /// [`LifeEvidence::from_events`] of what it reads of the events.
+    pub fn from_facts(
+        own: impl IntoIterator<Item = EventFacts>,
+        unions: impl IntoIterator<Item = EventFacts>,
     ) -> Self {
         let mut evidence = Self::default();
         let mut births: Option<YearSpan> = None;
@@ -239,7 +272,7 @@ impl LifeEvidence {
             });
         };
         for event in own {
-            let span = YearSpan::of_event(event);
+            let span = event.span;
             if is_end_of_life(event.event_type) {
                 evidence.deceased = true;
                 let latest = span.and_then(|span| span.latest);
@@ -258,7 +291,7 @@ impl LifeEvidence {
             }
         }
         for event in unions {
-            let Some(latest) = YearSpan::of_event(event).and_then(|span| span.latest) else {
+            let Some(latest) = event.span.and_then(|span| span.latest) else {
                 continue;
             };
             let latest = if event.event_type == EventType::Marriage {
@@ -649,14 +682,26 @@ pub fn families_of(
     children: &[FamilyChild],
     live: &HashSet<Uuid>,
 ) -> Vec<FamilyMembers> {
+    families_of_links(
+        spouses.iter().map(|l| (l.family_id, l.person_id)),
+        children.iter().map(|l| (l.family_id, l.person_id)),
+        live,
+    )
+}
+
+/// [`families_of`] the links given as (family, person).
+#[must_use]
+pub fn families_of_links(
+    spouses: impl IntoIterator<Item = (Uuid, Uuid)>,
+    children: impl IntoIterator<Item = (Uuid, Uuid)>,
+    live: &HashSet<Uuid>,
+) -> Vec<FamilyMembers> {
     let mut families: HashMap<Uuid, FamilyMembers> = HashMap::new();
-    for link in spouses.iter().filter(|l| live.contains(&l.person_id)) {
-        let family = families.entry(link.family_id).or_default();
-        family.spouses.push(link.person_id);
+    for (family, person) in spouses.into_iter().filter(|(_, p)| live.contains(p)) {
+        families.entry(family).or_default().spouses.push(person);
     }
-    for link in children.iter().filter(|l| live.contains(&l.person_id)) {
-        let family = families.entry(link.family_id).or_default();
-        family.children.push(link.person_id);
+    for (family, person) in children.into_iter().filter(|(_, p)| live.contains(p)) {
+        families.entry(family).or_default().children.push(person);
     }
     families.into_values().collect()
 }
@@ -669,27 +714,43 @@ pub fn evidence_of(
     spouses: &[FamilySpouse],
     live: &HashSet<Uuid>,
 ) -> HashMap<Uuid, LifeEvidence> {
-    let mut own: HashMap<Uuid, Vec<&Event>> = HashMap::new();
-    let mut by_family: HashMap<Uuid, Vec<&Event>> = HashMap::new();
-    for event in events {
+    let facts: Vec<EventFacts> = events.iter().map(EventFacts::from).collect();
+    evidence_of_facts(
+        &facts,
+        spouses.iter().map(|l| (l.family_id, l.person_id)),
+        live,
+    )
+}
+
+/// [`evidence_of`] what it reads of the events, the spouse links given as
+/// (family, person).
+#[must_use]
+pub fn evidence_of_facts(
+    events: &[EventFacts],
+    spouses: impl IntoIterator<Item = (Uuid, Uuid)>,
+    live: &HashSet<Uuid>,
+) -> HashMap<Uuid, LifeEvidence> {
+    let mut own: HashMap<Uuid, Vec<EventFacts>> = HashMap::new();
+    let mut by_family: HashMap<Uuid, Vec<EventFacts>> = HashMap::new();
+    for &event in events {
         match (event.person_id, event.family_id) {
             (Some(person), _) => own.entry(person).or_default().push(event),
             (None, Some(family)) => by_family.entry(family).or_default().push(event),
             (None, None) => {}
         }
     }
-    let mut unions: HashMap<Uuid, Vec<&Event>> = HashMap::new();
-    for link in spouses {
-        if let Some(events) = by_family.get(&link.family_id) {
+    let mut unions: HashMap<Uuid, Vec<EventFacts>> = HashMap::new();
+    for (family, person) in spouses {
+        if let Some(events) = by_family.get(&family) {
             unions
-                .entry(link.person_id)
+                .entry(person)
                 .or_default()
                 .extend(events.iter().copied());
         }
     }
     live.iter()
         .map(|&person| {
-            let evidence = LifeEvidence::from_events(
+            let evidence = LifeEvidence::from_facts(
                 own.get(&person).into_iter().flatten().copied(),
                 unions.get(&person).into_iter().flatten().copied(),
             );
@@ -709,12 +770,31 @@ pub fn derive_records(
     children: &[FamilyChild],
 ) -> HashMap<Uuid, PersonVisibility> {
     let live_persons: Vec<(Uuid, Privacy)> = persons.iter().map(|p| (p.id, p.privacy)).collect();
-    let live: HashSet<Uuid> = live_persons.iter().map(|(id, _)| *id).collect();
-    let evidence = evidence_of(events, spouses, &live);
-    derive_tree(
+    let facts: Vec<EventFacts> = events.iter().map(EventFacts::from).collect();
+    derive_facts(
         &live_persons,
+        &facts,
+        spouses.iter().map(|l| (l.family_id, l.person_id)),
+        children.iter().map(|l| (l.family_id, l.person_id)),
+    )
+}
+
+/// [`derive_records`] of what it reads of the records: each live person's
+/// privacy, the facts of the events, and the family links as (family,
+/// person).
+#[must_use]
+pub fn derive_facts(
+    persons: &[(Uuid, Privacy)],
+    events: &[EventFacts],
+    spouses: impl IntoIterator<Item = (Uuid, Uuid)> + Clone,
+    children: impl IntoIterator<Item = (Uuid, Uuid)>,
+) -> HashMap<Uuid, PersonVisibility> {
+    let live: HashSet<Uuid> = persons.iter().map(|(id, _)| *id).collect();
+    let evidence = evidence_of_facts(events, spouses.clone(), &live);
+    derive_tree(
+        persons,
         &evidence,
-        &families_of(spouses, children, &live),
+        &families_of_links(spouses, children, &live),
     )
 }
 
