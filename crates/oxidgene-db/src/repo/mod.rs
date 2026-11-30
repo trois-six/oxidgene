@@ -86,7 +86,7 @@ pub use event::{EventDetails, EventDetailsPatch, EventFilter, EventRepo};
 pub use event_spouse_age::EventSpouseAgeRepo;
 pub use event_witness::EventWitnessRepo;
 pub use exclusion::{Exclusion, ExclusionRepo};
-pub use export::{ExportAnchor, ExportRepo};
+pub use export::{ExportRepo, KeysetPage};
 pub use family::FamilyRepo;
 pub use family_child::FamilyChildRepo;
 pub use family_spouse::FamilySpouseRepo;

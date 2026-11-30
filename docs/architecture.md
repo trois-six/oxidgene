@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-11-30T20:21:47Z }
+generated: { by: human:maintainer, at: 2026-11-30T21:29:14Z }
 ---
 
 
@@ -413,7 +413,8 @@ order. The set the cache keeps is one page, shared, never copied. When
 nothing is kept, the sum of the tree's stored payload lengths — read from
 the values' headers by one statement (`octet_length`), without reading
 the payloads — estimates its decoded projections at twice that: a tree
-that would fit the budget is read whole and kept, as above; any other is
+that would fit the budget is read whole and kept, as above (an export
+reads such a tree whole too, §6.2); any other is
 read 1,000 rows at a time by keyset (`person_id` after the last one read,
 an index range of `(tree_id, person_id)`), all pages in one read
 transaction as a whole read is, so that the pages are the tree as of one
@@ -1072,52 +1073,64 @@ completion whatever the downloads — long enough to retry a save that went
 wrong — and then refused and deleted. An export's history entry and its
 completion commit together.
 
-The tree is read a page of rows at a time while the file is written, so
-that an export's memory does not follow the tree's size (500 records a
-page; `oxidgene-api::service::gedcom::export_pages`):
+How the tree is read follows the decision the tree-wide computations make
+(§4.1, *Tree-wide reads*; `ProfileService::reads_whole`, one function for
+both): a tree whose projections the cache keeps, or whose stored payloads
+estimate decoded projections within the cache's budget, is read whole —
+every table at once — and written whole, as exports always were; any
+larger tree is read by pages, so that the export's memory does not follow
+the tree's size (`oxidgene-api::service::gedcom::export_read`,
+`export_pages`, `export_write`):
 
-1. **Planning.** What the export leaves out is decided first. A scope or a
-   person-level privacy option (§8 of [Privacy](privacy.md)) reads a
-   skeleton of the tree, page by page: each row reduced to its id, the ids
-   it points at and the few fields the rules read (a privacy, an event's
-   type and date span, a note's confidentiality), some 40 to 140 bytes a
-   row. The cut runs over it, and what survives is kept as a filter of ids
-   by table, the survivors or those left out, whichever are fewer; the
-   skeleton is then dropped. The records written are then numbered,
-   reading their ids a page at a time in id order: the export's context
-   (`oxidgene_gedcom::export::ExportContext`) holds 20 bytes for each record
-   written, the text of each shared note record once, and the documents'
-   page counts — what makes a pointer from one page to a record of another
-   resolve. The import's kept GEDCOM is scanned once: the records it keeps
-   whole are held, the rest is read with the page of its record.
-2. **Pages.** The submitter, then the persons, the families, the shared
-   notes, the sources, the repositories and the media are read a page of
-   ids at a time, each page with every row its records hold or show (a
-   person's names, events, family links, citations, notes, media links and
-   crops, with the places and media they name, and the family events the
-   person witnesses), then the tagged places and the crops. The rows are
-   cut as planned, and the records built, as a dataset of their own, by the
-   same code whatever the destination. Two pages wait at most between the
-   reads and the writer, which runs on the blocking pool.
+1. **One read.** Every table of the tree is read once, 2,000 rows at a time
+   in id order (keyset on the `(tree_id, id)` indexes; the tables without
+   one by the ids of a page of their parents, as the whole read does). A
+   page of the export is the persons, families, sources, repositories or
+   pages of documents of a run of 2,000 ids; each row read is written to
+   the spool of every page that holds it, files of the job's scratch space
+   removed with the export: a person's names, family links, events (and
+   the family events the person witnesses), witnesses, citations, notes,
+   media links and crops; a family's links, spouses, events, witnesses,
+   citations, notes, media links and crops; a source's notes and
+   repository links; a repository's notes; a page's notes, its
+   document's and its crops. The places and the media are held, a few
+   hundred bytes each; the rows are routed by sorted lists of the persons',
+   families', sources' and media's ids (16 bytes each) and an index of the
+   events' pages (20 bytes an event). A scope or a person-level privacy
+   option ([Privacy §8](privacy.md#8-exports)) takes its skeleton from the
+   same rows: each reduced to its ids and the fields the rules read, 40 to
+   140 bytes. The cut runs over it, and what survives is kept as filters of
+   ids by table, the survivors or those left out, whichever are fewer; the
+   records written are numbered from the ids (the export's context,
+   `oxidgene_gedcom::export::ExportContext`, 20 bytes a record, the shared
+   note records' texts once, the documents' page counts) — what makes a
+   pointer from one page to a record of another resolve. The kept GEDCOM
+   rows are scanned once: the records kept whole are held, the rest is put
+   back with the page of its record.
+2. **Pages.** Each page is read back from its spool, cut, put in the order
+   of the whole read, and its records built as a dataset of their own by
+   the same code that builds the whole tree's.
 3. **Writing.** `oxidged`'s streaming writer writes exactly what its
-   in-memory writer writes of the whole dataset once a survey has seen every
-   record: the pages are read twice, for the survey (about 100 bytes an
-   identifier), then for the writer, which writes them as they come. The
-   records are built as GEDCOM 5.5.1. A `.ged` streams when its
-   destination writes 5.5.1 and its folds read nothing but the record they
-   fold (any 5.5.1 importer, FamilySearch, Geni, Généatique, WikiTree); a
-   GEDZIP, converted to 7.0 record by record, streams unless some media are
-   kept as extension records, which only a rewrite of the whole dataset
-   expresses. Otherwise (Geneanet, Ancestry, a GEDCOM 7.0 destination…) the
-   pages are collected into one dataset, written whole: the same bytes as a
-   streamed file would be.
+   in-memory writer writes of the whole dataset once a survey has seen
+   every record: the pages are built twice from their spools, for the
+   survey (about 100 bytes an identifier), then for the writer, which
+   writes them as they come; the database is not read again. The records
+   are built as GEDCOM 5.5.1. A `.ged` streams when its destination writes
+   5.5.1 and its folds read nothing but the record they fold (any 5.5.1
+   importer, FamilySearch, Geni, Généatique, WikiTree); a GEDZIP, converted
+   to 7.0 record by record, streams unless some media are kept as extension
+   records, which only a rewrite of the whole dataset expresses. Otherwise
+   (Geneanet, Ancestry, a GEDCOM 7.0 destination…) the pages are collected
+   into one dataset, written whole.
 
-The output does not depend on the page size: a file is the same bytes read
-two records a page or whole, the records in the order of their ids. On a
-generated tree of 100,000 persons (`just export-memory`), an export peaks at
-80 to 100 MiB, 225 MiB when private persons are left out, where it held
-1.1 GiB reading the records whole; it takes four to five times as long
-(30 to 40 s), the tree being read twice and by pages.
+Either way, the file is the same bytes: whole or by pages, two records a
+page or 2,000, the records in the order of their ids.
+On a generated tree of 100,000 persons (`just export-memory`), read whole
+the export peaks at 1.1 GiB in 8.4 s, 7 s of it the read; read by pages
+it peaks at 123 to 128 MiB, 245 MiB when private persons are left out, in
+16 to 19 s: the read, with its spooling, takes 8.7 s, and the two builds
+of the pages, their decoding from the spools and the survey take the
+rest.
 
 The archive's `gedcom.ged` is GEDCOM 7.0, as GEDZIP requires, written by
 `oxidged` from the records a `.ged` export builds (see

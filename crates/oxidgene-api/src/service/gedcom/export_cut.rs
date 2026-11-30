@@ -11,17 +11,17 @@
 //! date span, a note's confidentiality), some 40 to 140 bytes a row where
 //! the rows themselves are several hundred. What survives is kept as a
 //! filter of ids by table ([`Filter`]): the survivors or those left out,
-//! whichever are fewer. The skeleton is read only when a scope or a
-//! person-level privacy option applies; dropped once the cut is decided.
+//! whichever are fewer. The skeleton is taken from the rows the export
+//! reads, once, only when a scope or a person-level privacy option
+//! applies; dropped once the cut is decided.
 
 use std::collections::HashSet;
 
-use oxidgene_core::OxidGeneError;
 use oxidgene_core::enums::{EventType, HiddenDisplay, Privacy};
 use oxidgene_core::privacy::{EventFacts, YearSpan};
-use oxidgene_core::types::{GedcomKept, KeptEntityKind, Person, Tree};
-use oxidgene_db::repo::{ExportAnchor, ExportRepo};
-use sea_orm::DatabaseConnection;
+use oxidgene_core::types::{
+    Citation, Event, GedcomKept, KeptEntityKind, Media, MediaLink, Note, Person, Tree, Vignette,
+};
 use uuid::Uuid;
 
 use super::{ExportPrivacy, TreeRecords, export_privacy, export_scope};
@@ -162,6 +162,105 @@ pub(super) struct LightKept {
     pub(super) entity_id: Uuid,
 }
 
+impl LightPerson {
+    pub(super) fn of(p: &Person) -> Self {
+        Self {
+            id: p.id,
+            privacy: p.privacy,
+            portrait_media_id: p.portrait_media_id,
+            portrait_vignette_id: p.portrait_vignette_id,
+            tags_cleared: false,
+            portrait_cleared: false,
+        }
+    }
+}
+
+impl LightEvent {
+    pub(super) fn of(e: &Event) -> Self {
+        Self {
+            id: e.id,
+            person_id: e.person_id,
+            family_id: e.family_id,
+            place_id: e.place_id,
+            event_type: e.event_type,
+            span: YearSpan::of_event(e),
+        }
+    }
+}
+
+impl LightCitation {
+    pub(super) fn of(c: &Citation) -> Self {
+        Self {
+            id: c.id,
+            source_id: c.source_id,
+            person_id: c.person_id,
+            family_id: c.family_id,
+            event_id: c.event_id,
+        }
+    }
+}
+
+impl LightMedia {
+    pub(super) fn of(m: &Media) -> Self {
+        Self {
+            id: m.id,
+            parent_media_id: m.parent_media_id,
+            place_id: m.place_id,
+            privacy: m.privacy,
+        }
+    }
+}
+
+impl LightMediaLink {
+    pub(super) fn of(l: &MediaLink) -> Self {
+        Self {
+            id: l.id,
+            media_id: l.media_id,
+            person_id: l.person_id,
+            family_id: l.family_id,
+            event_id: l.event_id,
+            source_id: l.source_id,
+        }
+    }
+}
+
+impl LightVignette {
+    pub(super) fn of(v: &Vignette) -> Self {
+        Self {
+            id: v.id,
+            media_id: v.media_id,
+            person_id: v.person_id,
+            event_id: v.event_id,
+        }
+    }
+}
+
+impl LightNote {
+    pub(super) fn of(n: &Note) -> Self {
+        Self {
+            id: n.id,
+            person_id: n.person_id,
+            family_id: n.family_id,
+            event_id: n.event_id,
+            source_id: n.source_id,
+            media_id: n.media_id,
+            repository_id: n.repository_id,
+            shared_group: n.shared_group,
+            confidential: n.confidential,
+        }
+    }
+}
+
+impl LightKept {
+    pub(super) fn of(row: &GedcomKept) -> Self {
+        Self {
+            id: row.id,
+            entity_kind: row.entity_kind,
+            entity_id: row.entity_id,
+        }
+    }
+}
+
 /// The links of a whole tree, which the cuts follow: see the module's
 /// documentation.
 #[derive(Debug, Default)]
@@ -193,237 +292,79 @@ struct Ids([Vec<Uuid>; TABLES]);
 const TABLES: usize = 16;
 
 impl Skeleton {
-    /// The skeleton of tree `tree_id`, read `page` rows at a time.
-    async fn read(
-        db: &DatabaseConnection,
-        tree_id: Uuid,
-        page: u64,
-    ) -> Result<Self, OxidGeneError> {
-        let mut skeleton = Self::default();
-        skeleton.read_lineage(db, tree_id, page).await?;
-        skeleton.read_events(db, tree_id, page).await?;
-        skeleton.read_documentation(db, tree_id, page).await?;
-        skeleton.read_media(db, tree_id, page).await?;
-        let mut after = None;
-        loop {
-            let rows = ExportRepo::kept_page(db, tree_id, after, page).await?;
-            let Some(last) = rows.last() else { break };
-            after = Some(last.id);
-            skeleton
-                .gedcom_kept
-                .extend(rows.iter().map(|row| LightKept {
-                    id: row.id,
-                    entity_kind: row.entity_kind,
-                    entity_id: row.entity_id,
-                }));
+    /// The skeleton of `rows`, the whole tree, and of its `kept` rows.
+    pub(super) fn of(rows: &TreeRecords, kept: &[GedcomKept]) -> Self {
+        Self {
+            persons: rows.persons.iter().map(LightPerson::of).collect(),
+            families: rows
+                .families
+                .iter()
+                .map(|f| LightFamily {
+                    id: f.id,
+                    privacy: f.privacy,
+                    tags_cleared: false,
+                })
+                .collect(),
+            family_spouses: rows
+                .family_spouses
+                .iter()
+                .map(|l| LightLink {
+                    id: l.id,
+                    family_id: l.family_id,
+                    person_id: l.person_id,
+                })
+                .collect(),
+            family_children: rows
+                .family_children
+                .iter()
+                .map(|l| LightLink {
+                    id: l.id,
+                    family_id: l.family_id,
+                    person_id: l.person_id,
+                })
+                .collect(),
+            events: rows.events.iter().map(LightEvent::of).collect(),
+            event_witnesses: rows
+                .event_witnesses
+                .iter()
+                .map(|w| LightWitness {
+                    id: w.id,
+                    event_id: w.event_id,
+                    person_id: w.person_id,
+                })
+                .collect(),
+            places: rows
+                .places
+                .iter()
+                .map(|p| LightRecord { id: p.id })
+                .collect(),
+            sources: rows
+                .sources
+                .iter()
+                .map(|s| LightRecord { id: s.id })
+                .collect(),
+            repositories: rows
+                .repositories
+                .iter()
+                .map(|r| LightRecord { id: r.id })
+                .collect(),
+            source_repositories: rows
+                .source_repositories
+                .iter()
+                .map(|l| LightSourceRepository {
+                    id: l.id,
+                    source_id: l.source_id,
+                    repository_id: l.repository_id,
+                })
+                .collect(),
+            citations: rows.citations.iter().map(LightCitation::of).collect(),
+            media: rows.media.iter().map(LightMedia::of).collect(),
+            media_links: rows.media_links.iter().map(LightMediaLink::of).collect(),
+            vignettes: rows.vignettes.iter().map(LightVignette::of).collect(),
+            notes: rows.notes.iter().map(LightNote::of).collect(),
+            gedcom_kept: kept.iter().map(LightKept::of).collect(),
+            withheld_persons: Vec::new(),
         }
-        Ok(skeleton)
-    }
-
-    /// The persons with their child links, the families and the spouse
-    /// links.
-    async fn read_lineage(
-        &mut self,
-        db: &DatabaseConnection,
-        tree_id: Uuid,
-        page: u64,
-    ) -> Result<(), OxidGeneError> {
-        let mut after = None;
-        loop {
-            let rows = ExportRepo::persons_page(db, tree_id, after, page).await?;
-            let Some(last) = rows.last() else { break };
-            after = Some(last.id);
-            let ids: Vec<Uuid> = rows.iter().map(|p| p.id).collect();
-            for link in ExportRepo::family_children(db, false, &ids).await? {
-                self.family_children.push(LightLink {
-                    id: link.id,
-                    family_id: link.family_id,
-                    person_id: link.person_id,
-                });
-            }
-            self.persons.extend(rows.iter().map(|p| LightPerson {
-                id: p.id,
-                privacy: p.privacy,
-                portrait_media_id: p.portrait_media_id,
-                portrait_vignette_id: p.portrait_vignette_id,
-                tags_cleared: false,
-                portrait_cleared: false,
-            }));
-        }
-        let mut after = None;
-        loop {
-            let rows = ExportRepo::families_page(db, tree_id, after, page).await?;
-            let Some(last) = rows.last() else { break };
-            after = Some(last.id);
-            self.families.extend(rows.iter().map(|f| LightFamily {
-                id: f.id,
-                privacy: f.privacy,
-                tags_cleared: false,
-            }));
-        }
-        let mut after = None;
-        loop {
-            let rows = ExportRepo::family_spouses_page(db, tree_id, after, page).await?;
-            let Some(last) = rows.last() else { break };
-            after = Some(last.id);
-            self.family_spouses.extend(rows.iter().map(|l| LightLink {
-                id: l.id,
-                family_id: l.family_id,
-                person_id: l.person_id,
-            }));
-        }
-        // Read by person, the child links come in no order of their ids.
-        self.family_children.sort_by_key(|link| link.id);
-        Ok(())
-    }
-
-    /// The events with their witnesses, and the places.
-    async fn read_events(
-        &mut self,
-        db: &DatabaseConnection,
-        tree_id: Uuid,
-        page: u64,
-    ) -> Result<(), OxidGeneError> {
-        let mut after = None;
-        loop {
-            let rows = ExportRepo::events_page(db, tree_id, after, page).await?;
-            let Some(last) = rows.last() else { break };
-            after = Some(last.id);
-            let ids: Vec<Uuid> = rows.iter().map(|e| e.id).collect();
-            for witness in ExportRepo::witnesses(db, true, &ids).await? {
-                self.event_witnesses.push(LightWitness {
-                    id: witness.id,
-                    event_id: witness.event_id,
-                    person_id: witness.person_id,
-                });
-            }
-            self.events.extend(rows.iter().map(|e| LightEvent {
-                id: e.id,
-                person_id: e.person_id,
-                family_id: e.family_id,
-                place_id: e.place_id,
-                event_type: e.event_type,
-                span: YearSpan::of_event(e),
-            }));
-        }
-        self.event_witnesses.sort_by_key(|witness| witness.id);
-        let mut after = None;
-        loop {
-            let ids = ExportRepo::place_ids(db, tree_id, after, page).await?;
-            let Some(last) = ids.last() else { break };
-            after = Some(*last);
-            self.places
-                .extend(ids.into_iter().map(|id| LightRecord { id }));
-        }
-        Ok(())
-    }
-
-    /// The sources with their repository links, the repositories, the
-    /// citations and the notes.
-    async fn read_documentation(
-        &mut self,
-        db: &DatabaseConnection,
-        tree_id: Uuid,
-        page: u64,
-    ) -> Result<(), OxidGeneError> {
-        let mut after = None;
-        loop {
-            let ids = ExportRepo::source_ids(db, tree_id, after, page).await?;
-            let Some(last) = ids.last() else { break };
-            after = Some(*last);
-            for link in ExportRepo::source_repositories(db, &ids).await? {
-                self.source_repositories.push(LightSourceRepository {
-                    id: link.id,
-                    source_id: link.source_id,
-                    repository_id: link.repository_id,
-                });
-            }
-            self.sources
-                .extend(ids.into_iter().map(|id| LightRecord { id }));
-        }
-        self.source_repositories.sort_by_key(|link| link.id);
-        let mut after = None;
-        loop {
-            let ids = ExportRepo::repository_ids(db, tree_id, after, page).await?;
-            let Some(last) = ids.last() else { break };
-            after = Some(*last);
-            self.repositories
-                .extend(ids.into_iter().map(|id| LightRecord { id }));
-        }
-        let mut after = None;
-        loop {
-            let rows = ExportRepo::citations_page(db, tree_id, after, page).await?;
-            let Some(last) = rows.last() else { break };
-            after = Some(last.id);
-            self.citations.extend(rows.iter().map(|c| LightCitation {
-                id: c.id,
-                source_id: c.source_id,
-                person_id: c.person_id,
-                family_id: c.family_id,
-                event_id: c.event_id,
-            }));
-        }
-        let mut after = None;
-        loop {
-            let rows = ExportRepo::notes_page(db, tree_id, after, page).await?;
-            let Some(last) = rows.last() else { break };
-            after = Some(last.id);
-            self.notes.extend(rows.iter().map(|n| LightNote {
-                id: n.id,
-                person_id: n.person_id,
-                family_id: n.family_id,
-                event_id: n.event_id,
-                source_id: n.source_id,
-                media_id: n.media_id,
-                repository_id: n.repository_id,
-                shared_group: n.shared_group,
-                confidential: n.confidential,
-            }));
-        }
-        Ok(())
-    }
-
-    /// The media with their links and crops.
-    async fn read_media(
-        &mut self,
-        db: &DatabaseConnection,
-        tree_id: Uuid,
-        page: u64,
-    ) -> Result<(), OxidGeneError> {
-        let mut after = None;
-        loop {
-            let rows = ExportRepo::media_page(db, tree_id, after, page).await?;
-            let Some(last) = rows.last() else { break };
-            after = Some(last.id);
-            let ids: Vec<Uuid> = rows.iter().map(|m| m.id).collect();
-            for link in ExportRepo::media_links(db, ExportAnchor::Media, &ids).await? {
-                self.media_links.push(LightMediaLink {
-                    id: link.id,
-                    media_id: link.media_id,
-                    person_id: link.person_id,
-                    family_id: link.family_id,
-                    event_id: link.event_id,
-                    source_id: link.source_id,
-                });
-            }
-            for crop in ExportRepo::vignettes(db, ExportAnchor::Media, &ids).await? {
-                self.vignettes.push(LightVignette {
-                    id: crop.id,
-                    media_id: crop.media_id,
-                    person_id: crop.person_id,
-                    event_id: crop.event_id,
-                });
-            }
-            self.media.extend(rows.iter().map(|m| LightMedia {
-                id: m.id,
-                parent_media_id: m.parent_media_id,
-                place_id: m.place_id,
-                privacy: m.privacy,
-            }));
-        }
-        self.media_links.sort_by_key(|link| link.id);
-        self.vignettes.sort_by_key(|crop| crop.id);
-        Ok(())
     }
 
     /// The ids of each table, in the order [`Cut`] keeps their filters.
@@ -545,27 +486,23 @@ pub(crate) enum Table {
 impl Cut {
     /// The cut of tree `tree` an export makes: of the scopes' persons
     /// `scopes`, one list per scope, and of the `privacy` options, the
-    /// persons excluded from sharing `excluded`. The tree's links are read
-    /// `page` rows at a time when anything but the confidential notes is
-    /// left out.
-    pub(super) async fn plan(
-        db: &DatabaseConnection,
+    /// persons excluded from sharing `excluded`, over `skeleton`, the links
+    /// of the tree, which the caller reads when the cut reads them
+    /// ([`Cut::reads_links`]).
+    pub(super) fn of(
         tree: &Tree,
         scopes: &[Vec<Uuid>],
         privacy: ExportPrivacy,
         excluded: &HashSet<Uuid>,
-        page: u64,
-    ) -> Result<Self, OxidGeneError> {
+        skeleton: Option<Skeleton>,
+    ) -> Self {
         let confidential = privacy.leave_out_confidential;
-        let persons_cut =
-            !scopes.is_empty() || privacy.leave_out_private || privacy.leave_out_excluded;
-        if !persons_cut {
-            return Ok(Self {
+        let Some(mut skeleton) = skeleton.filter(|_| Self::reads_links(scopes, privacy)) else {
+            return Self {
                 confidential,
                 rows: None,
-            });
-        }
-        let mut skeleton = Skeleton::read(db, tree.id, page).await?;
+            };
+        };
         let read = skeleton.ids();
         for persons in scopes {
             export_scope::cut_to(&mut skeleton, persons);
@@ -612,10 +549,16 @@ impl Cut {
                 .collect(),
             withheld: skeleton.withheld_persons,
         };
-        Ok(Self {
+        Self {
             confidential,
             rows: Some(Box::new(rows)),
-        })
+        }
+    }
+
+    /// Whether the cut of `scopes` and `privacy` reads the links of the
+    /// tree ([`Skeleton`]): a scope or a person-level privacy option.
+    pub(super) fn reads_links(scopes: &[Vec<Uuid>], privacy: ExportPrivacy) -> bool {
+        !scopes.is_empty() || privacy.leave_out_private || privacy.leave_out_excluded
     }
 
     /// Whether the export keeps row `id` of `table`.

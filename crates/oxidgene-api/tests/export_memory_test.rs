@@ -13,19 +13,24 @@
 //! export-memory 300000` for more (docs/development.md §2.1). A run without
 //! the variable skips itself.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use axum::Router;
 use axum::http::{Method, StatusCode};
 use oxidgene_api::service::background_job::BackgroundJobWorker;
+use oxidgene_api::service::gedcom::{
+    ExportOutput, ExportPaging, ExportPrivacy, ExportReading, export_choices, plan_export,
+    write_export,
+};
 use oxidgene_api::{AppState, build_router};
 use serde_json::json;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
 
-use crate::common::measure::{self, PhaseMemory, measured};
+use crate::common::measure::{self, Cost, PhaseMemory, measured};
 use crate::common::population;
-use crate::common::{import_job, offline, ok, send, setup_file_db};
+use crate::common::{import_job, new_tree, offline, ok, send, setup_file_db};
 
 /// The exports measured, by the name each is reported under: a `.ged` for
 /// any 5.5.1 importer, a GEDZIP, and a `.ged` leaving out the contemporary
@@ -40,10 +45,11 @@ const EXPORTS: &[(&str, &str)] = &[
 ];
 
 /// The most resident memory the process may reach while an export of
-/// 100,000 persons runs, in MiB, in a release build: a quarter above the
-/// highest measured, 223 MiB for the `.ged` leaving out the private persons,
-/// whose cut reads the skeleton of the tree's links (99 MiB for the `.ged`,
-/// 80 MiB for the GEDZIP). Read whole, the records took 1,079 to 1,086 MiB.
+/// 100,000 persons read by pages runs, in MiB, in a release build: a
+/// quarter above the highest measured, 245 MiB for the `.ged` leaving out
+/// the private persons, whose cut keeps the skeleton of the tree's links
+/// (128 MiB for the `.ged`, 123 MiB for the GEDZIP). Read whole, the tree
+/// takes 1,086 MiB.
 const PEAK_BUDGET_MIB: u64 = 280;
 
 /// Deletes the run's directory, whatever the outcome.
@@ -68,7 +74,10 @@ async fn an_export_holds_a_page_of_the_tree_at_a_time() {
     // As every binary's `main` does first.
     oxidgene_api::memory::tune();
     tracing_subscriber::registry()
-        .with(PhaseMemory::new("export-memory", &["export.job"]))
+        .with(PhaseMemory::new(
+            "export-memory",
+            &["export.job", "export.load", "export.serialize"],
+        ))
         .init();
     let work = WorkDir(
         PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("export-memory-{persons}")),
@@ -85,7 +94,7 @@ async fn an_export_holds_a_page_of_the_tree_at_a_time() {
     let db = connections.writer.clone();
     let state = offline(AppState::new(connections, work.0.join("media")));
     let worker = BackgroundJobWorker::new(
-        db,
+        db.clone(),
         Arc::clone(&state.profiles),
         Arc::clone(&state.media),
         "export-memory",
@@ -101,10 +110,7 @@ async fn an_export_holds_a_page_of_the_tree_at_a_time() {
         .as_str()
         .unwrap()
         .to_owned();
-    let gedcom = std::fs::read(&source).unwrap();
-    let imported = import_job(&app, &worker, &tree, "format=gedcom", gedcom).await;
-    assert_eq!(imported["phase"], "completed", "{imported}");
-    oxidgene_api::memory::release_free_memory();
+    import(&app, &worker, &tree, &source).await;
     eprintln!(
         "[export-memory] {persons} persons imported: RSS {} MiB",
         measure::status_mib("VmRSS:")
@@ -112,37 +118,100 @@ async fn an_export_holds_a_page_of_the_tree_at_a_time() {
 
     let mut over = Vec::new();
     for (name, query) in EXPORTS {
-        let (status, started) = send(
-            &app,
-            Method::POST,
-            &format!("/api/v1/trees/{tree}/export-jobs?{query}"),
-            None,
-        )
-        .await;
-        assert_eq!(status, StatusCode::ACCEPTED, "{started}");
-        let worker = worker.clone();
-        let ((), cost) = measured(async move {
-            assert!(worker.run_once().await.expect("runs the export"), "no job");
-        })
-        .await;
-        let job = started["job_id"].as_str().unwrap();
-        let done = ok(
-            &app,
-            Method::GET,
-            &format!("/api/v1/trees/{tree}/export-jobs/{job}"),
-            None,
-        )
-        .await;
-        assert_eq!(done["phase"], "completed", "{done}");
-        eprintln!(
-            "[export-memory] {name}: {:.2} s ({:.2} s of processor), peak RSS {} MiB, \
-             RSS after {} MiB, {} statements",
-            cost.seconds, cost.cpu_seconds, cost.peak_mib, cost.after_mib, cost.statements
-        );
+        let cost = export_job(&app, &worker, &tree, name, query).await;
         if cost.peak_mib > PEAK_BUDGET_MIB && persons <= 100_000 && !cfg!(debug_assertions) {
             over.push(format!("{name}: {} MiB", cost.peak_mib));
         }
-        oxidgene_api::memory::release_free_memory();
     }
+
+    // The same tree read whole, as a tree a tree-wide read takes whole is:
+    // the cost the paged read is compared with.
+    let ((), cost) = measured(async {
+        let paging = ExportPaging::new(ExportReading::Whole);
+        let choices = export_choices(None, None, None).unwrap();
+        let tree_id = tree.parse().unwrap();
+        let plan = plan_export(
+            &db,
+            tree_id,
+            choices,
+            None,
+            false,
+            ExportPrivacy::default(),
+            paging,
+        )
+        .await
+        .expect("plans the export");
+        let output = ExportOutput::Ged {
+            path: work.0.join("whole.ged"),
+        };
+        write_export(Arc::new(plan), output)
+            .await
+            .expect("writes the export");
+    })
+    .await;
+    report("ged, the tree read whole", &cost);
+    oxidgene_api::memory::release_free_memory();
+
+    // A tree a tenth of the size, which a tree-wide read takes whole.
+    let small = persons / 10;
+    let small_source = work.0.join("small.ged");
+    let file = std::io::BufWriter::new(std::fs::File::create(&small_source).unwrap());
+    population::write_gedcom(file, small).expect("writes the small population");
+    let small_tree = new_tree(&app, "Small").await;
+    import(&app, &worker, &small_tree, &small_source).await;
+    let name = format!("ged, {small} persons");
+    export_job(&app, &worker, &small_tree, &name, "format=gedcom").await;
     assert!(over.is_empty(), "over budget:\n{}", over.join("\n"));
+}
+
+/// Import the GEDCOM file at `source` into `tree`.
+async fn import(app: &Router, worker: &BackgroundJobWorker, tree: &str, source: &Path) {
+    let gedcom = std::fs::read(source).unwrap();
+    let imported = import_job(app, worker, tree, "format=gedcom", gedcom).await;
+    assert_eq!(imported["phase"], "completed", "{imported}");
+    oxidgene_api::memory::release_free_memory();
+}
+
+/// Run the export of `tree` with the options of `query` as a job, measured
+/// and reported as `name`.
+async fn export_job(
+    app: &Router,
+    worker: &BackgroundJobWorker,
+    tree: &str,
+    name: &str,
+    query: &str,
+) -> Cost {
+    let (status, started) = send(
+        app,
+        Method::POST,
+        &format!("/api/v1/trees/{tree}/export-jobs?{query}"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    let worker = worker.clone();
+    let ((), cost) = measured(async move {
+        assert!(worker.run_once().await.expect("runs the export"), "no job");
+    })
+    .await;
+    let job = started["job_id"].as_str().unwrap();
+    let done = ok(
+        app,
+        Method::GET,
+        &format!("/api/v1/trees/{tree}/export-jobs/{job}"),
+        None,
+    )
+    .await;
+    assert_eq!(done["phase"], "completed", "{done}");
+    report(name, &cost);
+    oxidgene_api::memory::release_free_memory();
+    cost
+}
+
+fn report(name: &str, cost: &Cost) {
+    eprintln!(
+        "[export-memory] {name}: {:.2} s ({:.2} s of processor), peak RSS {} MiB, \
+         RSS after {} MiB, {} statements",
+        cost.seconds, cost.cpu_seconds, cost.peak_mib, cost.after_mib, cost.statements
+    );
 }

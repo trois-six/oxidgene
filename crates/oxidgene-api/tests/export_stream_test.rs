@@ -7,7 +7,7 @@
 //! exported read in pages and read whole: the files are the same bytes,
 //! for every destination that streams and for the GEDZIP, with and without
 //! the privacy options; and a page size of two reads the persons two at a
-//! time.
+//! time, once.
 
 use std::sync::Arc;
 
@@ -15,7 +15,8 @@ use axum::Router;
 use axum::http::Method;
 use oxidgene_api::service::background_job::BackgroundJobWorker;
 use oxidgene_api::service::gedcom::{
-    ExportOutput, ExportPaging, ExportPrivacy, export_choices, plan_export, write_export,
+    ExportOutput, ExportPaging, ExportPrivacy, ExportReading, export_choices, plan_export,
+    write_export,
 };
 use oxidgene_db::sea_orm::DatabaseConnection;
 use serde_json::{Value, json};
@@ -259,7 +260,8 @@ struct Export {
     gedzip: bool,
     notes_and_sources: bool,
     private_left_out: bool,
-    paging: ExportPaging,
+    /// Read by pages, two records a page, rather than whole.
+    paged: bool,
 }
 
 impl Export {
@@ -269,20 +271,14 @@ impl Export {
             gedzip: false,
             notes_and_sources: true,
             private_left_out: false,
-            paging: ExportPaging {
-                page_size: 2,
-                whole: false,
-            },
+            paged: true,
         }
     }
 
-    /// The export read as one page and collected into one dataset.
+    /// The export of the tree read whole, as a small tree is.
     fn whole(self) -> Self {
         Self {
-            paging: ExportPaging {
-                page_size: 1_000,
-                whole: true,
-            },
+            paged: false,
             ..self
         }
     }
@@ -311,18 +307,20 @@ async fn run(db: &DatabaseConnection, tree: &str, export: Export) -> Written {
         leave_out_private: export.private_left_out,
         ..ExportPrivacy::default()
     };
-    let plan = plan_export(
-        db,
-        tree,
-        choices,
-        None,
-        export.gedzip,
-        privacy,
-        export.paging,
-    )
-    .await
-    .expect("plans the export");
     let dir = tempfile::tempdir().unwrap();
+    let paging = if export.paged {
+        ExportPaging {
+            reading: ExportReading::Paged {
+                scratch: dir.path().to_path_buf(),
+            },
+            page_size: 2,
+        }
+    } else {
+        ExportPaging::new(ExportReading::Whole)
+    };
+    let plan = plan_export(db, tree, choices, None, export.gedzip, privacy, paging)
+        .await
+        .expect("plans the export");
     let path = dir.path().join("export");
     let output = if export.gedzip {
         ExportOutput::Gedzip {
@@ -330,11 +328,15 @@ async fn run(db: &DatabaseConnection, tree: &str, export: Export) -> Written {
             spill: dir.path().join("spill"),
         }
     } else {
-        ExportOutput::Ged(path.clone())
+        ExportOutput::Ged { path: path.clone() }
     };
-    let mut exported = write_export(db, Arc::new(plan), output, export.paging)
+    let mut exported = write_export(Arc::new(plan), output)
         .await
         .expect("writes the export");
+    assert!(
+        !dir.path().join("pages").exists(),
+        "the spools of the pages are removed"
+    );
     let text = match exported.archive.take() {
         Some(archive) => {
             archive.finish().unwrap();
@@ -374,8 +376,9 @@ async fn display(app: &Router, tree: &str, display: &str) {
     .await;
 }
 
-/// Export `export` read two records a page and streamed, then read whole,
-/// and require the same bytes, warnings and report.
+/// Export `export` read two records a page (streamed when `streams`), then
+/// the tree read whole, and require the same bytes, warnings and report,
+/// and no spool left behind.
 async fn assert_same(db: &DatabaseConnection, tree: &str, export: Export, streams: bool) {
     let paged = run(db, tree, export).await;
     let whole = run(db, tree, export.whole()).await;
@@ -455,8 +458,9 @@ async fn an_export_reads_its_persons_two_at_a_time() {
         .iter()
         .filter(|c| c.field == "export.part" && c.value == "individuals")
         .count();
-    // Ten persons two at a time, read for the survey, then for the writer.
-    assert_eq!(persons_pages, 2 * 5);
+    // Ten persons two at a time, read once: the writer takes the pages the
+    // survey spooled.
+    assert_eq!(persons_pages, 5);
     let individuals = String::from_utf8_lossy(&written.text)
         .lines()
         .filter(|line| line.starts_with("0 @I") && line.ends_with(" INDI"))

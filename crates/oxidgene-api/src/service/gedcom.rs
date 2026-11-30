@@ -7,12 +7,16 @@
 
 mod export_cut;
 mod export_pages;
+mod export_plan;
 mod export_privacy;
+mod export_read;
 mod export_scope;
+mod export_write;
 mod import_stream;
 
-pub use export_pages::{ExportOutput, ExportPaging, ExportPlan, Exported, PAGE_SIZE};
+pub use export_plan::{ExportPaging, ExportPlan, ExportReading, PAGE_SIZE, export_reading};
 pub use export_privacy::ExportPrivacy;
+pub use export_write::{ExportOutput, Exported};
 pub(crate) use import_stream::{ImportFile, stream_import};
 
 use crate::service::tag_bulk::TagTargetSpec;
@@ -1005,8 +1009,8 @@ pub fn scope_details(scope: Option<&TagTargetSpec>) -> Result<Option<String>, Ox
 
 /// Export tree `tree_id` as GEDCOM text held whole: a `.ged` written for
 /// the chosen destination, GEDCOM 7.0 for the `gedcom.ged` of a GEDZIP
-/// (`for_archive`). For a tree duplicated through it; an export job writes
-/// its file instead ([`write_export`]).
+/// (`for_archive`). For a tree duplicated through it, read whole; an export
+/// job writes its file instead ([`write_export`]).
 ///
 /// See [`plan_export`] for what the choices, the scope and the privacy
 /// options do.
@@ -1018,9 +1022,9 @@ pub async fn load_and_export(
     for_archive: bool,
     privacy: ExportPrivacy,
 ) -> Result<ExportData, OxidGeneError> {
-    let paging = ExportPaging::default();
+    let paging = ExportPaging::new(ExportReading::Whole);
     let plan = plan_export(db, tree_id, choices, scope, for_archive, privacy, paging).await?;
-    let exported = write_export(db, Arc::new(plan), ExportOutput::Text, paging).await?;
+    let exported = write_export(Arc::new(plan), ExportOutput::Text).await?;
     Ok(ExportData {
         gedcom: exported.text.unwrap_or_default(),
         warnings: exported.warnings,
@@ -1030,7 +1034,8 @@ pub async fn load_and_export(
 }
 
 /// Plan the export of tree `tree_id`: what it leaves out, the numbers of
-/// the records it writes, read a page of ids at a time as `paging` says.
+/// the records it writes, the tree read as `paging` says ([`ExportReading`],
+/// [`export_reading`]).
 ///
 /// Verifies the tree exists. `choices` says what the file holds and how it
 /// writes it: the destination program (a `.ged`'s only), the notes and
@@ -1050,33 +1055,22 @@ pub async fn plan_export(
     privacy: ExportPrivacy,
     paging: ExportPaging,
 ) -> Result<ExportPlan, OxidGeneError> {
-    export_pages::plan(
-        db,
-        tree_id,
-        choices,
-        scope,
-        for_archive,
-        privacy,
-        paging.page_size.max(1),
-    )
-    .await
+    export_plan::plan(db, tree_id, choices, scope, for_archive, privacy, paging).await
 }
 
-/// Write the export `plan` describes to `output`, the tree read a page of
-/// rows at a time as `paging` says: streamed by `oxidged` when the
+/// Write the export `plan` describes to `output`: a tree read whole,
+/// written whole; a tree read by pages streamed by `oxidged` when the
 /// destination writes a record reading that record alone, collected into
 /// one dataset otherwise (docs/architecture.md §6.2).
 ///
 /// # Errors
 ///
-/// What reading the tree or writing the file answers.
+/// What reading the spooled pages or writing the file answers.
 pub async fn write_export(
-    db: &DatabaseConnection,
     plan: Arc<ExportPlan>,
     output: ExportOutput,
-    paging: ExportPaging,
 ) -> Result<Exported, OxidGeneError> {
-    export_pages::write(db, plan, output, paging).await
+    export_write::write(plan, output).await
 }
 
 /// The archive file of a GEDZIP export being written: boxed, as it holds
@@ -1144,8 +1138,8 @@ where
 }
 
 /// A page of the records an export writes, and of what they hold and name
-/// (see `export_pages`).
-#[derive(Default)]
+/// (see `export_pages`), or every row of a tree read whole.
+#[derive(Default, serde::Serialize, serde::Deserialize)]
 struct TreeRecords {
     persons: Vec<oxidgene_core::types::Person>,
     person_names: Vec<oxidgene_core::types::PersonName>,
@@ -1166,6 +1160,31 @@ struct TreeRecords {
 }
 
 impl TreeRecords {
+    /// Put the rows in the order an export builds them in, whatever read
+    /// them: each table in id order, but a person's names primary first
+    /// then by their order, and witnesses and a source's repositories by
+    /// their order.
+    fn order(&mut self) {
+        self.persons.sort_by_key(|r| r.id);
+        self.person_names
+            .sort_by_key(|n| (!n.is_primary, n.sort_order, n.id));
+        self.families.sort_by_key(|r| r.id);
+        self.family_spouses.sort_by_key(|r| r.id);
+        self.family_children.sort_by_key(|r| r.id);
+        self.events.sort_by_key(|r| r.id);
+        self.event_witnesses.sort_by_key(|w| (w.sort_order, w.id));
+        self.places.sort_by_key(|r| r.id);
+        self.sources.sort_by_key(|r| r.id);
+        self.repositories.sort_by_key(|r| r.id);
+        self.source_repositories
+            .sort_by_key(|l| (l.sort_order, l.id));
+        self.citations.sort_by_key(|r| r.id);
+        self.media.sort_by_key(|r| r.id);
+        self.media_links.sort_by_key(|r| r.id);
+        self.vignettes.sort_by_key(|r| r.id);
+        self.notes.sort_by_key(|r| r.id);
+    }
+
     /// The records as the exporter takes them: the kept GEDCOM of a page,
     /// and the placeholders, go apart.
     fn export_records(&self) -> oxidgene_gedcom::export::ExportRecords<'_> {

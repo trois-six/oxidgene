@@ -1332,12 +1332,13 @@ impl BackgroundJobWorker {
         let payload = export_payload_of(job)?;
         let scope = payload.scope.clone();
         let privacy = self.export_privacy(job, &payload).await?;
-        let paging = gedcom::ExportPaging::default();
+        let reading = gedcom::export_reading(&self.profiles, job.tree_id, scratch.path()).await?;
+        let paging = gedcom::ExportPaging::new(reading);
         let plan = self
             .with_heartbeat(
                 job.id,
                 "loading",
-                gedcom::plan_export(
+                Box::pin(gedcom::plan_export(
                     &self.db,
                     job.tree_id,
                     choices_of(job, &payload)?,
@@ -1345,7 +1346,7 @@ impl BackgroundJobWorker {
                     format == ExportFormat::Gedzip,
                     privacy,
                     paging,
-                ),
+                )),
             )
             .await?;
         cancel.check()?;
@@ -1421,17 +1422,16 @@ impl BackgroundJobWorker {
         artifact_path: &Path,
         cancel: &CancelToken,
     ) -> Result<gedcom::Exported, OxidGeneError> {
+        let path = artifact_path.to_path_buf();
         let output = match format {
             ExportFormat::Gedzip => gedcom::ExportOutput::Gedzip {
-                path: artifact_path.to_path_buf(),
+                path,
                 spill: scratch.join("gedcom.ged"),
             },
-            ExportFormat::Gedcom => gedcom::ExportOutput::Ged(artifact_path.to_path_buf()),
+            ExportFormat::Gedcom => gedcom::ExportOutput::Ged { path },
         };
         let mut exported = self
-            .with_heartbeat(job_id, "writing", async {
-                gedcom::write_export(&self.db, plan, output, gedcom::ExportPaging::default()).await
-            })
+            .with_heartbeat(job_id, "writing", gedcom::write_export(plan, output))
             .await?;
         cancel.check()?;
         let Some(archive) = exported.archive.take() else {

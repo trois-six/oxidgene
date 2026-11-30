@@ -680,24 +680,36 @@ impl ProfileService {
         if let Some(kept) = self.current_profiles(tree_id).await? {
             return Ok(TreeProjections::Whole(kept));
         }
-        if self.cache.kept_profiles(tree_id).is_none() {
-            self.ensure_materialized(tree_id).await?;
-            let stored = PersonDenormRepo::payload_bytes(&self.reader, tree_id).await?;
-            let bytes = usize::try_from(stored)
-                .unwrap_or(usize::MAX)
-                .saturating_mul(crate::tree_cache::DECODED_BYTES_PER_PAYLOAD_BYTE);
-            if !self.cache.would_keep(bytes) {
-                return Ok(TreeProjections::Paged(PagedProjections {
-                    service: self,
-                    snapshot: self.snapshot().await?,
-                    tree_id,
-                    rows: self.page_rows.load(Ordering::Acquire),
-                    after: None,
-                    done: false,
-                }));
-            }
+        if !self.reads_whole(tree_id).await? {
+            return Ok(TreeProjections::Paged(PagedProjections {
+                service: self,
+                snapshot: self.snapshot().await?,
+                tree_id,
+                rows: self.page_rows.load(Ordering::Acquire),
+                after: None,
+                done: false,
+            }));
         }
         Ok(TreeProjections::Whole(self.get_all_persons(tree_id).await?))
+    }
+
+    /// Whether a tree-wide read of tree `tree_id` takes it whole rather
+    /// than a page at a time: the cache keeps its projections, or the
+    /// tree's stored payloads — the sum of their lengths, read from the
+    /// index range without reading the payloads — estimate decoded
+    /// projections the cache would keep. What the tree-wide computations
+    /// ([`Self::tree_projections`]) and the exports decide by
+    /// (docs/architecture.md §4.1, §6.2).
+    pub async fn reads_whole(&self, tree_id: Uuid) -> Result<bool, OxidGeneError> {
+        if self.cache.kept_profiles(tree_id).is_some() {
+            return Ok(true);
+        }
+        self.ensure_materialized(tree_id).await?;
+        let stored = PersonDenormRepo::payload_bytes(&self.reader, tree_id).await?;
+        let bytes = usize::try_from(stored)
+            .unwrap_or(usize::MAX)
+            .saturating_mul(crate::tree_cache::DECODED_BYTES_PER_PAYLOAD_BYTE);
+        Ok(self.cache.would_keep(bytes))
     }
 
     /// The projections of `root` and of its ancestors `generations` up, for

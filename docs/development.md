@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-11-30T20:21:47Z }
+generated: { by: human:maintainer, at: 2026-11-30T21:29:14Z }
 ---
 
 # Development Environment and Workflows
@@ -91,7 +91,7 @@ the repository root.
 | `just scaling` | Time the tree-wide computations on two tree sizes in release mode (§2.1). |
 | `just real-import [args]` | Import your own exports end to end through the desktop's backend, in release mode (§3, *Real-data import check*). |
 | `just import-memory` | Import a generated, fictitious Geneanet tree in release mode and fail when its peak or retained memory exceeds its budget (§2.8). |
-| `just export-memory [PERSONS]` | Import a generated, fictitious tree of PERSONS persons, 100,000 by default, then export it as a `.ged`, a GEDZIP and a `.ged` leaving out the private persons, in release mode, and fail when an export of 100,000 persons peaks over its budget ([Architecture §6.2](architecture.md#62-export-job-flow)). |
+| `just export-memory [PERSONS]` | Import a generated, fictitious tree of PERSONS persons, 100,000 by default, then export it as a `.ged`, a GEDZIP and a `.ged` leaving out the private persons, read by pages, then as a `.ged` read whole, and a tree a tenth the size, in release mode, reporting each export's time and peak memory with its reading and writing phases, and fail when an export of 100,000 persons read by pages peaks over its budget ([Architecture §6.2](architecture.md#62-export-job-flow)). |
 | `just crop-bench` | Time a pedigree view's portraits on a generated tree of camera-sized photographs, cut (cold) and read back from their stored crops (warm), in release mode, and report the crops' sizes ([Architecture §4.2](architecture.md#42-stored-crops)). |
 | `just bench` | Run the opt-in benchmarks of the profile service, the person search, the person visibility, the access scopes and the kept redactions, in release mode. |
 | `just test-postgres` | Migrate the disposable PostgreSQL database named by `OXIDGENE_TEST_DATABASE_URL` up and down, then run the repository and API functional tests on it (§2.7), and follow jobs on it across processes: a cancellation through the database, progress through notifications, a job queued by another process waking an idle worker, and a notification written by another process waking a long poll. |
