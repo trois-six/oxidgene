@@ -316,7 +316,7 @@ async fn validate_input(
     Ok(media.tree_id)
 }
 
-fn into_domain(v: vignette::Model) -> Vignette {
+pub(crate) fn into_domain(v: vignette::Model) -> Vignette {
     Vignette {
         id: v.id,
         media_id: v.media_id,

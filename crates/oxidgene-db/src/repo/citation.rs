@@ -322,7 +322,7 @@ impl CitationRepo {
 }
 
 /// Fill the tags of each citation from one grouped read.
-async fn hydrate(
+pub(crate) async fn hydrate(
     db: &impl ConnectionTrait,
     mut citations: Vec<Citation>,
 ) -> Result<Vec<Citation>, OxidGeneError> {
@@ -343,7 +343,7 @@ async fn hydrate_one(
     Ok(citations.remove(0))
 }
 
-fn into_domain(m: citation::Model) -> Citation {
+pub(crate) fn into_domain(m: citation::Model) -> Citation {
     Citation {
         id: m.id,
         source_id: m.source_id,

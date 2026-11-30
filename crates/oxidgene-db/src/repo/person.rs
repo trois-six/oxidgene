@@ -659,7 +659,7 @@ async fn hydrate_tags(
 }
 
 /// [`hydrate_tags`] for a list of persons.
-async fn hydrate_all_tags(
+pub(crate) async fn hydrate_all_tags(
     db: &impl ConnectionTrait,
     persons: &mut [Person],
 ) -> Result<(), OxidGeneError> {
@@ -667,7 +667,7 @@ async fn hydrate_all_tags(
     hydrate_tags(db, &mut refs).await
 }
 
-fn into_domain(m: person::Model) -> Person {
+pub(crate) fn into_domain(m: person::Model) -> Person {
     Person {
         placeholder: None,
         id: m.id,

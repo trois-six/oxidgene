@@ -157,7 +157,7 @@ impl FamilyRepo {
     }
 }
 
-fn into_domain(m: family::Model) -> Family {
+pub(crate) fn into_domain(m: family::Model) -> Family {
     Family {
         id: m.id,
         tree_id: m.tree_id,
@@ -190,7 +190,7 @@ async fn hydrate_tags(
 }
 
 /// [`hydrate_tags`] for a list of couples.
-async fn hydrate_all_tags(
+pub(crate) async fn hydrate_all_tags(
     db: &impl ConnectionTrait,
     families: &mut [Family],
 ) -> Result<(), OxidGeneError> {

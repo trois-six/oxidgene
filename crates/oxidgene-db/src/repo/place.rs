@@ -220,7 +220,7 @@ impl PlaceRepo {
     }
 }
 
-fn into_domain(m: place::Model) -> Place {
+pub(crate) fn into_domain(m: place::Model) -> Place {
     Place {
         id: m.id,
         tree_id: m.tree_id,
@@ -234,7 +234,7 @@ fn into_domain(m: place::Model) -> Place {
 }
 
 /// Fill the tags of each place from one grouped read.
-async fn hydrate(
+pub(crate) async fn hydrate(
     db: &impl ConnectionTrait,
     mut places: Vec<Place>,
 ) -> Result<Vec<Place>, OxidGeneError> {

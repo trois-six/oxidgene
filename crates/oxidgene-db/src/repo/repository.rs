@@ -451,7 +451,7 @@ impl SourceRepositoryRepo {
     }
 }
 
-fn into_domain(m: repository::Model) -> Repository {
+pub(crate) fn into_domain(m: repository::Model) -> Repository {
     Repository {
         id: m.id,
         tree_id: m.tree_id,
@@ -467,7 +467,7 @@ fn into_domain(m: repository::Model) -> Repository {
 }
 
 /// Fill the tags of each repository from one grouped read.
-async fn hydrate(
+pub(crate) async fn hydrate(
     db: &impl ConnectionTrait,
     mut repositories: Vec<Repository>,
 ) -> Result<Vec<Repository>, OxidGeneError> {
@@ -491,7 +491,7 @@ async fn hydrate_one(
     Ok(repositories.remove(0))
 }
 
-fn link_into_domain(m: source_repository::Model) -> SourceRepository {
+pub(crate) fn link_into_domain(m: source_repository::Model) -> SourceRepository {
     SourceRepository {
         id: m.id,
         source_id: m.source_id,

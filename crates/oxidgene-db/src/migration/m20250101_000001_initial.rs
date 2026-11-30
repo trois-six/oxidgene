@@ -2531,12 +2531,15 @@ async fn create_gedcom_kept(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
                 .to_owned(),
         )
         .await?;
+    // `(tree_id, id)`: an export reads a tree's rows a page at a time, in
+    // id order.
     manager
         .create_index(
             Index::create()
                 .name("idx_gedcom_kept_tree_id")
                 .table(GedcomKept::Table)
                 .col(GedcomKept::TreeId)
+                .col(GedcomKept::Id)
                 .to_owned(),
         )
         .await?;

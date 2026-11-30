@@ -332,7 +332,7 @@ impl NoteRepo {
     }
 }
 
-fn into_domain(m: note::Model) -> Note {
+pub(crate) fn into_domain(m: note::Model) -> Note {
     Note {
         id: m.id,
         tree_id: m.tree_id,
@@ -352,7 +352,7 @@ fn into_domain(m: note::Model) -> Note {
 }
 
 /// Fill the tags of each note from one grouped read.
-async fn hydrate(
+pub(crate) async fn hydrate(
     db: &impl ConnectionTrait,
     mut notes: Vec<Note>,
 ) -> Result<Vec<Note>, OxidGeneError> {

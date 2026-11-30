@@ -961,7 +961,10 @@ pub(crate) fn into_domain(m: media::Model) -> Media {
     }
 }
 
-async fn hydrate_tags(db: &impl ConnectionTrait, media: &mut [Media]) -> Result<(), OxidGeneError> {
+pub(crate) async fn hydrate_tags(
+    db: &impl ConnectionTrait,
+    media: &mut [Media],
+) -> Result<(), OxidGeneError> {
     let media_ids: Vec<Uuid> = media.iter().map(|item| item.id).collect();
     let mut tags_by_media = RecordTagRepo::tags_of(db, RecordKind::Media, &media_ids).await?;
     for item in media {

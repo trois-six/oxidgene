@@ -394,7 +394,7 @@ pub(crate) fn into_domain(m: event::Model) -> Event {
 
 /// Fill the derived parts of `events` in one grouped read each: the spouse
 /// ages of the family events and the tags of every event.
-async fn hydrate(
+pub(crate) async fn hydrate(
     db: &impl ConnectionTrait,
     events: Vec<Event>,
 ) -> Result<Vec<Event>, OxidGeneError> {

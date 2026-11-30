@@ -324,7 +324,7 @@ impl MediaLinkRepo {
     }
 }
 
-fn into_domain(m: media_link::Model) -> MediaLink {
+pub(crate) fn into_domain(m: media_link::Model) -> MediaLink {
     MediaLink {
         id: m.id,
         media_id: m.media_id,

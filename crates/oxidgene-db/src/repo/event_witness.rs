@@ -148,7 +148,7 @@ impl EventWitnessRepo {
     }
 }
 
-fn into_domain(m: event_witness::Model) -> EventWitness {
+pub(crate) fn into_domain(m: event_witness::Model) -> EventWitness {
     EventWitness {
         id: m.id,
         event_id: m.event_id,

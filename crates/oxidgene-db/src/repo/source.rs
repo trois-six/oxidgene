@@ -267,7 +267,7 @@ impl SourceRepo {
     }
 }
 
-fn into_domain(m: source::Model) -> Source {
+pub(crate) fn into_domain(m: source::Model) -> Source {
     Source {
         id: m.id,
         tree_id: m.tree_id,
@@ -283,7 +283,7 @@ fn into_domain(m: source::Model) -> Source {
 }
 
 /// Fill the tags of each source from one grouped read.
-async fn hydrate(
+pub(crate) async fn hydrate(
     db: &impl ConnectionTrait,
     mut sources: Vec<Source>,
 ) -> Result<Vec<Source>, OxidGeneError> {
