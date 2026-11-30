@@ -6,6 +6,22 @@ use oxidgene_core::{Calendar, ChildType, DateQualifier, EventType, NameType, Sex
 
 use super::*;
 
+/// [`super::potential_duplicates`], after checking that the two passes
+/// over `profiles` read by pages of two and of three, in person order,
+/// their blocks compared by batches of as many persons, find the same.
+fn potential_duplicates(
+    profiles: &[PersonProfile],
+    distinct: &HashSet<(Uuid, Uuid)>,
+) -> PotentialDuplicates {
+    let whole = super::potential_duplicates(profiles, distinct);
+    let mut sorted: Vec<&PersonProfile> = profiles.iter().collect();
+    sorted.sort_by_key(|p| p.person_id);
+    for rows in [2, 3] {
+        assert_eq!(in_pages(&sorted, distinct, rows), whole, "pages of {rows}");
+    }
+    whole
+}
+
 fn birth(value: &str, sort: (i32, u32, u32), place: Option<&str>) -> ProfileEvent {
     ProfileEvent {
         tags: Vec::new(),

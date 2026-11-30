@@ -25,10 +25,10 @@ use oxidgene_core::projection::{
 };
 use oxidgene_core::types::{Event, Person, RecordKind, TagRef};
 use oxidgene_db::repo::{
-    AncestryRepo, CitationRepo, Connections, EventRepo, FamilyChildRepo, FamilySpouseRepo,
-    MediaLinkRepo, MediaRepo, NoteRepo, PersonDenormRepo, PersonDistinctRepo, PersonNameRepo,
-    PersonRepo, PersonSearchFilters, PersonSearchRepo, PersonSearchSort, PlaceRepo, RecordTagRepo,
-    SosaRepo, VignetteRepo, begin_tree_write, begin_write, db_err,
+    AncestryRepo, CitationRepo, Connections, EncodedProfiles, EventRepo, FamilyChildRepo,
+    FamilySpouseRepo, MediaLinkRepo, MediaRepo, NoteRepo, PersonDenormRepo, PersonDistinctRepo,
+    PersonNameRepo, PersonRepo, PersonSearchFilters, PersonSearchRepo, PersonSearchSort, PlaceRepo,
+    RecordTagRepo, SosaRepo, VignetteRepo, begin_tree_write, begin_write, db_err,
 };
 use sea_orm::{
     AccessMode, ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend,
@@ -64,6 +64,11 @@ const PATCH_FRACTION: usize = 4;
 /// an ordinary mutation a fraction of one.
 const BLOCKING_BUILD: usize = 64;
 
+/// How many projections a tree-wide computation reads at a time from a
+/// tree too large for the cache to keep ([`ProfileService::tree_projections`]):
+/// a few megabytes of rows, decoded and dropped page after page.
+pub const TREE_PAGE_ROWS: u64 = 1_000;
+
 /// Page size of a person search when the caller names none.
 pub const SEARCH_DEFAULT_LIMIT: usize = 25;
 
@@ -95,6 +100,69 @@ pub struct ProfileService {
     rebuilds: Arc<Rebuilds>,
     /// How many projection rows the reads of whole trees decoded.
     decoded: AtomicU64,
+    /// How many projections a page of a tree read by pages holds:
+    /// [`TREE_PAGE_ROWS`], which tests lower to cross page boundaries.
+    page_rows: AtomicU64,
+}
+
+/// A tree's projections as a tree-wide computation reads them
+/// ([`ProfileService::tree_projections`]).
+pub enum TreeProjections<'a> {
+    /// The whole set: the one the tree cache keeps, or read whole and kept.
+    Whole(Arc<TreeProfiles>),
+    /// A page at a time, for a tree whose projections the cache would not
+    /// keep.
+    Paged(PagedProjections<'a>),
+}
+
+/// A tree's projection rows read a page at a time in person order, all of
+/// them in one read transaction, so that the pages and any person read
+/// again by id ([`Self::persons`]) are the tree as of one instant.
+pub struct PagedProjections<'a> {
+    service: &'a ProfileService,
+    snapshot: DatabaseTransaction,
+    tree_id: Uuid,
+    rows: u64,
+    /// The last person read, after whom the next page starts.
+    after: Option<Uuid>,
+    done: bool,
+}
+
+impl PagedProjections<'_> {
+    /// How many rows a page holds.
+    #[must_use]
+    pub fn rows(&self) -> u64 {
+        self.rows
+    }
+
+    /// The next page of rows, still encoded; `None` once every row was
+    /// read.
+    pub async fn next_rows(&mut self) -> Result<Option<EncodedProfiles>, OxidGeneError> {
+        if self.done {
+            return Ok(None);
+        }
+        let rows =
+            PersonDenormRepo::rows_after(&self.snapshot, self.tree_id, self.after, self.rows)
+                .await?;
+        self.done = (rows.len() as u64) < self.rows;
+        self.after = rows.person_ids().last().or(self.after);
+        if rows.is_empty() {
+            return Ok(None);
+        }
+        self.service
+            .decoded
+            .fetch_add(rows.len() as u64, Ordering::AcqRel);
+        Ok(Some(rows))
+    }
+
+    /// The projections of `person_ids` as the pages read them.
+    pub async fn persons(&self, person_ids: &[Uuid]) -> Result<Vec<PersonProfile>, OxidGeneError> {
+        let persons = PersonDenormRepo::get_many(&self.snapshot, self.tree_id, person_ids).await?;
+        self.service
+            .decoded
+            .fetch_add(persons.len() as u64, Ordering::AcqRel);
+        Ok(persons)
+    }
 }
 
 /// The gate requests wait at for a whole-tree rebuild.
@@ -154,7 +222,15 @@ impl ProfileService {
             cache: Arc::default(),
             rebuilds: Arc::default(),
             decoded: AtomicU64::new(0),
+            page_rows: AtomicU64::new(TREE_PAGE_ROWS),
         }
+    }
+
+    /// Read the trees too large for the cache `rows` projections at a time
+    /// instead of [`TREE_PAGE_ROWS`]: for the tests that cross page
+    /// boundaries on a small tree.
+    pub fn set_page_rows(&self, rows: u64) {
+        self.page_rows.store(rows.max(1), Ordering::Release);
     }
 
     /// The writer: where derived rows a read finds stale are rebuilt. Only
@@ -592,6 +668,42 @@ impl ProfileService {
                 .keep_profiles(tree_id, generation, Arc::clone(&profiles), bytes);
         }
         Ok(profiles)
+    }
+
+    /// A tree's projections as a tree-wide computation reads them: those
+    /// the tree cache keeps, patched to what the table holds if need be
+    /// ([`Self::get_all_persons`]); else, when the tree's stored payloads
+    /// — the sum of their lengths, read from the index range without
+    /// reading the payloads — estimate decoded projections the cache would
+    /// keep, the whole tree read and kept; else its rows a page at a time,
+    /// [`TREE_PAGE_ROWS`] in person order, none of them kept, so that the
+    /// memory such a read takes is a page and what the computation keeps
+    /// of each, never the whole tree decoded.
+    pub async fn tree_projections(
+        &self,
+        tree_id: Uuid,
+    ) -> Result<TreeProjections<'_>, OxidGeneError> {
+        if let Some(kept) = self.current_profiles(tree_id).await? {
+            return Ok(TreeProjections::Whole(kept));
+        }
+        if self.cache.kept_profiles(tree_id).is_none() {
+            self.ensure_materialized(tree_id).await?;
+            let stored = PersonDenormRepo::payload_bytes(&self.reader, tree_id).await?;
+            let bytes = usize::try_from(stored)
+                .unwrap_or(usize::MAX)
+                .saturating_mul(crate::tree_cache::DECODED_BYTES_PER_PAYLOAD_BYTE);
+            if !self.cache.would_keep(bytes) {
+                return Ok(TreeProjections::Paged(PagedProjections {
+                    service: self,
+                    snapshot: self.snapshot().await?,
+                    tree_id,
+                    rows: self.page_rows.load(Ordering::Acquire),
+                    after: None,
+                    done: false,
+                }));
+            }
+        }
+        Ok(TreeProjections::Whole(self.get_all_persons(tree_id).await?))
     }
 
     /// The projections of `root` and of its ancestors `generations` up, for

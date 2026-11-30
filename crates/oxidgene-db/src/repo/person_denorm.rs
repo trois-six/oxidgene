@@ -14,8 +14,8 @@ use oxidgene_core::projection::{PROJECTION_SCHEMA_VERSION, PersonProfile};
 use sea_orm::ExprTrait as _;
 use sea_orm::sea_query::OnConflict;
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, PaginatorTrait, QueryFilter, QuerySelect,
-    Set, Statement,
+    ColumnTrait, ConnectionTrait, DbBackend, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, Set, Statement,
 };
 use uuid::Uuid;
 
@@ -108,6 +108,65 @@ impl PersonDenormRepo {
             .await
             .map_err(db_err)?;
         Ok(EncodedProfiles(models))
+    }
+
+    /// The rows of a tree's projections that follow person `after` — from
+    /// the first when `None` —, at most `limit`, in person order, still
+    /// encoded: one range of the `(tree_id, person_id)` index, what a
+    /// tree-wide computation reads a page at a time when the tree is too
+    /// large to read whole.
+    ///
+    /// Like [`Self::list_tree`] it is not filtered by version: its caller
+    /// materializes the tree first, so nothing stale is left.
+    pub async fn rows_after(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+        after: Option<Uuid>,
+        limit: u64,
+    ) -> Result<EncodedProfiles, OxidGeneError> {
+        let mut query = Entity::find().filter(Column::TreeId.eq(tree_id));
+        if let Some(after) = after {
+            query = query.filter(Column::PersonId.gt(after));
+        }
+        let models = query
+            .order_by_asc(Column::PersonId)
+            .limit(limit)
+            .all(db)
+            .await
+            .map_err(db_err)?;
+        Ok(EncodedProfiles(models))
+    }
+
+    /// The bytes of a tree's stored payloads, which [`Self::list_tree`]
+    /// would read: what the memory of its decoded projections is estimated
+    /// from before they are read. The lengths come from the values'
+    /// headers, so neither backend reads the payloads themselves.
+    pub async fn payload_bytes(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+    ) -> Result<u64, OxidGeneError> {
+        let backend = db.get_database_backend();
+        let placeholder = match backend {
+            DbBackend::Sqlite => "?",
+            _ => "$1",
+        };
+        let row = db
+            .query_one_raw(Statement::from_sql_and_values(
+                backend,
+                format!(
+                    "SELECT COALESCE(SUM(octet_length(payload)), 0) AS bytes \
+                     FROM person_denorm WHERE tree_id = {placeholder}"
+                ),
+                [tree_id.into()],
+            ))
+            .await
+            .map_err(db_err)?;
+        let bytes = row
+            .map(|row| row.try_get::<i64>("", "bytes"))
+            .transpose()
+            .map_err(db_err)?
+            .unwrap_or(0);
+        Ok(u64::try_from(bytes).unwrap_or(0))
     }
 
     /// One page of a tree's projections, by person id, less the persons of

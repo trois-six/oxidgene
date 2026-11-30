@@ -787,25 +787,34 @@ pub fn language(code: Option<&str>) -> Result<ReferenceLang, oxidgene_core::Oxid
 /// region and subdivision in `lang`. With `tag`, the figures about persons
 /// are those of the persons carrying it, a union counting when a spouse
 /// does; the source count stays the whole tree's.
+///
+/// The projections are those the tree cache shares, or for a tree it would
+/// not keep, each page's with what the statistics never read dropped
+/// ([`read_by_statistics`]): the figures are the same.
 #[tracing::instrument(name = "statistics.load", skip_all)]
 pub async fn load(
     db: &sea_orm::DatabaseConnection,
     profiles: &crate::profile::ProfileService,
-    redaction: &oxidgene_core::redaction::Redaction,
+    redaction: &Arc<oxidgene_core::redaction::Redaction>,
     tree_id: Uuid,
     approximate: bool,
     lang: ReferenceLang,
     tag: Option<Uuid>,
 ) -> Result<TreeStatistics, oxidgene_core::OxidGeneError> {
+    use crate::service::tree_read::{Gathered, TreeRead};
     oxidgene_db::repo::TreeRepo::get(db, tree_id).await?;
     if let Some(tag) = tag {
         oxidgene_db::repo::TagRepo::get(db, tree_id, tag).await?;
     }
     // Over the persons and records the viewer sees (docs/privacy.md §7).
-    let persons = crate::service::redacted::shown_profiles(
-        redaction,
-        profiles.get_all_persons(tree_id).await?,
-    );
+    let mut read = TreeRead::open(profiles, tree_id, redaction).await?;
+    let persons = read
+        .fold(Gathered::default(), move |gathered, page| {
+            gathered.add(page, |person| read_by_statistics(person, tag));
+        })
+        .await?
+        .into_profiles();
+    drop(read);
     let places =
         oxidgene_db::repo::DictionaryRepo::places_with_usage_for(db, tree_id, redaction).await?;
     let sources = oxidgene_db::repo::SourceRepo::count_in_tree(db, tree_id).await?;
@@ -836,6 +845,22 @@ pub async fn load(
         )
     })
     .await
+}
+
+/// `profile` with only what the statistics read of it: less what no
+/// tree-wide computation reads ([`without_unread`](crate::service::tree_read::without_unread)),
+/// the ages events record, and the descriptions of events other than
+/// occupations.
+#[must_use]
+pub fn read_by_statistics(profile: PersonProfile, tag: Option<Uuid>) -> PersonProfile {
+    let mut profile = crate::service::tree_read::without_unread(profile, tag);
+    for event in crate::service::tree_read::events_mut(&mut profile) {
+        event.age = None;
+        if event.event_type != EventType::Occupation {
+            event.description = None;
+        }
+    }
+    profile
 }
 
 /// Whether a person carries the tag `tag`.
@@ -1534,8 +1559,11 @@ mod tests {
     use super::*;
     use chrono::Utc;
     use oxidgene_core::projection::{ProfileChildLink, ProfileFamilyLink, ProfileName};
+    use oxidgene_core::types::TagRef;
     use oxidgene_core::{Calendar, ChildType, NameType};
     use uuid::Uuid;
+
+    use crate::service::tree_read::gathered_in_pages;
 
     fn event(kind: EventType, value: &str) -> ProfileEvent {
         let date_sort = oxidgene_gedcom::date::sort_key(Calendar::Gregorian, Some(value));
@@ -1677,6 +1705,117 @@ mod tests {
 
     fn stats(people: &[PersonProfile]) -> TreeStatistics {
         compute(&refs(people), &[], &[], 0, today(), false, nowhere)
+    }
+
+    fn json(stats: &TreeStatistics) -> serde_json::Value {
+        serde_json::to_value(stats).unwrap()
+    }
+
+    /// [`super::compute`], after checking that it gives the same figures
+    /// over the projections as a tree beyond the cache's budget gives them —
+    /// read by pages of two and of three, with what the statistics never
+    /// read dropped ([`read_by_statistics`]) — as over the projections held
+    /// whole, both in person order as a tree read gives them.
+    fn compute(
+        profiles: &[&PersonProfile],
+        others: &[&PersonProfile],
+        places: &[(Place, i64)],
+        sources: i64,
+        today: NaiveDate,
+        approximate: bool,
+        locate: impl Fn(&[(&str, i64)]) -> Vec<PlaceLocation>,
+    ) -> TreeStatistics {
+        let mut sorted = profiles.to_vec();
+        sorted.sort_by_key(|p| p.person_id);
+        let whole = super::compute(
+            &sorted,
+            others,
+            places,
+            sources,
+            today,
+            approximate,
+            &locate,
+        );
+        let others_read: Vec<PersonProfile> = others
+            .iter()
+            .map(|p| read_by_statistics((*p).clone(), None))
+            .collect();
+        let others_read: Vec<&PersonProfile> = others_read.iter().collect();
+        for rows in [2, 3] {
+            let paged = gathered_in_pages(profiles, rows, |p| read_by_statistics(p, None));
+            let paged: Vec<&PersonProfile> = paged.iter().map(|p| &**p).collect();
+            let figures = super::compute(
+                &paged,
+                &others_read,
+                places,
+                sources,
+                today,
+                approximate,
+                &locate,
+            );
+            assert_eq!(json(&figures), json(&whole), "pages of {rows}");
+        }
+        super::compute(
+            profiles,
+            others,
+            places,
+            sources,
+            today,
+            approximate,
+            locate,
+        )
+    }
+
+    #[test]
+    fn a_tag_gives_the_same_figures_read_by_pages() {
+        let tag = TagRef {
+            id: Uuid::now_v7(),
+            label: "Tag A".to_string(),
+            color: 0,
+        };
+        let other = TagRef {
+            id: Uuid::now_v7(),
+            label: "Tag B".to_string(),
+            color: 1,
+        };
+        let mut people = family();
+        people[0].tags = vec![tag.clone(), other.clone()];
+        people[2].tags = vec![tag.clone()];
+        people[3].tags = vec![other];
+        let place = Place {
+            tags: Vec::new(),
+            id: Uuid::now_v7(),
+            tree_id: Uuid::nil(),
+            name: "Place A".to_string(),
+            latitude: Some(45.0),
+            longitude: Some(45.0),
+            created_at: Utc::now(),
+            updated_at: Utc::now(),
+        };
+        for p in &mut people {
+            if let Some(birth) = &mut p.birth {
+                birth.place_id = Some(place.id);
+            }
+        }
+        let places = vec![(place, 4)];
+        let figures = |persons: &[&PersonProfile]| {
+            let (scope, others) = tagged(persons, tag.id);
+            let used = places_of_tagged(persons, places.clone(), tag.id);
+            let used: Vec<(String, i64)> = used.iter().map(|(p, n)| (p.name.clone(), *n)).collect();
+            let figures = super::compute(&scope, &others, &places, 0, today(), false, nowhere);
+            (json(&figures), used)
+        };
+        let mut whole = refs(&people);
+        whole.sort_by_key(|p| p.person_id);
+        let expected = figures(&whole);
+        assert_eq!(expected.0["persons"], 2);
+        for rows in [2, 3] {
+            let paged = gathered_in_pages(&refs(&people), rows, |p| {
+                read_by_statistics(p, Some(tag.id))
+            });
+            let paged: Vec<&PersonProfile> = paged.iter().map(|p| &**p).collect();
+            assert_eq!(figures(&paged), expected, "pages of {rows}");
+        }
     }
 
     fn record<'a>(stats: &'a TreeStatistics, kind: &str) -> &'a StatRecord {

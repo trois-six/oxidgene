@@ -68,6 +68,7 @@ pub mod surname_descent;
 pub mod tag;
 pub mod tag_bulk;
 pub mod tree;
+pub mod tree_read;
 #[cfg(feature = "auth")]
 pub mod updates;
 pub mod vignette;

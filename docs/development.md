@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-11-28T17:59:57Z }
+generated: { by: human:maintainer, at: 2026-11-30T16:38:16Z }
 ---
 
 # Development Environment and Workflows
@@ -179,7 +179,10 @@ Algorithmic complexity is tested at three levels.
   name with it, birth years, free text, the browse; each the median of
   seven runs, with the search tables' sizes),
   a kinship by blood and one through unions, the widest pedigrees, a place
-  renamed under 60 and under 2,000 births, and an export. The population
+  renamed under 60 and under 2,000 births, the statistics, the anomalies
+  and the duplicates once more with a cache budget of nothing, so that the
+  tree is read a page at a time
+  ([Architecture §4.1](architecture.md#41-tree-cache)), and an export. The population
   is one connected family over seventeen generations whose children marry
   a third of their generation away, so that ancestries widen and meet and
   an early couple's descent spreads through the tree

@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-11-28T20:01:05Z }
+generated: { by: human:maintainer, at: 2026-11-30T16:38:16Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -692,8 +692,9 @@ of the whole application called for, ticked once delivered:
 - [ ] Stream exports too: read the tree a page of rows at a time while the
   GEDCOM is written, instead of loading it whole (1.5 GiB at 100,000
   persons, 3.5 GiB at 300,000).
-- [ ] Compute statistics, anomalies and duplicates over pages of rows for a
-  tree above the cache budget, instead of decoding it whole per request.
+- [x] Compute statistics, anomalies and duplicates over pages of rows for a
+  tree above the cache budget, instead of decoding it whole per request
+  ([Architecture §4.1](architecture.md#41-tree-cache), Tree-wide reads).
 - [x] Frontend: WebKit and touch Playwright projects, and the touch
   gestures of the pedigree chart (one-finger pan, two-finger pinch, a
   cancelled touch) ([Development §2.7](development.md#27-test-categories)).

@@ -10,9 +10,11 @@
 
 use std::collections::BTreeMap;
 
+use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt as _;
+use oxidgene_api::tree_cache::{CacheSettings, DEFAULT_IDLE};
 use oxidgene_core::access::{InstanceRole, TreeRole};
 use oxidgene_db::repo::{AppUserRepo, MembershipRepo, NewAppUser};
 use oxidgene_db::sea_orm::DatabaseConnection;
@@ -44,12 +46,12 @@ const VISIBLE_SOURCE: &str = "Wrenfield register";
 const HIDDEN_OCCUPATION: &str = "Lamplighter";
 
 struct Fixture {
-    local: axum::Router,
-    app: axum::Router,
+    local: Router,
+    app: Router,
     db: DatabaseConnection,
     tokens: BTreeMap<Who, String>,
     canaries: Canaries,
-    _provider: MockProvider,
+    provider: MockProvider,
 }
 
 async fn user(db: &DatabaseConnection, provider: &MockProvider, subject: &str) -> Uuid {
@@ -124,7 +126,7 @@ impl Fixture {
             db,
             tokens,
             canaries,
-            _provider: provider,
+            provider,
         }
     }
 
@@ -144,21 +146,33 @@ impl Fixture {
         uri: &str,
         body: Option<Value>,
     ) -> (StatusCode, axum::http::HeaderMap, String) {
+        let app = match who {
+            Who::Owner => &self.local,
+            _ => &self.app,
+        };
+        self.raw_on(app, who, method, uri, body).await
+    }
+
+    /// [`Self::raw`] on `app`, one API process of the deployment.
+    async fn raw_on(
+        &self,
+        app: &Router,
+        who: Who,
+        method: Method,
+        uri: &str,
+        body: Option<Value>,
+    ) -> (StatusCode, axum::http::HeaderMap, String) {
         let mut request = Request::builder()
             .method(method)
             .uri(uri)
             .header(header::HOST, "genealogy.example.invalid")
             .header(header::CONTENT_TYPE, "application/json");
-        let app = match who {
-            Who::Owner => &self.local,
-            _ => {
-                request = request.header(
-                    header::AUTHORIZATION,
-                    format!("Bearer {}", self.tokens[&who]),
-                );
-                &self.app
-            }
-        };
+        if who != Who::Owner {
+            request = request.header(
+                header::AUTHORIZATION,
+                format!("Bearer {}", self.tokens[&who]),
+            );
+        }
         let body = body.map_or_else(Body::empty, |json| Body::from(json.to_string()));
         let response = app
             .clone()
@@ -686,6 +700,25 @@ async fn an_editors_tools_leave_out_hidden_persons() {
         seen["treeAnomalies"]["persons"].as_i64() < owner["treeAnomalies"]["persons"].as_i64(),
         "the persons examined are those the Editor sees"
     );
+
+    // A tree the cache would not keep, read by pages of two persons,
+    // redacted page by page: the same answers (docs/architecture.md §4.1).
+    let (paged, profiles) = f.provider.app_with_profiles(&f.db);
+    profiles
+        .cache()
+        .configure(CacheSettings::shared(0, DEFAULT_IDLE));
+    profiles.set_page_rows(2);
+    for path in ["/statistics?lang=en", "/anomalies", "/duplicates"] {
+        let uri = f.uri(path);
+        let expected = f.get(Who::Editor, &uri).await;
+        let (status, _, read) = f.raw_on(&paged, Who::Editor, Method::GET, &uri, None).await;
+        assert!(status.is_success(), "{path}: {status} {read}");
+        assert_eq!(
+            serde_json::from_str::<Value>(&read).unwrap(),
+            serde_json::from_str::<Value>(&expected).unwrap(),
+            "{path}"
+        );
+    }
 }
 
 /// A confidential note on a visible person.

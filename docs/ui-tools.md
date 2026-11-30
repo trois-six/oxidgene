@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tools"
 description: "Tree tools page in tabs, one tool each: the anomalies of dates, filiations, unions, witnesses, records and places with their catalogue, the places the statistics cannot locate, the completeness of the ancestry from the SOSA root, the potential duplicates to merge or keep apart, a converter of dates between calendars, and dates written out in every language and in Latin and read back."
 tags: [oxidgene, specification, ui, tools]
-generated: { by: human:maintainer, at: 2026-11-27T21:52:01Z }
+generated: { by: human:maintainer, at: 2026-11-30T16:38:16Z }
 ---
 
 # Visual & Functional Specifications — Tools
@@ -84,8 +84,10 @@ Dates, filiations, unions, witnesses, records and places that are
 impossible (**errors**) or unlikely (**warnings**), found by the rules of
 §3.3 over the whole tree in one request (`GET /trees/{id}/anomalies`,
 `treeAnomalies`, [API](api.md)), computed on each request; nothing is
-stored. The rules read the person projections and, for what the projections
-do not carry:
+stored. The rules read the person projections — whole, or a page at a time
+for a tree beyond the cache's budget, with the same findings
+([Architecture §4.1](architecture.md#41-tree-cache)) — and, for what the
+projections do not carry:
 
 - the witness links;
 - the key events a person holds more than one of, counted by the database
@@ -343,7 +345,9 @@ projections on each request.
 
 Pairs of records of the tree that may be one person, best first
 (`GET /trees/{id}/duplicates`, `potentialDuplicates`, [API](api.md)),
-computed from the person projections on each request.
+computed from the person projections on each request: whole, or for a
+tree beyond the cache's budget in two passes over pages of them, with the
+same pairs ([Architecture §4.1](architecture.md#41-tree-cache)).
 
 ### 6.1 Finding the pairs
 

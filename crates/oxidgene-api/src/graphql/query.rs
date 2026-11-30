@@ -1095,7 +1095,7 @@ impl TreeQuery {
             Ok(crate::service::statistics::load(
                 reader_from_ctx(ctx),
                 profiles_from_ctx(ctx),
-                &*seen(ctx, tree_id).await?,
+                &seen(ctx, tree_id).await?,
                 tree_id,
                 approximate.unwrap_or(false),
                 lang,
@@ -1164,7 +1164,7 @@ impl TreeQuery {
             Ok(crate::service::anomalies::load(
                 reader_from_ctx(ctx),
                 profiles_from_ctx(ctx),
-                &*seen(ctx, tree_id).await?,
+                &seen(ctx, tree_id).await?,
                 tree_id,
                 tag,
             )
@@ -1185,7 +1185,7 @@ impl TreeQuery {
             Ok(crate::service::duplicates::load_potential_duplicates(
                 reader_from_ctx(ctx),
                 profiles_from_ctx(ctx),
-                &*seen(ctx, tree_id).await?,
+                &seen(ctx, tree_id).await?,
                 tree_id,
             )
             .await?

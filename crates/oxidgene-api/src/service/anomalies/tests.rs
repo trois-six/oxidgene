@@ -5,6 +5,35 @@ use oxidgene_core::projection::{ProfileChildLink, ProfileFamilyLink, ProfileName
 use oxidgene_core::{Calendar, NameType};
 
 use super::*;
+use crate::service::tree_read::gathered_in_pages;
+
+/// [`super::compute_for_tag`], after checking that it finds the same over
+/// the projections as a tree beyond the cache's budget gives them: read by
+/// pages of two and of three, in person order, with what the rules never
+/// read dropped ([`read_by_anomalies`]).
+fn compute_for_tag(
+    profiles: &[PersonProfile],
+    records: &Records,
+    today: NaiveDate,
+    tag: Option<Uuid>,
+) -> TreeAnomalies {
+    let whole = super::compute_for_tag(profiles, records, today, tag);
+    let profiles: Vec<&PersonProfile> = profiles.iter().collect();
+    for rows in [2, 3] {
+        let paged = gathered_in_pages(&profiles, rows, |p| read_by_anomalies(p, tag));
+        assert_eq!(
+            super::compute_for_tag(&paged, records, today, tag),
+            whole,
+            "pages of {rows}"
+        );
+    }
+    whole
+}
+
+/// [`compute_for_tag`] over the whole tree.
+fn compute(profiles: &[PersonProfile], records: &Records, today: NaiveDate) -> TreeAnomalies {
+    compute_for_tag(profiles, records, today, None)
+}
 
 const MONTHS: [&str; 12] = [
     "JAN", "FEB", "MAR", "APR", "MAY", "JUN", "JUL", "AUG", "SEP", "OCT", "NOV", "DEC",

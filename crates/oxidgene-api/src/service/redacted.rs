@@ -33,6 +33,24 @@ pub fn shown_profiles(redaction: &Redaction, profiles: Arc<TreeProfiles>) -> Arc
     ))
 }
 
+/// Of `profiles`, read by pages of a tree, those `redaction`'s viewer may
+/// compute over, each as they see it: as [`shown_profiles`] does for the
+/// whole set, and as they are for the owner.
+#[must_use]
+pub fn shown_rows(
+    redaction: &Redaction,
+    profiles: impl IntoIterator<Item = PersonProfile>,
+) -> Vec<PersonProfile> {
+    if redaction.is_unrestricted() {
+        return profiles.into_iter().collect();
+    }
+    profiles
+        .into_iter()
+        .filter(|profile| redaction.shows(profile.person_id))
+        .filter_map(|profile| redaction.profile(&profile))
+        .collect()
+}
+
 /// The ids of `profiles`: the persons a computation may name.
 #[must_use]
 pub fn ids<P: std::borrow::Borrow<PersonProfile>>(profiles: &[P]) -> HashSet<Uuid> {

@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-11-28T15:56:17Z }
+generated: { by: human:maintainer, at: 2026-11-30T16:38:16Z }
 ---
 
 
@@ -397,12 +397,61 @@ save is the 0.1 to 0.7 s above, once per write and viewer class.
   dropping the least recently used others. A budget of `0` keeps nothing.
 
 A tree whose projections alone exceed the budget is not kept, in either
-scope. Each tree-wide read then reads and decodes them and holds them for
-as long as it runs; the requests arriving meanwhile use that set rather
-than read their own, through a reference that keeps nothing alive once
-the last of them ends. The ancestry completeness needs one person's
-ancestors: when the tree's projections are not kept it reads those alone,
-a generation at a time.
+scope, and the tree-wide computations read it a page at a time (below).
+A set read whole that turns out not to fit — the readings and redactions
+kept beside it left it no room — is held only by the requests reading it,
+which share it through a reference that keeps nothing alive once the last
+of them ends. The ancestry completeness needs one person's ancestors:
+when the tree's projections are not kept it reads those alone, a
+generation at a time.
+
+**Tree-wide reads.** The statistics, the anomalies and the potential
+duplicates read a tree through one path
+(`oxidgene_api::service::tree_read`), whatever its size: they fold over
+pages of the projections of the persons their viewer sees, in person
+order. The set the cache keeps is one page, shared, never copied. When
+nothing is kept, the sum of the tree's stored payload lengths — read from
+the values' headers by one statement (`octet_length`), without reading
+the payloads — estimates its decoded projections at twice that: a tree
+that would fit the budget is read whole and kept, as above; any other is
+read 1,000 rows at a time by keyset (`person_id` after the last one read,
+an index range of `(tree_id, person_id)`), all pages in one read
+transaction as a whole read is, so that the pages are the tree as of one
+instant. Each page is decoded on the blocking pool, redacted for a
+restricted viewer exactly as the whole set would be
+([Privacy §7](privacy.md#7-enforcement-points)), handed to the computation
+and dropped; nothing of it is kept for the next request. Such a read holds
+a connection of the read pool until it ends, so the computation reads
+anything else before or after it.
+
+What a computation keeps of a page is what it needs to give the answers
+it gives over the whole set, identical to the figure, the item and the
+order:
+
+- The statistics and the anomalies join persons across the tree — a
+  parent's birth, a spouse's death, a line of descent, siblings, every
+  spelling of a name or a place — so they keep each person's projection
+  less what they never read: the other names, the portrait, the tags other
+  than the one a page is limited to, the names the links repeat of
+  relatives, the events' tags, and the ages of events (statistics) or
+  their descriptions (anomalies, and statistics but for occupations).
+- The potential duplicates keep, in a first pass, each person's folded
+  name and the block — surname and first given name by sound — its record
+  is compared within, about 100 bytes a person; a second pass reads the
+  persons of the blocks of two records or more again by id, in the same
+  transaction, a batch of whole blocks of 1,000 persons or more at a time,
+  compares them, keeps the 500 best pairs, and reads the persons of those
+  pairs once more for their rows. A block is never split, so a batch is as
+  large as the largest block.
+
+On the generated tree of 100,000 persons with a budget of nothing
+([Development §2.1](development.md#21-build-and-quality), release build,
+SQLite), the statistics, the anomalies and the duplicates read whole
+peaked at 888, 1,278 and 1,285 MiB of resident memory in 3.4, 3.4 and
+2.1 s; read by pages, at 629, 592 and 530 MiB — no more than the process
+already held from the steps before — in 5.1, 4.5 and 6.9 s. The time is
+the price: 100 pages instead of one statement, and for the duplicates the
+persons of the blocks read and decoded a second time.
 
 Every tree no request has used for an idle delay is dropped:
 `OXIDGENE_CACHE_IDLE_SECS`, five minutes by default, on the server and the

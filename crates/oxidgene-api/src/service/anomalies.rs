@@ -321,23 +321,32 @@ impl Anomaly {
 /// A restricted viewer's rules examine only the persons `redaction` shows in
 /// full, as the viewer sees them, and the links between them, so that no
 /// anomaly names or counts a hidden person (docs/privacy.md §7).
+///
+/// The projections are those the tree cache shares, or for a tree it would
+/// not keep, each page's with what the rules never read dropped
+/// ([`read_by_anomalies`]): the anomalies are the same.
 #[tracing::instrument(name = "anomalies.load", skip_all)]
 pub async fn load(
     db: &sea_orm::DatabaseConnection,
     profiles: &crate::profile::ProfileService,
-    redaction: &Redaction,
+    redaction: &Arc<Redaction>,
     tree_id: Uuid,
     tag: Option<Uuid>,
 ) -> Result<TreeAnomalies, OxidGeneError> {
+    use crate::service::tree_read::{Gathered, TreeRead};
     use oxidgene_db::repo::{EventRepo, EventWitnessRepo, FamilyChildRepo};
     let tree = oxidgene_db::repo::TreeRepo::get(db, tree_id).await?;
     if let Some(tag) = tag {
         oxidgene_db::repo::TagRepo::get(db, tree_id, tag).await?;
     }
-    let persons = crate::service::redacted::shown_profiles(
-        redaction,
-        profiles.get_all_persons(tree_id).await?,
-    );
+    let mut read = TreeRead::open(profiles, tree_id, redaction).await?;
+    let persons = read
+        .fold(Gathered::default(), move |gathered, page| {
+            gathered.add(page, |person| read_by_anomalies(person, tag));
+        })
+        .await?
+        .into_profiles();
+    drop(read);
     let mut witnesses = EventWitnessRepo::list_by_tree(db, tree_id).await?;
     let mut repeated_events =
         EventRepo::repeated_person_events(db, tree_id, &UNIQUE_EVENTS).await?;
@@ -380,6 +389,18 @@ pub async fn load(
         name_only_shown(&mut found, &shown, redaction);
     }
     Ok(found)
+}
+
+/// `profile` with only what the rules read of it: less what no tree-wide
+/// computation reads ([`without_unread`](crate::service::tree_read::without_unread))
+/// and the descriptions of its events.
+#[must_use]
+pub fn read_by_anomalies(profile: PersonProfile, tag: Option<Uuid>) -> PersonProfile {
+    let mut profile = crate::service::tree_read::without_unread(profile, tag);
+    for event in crate::service::tree_read::events_mut(&mut profile) {
+        event.description = None;
+    }
+    profile
 }
 
 /// Leave out of `found` any anomaly naming a person outside `shown` or a

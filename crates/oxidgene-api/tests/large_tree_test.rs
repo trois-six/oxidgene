@@ -26,7 +26,7 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt as _;
 use oxidgene_api::service::background_job::BackgroundJobWorker;
-use oxidgene_api::tree_cache::{CacheSettings, DEFAULT_IDLE};
+use oxidgene_api::tree_cache::{CacheSettings, DEFAULT_IDLE, TreeCache};
 use oxidgene_api::{AppState, build_router};
 use oxidgene_db::repo::Connections;
 use oxidgene_db::sea_orm::{ConnectionTrait as _, DatabaseConnection, DbBackend, Statement};
@@ -66,7 +66,10 @@ struct Budget {
 /// without an entry is reported only. The import is streamed, and peaked at
 /// 125 MiB for 100,000 persons and 257 MiB for 300,000 where it held its
 /// parsed file, 1,018 and 3,008 MiB; the export at 1,461 and 3,480 MiB,
-/// reading the records whole.
+/// reading the records whole. Beyond the cache, read whole, the
+/// statistics, the anomalies and the duplicates peaked at 888, 1,278 and
+/// 1,285 MiB; read by pages, at 629, 592 and 530 MiB, within what the
+/// process held already.
 const BUDGETS: &[Budget] = &[
     Budget {
         persons: 100_000,
@@ -92,6 +95,9 @@ const BUDGETS: &[Budget] = &[
             ("pedigree (10 generations up)", 1.0, 0),
             ("place renamed (60 births)", 1.0, 0),
             ("place renamed (2,000 births)", 8.0, 0),
+            ("statistics (beyond the cache)", 20.0, 790),
+            ("anomalies (beyond the cache)", 18.0, 740),
+            ("duplicates (beyond the cache)", 28.0, 665),
             ("export", 80.0, 1_850),
         ],
     },
@@ -135,6 +141,7 @@ impl Drop for WorkDir {
 struct Run {
     app: Router,
     worker: BackgroundJobWorker,
+    cache: Arc<TreeCache>,
     tree: String,
     persons: usize,
     costs: Vec<(&'static str, Cost)>,
@@ -272,10 +279,18 @@ fn write_population(path: &Path, persons: usize) -> population::Population {
     population::write_gedcom(file, persons).expect("writes the population")
 }
 
-/// The router and the worker over a fresh database: a SQLite file under
-/// `work` with its read pool and the desktop's one-tree cache, or a
-/// schema of the PostgreSQL database of the run with the server's.
-async fn application(work: &Path) -> (Router, BackgroundJobWorker, DatabaseConnection) {
+/// The router, the worker and the tree cache over a fresh database: a
+/// SQLite file under `work` with its read pool and the desktop's one-tree
+/// cache, or a schema of the PostgreSQL database of the run with the
+/// server's.
+async fn application(
+    work: &Path,
+) -> (
+    Router,
+    BackgroundJobWorker,
+    DatabaseConnection,
+    Arc<TreeCache>,
+) {
     let postgres = std::env::var("OXIDGENE_TEST_POSTGRES_URL").is_ok();
     let connections: Connections = if postgres {
         setup_db().await.into()
@@ -296,7 +311,8 @@ async fn application(work: &Path) -> (Router, BackgroundJobWorker, DatabaseConne
         Arc::clone(&state.media),
         "large-tree",
     );
-    (build_router(state), worker, db)
+    let cache = Arc::clone(state.profiles.cache());
+    (build_router(state), worker, db, cache)
 }
 
 /// The bytes each table and index of the person search holds on disk,
@@ -410,7 +426,7 @@ async fn a_large_tree_stays_within_its_budgets() {
     );
     assert_eq!(written.persons, persons);
 
-    let (app, worker, db) = application(&work.0).await;
+    let (app, worker, db, cache) = application(&work.0).await;
     let tree = ok(
         &app,
         Method::POST,
@@ -424,6 +440,7 @@ async fn a_large_tree_stays_within_its_budgets() {
     let mut run = Run {
         app,
         worker,
+        cache,
         tree,
         persons,
         costs: Vec::new(),
@@ -562,6 +579,19 @@ async fn a_large_tree_stays_within_its_budgets() {
         "Hubminster Magna, Shire",
     )
     .await;
+
+    // The tree-wide pages again for a tree beyond the cache's budget, which
+    // it does not keep.
+    let settings = run.cache.settings();
+    run.cache
+        .configure(CacheSettings::one_tree_within(0, DEFAULT_IDLE));
+    run.cache.forget_tree(run.tree.parse().unwrap());
+    run.get("statistics (beyond the cache)", "/statistics?lang=en")
+        .await;
+    run.get("anomalies (beyond the cache)", "/anomalies").await;
+    run.get("duplicates (beyond the cache)", "/duplicates")
+        .await;
+    run.cache.configure(settings);
 
     let (status, started) = send(
         &run.app,

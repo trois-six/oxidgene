@@ -341,6 +341,11 @@ impl TreeProfiles {
         self.index.get(person_id).map(|at| &*self.persons[*at])
     }
 
+    /// The projection of `person_id`, shared, if the tree has one.
+    pub fn shared(&self, person_id: &Uuid) -> Option<&Arc<PersonProfile>> {
+        self.index.get(person_id).map(|at| &self.persons[*at])
+    }
+
     /// The bytes these projections take in memory, as the budget counts
     /// them: [`DECODED_BYTES_PER_PAYLOAD_BYTE`] for each byte stored.
     pub fn estimated_bytes(&self) -> usize {
@@ -431,6 +436,15 @@ impl TreeCache {
     /// The settings in force.
     pub fn settings(&self) -> CacheSettings {
         self.lock().settings
+    }
+
+    /// Whether a tree's projections estimated at `bytes` would be kept:
+    /// whether they fit the budget on their own. A tree-wide read reads
+    /// the projections of a tree that would not be kept a page at a time.
+    pub fn would_keep(&self, bytes: usize) -> bool {
+        let (CacheScope::Shared { budget } | CacheScope::OneTree { budget }) =
+            self.lock().settings.scope;
+        bytes <= budget
     }
 
     /// The trees with something kept, for tests and the measurements.

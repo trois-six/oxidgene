@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Statistics"
 description: "Tree statistics page in tabs: an overview with completeness and averages, a heat map of places with births by country, region and subdivision, names, demographic charts per period under a year ruler, event and family distributions, the tree's records, notable lists, and the number of persons the tree held over the days it was worked on."
 tags: [oxidgene, specification, ui, statistics]
-generated: { by: human:maintainer, at: 2026-11-27T21:52:01Z }
+generated: { by: human:maintainer, at: 2026-11-30T16:38:16Z }
 ---
 
 # Visual & Functional Specifications — Statistics
@@ -32,7 +32,9 @@ is read-only.
 
 Everything is computed by the backend on each visit ([API](api.md));
 nothing is stored. Two requests feed the tabs, each asked the first time a
-tab shown needs it: the statistics, from the tree's person projections and
+tab shown needs it: the statistics, from the tree's person projections
+(read a page at a time, with the same figures, for a tree beyond the
+cache's budget: [Architecture §4.1](architecture.md#41-tree-cache)) and
 place usages, for every tab but Growth, and the growth (§10) for the Growth
 tab alone. The statistics are asked once per visit: the time series come
 filed by year, and the page itself groups them into periods, so changing the

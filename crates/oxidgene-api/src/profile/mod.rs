@@ -24,4 +24,4 @@ mod visibility;
 pub use redacted::{
     person_record, redact_tree, require_reachable, require_shown, seen_person, sosa_shown,
 };
-pub use service::ProfileService;
+pub use service::{PagedProjections, ProfileService, TreeProjections};
