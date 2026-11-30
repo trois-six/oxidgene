@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tools"
 description: "Tree tools page in tabs, one tool each: the anomalies of dates, filiations, unions, witnesses, records and places with their catalogue, the places the statistics cannot locate, the completeness of the ancestry from the SOSA root, the potential duplicates to merge or keep apart, a converter of dates between calendars, and dates written out in every language and in Latin and read back."
 tags: [oxidgene, specification, ui, tools]
-generated: { by: human:maintainer, at: 2026-11-30T16:38:16Z }
+generated: { by: human:maintainer, at: 2026-11-30T19:13:22Z }
 ---
 
 # Visual & Functional Specifications — Tools
@@ -346,8 +346,9 @@ projections on each request.
 Pairs of records of the tree that may be one person, best first
 (`GET /trees/{id}/duplicates`, `potentialDuplicates`, [API](api.md)),
 computed from the person projections on each request: whole, or for a
-tree beyond the cache's budget in two passes over pages of them, with the
-same pairs ([Architecture §4.1](architecture.md#41-tree-cache)).
+tree beyond the cache's budget in one pass over pages of them, keeping
+of each person only what the comparison reads, with the same pairs
+([Architecture §4.1](architecture.md#41-tree-cache)).
 
 ### 6.1 Finding the pairs
 

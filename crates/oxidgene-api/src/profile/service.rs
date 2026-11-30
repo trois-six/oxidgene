@@ -129,12 +129,6 @@ pub struct PagedProjections<'a> {
 }
 
 impl PagedProjections<'_> {
-    /// How many rows a page holds.
-    #[must_use]
-    pub fn rows(&self) -> u64 {
-        self.rows
-    }
-
     /// The next page of rows, still encoded; `None` once every row was
     /// read.
     pub async fn next_rows(&mut self) -> Result<Option<EncodedProfiles>, OxidGeneError> {

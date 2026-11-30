@@ -11,7 +11,8 @@ use oxidgene_core::access::ViewerContext;
 use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 
-use chrono::Datelike;
+use chrono::{Datelike, NaiveDate};
+use oxidgene_core::Sex;
 use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::projection::{PersonProfile, ProfileEvent, SearchEntry};
 use oxidgene_core::search::fold_words;
@@ -526,13 +527,13 @@ pub struct PotentialDuplicates {
 /// finds the pairs of records that may be one person: among the persons
 /// `redaction` shows in full, as its viewer sees them (docs/privacy.md §7).
 ///
-/// The search runs in two passes over the tree ([`TreeRead`]): the first
-/// keeps of each person its folded name and the block it is compared
-/// within ([`DuplicateIndex`]); the second reads again the persons of each
-/// block of two records or more, a batch of blocks at a time, and compares
-/// them. Over the set the tree cache shares, both passes read it where it
-/// is; over a tree it would not keep, the memory held is the index and a
-/// batch, never the tree.
+/// One pass over the tree ([`TreeRead`]) keeps of each person its folded
+/// name and, with a full name, the owned record the comparison reads, in
+/// its block ([`DuplicateIndex`]); every page is dropped once indexed. The
+/// blocks are then compared, and the persons of the best pairs alone read
+/// again for their rows. Over the set the tree cache shares, the pass
+/// reads it where it is; over a tree it would not keep, the memory held is
+/// the index and a page, never the tree.
 #[tracing::instrument(name = "duplicates.load", skip_all)]
 pub async fn load_potential_duplicates(
     db: &sea_orm::DatabaseConnection,
@@ -541,30 +542,21 @@ pub async fn load_potential_duplicates(
     tree_id: Uuid,
 ) -> Result<PotentialDuplicates, OxidGeneError> {
     oxidgene_db::repo::TreeRepo::get(db, tree_id).await?;
-    let distinct = Arc::new(PersonDistinctRepo::pairs_in_tree(db, tree_id).await?);
+    let distinct = PersonDistinctRepo::pairs_in_tree(db, tree_id).await?;
     let mut read = TreeRead::open(profiles, tree_id, redaction).await?;
-    let index = read
+    let mut index = read
         .fold(DuplicateIndex::default(), |index, page| {
             index.add(page.profiles());
         })
         .await?;
-    let index = Arc::new(index);
-    let mut best = Best::default();
-    for batch in index.batches(read.batch_rows()) {
-        let page = read.persons(&batch).await?;
-        let span = tracing::info_span!(
-            "duplicates.compute",
-            person.count = batch.len(),
-            distinct.count = distinct.len(),
-        );
-        let (index, distinct) = (Arc::clone(&index), Arc::clone(&distinct));
-        best = crate::service::blocking::run(span, move || {
-            best.compare(&index, &distinct, &page.profiles());
-            best
-        })
-        .await?;
-    }
-    let (count, found) = best.into_sorted();
+    let span = tracing::info_span!(
+        "duplicates.compute",
+        person.count = index.persons(),
+        index.bytes = index.estimated_bytes(),
+        distinct.count = distinct.len(),
+    );
+    let (count, found) =
+        crate::service::blocking::run(span, move || best_pairs(&mut index, &distinct)).await?;
     let page = read.persons(&Found::persons(&found)).await?;
     drop(read);
     Ok(PotentialDuplicates {
@@ -614,33 +606,47 @@ fn block_key(surname: &str, given: &str) -> (String, String) {
     (sound_key(surname), sound_key(first_given))
 }
 
-/// What a pair of records is compared on.
-struct Record<'a> {
-    profile: &'a PersonProfile,
+/// What a record is compared on: everything the comparison and the score
+/// read of a person with a full name, owned, so that the first pass keeps
+/// it while the projection it was read from leaves with its page.
+#[derive(Debug)]
+struct Record {
+    person_id: Uuid,
+    sex: Sex,
+    /// The surname and the given names, folded.
     surname: String,
     given: String,
-    /// The block the record is compared within: its surname and first given
-    /// name, by sound.
-    key: (String, String),
-    birth: Option<&'a ProfileEvent>,
-    death: Option<&'a ProfileEvent>,
+    /// The year of the birth (or baptism), and its day when the date gives
+    /// one ([`full_date`]).
+    birth_year: Option<i32>,
+    birth_day: Option<NaiveDate>,
+    /// The date the death (or burial) sorts by.
+    death: Option<NaiveDate>,
     /// The birth place, folded; read once here rather than for each pair.
     birth_place: Option<String>,
-    /// The spouses' folded names.
-    spouses: Vec<&'a str>,
+    /// The spouses, whose folded names [`DuplicateIndex`] holds.
+    spouses: Vec<Uuid>,
+    /// The family the person is a child of, and its parents.
+    family: Option<Uuid>,
+    father: Option<Uuid>,
+    mother: Option<Uuid>,
 }
 
-impl<'a> Record<'a> {
-    fn new(profile: &'a PersonProfile, names: &'a HashMap<Uuid, String>) -> Option<Self> {
+impl Record {
+    /// `profile`'s record and the block it is compared within, when its
+    /// name is full.
+    fn new(profile: &PersonProfile) -> Option<((String, String), Self)> {
         let (surname, given) = full_name(profile)?;
         let birth = profile.birth_or_baptism();
-        Some(Self {
-            profile,
+        let child = profile.family_as_child.as_ref();
+        let record = Self {
+            person_id: profile.person_id,
+            sex: profile.sex,
             surname: fold_words(surname),
             given: fold_words(given),
-            key: block_key(surname, given),
-            birth,
-            death: profile.death_or_burial(),
+            birth_year: birth.and_then(|e| e.date_sort).map(|d| d.year()),
+            birth_day: full_date(birth),
+            death: profile.death_or_burial().and_then(|e| e.date_sort),
             birth_place: birth
                 .and_then(|e| e.place_name.as_deref())
                 .map(fold_words)
@@ -648,22 +654,35 @@ impl<'a> Record<'a> {
             spouses: profile
                 .families_as_spouse
                 .iter()
-                .filter_map(|l| names.get(&l.spouse_id?))
-                .map(String::as_str)
-                .filter(|n| !n.is_empty())
+                .filter_map(|link| link.spouse_id)
                 .collect(),
-        })
+            family: child.map(|link| link.family_id),
+            father: child.and_then(|link| link.father_id),
+            mother: child.and_then(|link| link.mother_id),
+        };
+        Some((block_key(surname, given), record))
     }
 
-    fn year(event: Option<&ProfileEvent>) -> Option<i32> {
-        event.and_then(|e| e.date_sort).map(|d| d.year())
+    fn death_year(&self) -> Option<i32> {
+        self.death.map(|d| d.year())
     }
 
-    fn parents(&self) -> (Option<Uuid>, Option<Uuid>) {
-        self.profile
-            .family_as_child
-            .as_ref()
-            .map_or((None, None), |l| (l.father_id, l.mother_id))
+    /// The spouses' folded names, those known and not empty.
+    fn spouse_names<'n>(&self, names: &'n HashMap<Uuid, String>) -> Vec<&'n str> {
+        self.spouses
+            .iter()
+            .filter_map(|id| names.get(id))
+            .map(String::as_str)
+            .filter(|n| !n.is_empty())
+            .collect()
+    }
+
+    /// The bytes the record holds on the heap.
+    fn heap_bytes(&self) -> usize {
+        self.surname.capacity()
+            + self.given.capacity()
+            + self.birth_place.as_ref().map_or(0, String::capacity)
+            + self.spouses.capacity() * std::mem::size_of::<Uuid>()
     }
 }
 
@@ -671,8 +690,8 @@ impl<'a> Record<'a> {
 /// pair out: another sex, births or deaths years apart, one dead before the
 /// other was born, or a family link between the two.
 fn compare(
-    a: &Record<'_>,
-    b: &Record<'_>,
+    a: &Record,
+    b: &Record,
     names: &HashMap<Uuid, String>,
 ) -> Option<(i64, Vec<&'static str>)> {
     if !may_be_one(a, b) {
@@ -690,7 +709,8 @@ fn compare(
     }
     clues.deaths(a, b)?;
     clues.parents(a, b, names)?;
-    if a.spouses.iter().any(|n| b.spouses.contains(n)) {
+    let theirs = b.spouse_names(names);
+    if a.spouse_names(names).iter().any(|n| theirs.contains(n)) {
         clues.add(SAME_SPOUSE_POINTS, "same_spouse");
     }
     Some((clues.score.min(100), clues.reasons))
@@ -698,34 +718,28 @@ fn compare(
 
 /// Whether nothing certain tells the two apart: a known sex each, and
 /// different; a family link between them; one dead before the other's birth.
-fn may_be_one(a: &Record<'_>, b: &Record<'_>) -> bool {
-    use oxidgene_core::Sex;
-    let (x, y) = (a.profile.sex, b.profile.sex);
-    let sexes_differ = x != Sex::Unknown && y != Sex::Unknown && x != y;
+fn may_be_one(a: &Record, b: &Record) -> bool {
+    let sexes_differ = a.sex != Sex::Unknown && b.sex != Sex::Unknown && a.sex != b.sex;
     // A spouse, a parent or a child of the other is somebody else, and the
     // merge refuses them anyway.
-    let related = |x: &Record<'_>, other: Uuid| {
-        x.profile
-            .families_as_spouse
-            .iter()
-            .any(|l| l.spouse_id == Some(other))
-            || [x.parents().0, x.parents().1].contains(&Some(other))
+    let related = |x: &Record, other: Uuid| {
+        x.spouses.contains(&other) || [x.father, x.mother].contains(&Some(other))
     };
-    let dead_before_born = |x: &Record<'_>, y: &Record<'_>| {
+    let dead_before_born = |x: &Record, y: &Record| {
         matches!(
-            (x.death.and_then(|e| e.date_sort), Record::year(y.birth)),
-            (Some(died), Some(born)) if died.year() < born
+            (x.death_year(), y.birth_year),
+            (Some(died), Some(born)) if died < born
         )
     };
     !sexes_differ
-        && !related(a, b.profile.person_id)
-        && !related(b, a.profile.person_id)
+        && !related(a, b.person_id)
+        && !related(b, a.person_id)
         && !dead_before_born(a, b)
         && !dead_before_born(b, a)
 }
 
 /// A birth or death dated to the day, not just to a month or a year.
-fn full_date(event: Option<&ProfileEvent>) -> Option<chrono::NaiveDate> {
+fn full_date(event: Option<&ProfileEvent>) -> Option<NaiveDate> {
     event
         .filter(|e| {
             e.date_value
@@ -749,15 +763,14 @@ impl Clues {
     }
 
     /// The births' clue; `None` when they are too far apart.
-    fn births(&mut self, a: &Record<'_>, b: &Record<'_>) -> Option<()> {
-        let (Some(x), Some(y)) = (Record::year(a.birth), Record::year(b.birth)) else {
+    fn births(&mut self, a: &Record, b: &Record) -> Option<()> {
+        let (Some(x), Some(y)) = (a.birth_year, b.birth_year) else {
             return Some(());
         };
         if (x - y).abs() > MAX_YEAR_GAP {
             return None;
         }
-        let day = full_date(a.birth);
-        if day.is_some() && day == full_date(b.birth) {
+        if a.birth_day.is_some() && a.birth_day == b.birth_day {
             self.add(SAME_BIRTH_DATE_POINTS, "same_birth_date");
         } else if x == y {
             self.add(SAME_BIRTH_YEAR_POINTS, "same_birth_year");
@@ -768,8 +781,8 @@ impl Clues {
     }
 
     /// The deaths' clue; `None` when they are too far apart.
-    fn deaths(&mut self, a: &Record<'_>, b: &Record<'_>) -> Option<()> {
-        match (Record::year(a.death), Record::year(b.death)) {
+    fn deaths(&mut self, a: &Record, b: &Record) -> Option<()> {
+        match (a.death_year(), b.death_year()) {
             (Some(x), Some(y)) if (x - y).abs() > MAX_YEAR_GAP => return None,
             (Some(x), Some(y)) if x == y => self.add(SAME_DEATH_YEAR_POINTS, "same_death_year"),
             _ => {}
@@ -780,15 +793,9 @@ impl Clues {
     /// The parents' clue: the same family, else parents of the same names.
     /// `None` for two children of one family born on known different days,
     /// the second named after the first.
-    fn parents(
-        &mut self,
-        a: &Record<'_>,
-        b: &Record<'_>,
-        names: &HashMap<Uuid, String>,
-    ) -> Option<()> {
-        let family = |r: &Record<'_>| r.profile.family_as_child.as_ref().map(|l| l.family_id);
-        if family(a).is_some() && family(a) == family(b) {
-            if let (Some(x), Some(y)) = (full_date(a.birth), full_date(b.birth))
+    fn parents(&mut self, a: &Record, b: &Record, names: &HashMap<Uuid, String>) -> Option<()> {
+        if a.family.is_some() && a.family == b.family {
+            if let (Some(x), Some(y)) = (a.birth_day, b.birth_day)
                 && x != y
             {
                 return None;
@@ -797,10 +804,9 @@ impl Clues {
             return Some(());
         }
         let name = |id: Option<Uuid>| id.and_then(|id| names.get(&id)).filter(|n| !n.is_empty());
-        let ((a_father, a_mother), (b_father, b_mother)) = (a.parents(), b.parents());
         for (x, y, reason) in [
-            (a_father, b_father, "same_father"),
-            (a_mother, b_mother, "same_mother"),
+            (a.father, b.father, "same_father"),
+            (a.mother, b.mother, "same_mother"),
         ] {
             if name(x).is_some() && name(x) == name(y) {
                 self.add(SAME_PARENT_NAME_POINTS, reason);
@@ -824,7 +830,7 @@ enum Clue<'a> {
     Spouse(&'a str),
 }
 
-impl<'a> Record<'a> {
+impl Record {
     /// The clues this record could share with another.
     fn clues<'r>(&'r self, names: &'r HashMap<Uuid, String>) -> Vec<Clue<'r>> {
         let name = |id: Option<Uuid>| {
@@ -832,17 +838,15 @@ impl<'a> Record<'a> {
                 .map(String::as_str)
                 .filter(|n| !n.is_empty())
         };
-        let (father, mother) = self.parents();
-        let family = self.profile.family_as_child.as_ref().map(|l| l.family_id);
         self.birth_place
             .as_deref()
             .map(Clue::BirthPlace)
             .into_iter()
-            .chain(Self::year(self.death).map(Clue::DeathYear))
-            .chain(family.map(Clue::Parents))
-            .chain(name(father).map(Clue::Father))
-            .chain(name(mother).map(Clue::Mother))
-            .chain(self.spouses.iter().copied().map(Clue::Spouse))
+            .chain(self.death_year().map(Clue::DeathYear))
+            .chain(self.family.map(Clue::Parents))
+            .chain(name(self.father).map(Clue::Father))
+            .chain(name(self.mother).map(Clue::Mother))
+            .chain(self.spouse_names(names).into_iter().map(Clue::Spouse))
             .collect()
     }
 }
@@ -857,19 +861,19 @@ impl<'a> Record<'a> {
 /// parents or a spouse — so it meets the records sharing one of its clues
 /// and no other. A common name then costs its neighbours in time and what
 /// its undated records share, never the whole block.
-fn candidate_pairs<'b, 'a>(
-    records: &'b mut [Record<'a>],
-    names: &'a HashMap<Uuid, String>,
-) -> impl Iterator<Item = (&'b Record<'a>, &'b Record<'a>)> {
-    records.sort_by_key(|r| (Record::year(r.birth).is_none(), Record::year(r.birth)));
-    let records: &'b [Record<'a>] = records;
-    let first_undated = records.partition_point(|r| Record::year(r.birth).is_some());
+fn candidate_pairs<'b>(
+    records: &'b mut [Record],
+    names: &'b HashMap<Uuid, String>,
+) -> impl Iterator<Item = (&'b Record, &'b Record)> {
+    records.sort_by_key(|r| (r.birth_year.is_none(), r.birth_year));
+    let records: &'b [Record] = records;
+    let first_undated = records.partition_point(|r| r.birth_year.is_some());
     let dated = &records[..first_undated];
     let dated_pairs = dated.iter().enumerate().flat_map(move |(i, a)| {
-        let last = Record::year(a.birth).map(|year| year + MAX_YEAR_GAP);
+        let last = a.birth_year.map(|year| year + MAX_YEAR_GAP);
         dated[i + 1..]
             .iter()
-            .take_while(move |b| Record::year(b.birth) <= last)
+            .take_while(move |b| b.birth_year <= last)
             .map(move |b| (a, b))
     });
 
@@ -902,13 +906,14 @@ fn candidate_pairs<'b, 'a>(
     dated_pairs.chain(undated_pairs)
 }
 
-/// What the search keeps of every person the first pass reads: the folded
-/// name the clues of the others compare (a spouse's, a parent's), and the
-/// block of the persons whose record is compared with theirs.
+/// What the search keeps of every person a page shows: the folded name the
+/// clues of the others compare (a spouse's, a parent's), and for a person
+/// with a full name the record compared within its block. Nothing else of
+/// a projection outlives its page.
 #[derive(Debug, Default)]
 pub struct DuplicateIndex {
     names: HashMap<Uuid, String>,
-    blocks: HashMap<(String, String), Vec<Uuid>>,
+    blocks: HashMap<(String, String), Vec<Record>>,
 }
 
 impl DuplicateIndex {
@@ -921,32 +926,38 @@ impl DuplicateIndex {
                 .map(|n| fold_words(&n.display_name))
                 .unwrap_or_default();
             self.names.insert(profile.person_id, name);
-            if let Some((surname, given)) = full_name(profile) {
-                self.blocks
-                    .entry(block_key(surname, given))
-                    .or_default()
-                    .push(profile.person_id);
+            if let Some((key, record)) = Record::new(profile) {
+                self.blocks.entry(key).or_default().push(record);
             }
         }
     }
 
-    /// The persons of the blocks of two records or more — a record alone
-    /// in its block has nobody to be compared with — in batches of `rows`
-    /// persons or more, the last aside, a block never split between two.
+    /// How many persons are indexed.
     #[must_use]
-    pub fn batches(&self, rows: usize) -> Vec<Vec<Uuid>> {
-        let mut batches = Vec::new();
-        let mut batch = Vec::new();
-        for block in self.blocks.values().filter(|block| block.len() > 1) {
-            batch.extend_from_slice(block);
-            if batch.len() >= rows {
-                batches.push(std::mem::take(&mut batch));
-            }
-        }
-        if !batch.is_empty() {
-            batches.push(batch);
-        }
-        batches
+    pub fn persons(&self) -> usize {
+        self.names.len()
+    }
+
+    /// The bytes the index holds, its maps' slots included: what the
+    /// search keeps of a tree while it reads it.
+    #[must_use]
+    pub fn estimated_bytes(&self) -> usize {
+        use std::mem::size_of;
+        // A slot of a map, and its control byte.
+        let names = self.names.capacity() * (size_of::<(Uuid, String)>() + 1)
+            + self.names.values().map(String::capacity).sum::<usize>();
+        let blocks = self.blocks.capacity() * (size_of::<((String, String), Vec<Record>)>() + 1)
+            + self
+                .blocks
+                .iter()
+                .map(|((surname, given), records)| {
+                    surname.capacity()
+                        + given.capacity()
+                        + records.capacity() * size_of::<Record>()
+                        + records.iter().map(Record::heap_bytes).sum::<usize>()
+                })
+                .sum::<usize>();
+        names + blocks
     }
 }
 
@@ -989,67 +1000,44 @@ impl Ord for Found {
     }
 }
 
-/// The pairs found so far: every one counted, only the
-/// [`MAX_DUPLICATE_PAIRS`] best kept, the worst of them leaving as a better
-/// one comes. Neither depends on the order the blocks are compared in.
-#[derive(Default)]
-struct Best {
-    count: i64,
-    /// The worst pair kept is the heap's greatest: the first to leave.
-    kept: BinaryHeap<Found>,
-}
-
-impl Best {
-    /// Compare the records of `profiles`, whole blocks of `index`, within
-    /// their blocks, leaving out the pairs already confirmed to be
-    /// different people (`distinct`, lower id first).
-    fn compare(
-        &mut self,
-        index: &DuplicateIndex,
-        distinct: &HashSet<(Uuid, Uuid)>,
-        profiles: &[&PersonProfile],
-    ) {
-        let names = &index.names;
-        let mut profiles = profiles.to_vec();
-        profiles.sort_by_key(|profile| profile.person_id);
-        let mut blocks: HashMap<(String, String), Vec<Record<'_>>> = HashMap::new();
-        for profile in profiles {
-            if let Some(record) = Record::new(profile, names) {
-                blocks.entry(record.key.clone()).or_default().push(record);
+/// The pairs of records of `index` that may be one person, compared within
+/// their blocks, leaving out the pairs already confirmed to be different
+/// people (`distinct`, lower id first): how many there are, and the
+/// [`MAX_DUPLICATE_PAIRS`] best, best first, the worst kept leaving as a
+/// better one comes. Neither depends on the order of the blocks or of
+/// their records.
+fn best_pairs(index: &mut DuplicateIndex, distinct: &HashSet<(Uuid, Uuid)>) -> (i64, Vec<Found>) {
+    let DuplicateIndex { names, blocks } = index;
+    let mut count = 0;
+    // The worst pair kept is the heap's greatest: the first to leave.
+    let mut kept: BinaryHeap<Found> = BinaryHeap::with_capacity(MAX_DUPLICATE_PAIRS + 1);
+    for records in blocks.values_mut().filter(|records| records.len() > 1) {
+        for (a, b) in candidate_pairs(records, names) {
+            let (a, b) = if a.person_id < b.person_id {
+                (a, b)
+            } else {
+                (b, a)
+            };
+            if distinct.contains(&(a.person_id, b.person_id)) {
+                continue;
             }
-        }
-        for records in blocks.values_mut() {
-            for (a, b) in candidate_pairs(records, names) {
-                let (a, b) = if a.profile.person_id < b.profile.person_id {
-                    (a, b)
-                } else {
-                    (b, a)
-                };
-                if distinct.contains(&(a.profile.person_id, b.profile.person_id)) {
-                    continue;
-                }
-                if let Some((score, reasons)) = compare(a, b, names)
-                    && score >= MIN_DUPLICATE_SCORE
-                {
-                    self.count += 1;
-                    self.kept.push(Found {
-                        score,
-                        reasons,
-                        first: a.profile.person_id,
-                        second: b.profile.person_id,
-                    });
-                    if self.kept.len() > MAX_DUPLICATE_PAIRS {
-                        self.kept.pop();
-                    }
+            if let Some((score, reasons)) = compare(a, b, names)
+                && score >= MIN_DUPLICATE_SCORE
+            {
+                count += 1;
+                kept.push(Found {
+                    score,
+                    reasons,
+                    first: a.person_id,
+                    second: b.person_id,
+                });
+                if kept.len() > MAX_DUPLICATE_PAIRS {
+                    kept.pop();
                 }
             }
         }
     }
-
-    /// How many pairs were found, and the best kept, best first.
-    fn into_sorted(self) -> (i64, Vec<Found>) {
-        (self.count, self.kept.into_sorted_vec())
-    }
+    (count, kept.into_sorted_vec())
 }
 
 /// The pairs `found`, best first, with their two records drawn from
@@ -1077,7 +1065,7 @@ fn pairs(found: Vec<Found>, profiles: &[&PersonProfile]) -> Vec<DuplicatePair> {
 
 /// The pairs of records that may be one person, best first, leaving out the
 /// pairs already confirmed to be different people (`distinct`, lower id
-/// first): the two passes of [`load_potential_duplicates`] over projections
+/// first): the search of [`load_potential_duplicates`] over projections
 /// held whole.
 ///
 /// Every pair found is counted; only the [`MAX_DUPLICATE_PAIRS`] best are
@@ -1090,8 +1078,8 @@ pub fn potential_duplicates<P: std::borrow::Borrow<PersonProfile>>(
     in_pages(&profiles, distinct, usize::MAX)
 }
 
-/// The two passes of [`load_potential_duplicates`] over `profiles` read
-/// by pages of `rows`, their blocks compared by batches of `rows` persons.
+/// The search of [`load_potential_duplicates`] over `profiles` indexed by
+/// pages of `rows`.
 fn in_pages(
     profiles: &[&PersonProfile],
     distinct: &HashSet<(Uuid, Uuid)>,
@@ -1101,19 +1089,7 @@ fn in_pages(
     for page in profiles.chunks(rows) {
         index.add(page.iter().copied());
     }
-    let by_id: HashMap<Uuid, &PersonProfile> = profiles
-        .iter()
-        .map(|profile| (profile.person_id, *profile))
-        .collect();
-    let mut best = Best::default();
-    for batch in index.batches(rows) {
-        let batch: Vec<&PersonProfile> = batch
-            .iter()
-            .filter_map(|id| by_id.get(id).copied())
-            .collect();
-        best.compare(&index, distinct, &batch);
-    }
-    let (count, found) = best.into_sorted();
+    let (count, found) = best_pairs(&mut index, distinct);
     PotentialDuplicates {
         count,
         pairs: pairs(found, profiles),

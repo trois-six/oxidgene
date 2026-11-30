@@ -163,16 +163,6 @@ impl<'a> TreeRead<'a> {
         })
     }
 
-    /// How many persons a computation asks for at once ([`Self::persons`]):
-    /// a page's worth when the tree is read by pages, every one otherwise.
-    #[must_use]
-    pub fn batch_rows(&self) -> usize {
-        match &self.source {
-            Source::Whole(_) => usize::MAX,
-            Source::Paged(paged) => usize::try_from(paged.rows()).unwrap_or(usize::MAX),
-        }
-    }
-
     /// Fold `step` over the tree's pages from `state`, each step on the
     /// blocking pool, and return the state it ends in. A tree is folded
     /// over once: a second fold of a tree read by pages finds none left.

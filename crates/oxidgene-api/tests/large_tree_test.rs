@@ -25,7 +25,10 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt as _;
+use oxidgene_api::profile::ProfileService;
 use oxidgene_api::service::background_job::BackgroundJobWorker;
+use oxidgene_api::service::duplicates::DuplicateIndex;
+use oxidgene_api::service::tree_read::TreeRead;
 use oxidgene_api::tree_cache::{CacheSettings, DEFAULT_IDLE, TreeCache};
 use oxidgene_api::{AppState, build_router};
 use oxidgene_db::repo::Connections;
@@ -68,7 +71,7 @@ struct Budget {
 /// parsed file, 1,018 and 3,008 MiB; the export at 1,461 and 3,480 MiB,
 /// reading the records whole. Beyond the cache, read whole, the
 /// statistics, the anomalies and the duplicates peaked at 888, 1,278 and
-/// 1,285 MiB; read by pages, at 629, 592 and 530 MiB, within what the
+/// 1,285 MiB; read by pages, at 629, 592 and 544 MiB, within what the
 /// process held already.
 const BUDGETS: &[Budget] = &[
     Budget {
@@ -97,7 +100,7 @@ const BUDGETS: &[Budget] = &[
             ("place renamed (2,000 births)", 8.0, 0),
             ("statistics (beyond the cache)", 20.0, 790),
             ("anomalies (beyond the cache)", 18.0, 740),
-            ("duplicates (beyond the cache)", 28.0, 665),
+            ("duplicates (beyond the cache)", 13.0, 680),
             ("export", 80.0, 1_850),
         ],
     },
@@ -141,6 +144,7 @@ impl Drop for WorkDir {
 struct Run {
     app: Router,
     worker: BackgroundJobWorker,
+    profiles: Arc<ProfileService>,
     cache: Arc<TreeCache>,
     tree: String,
     persons: usize,
@@ -289,7 +293,7 @@ async fn application(
     Router,
     BackgroundJobWorker,
     DatabaseConnection,
-    Arc<TreeCache>,
+    Arc<ProfileService>,
 ) {
     let postgres = std::env::var("OXIDGENE_TEST_POSTGRES_URL").is_ok();
     let connections: Connections = if postgres {
@@ -311,8 +315,8 @@ async fn application(
         Arc::clone(&state.media),
         "large-tree",
     );
-    let cache = Arc::clone(state.profiles.cache());
-    (build_router(state), worker, db, cache)
+    let profiles = Arc::clone(&state.profiles);
+    (build_router(state), worker, db, profiles)
 }
 
 /// The bytes each table and index of the person search holds on disk,
@@ -426,7 +430,8 @@ async fn a_large_tree_stays_within_its_budgets() {
     );
     assert_eq!(written.persons, persons);
 
-    let (app, worker, db, cache) = application(&work.0).await;
+    let (app, worker, db, profiles) = application(&work.0).await;
+    let cache = Arc::clone(profiles.cache());
     let tree = ok(
         &app,
         Method::POST,
@@ -440,6 +445,7 @@ async fn a_large_tree_stays_within_its_budgets() {
     let mut run = Run {
         app,
         worker,
+        profiles,
         cache,
         tree,
         persons,
@@ -591,6 +597,26 @@ async fn a_large_tree_stays_within_its_budgets() {
     run.get("anomalies (beyond the cache)", "/anomalies").await;
     run.get("duplicates (beyond the cache)", "/duplicates")
         .await;
+    let mut read = TreeRead::open(
+        &run.profiles,
+        run.tree.parse().unwrap(),
+        &Arc::new(oxidgene_core::redaction::Redaction::unrestricted()),
+    )
+    .await
+    .unwrap();
+    let index = read
+        .fold(DuplicateIndex::default(), |index, page| {
+            index.add(page.profiles());
+        })
+        .await
+        .unwrap();
+    drop(read);
+    eprintln!(
+        "[large-tree] duplicates index: {} KiB for {} persons, {} bytes a person",
+        index.estimated_bytes() >> 10,
+        index.persons(),
+        index.estimated_bytes() / index.persons().max(1)
+    );
     run.cache.configure(settings);
 
     let (status, started) = send(

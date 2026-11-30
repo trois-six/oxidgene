@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-11-30T16:38:16Z }
+generated: { by: human:maintainer, at: 2026-11-30T19:13:22Z }
 ---
 
 
@@ -435,23 +435,24 @@ order:
   than the one a page is limited to, the names the links repeat of
   relatives, the events' tags, and the ages of events (statistics) or
   their descriptions (anomalies, and statistics but for occupations).
-- The potential duplicates keep, in a first pass, each person's folded
-  name and the block — surname and first given name by sound — its record
-  is compared within, about 100 bytes a person; a second pass reads the
-  persons of the blocks of two records or more again by id, in the same
-  transaction, a batch of whole blocks of 1,000 persons or more at a time,
-  compares them, keeps the 500 best pairs, and reads the persons of those
-  pairs once more for their rows. A block is never split, so a batch is as
-  large as the largest block.
+- The potential duplicates keep, in one pass, each person's folded name
+  and, for a person with a surname and a given name, the record the
+  comparison and the score read — folded names, the years and days of
+  birth and death, the birth place, the ids of spouses, parents and
+  family — in the block, surname and first given name by sound, it is
+  compared within: 429 bytes a person measured on that tree, the maps'
+  slots included, 41 MiB for 100,000 persons
+  (`DuplicateIndex::estimated_bytes`). That is their bound; nothing is
+  read or decoded a second time but the persons of the 500 pairs kept, for
+  their rows.
 
 On the generated tree of 100,000 persons with a budget of nothing
 ([Development §2.1](development.md#21-build-and-quality), release build,
 SQLite), the statistics, the anomalies and the duplicates read whole
 peaked at 888, 1,278 and 1,285 MiB of resident memory in 3.4, 3.4 and
-2.1 s; read by pages, at 629, 592 and 530 MiB — no more than the process
-already held from the steps before — in 5.1, 4.5 and 6.9 s. The time is
-the price: 100 pages instead of one statement, and for the duplicates the
-persons of the blocks read and decoded a second time.
+2.1 s; read by pages, at 629, 592 and 544 MiB — no more than the process
+already held from the steps before — in 5.1, 4.5 and 3.2 s. The time is
+the price of a hundred pages instead of one statement.
 
 Every tree no request has used for an idle delay is dropped:
 `OXIDGENE_CACHE_IDLE_SECS`, five minutes by default, on the server and the

@@ -240,10 +240,15 @@ fn died(mut p: PersonProfile, year: i32) -> PersonProfile {
     p
 }
 
-fn records<'a>(profiles: &'a [PersonProfile], names: &'a HashMap<Uuid, String>) -> Vec<Record<'a>> {
-    profiles
-        .iter()
-        .filter_map(|p| Record::new(p, names))
+/// The records of `profiles` with a full name, each with its block.
+fn keyed_records(profiles: &[PersonProfile]) -> Vec<((String, String), Record)> {
+    profiles.iter().filter_map(Record::new).collect()
+}
+
+fn records(profiles: &[PersonProfile]) -> Vec<Record> {
+    keyed_records(profiles)
+        .into_iter()
+        .map(|(_, record)| record)
         .collect()
 }
 
@@ -270,9 +275,9 @@ fn a_block_is_compared_within_the_birth_year_gap_and_by_shared_clues() {
         died(person("Given", "Surname", Sex::Male), 1870),
     ];
     let names = HashMap::new();
-    let mut records = records(&profiles, &names);
+    let mut records = records(&profiles);
     let mut found: Vec<(Option<i32>, Option<i32>)> = candidate_pairs(&mut records, &names)
-        .map(|(a, b)| (Record::year(a.birth), Record::year(b.birth)))
+        .map(|(a, b)| (a.birth_year, b.birth_year))
         .collect();
     found.sort();
     assert_eq!(
@@ -303,7 +308,7 @@ fn homonyms_cost_their_neighbours_in_time_not_the_whole_block() {
         })
         .collect();
     let names = HashMap::new();
-    let mut records = records(&profiles, &names);
+    let mut records = records(&profiles);
     let gap = MAX_YEAR_GAP as usize;
     assert_eq!(
         candidate_pairs(&mut records, &names).count(),
@@ -334,7 +339,7 @@ fn undated_homonyms_cost_what_they_share_not_the_whole_block() {
         })
         .collect();
     let names = HashMap::new();
-    let mut records = records(&profiles, &names);
+    let mut records = records(&profiles);
     let started = std::time::Instant::now();
     let candidates = candidate_pairs(&mut records, &names).count();
     let elapsed = started.elapsed();
@@ -369,14 +374,14 @@ fn compared_one_by_one(profiles: &[PersonProfile]) -> Vec<(Uuid, Uuid, i64)> {
             (p.person_id, name.unwrap_or_default())
         })
         .collect();
-    let records = records(profiles, &names);
+    let records = keyed_records(profiles);
     let mut found = Vec::new();
-    for (at, a) in records.iter().enumerate() {
-        for b in &records[at + 1..] {
-            if a.key != b.key {
+    for (at, (key_a, a)) in records.iter().enumerate() {
+        for (key_b, b) in &records[at + 1..] {
+            if key_a != key_b {
                 continue;
             }
-            let (a, b) = if a.profile.person_id < b.profile.person_id {
+            let (a, b) = if a.person_id < b.person_id {
                 (a, b)
             } else {
                 (b, a)
@@ -384,7 +389,7 @@ fn compared_one_by_one(profiles: &[PersonProfile]) -> Vec<(Uuid, Uuid, i64)> {
             if let Some((score, _)) = compare(a, b, &names)
                 && score >= MIN_DUPLICATE_SCORE
             {
-                found.push((a.profile.person_id, b.profile.person_id, score));
+                found.push((a.person_id, b.person_id, score));
             }
         }
     }
