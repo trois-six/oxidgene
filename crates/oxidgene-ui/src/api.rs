@@ -19,6 +19,7 @@ use oxidgene_contract::citation::{CitationPatch, NewCitation};
 use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
 use oxidgene_contract::family::{NewChild, NewSpouse};
 use oxidgene_contract::geneanet::MediaFidelity;
+use oxidgene_contract::media::{MediaUpdate, NewMediaLink, NewPage, NewVignette, VignetteUpdate};
 use oxidgene_contract::note::{NewNote, NotePatch};
 use oxidgene_contract::person::{NewPerson, NewPersonName, PersonNamePatch, PersonPatch};
 use oxidgene_contract::place::{NewPlace, PlaceMerge, PlacePatch};
@@ -37,9 +38,7 @@ use oxidgene_core::types::{
     Place, QualifiedYear, RecordKind, Repository, Source, SourceRepository, SurnameDescent, TagRef,
     Tree, Vignette,
 };
-use oxidgene_core::{
-    Calendar, DateQualifier, DocumentCategory, EventType, Privacy, Sex, SourceMediaType,
-};
+use oxidgene_core::{Calendar, DateQualifier, DocumentCategory, EventType, Privacy, Sex};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 #[cfg(feature = "telemetry-client")]
@@ -1563,78 +1562,6 @@ pub fn media_kind(mime_type: &str) -> MediaKind {
     }
 }
 
-#[derive(Debug, Serialize)]
-pub struct CreateMediaLinkBody {
-    pub media_id: uuid::Uuid,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub person_id: Option<uuid::Uuid>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub event_id: Option<uuid::Uuid>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source_id: Option<uuid::Uuid>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub family_id: Option<uuid::Uuid>,
-    #[serde(default)]
-    pub sort_order: i32,
-}
-
-impl CreateMediaLinkBody {
-    /// A link attaching `media_id` to one event, first in its order.
-    pub fn to_event(media_id: uuid::Uuid, event_id: uuid::Uuid) -> Self {
-        Self {
-            media_id,
-            person_id: None,
-            event_id: Some(event_id),
-            source_id: None,
-            family_id: None,
-            sort_order: 0,
-        }
-    }
-
-    /// A link attaching `media_id` to one source, first in its order.
-    pub fn to_source(media_id: uuid::Uuid, source_id: uuid::Uuid) -> Self {
-        Self {
-            media_id,
-            person_id: None,
-            event_id: None,
-            source_id: Some(source_id),
-            family_id: None,
-            sort_order: 0,
-        }
-    }
-}
-
-/// A page whose bytes somebody else serves.
-///
-/// The counterpart to [`MediaUpload`]: same destination — the next page of a
-/// document — but the address travels instead of the content. Nothing here is
-/// ever fetched; the address is recorded and handed to the browser when the
-/// page is drawn.
-#[derive(Debug, Clone, Serialize)]
-pub struct CreateMediaBody {
-    /// The document this becomes a page of. A page always belongs to one.
-    pub document_id: Uuid,
-    pub file_name: String,
-    pub mime_type: String,
-    /// The http(s) address the file lives at.
-    pub file_path: String,
-    /// Unknown until somebody fetches it, which is the point of not doing so.
-    pub file_size: i64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-    /// A small picture of the page its server also serves, which gallery
-    /// tiles draw instead of the full one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub thumbnail_url: Option<String>,
-    /// The picture's pixel size, when its server states it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub width: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub height: Option<i32>,
-}
-
 /// One file on its way up, and what it should become on arrival.
 ///
 /// A struct rather than six positional arguments: three of them are
@@ -1663,50 +1590,6 @@ pub struct SetPortraitBody {
     pub vignette_id: Option<uuid::Uuid>,
 }
 
-/// A media carries the same descriptive fields a fact does — and no source
-/// field, because a media *is* a source document.
-#[derive(Debug, Default, Serialize)]
-pub struct UpdateMediaBody {
-    /// `Some(None)` clears the field, absent leaves it alone.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub title: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_value: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_value2: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_qualifier: Option<DateQualifier>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub calendar: Option<Calendar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub place_id: Option<Option<uuid::Uuid>>,
-    /// The URL of a remote media. The server refuses it for a media it stores.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub file_path: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mime_type: Option<String>,
-    /// The picture's pixel size, sent together or not at all. Accepted only
-    /// for a page we do not hold: nothing here ever opened that file, so the
-    /// browser that displayed it is the only witness to how big it is.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub width: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub height: Option<i32>,
-    /// Whether this is shown when the tree is published.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub privacy: Option<Privacy>,
-    /// What the medium physically is, in GEDCOM's own vocabulary.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source_media_type: Option<SourceMediaType>,
-    /// What kind of record it is. Sending it without a `source_media_type`
-    /// also sets the medium it implies, so a census return does not export as
-    /// `OTHER`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub document_category: Option<Option<DocumentCategory>>,
-}
-
 #[derive(Debug, Serialize)]
 struct CreateTagBody<'a> {
     label: &'a str,
@@ -1722,37 +1605,6 @@ struct UpdateTagBody<'a> {
 #[derive(Debug, Serialize)]
 struct MergeTagBody {
     into: Uuid,
-}
-
-// ── Vignette DTOs ────────────────────────────────────────────────────
-
-#[derive(Debug, Serialize)]
-pub struct CreateVignetteBody {
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub person_id: Option<uuid::Uuid>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub event_id: Option<uuid::Uuid>,
-}
-
-/// The four rectangle fields travel together — send all or none.
-#[derive(Debug, Default, Serialize)]
-pub struct UpdateVignetteBody {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub x: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub y: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub width: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub height: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub person_id: Option<Option<uuid::Uuid>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub event_id: Option<Option<uuid::Uuid>>,
 }
 
 // ── Geneanet import wizard ──────────────────────────────────────────
@@ -4833,11 +4685,7 @@ impl ApiClient {
     ///
     /// The bytes-carrying counterpart of [`ApiClient::upload_media`]; both
     /// append a page to an existing document.
-    pub async fn create_media(
-        &self,
-        tree_id: Uuid,
-        body: &CreateMediaBody,
-    ) -> Result<Media, ApiError> {
+    pub async fn create_media(&self, tree_id: Uuid, body: &NewPage) -> Result<Media, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/media"), body)
             .await
     }
@@ -4931,7 +4779,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         media_id: Uuid,
-        body: &UpdateMediaBody,
+        body: &MediaUpdate,
     ) -> Result<Media, ApiError> {
         self.put(&format!("/api/v1/trees/{tree_id}/media/{media_id}"), body)
             .await
@@ -5214,7 +5062,7 @@ impl ApiClient {
     pub async fn create_media_link(
         &self,
         tree_id: Uuid,
-        body: &CreateMediaLinkBody,
+        body: &NewMediaLink,
     ) -> Result<serde_json::Value, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/media-links"), body)
             .await
@@ -5256,7 +5104,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         media_id: Uuid,
-        body: &CreateVignetteBody,
+        body: &NewVignette,
     ) -> Result<Vignette, ApiError> {
         self.post(
             &format!("/api/v1/trees/{tree_id}/media/{media_id}/vignettes"),
@@ -5269,7 +5117,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         vignette_id: Uuid,
-        body: &UpdateVignetteBody,
+        body: &VignetteUpdate,
     ) -> Result<Vignette, ApiError> {
         self.put(
             &format!("/api/v1/trees/{tree_id}/vignettes/{vignette_id}"),

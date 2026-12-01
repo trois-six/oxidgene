@@ -35,8 +35,7 @@ async fn write_vignette(
             }
         }
         let query = if create {
-            body["mediaId"] = json!(target);
-            "mutation($tree: ID!, $input: CreateVignetteInput!) { createVignette(treeId: $tree, input: $input) { id } }"
+            "mutation($tree: ID!, $id: ID!, $input: CreateVignetteInput!) { createVignette(treeId: $tree, mediaId: $id, input: $input) { id } }"
         } else {
             "mutation($tree: ID!, $id: ID!, $input: UpdateVignetteInput!) { updateVignette(treeId: $tree, id: $id, input: $input) { id } }"
         };

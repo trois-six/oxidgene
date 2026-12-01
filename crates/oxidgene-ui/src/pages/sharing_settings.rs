@@ -1241,7 +1241,10 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(
-            body.visitor_scope.into_option().flatten().map(|scope| scope.person_id.uuid()),
+            body.visitor_scope
+                .into_option()
+                .flatten()
+                .map(|scope| scope.person_id.uuid()),
             Some(other)
         );
 

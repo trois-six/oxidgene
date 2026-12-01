@@ -1143,7 +1143,7 @@ async fn a_region_of_a_remote_page_carries_its_rectangle_over_graphql() {
         &graphql(
             app.clone(),
             &format!(
-                r#"mutation {{ createVignette(treeId: "{tree_id}", input: {{ mediaId: "{page_id}", personId: "{person_id}", x: 120, y: 40, width: 200, height: 260 }}) {{ id }} }}"#
+                r#"mutation {{ createVignette(treeId: "{tree_id}", mediaId: "{page_id}", input: {{ personId: "{person_id}", x: 120, y: 40, width: 200, height: 260 }}) {{ id }} }}"#
             ),
             None,
         )
@@ -4071,8 +4071,8 @@ async fn deleting_a_page_over_graphql_removes_its_relations() {
     let vignette = graphql(
         app.clone(),
         &format!(
-            r#"mutation {{ createVignette(treeId: "{tree_id}", input: {{
-                 mediaId: "{page_id}", personId: "{person_id}", x: 10, y: 10, width: 50, height: 60
+            r#"mutation {{ createVignette(treeId: "{tree_id}", mediaId: "{page_id}", input: {{
+                 personId: "{person_id}", x: 10, y: 10, width: 50, height: 60
                }}) {{ id }} }}"#
         ),
         None,
@@ -4171,8 +4171,8 @@ async fn test_vignette_lifecycle_over_graphql() {
     let resp = graphql(
         app.clone(),
         &format!(
-            r#"mutation {{ createVignette(treeId: "{tree_id}", input: {{
-                                 mediaId: "{media_id}", x: 10, y: 20, width: 200, height: 150
+            r#"mutation {{ createVignette(treeId: "{tree_id}", mediaId: "{media_id}", input: {{
+                                 x: 10, y: 20, width: 200, height: 150
                              }}) {{ id x y width height }} }}"#
         ),
         None,
@@ -4695,7 +4695,7 @@ async fn gql_photo_fixture(app: &axum::Router, tree_id: &str, person: &str) {
     gql_do(
         app,
         r#"mutation($tree: ID!, $page: ID!, $person: ID!) {
-            createVignette(treeId: $tree, input: { mediaId: $page, personId: $person, x: 0, y: 0, width: 20, height: 20 }) { id }
+            createVignette(treeId: $tree, mediaId: $page, input: { personId: $person, x: 0, y: 0, width: 20, height: 20 }) { id }
         }"#,
         json!({ "tree": tree_id, "page": page, "person": person }),
     )
@@ -5390,7 +5390,7 @@ async fn a_region_cut_for_an_event_reaches_the_persons_page_over_graphql() {
     ))
     .await;
     let region_id = run(format!(
-        r#"mutation {{ createVignette(treeId: "{tree_id}", input: {{ mediaId: "{page_id}", eventId: "{event_id}", x: 0, y: 10, width: 60, height: 10 }}) {{ id }} }}"#
+        r#"mutation {{ createVignette(treeId: "{tree_id}", mediaId: "{page_id}", input: {{ eventId: "{event_id}", x: 0, y: 10, width: 60, height: 10 }}) {{ id }} }}"#
     ))
     .await["createVignette"]["id"]
         .as_str()

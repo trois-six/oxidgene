@@ -10,10 +10,7 @@ use oxidgene_core::projection::SearchEntry;
 use uuid::Uuid;
 
 use super::home_sharing::{HomeInvitations, Ownership, OwnershipFilter, RoleBadge};
-use oxidgene_contract::tree::{NewTree, TreePatch};
-use crate::api::{
-    ApiClient, DuplicateTreeBody, FileImportJobStatus, follow_job,
-};
+use crate::api::{ApiClient, DuplicateTreeBody, FileImportJobStatus, follow_job};
 use crate::browser::Module;
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::context_menu::{MenuButton, MenuClose};
@@ -32,6 +29,7 @@ use crate::ui_observability::{
     UiCommand, UiPage, trace_ui_action, use_traced_resource, use_ui_load_trace, use_ui_resource,
 };
 use crate::writes::use_write_generations;
+use oxidgene_contract::tree::{NewTree, TreePatch};
 
 /// How many recently modified persons a tree card lists.
 const RECENT_PERSONS: usize = 5;

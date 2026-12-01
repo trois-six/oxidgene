@@ -443,14 +443,14 @@ input CreateExclusionInput {
 }
 
 """
-Input for creating a media link.
+A media link to create: the media, and what it is attached to.
 """
 input CreateMediaLinkInput {
-	mediaId: String!
-	personId: String
-	eventId: String
-	sourceId: String
-	familyId: String
+	mediaId: ID!
+	personId: ID
+	eventId: ID
+	sourceId: ID
+	familyId: ID
 	sortOrder: Int! = 0
 }
 
@@ -550,16 +550,15 @@ input CreateTreeInput {
 }
 
 """
-Input for cropping a region out of a media file.
+A region to cut out of a media file, and what it shows.
 """
 input CreateVignetteInput {
-	mediaId: String!
 	x: Int!
 	y: Int!
 	width: Int!
 	height: Int!
-	personId: String
-	eventId: String
+	personId: ID
+	eventId: ID
 }
 
 """
@@ -5706,9 +5705,10 @@ type MutationRoot {
 	"""
 	deleteMediaPage(treeId: ID!, documentId: ID!, pageId: ID!): Boolean!
 	"""
-	Crop a region out of a media file.
+	Crop a region out of the media file `mediaId`. Mirrors
+	`POST /trees/{treeId}/media/{mediaId}/vignettes`.
 	"""
-	createVignette(treeId: ID!, input: CreateVignetteInput!): GqlVignette!
+	createVignette(treeId: ID!, mediaId: ID!, input: CreateVignetteInput!): GqlVignette!
 	"""
 	Move or re-attribute a vignette.
 	"""
@@ -7134,11 +7134,14 @@ input UpdateMeInput {
 }
 
 """
-Input for updating media metadata.
+What a media update changes.
 
-A media carries the same descriptive fields a fact does. There is no source
-field on purpose: a media *is* a source document. `dateSort` is absent
-because the server derives it, exactly as it does for an event.
+A media carries the same descriptive fields a fact does — a date with its
+qualifier and calendar, a place, a description — because "a photograph
+taken around 1890 at Nantes" is the same kind of statement as an event.
+There is deliberately no source field: a media *is* a source document.
+`date_sort` is absent on purpose: it is derived from `calendar` and
+`date_value`, exactly as for an event.
 """
 input UpdateMediaInput {
 	title: String
@@ -7147,22 +7150,29 @@ input UpdateMediaInput {
 	dateValue2: String
 	dateQualifier: GqlDateQualifier
 	calendar: GqlCalendar
-	placeId: String
+	placeId: ID
 	"""
-	The URL of a remote media. Refused for a media whose bytes we hold.
+	Where the file is. For a remote media this is the URL, and editing it
+	is how a broken link gets fixed. Refused for a media whose bytes we
+	hold — there `file_path` is the GEDCOM value an export writes back.
 	"""
 	filePath: String
+	"""
+	Only meaningful alongside a `file_path` we cannot sniff. Left out, the
+	type is guessed from the URL's extension.
+	"""
 	mimeType: String
 	"""
-	The picture's pixel size, sent together or not at all. Accepted only
-	for a page we do not hold: we never fetch a remote file, so the client
-	that displayed it is the only witness to how big it is.
+	The picture's pixel size, sent together or not at all, and only for a
+	page we do not hold: the client that displayed it is the only witness
+	to its size. For our own bytes the size is decoded from them.
 	"""
 	width: Int
 	height: Int
 	"""
-	A remote page's thumbnail address, an `http(s)` URL; `null` clears it.
-	Repointing the page without one clears it too.
+	A remote page's thumbnail address, an `http(s)` URL; `null` clears
+	it. Repointing the page at another address without sending one clears
+	it too, since it pictured the old address.
 	"""
 	thumbnailUrl: String
 	"""
@@ -7174,9 +7184,9 @@ input UpdateMediaInput {
 	"""
 	sourceMediaType: GqlSourceMediaType
 	"""
-	What kind of record it is. Setting it without a `sourceMediaType` also
-	sets the medium it implies, so a census return does not export as
-	`OTHER`.
+	What kind of record it is; clearing it is meaningful. Setting it
+	without a `source_media_type` also sets the medium it implies, so a
+	census return does not export as `OTHER`.
 	"""
 	documentCategory: GqlDocumentCategory
 }
@@ -7394,17 +7404,16 @@ input UpdateUserInput {
 }
 
 """
-Input for moving or re-attributing a vignette.
-
-The four rectangle fields travel together: send all of them or none.
+A vignette move or re-attribution. The four rectangle fields travel
+together — all of them or none — and `null` clears an attribution.
 """
 input UpdateVignetteInput {
 	x: Int
 	y: Int
 	width: Int
 	height: Int
-	personId: String
-	eventId: String
+	personId: ID
+	eventId: ID
 }
 
 """
@@ -7451,33 +7460,42 @@ input UploadMediaFileInput {
 }
 
 """
-Input for recording a media file we do not hold the bytes of.
+A page that names a file without holding its bytes — a URL an archive
+serves, or a path a GEDCOM mentioned.
 
-The metadata-only path, mirroring `POST /trees/{id}/media`. To send actual
-bytes, use `uploadMediaFile`.
+The metadata-only path of `POST /trees/{id}/media`; the bytes of a file
+travel by the upload instead.
 """
 input UploadMediaInput {
 	"""
-	The document this becomes a page of. Bytes and URLs live on pages, and
-	a page always belongs to a document; create one with
-	`createMediaDocument` first.
+	The document this becomes a page of.
+	
+	Required: bytes and URLs live on pages, and a page always belongs to a
+	document. The document is created first, with `createMediaDocument`
+	over GraphQL.
 	"""
-	documentId: String!
+	documentId: ID!
 	fileName: String!
 	mimeType: String!
+	"""
+	The `http(s)` address the file lives at.
+	"""
 	filePath: String!
+	"""
+	Unknown until somebody fetches it, which is the point of not doing so.
+	"""
 	fileSize: Int!
 	title: String
 	description: String
 	"""
 	For a page held as an `http(s)` URL, the address of a small picture of
-	it its server also serves, which gallery tiles draw instead of the
-	full picture.
+	it its server also serves, which gallery tiles draw instead of the full
+	picture.
 	"""
 	thumbnailUrl: String
 	"""
-	The picture's pixel size, when already known. Sent together or not at
-	all.
+	The picture's pixel size, when the client already knows it — an
+	archive's image service states it. Sent together or not at all.
 	"""
 	width: Int
 	height: Int

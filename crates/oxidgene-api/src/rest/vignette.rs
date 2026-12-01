@@ -19,7 +19,8 @@ use super::error::ApiError;
 use super::state::AppState;
 use crate::media::thumbnail::Rendition;
 use crate::service::scope::{TreeResource, require_tree_resource};
-use crate::service::vignette::{self, NewVignette, VignetteUpdate};
+use crate::service::vignette;
+use oxidgene_contract::media::{NewVignette, VignetteUpdate};
 
 /// GET /api/v1/trees/:tree_id/media/:media_id/vignettes
 pub async fn list_media_vignettes(

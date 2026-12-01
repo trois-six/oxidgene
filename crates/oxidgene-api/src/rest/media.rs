@@ -17,10 +17,10 @@ use uuid::Uuid;
 
 use crate::media::MAX_UPLOAD_BYTES;
 use crate::service::media::{
-    self as media_service, MediaUpdate, NewPage, NewUpload, UploadTarget, archive_pages,
-    download_record, stored_key,
+    self as media_service, NewUpload, UploadTarget, archive_pages, download_record, stored_key,
 };
 use crate::service::media_library::{self, MediaListItem};
+use oxidgene_contract::media::{MediaUpdate, NewPage};
 
 use super::caching::{IMMUTABLE, VersionQuery, versioned};
 use super::dto::{

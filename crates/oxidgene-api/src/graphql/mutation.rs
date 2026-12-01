@@ -10,11 +10,12 @@ use crate::service::{
     citation, duplicates, event, family, family_names, media, media_link, note, occupations,
     person, person_name, place, repository, source, tag, tag_bulk, tree, vignette,
 };
-use async_graphql::{Context, ID, MaybeUndefined, Object, Result};
+use async_graphql::{Context, ID, Object, Result};
 use base64::Engine as _;
 use oxidgene_contract::citation::{CitationPatch, NewCitation};
 use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
 use oxidgene_contract::family::{FamilyPatch, NewChild, NewSpouse};
+use oxidgene_contract::media::{MediaUpdate, NewMediaLink, NewPage, NewVignette, VignetteUpdate};
 use oxidgene_contract::note::{NewNote, NotePatch};
 use oxidgene_contract::person::{NewPerson, NewPersonName, PersonNamePatch, PersonPatch};
 use oxidgene_contract::place::{NewPlace, PlaceMerge, PlacePatch};
@@ -29,10 +30,9 @@ use oxidgene_core::types::PersonName;
 use uuid::Uuid;
 
 use super::inputs::{
-    CreateMediaLinkInput, CreateTagInput, CreateVignetteInput,
-    GeneanetSessionImportInput, MergeChoicesInput, RenameFamilyNameInput, RenameOccupationInput,
-    SetFamilyNameParticleInput, TagTargetInput, UpdateMediaInput, UpdateTagInput,
-    UpdateVignetteInput, UploadMediaFileInput, UploadMediaInput, tag_target_spec,
+    CreateTagInput, GeneanetSessionImportInput, MergeChoicesInput, RenameFamilyNameInput,
+    RenameOccupationInput, SetFamilyNameParticleInput, TagTargetInput, UpdateTagInput,
+    UploadMediaFileInput, tag_target_spec,
 };
 use super::scope::{boxed, job_tree, live_tree, opt_uuid, uuid, uuids, viewer_from_ctx};
 use super::types::{
@@ -42,31 +42,6 @@ use super::types::{
     profiles_from_ctx, purge_from_ctx, reader_from_ctx,
 };
 use super::types::{GqlBulkTagCount, GqlExportJobStatus, GqlImportJobStatus};
-
-/// Maps a GraphQL nullable update field onto the repositories' patch shape.
-///
-/// `None` leaves the column alone, `Some(None)` clears it, `Some(Some(v))` sets
-/// it. Only [`MaybeUndefined`] can express the first two distinctly — a plain
-/// `Option<T>` collapses an omitted field and an explicit `null` into the same
-/// `None`, which is why nullable fields could previously be set but never
-/// cleared over GraphQL. Mirrors `double_option` on the REST side.
-pub(crate) fn patch<T>(value: MaybeUndefined<T>) -> Option<Option<T>> {
-    match value {
-        MaybeUndefined::Undefined => None,
-        MaybeUndefined::Null => Some(None),
-        MaybeUndefined::Value(v) => Some(Some(v)),
-    }
-}
-
-/// [`patch`], for an identifier. A `null` clears without parsing anything;
-/// only a real value can be malformed.
-pub(crate) fn patch_id(value: MaybeUndefined<String>) -> Result<Option<Option<Uuid>>> {
-    match value {
-        MaybeUndefined::Undefined => Ok(None),
-        MaybeUndefined::Null => Ok(Some(None)),
-        MaybeUndefined::Value(v) => uuid(v).map(|id| Some(Some(id))),
-    }
-}
 
 /// A colour index from the input, checked against the palette.
 fn color_input(color: Option<i32>) -> Result<Option<i16>> {
@@ -128,12 +103,7 @@ impl TreeMutation {
 
     /// Update an existing tree. A blank name is refused, and a SOSA root or
     /// own record from another tree is not found.
-    async fn update_tree(
-        &self,
-        ctx: &Context<'_>,
-        id: ID,
-        input: TreePatch,
-    ) -> Result<GqlTree> {
+    async fn update_tree(&self, ctx: &Context<'_>, id: ID, input: TreePatch) -> Result<GqlTree> {
         boxed(async move {
             let id = live_tree(ctx, &id).await?;
             let tree = tree::update_tree(
@@ -1051,7 +1021,7 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        input: UploadMediaInput,
+        input: NewPage,
     ) -> Result<oxidgene_core::types::Media> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -1060,7 +1030,7 @@ impl TreeMutation {
                 db_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 tree_id,
-                input.try_into()?,
+                input,
             )
             .await?;
             Ok(page)
@@ -1132,7 +1102,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         id: ID,
-        input: UpdateMediaInput,
+        input: MediaUpdate,
     ) -> Result<oxidgene_core::types::Media> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -1142,7 +1112,7 @@ impl TreeMutation {
                 profiles_from_ctx(ctx),
                 tree_id,
                 uuid(&id)?,
-                input.try_into()?,
+                input,
             )
             .await?;
             Ok(media)
@@ -1294,22 +1264,24 @@ impl TreeMutation {
 
     // ── Vignette Mutations ───────────────────────────────────────────
 
-    /// Crop a region out of a media file.
+    /// Crop a region out of the media file `mediaId`. Mirrors
+    /// `POST /trees/{treeId}/media/{mediaId}/vignettes`.
     async fn create_vignette(
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        input: CreateVignetteInput,
+        media_id: ID,
+        input: NewVignette,
     ) -> Result<oxidgene_core::types::Vignette> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            let media_id = uuid(&input.media_id)?;
+            let media_id = uuid(&media_id)?;
             let vignette = vignette::create_vignette(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
                 tree_id,
                 media_id,
-                input.try_into()?,
+                input,
             )
             .await?;
             Ok(vignette)
@@ -1323,7 +1295,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         id: ID,
-        input: UpdateVignetteInput,
+        input: VignetteUpdate,
     ) -> Result<oxidgene_core::types::Vignette> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -1333,7 +1305,7 @@ impl TreeMutation {
                 &**media_from_ctx(ctx),
                 tree_id,
                 uuid(&id)?,
-                input.try_into()?,
+                input,
             )
             .await?;
             Ok(vignette)
@@ -1364,7 +1336,7 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        input: CreateMediaLinkInput,
+        input: NewMediaLink,
     ) -> Result<oxidgene_core::types::MediaLink> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -1373,7 +1345,7 @@ impl TreeMutation {
                 db_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 tree_id,
-                input.try_into()?,
+                input,
             )
             .await?;
             Ok(link)

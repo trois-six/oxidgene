@@ -493,15 +493,15 @@ async fn save_media_row(
     let own_file = target.file_media_id == target.media_id;
     // An emptied field clears the column rather than storing "", so "no
     // title" is one state in the database, not two.
-    let text = |value: &str| Some(Some(value.to_string()).filter(|v| !v.is_empty()));
-    let body = UpdateMediaBody {
+    let text = |value: &str| Patch::write(Some(value.to_string()).filter(|v| !v.is_empty()));
+    let body = MediaUpdate {
         title: text(&edit.title),
         description: text(&edit.description),
-        date_value: Some(edit.date.date_value()),
-        date_value2: Some(edit.date.date_value2()),
+        date_value: Patch::write(edit.date.date_value()),
+        date_value2: Patch::write(edit.date.date_value2()),
         date_qualifier: Some(edit.date.qualifier),
         calendar: Some(edit.date.calendar),
-        place_id: Some(place),
+        place_id: Patch::write(place.map(Id::from)),
         file_path: repoint.clone().filter(|_| own_file),
         mime_type: None,
         // Measured by whoever draws the picture, never typed here.
@@ -509,15 +509,16 @@ async fn save_media_row(
         height: None,
         privacy: Some(edit.privacy),
         source_media_type: Some(edit.medium),
-        document_category: Some(edit.category),
+        document_category: Patch::write(edit.category),
+        thumbnail_url: Patch::Keep,
     };
     api.update_media(tree_id, target.media_id, &body).await?;
     // The URL lives on the page, which is a different row from the document
     // this panel otherwise describes.
     if let Some(url) = repoint.filter(|_| !own_file) {
-        let body = UpdateMediaBody {
+        let body = MediaUpdate {
             file_path: Some(url),
-            ..UpdateMediaBody::default()
+            ..MediaUpdate::default()
         };
         api.update_media(tree_id, target.file_media_id, &body)
             .await?;

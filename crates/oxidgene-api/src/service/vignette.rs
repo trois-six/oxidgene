@@ -12,42 +12,17 @@
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::history::AuditEntity;
+use oxidgene_core::id::Id;
 use oxidgene_core::types::Vignette;
 use oxidgene_db::repo::{MediaRepo, PersonRepo, VignetteInput, VignettePatch, VignetteRepo};
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection};
-use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::media::MediaStore;
 use crate::profile::ProfileService;
 use crate::service::history::Change;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
-use oxidgene_contract::patch::double_option;
-
-/// A region to cut out of a media file, and what it shows.
-#[derive(Debug, Deserialize)]
-pub struct NewVignette {
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
-    pub person_id: Option<Uuid>,
-    pub event_id: Option<Uuid>,
-}
-
-/// A vignette move or re-attribution. The four rectangle fields travel
-/// together — all of them or none — and `Some(None)` clears an attribution.
-#[derive(Debug, Default, Deserialize)]
-pub struct VignetteUpdate {
-    pub x: Option<i32>,
-    pub y: Option<i32>,
-    pub width: Option<i32>,
-    pub height: Option<i32>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub person_id: Option<Option<Uuid>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub event_id: Option<Option<Uuid>>,
-}
+use oxidgene_contract::media::{NewVignette, VignetteUpdate};
 
 /// Cut a vignette out of media `media_id` of `tree_id`.
 pub async fn create_vignette(
@@ -59,7 +34,9 @@ pub async fn create_vignette(
 ) -> Result<Vignette, OxidGeneError> {
     let txn = begin_tree_write(db, tree_id).await?;
     require_tree_resource(&txn, tree_id, TreeResource::Media, media_id).await?;
-    require_subjects(&txn, tree_id, new.person_id, new.event_id).await?;
+    let person_id = new.person_id.map(Id::uuid);
+    let event_id = new.event_id.map(Id::uuid);
+    require_subjects(&txn, tree_id, person_id, event_id).await?;
     let media = MediaRepo::get(&txn, media_id).await?;
     crate::media::validate_crop(&media, new.x, new.y, new.width, new.height)?;
     let vignette = VignetteRepo::create(
@@ -71,8 +48,8 @@ pub async fn create_vignette(
             y: new.y,
             width: new.width,
             height: new.height,
-            person_id: new.person_id,
-            event_id: new.event_id,
+            person_id,
+            event_id,
         },
     )
     .await?;
@@ -107,13 +84,9 @@ pub async fn update_vignette(
     };
     let txn = begin_tree_write(db, tree_id).await?;
     require_tree_resource(&txn, tree_id, TreeResource::Vignette, id).await?;
-    require_subjects(
-        &txn,
-        tree_id,
-        update.person_id.flatten(),
-        update.event_id.flatten(),
-    )
-    .await?;
+    let person_id = update.person_id.map(Id::uuid).into_option();
+    let event_id = update.event_id.map(Id::uuid).into_option();
+    require_subjects(&txn, tree_id, person_id.flatten(), event_id.flatten()).await?;
     let existing = VignetteRepo::get(&txn, id).await?;
     if let Some((x, y, width, height)) = rect {
         let media = MediaRepo::get(&txn, existing.media_id).await?;
@@ -124,8 +97,8 @@ pub async fn update_vignette(
         id,
         VignettePatch {
             rect,
-            person_id: update.person_id,
-            event_id: update.event_id,
+            person_id,
+            event_id,
         },
     )
     .await?;

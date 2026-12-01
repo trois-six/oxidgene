@@ -1,24 +1,13 @@
-//! GraphQL input types for mutations.
-//!
-//! Nullable fields on `Update*` inputs are [`MaybeUndefined`], not `Option`.
-//! A plain `Option<T>` cannot tell an omitted field from an explicit `null` —
-//! both arrive as `None` — so those fields could never be *cleared*, only set:
-//! the mutation was accepted and the old value silently kept. `MaybeUndefined`
-//! keeps the three cases apart, and [`super::mutation::patch`] maps it onto the
-//! repositories' `Option<Option<T>>` patch convention. This mirrors the
-//! `double_option` deserializer on the REST side, so both surfaces behave
-//! identically.
+//! GraphQL input objects that exist on GraphQL alone: a file's bytes sent as
+//! base64, and the filters of a query. Every input that has a REST body is the
+//! contract's type, derived as an input object (docs/api.md, Contract types).
 
-use async_graphql::{Error, ID, InputObject, MaybeUndefined, Result};
+use async_graphql::{Error, ID, InputObject, Result};
 use oxidgene_contract::geneanet::MediaFidelity;
 use oxidgene_core::OxidGeneError;
-use oxidgene_core::enums::{
-    Calendar, DateQualifier, DocumentCategory, EventType, MediaFileKind, Privacy, Sex,
-    SourceMediaType,
-};
+use oxidgene_core::enums::{DocumentCategory, EventType, MediaFileKind, Sex};
 use std::collections::HashMap;
 
-use super::mutation::{patch, patch_id};
 use super::scope::{opt_uuid, uuid, uuids};
 
 // ── Person merge input ───────────────────────────────────────────────
@@ -127,51 +116,6 @@ pub(crate) fn geneanet_deposit_sizes(
 
 // ── Media Inputs ─────────────────────────────────────────────────────
 
-/// Input for recording a media file we do not hold the bytes of.
-///
-/// The metadata-only path, mirroring `POST /trees/{id}/media`. To send actual
-/// bytes, use `uploadMediaFile`.
-#[derive(Debug, InputObject)]
-pub struct UploadMediaInput {
-    /// The document this becomes a page of. Bytes and URLs live on pages, and
-    /// a page always belongs to a document; create one with
-    /// `createMediaDocument` first.
-    pub document_id: String,
-    pub file_name: String,
-    pub mime_type: String,
-    pub file_path: String,
-    pub file_size: i64,
-    pub title: Option<String>,
-    pub description: Option<String>,
-    /// For a page held as an `http(s)` URL, the address of a small picture of
-    /// it its server also serves, which gallery tiles draw instead of the
-    /// full picture.
-    pub thumbnail_url: Option<String>,
-    /// The picture's pixel size, when already known. Sent together or not at
-    /// all.
-    pub width: Option<i32>,
-    pub height: Option<i32>,
-}
-
-impl TryFrom<UploadMediaInput> for crate::service::media::NewPage {
-    type Error = Error;
-
-    fn try_from(input: UploadMediaInput) -> Result<Self> {
-        Ok(Self {
-            document_id: uuid(&input.document_id)?,
-            file_name: input.file_name,
-            mime_type: input.mime_type,
-            file_path: input.file_path,
-            file_size: input.file_size,
-            title: input.title,
-            description: input.description,
-            thumbnail_url: input.thumbnail_url,
-            width: input.width,
-            height: input.height,
-        })
-    }
-}
-
 /// Input for uploading a file's actual bytes.
 ///
 /// The content travels base64-encoded in the request body, the same choice the
@@ -195,155 +139,6 @@ pub struct UploadMediaFileInput {
     pub description: Option<String>,
     /// Attach the bytes to an existing page instead of creating one.
     pub media_id: Option<String>,
-}
-
-/// Input for updating media metadata.
-///
-/// A media carries the same descriptive fields a fact does. There is no source
-/// field on purpose: a media *is* a source document. `dateSort` is absent
-/// because the server derives it, exactly as it does for an event.
-#[derive(Debug, InputObject)]
-pub struct UpdateMediaInput {
-    pub title: MaybeUndefined<String>,
-    pub description: MaybeUndefined<String>,
-    pub date_value: MaybeUndefined<String>,
-    pub date_value2: MaybeUndefined<String>,
-    pub date_qualifier: Option<DateQualifier>,
-    pub calendar: Option<Calendar>,
-    pub place_id: MaybeUndefined<String>,
-    /// The URL of a remote media. Refused for a media whose bytes we hold.
-    pub file_path: Option<String>,
-    pub mime_type: Option<String>,
-    /// The picture's pixel size, sent together or not at all. Accepted only
-    /// for a page we do not hold: we never fetch a remote file, so the client
-    /// that displayed it is the only witness to how big it is.
-    pub width: Option<i32>,
-    pub height: Option<i32>,
-    /// A remote page's thumbnail address, an `http(s)` URL; `null` clears it.
-    /// Repointing the page without one clears it too.
-    pub thumbnail_url: MaybeUndefined<String>,
-    /// Whether this is shown when the tree is published.
-    pub privacy: Option<Privacy>,
-    /// What the medium physically is, in GEDCOM's own vocabulary.
-    pub source_media_type: Option<SourceMediaType>,
-    /// What kind of record it is. Setting it without a `sourceMediaType` also
-    /// sets the medium it implies, so a census return does not export as
-    /// `OTHER`.
-    pub document_category: MaybeUndefined<DocumentCategory>,
-}
-
-impl TryFrom<UpdateMediaInput> for crate::service::media::MediaUpdate {
-    type Error = Error;
-
-    fn try_from(input: UpdateMediaInput) -> Result<Self> {
-        Ok(Self {
-            title: patch(input.title),
-            description: patch(input.description),
-            date_value: patch(input.date_value),
-            date_value2: patch(input.date_value2),
-            date_qualifier: input.date_qualifier,
-            calendar: input.calendar,
-            place_id: patch_id(input.place_id)?,
-            file_path: input.file_path,
-            mime_type: input.mime_type,
-            width: input.width,
-            height: input.height,
-            thumbnail_url: patch(input.thumbnail_url),
-            privacy: input.privacy,
-            source_media_type: input.source_media_type,
-            document_category: match input.document_category {
-                MaybeUndefined::Undefined => None,
-                MaybeUndefined::Null => Some(None),
-                MaybeUndefined::Value(category) => Some(Some(category)),
-            },
-        })
-    }
-}
-
-// ── Vignette Inputs ──────────────────────────────────────────────────
-
-/// Input for cropping a region out of a media file.
-#[derive(Debug, InputObject)]
-pub struct CreateVignetteInput {
-    pub media_id: String,
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
-    pub person_id: Option<String>,
-    pub event_id: Option<String>,
-}
-
-/// Input for moving or re-attributing a vignette.
-///
-/// The four rectangle fields travel together: send all of them or none.
-#[derive(Debug, InputObject)]
-pub struct UpdateVignetteInput {
-    pub x: Option<i32>,
-    pub y: Option<i32>,
-    pub width: Option<i32>,
-    pub height: Option<i32>,
-    pub person_id: MaybeUndefined<String>,
-    pub event_id: MaybeUndefined<String>,
-}
-
-impl TryFrom<CreateVignetteInput> for crate::service::vignette::NewVignette {
-    type Error = Error;
-
-    fn try_from(input: CreateVignetteInput) -> Result<Self> {
-        Ok(Self {
-            x: input.x,
-            y: input.y,
-            width: input.width,
-            height: input.height,
-            person_id: opt_uuid(input.person_id)?,
-            event_id: opt_uuid(input.event_id)?,
-        })
-    }
-}
-
-impl TryFrom<UpdateVignetteInput> for crate::service::vignette::VignetteUpdate {
-    type Error = Error;
-
-    fn try_from(input: UpdateVignetteInput) -> Result<Self> {
-        Ok(Self {
-            x: input.x,
-            y: input.y,
-            width: input.width,
-            height: input.height,
-            person_id: patch_id(input.person_id)?,
-            event_id: patch_id(input.event_id)?,
-        })
-    }
-}
-
-// ── MediaLink Inputs ─────────────────────────────────────────────────
-
-/// Input for creating a media link.
-#[derive(Debug, InputObject)]
-pub struct CreateMediaLinkInput {
-    pub media_id: String,
-    pub person_id: Option<String>,
-    pub event_id: Option<String>,
-    pub source_id: Option<String>,
-    pub family_id: Option<String>,
-    #[graphql(default)]
-    pub sort_order: i32,
-}
-
-impl TryFrom<CreateMediaLinkInput> for crate::service::media_link::NewMediaLink {
-    type Error = Error;
-
-    fn try_from(input: CreateMediaLinkInput) -> Result<Self> {
-        Ok(Self {
-            media_id: uuid(&input.media_id)?,
-            person_id: opt_uuid(input.person_id)?,
-            event_id: opt_uuid(input.event_id)?,
-            source_id: opt_uuid(input.source_id)?,
-            family_id: opt_uuid(input.family_id)?,
-            sort_order: input.sort_order,
-        })
-    }
 }
 
 // ── Note Inputs ──────────────────────────────────────────────────────

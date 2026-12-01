@@ -17,7 +17,6 @@ use uuid::Uuid;
 use super::settings::SettingsCheck;
 use super::sharing_settings::{LISTED, Listed};
 use crate::api::ApiClient;
-use oxidgene_contract::tree::TreePatch;
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::resource_view::{Skeleton, retry_of};
 use crate::components::text_field::TextInput;
@@ -25,6 +24,7 @@ use crate::i18n::{I18n, use_i18n};
 use crate::sharing::use_sharing_surfaces;
 use crate::ui_observability::use_ui_resource;
 use crate::writes::use_write_generations;
+use oxidgene_contract::tree::TreePatch;
 
 /// The tree read the settings page shares.
 type TreeResource = Resource<Option<Result<Tree, crate::api::ApiError>>>;

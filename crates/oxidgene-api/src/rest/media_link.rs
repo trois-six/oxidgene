@@ -13,7 +13,8 @@ use uuid::Uuid;
 use super::dto::{MediaLinkListQuery, MediaLinkListRow, MediaWithLink};
 use super::error::ApiError;
 use super::state::AppState;
-use crate::service::media_link::{self, NewMediaLink};
+use crate::service::media_link;
+use oxidgene_contract::media::NewMediaLink;
 
 /// GET /api/v1/trees/:tree_id/media-links
 ///

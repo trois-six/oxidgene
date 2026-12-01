@@ -102,8 +102,8 @@ pub(super) fn IdentificationCropperHost(
                     on_select: move |person_id| {
                         let api = api_for_select.clone();
                         spawn(async move {
-                            let body = UpdateVignetteBody {
-                                person_id: Some(Some(person_id)),
+                            let body = VignetteUpdate {
+                                person_id: Patch::Set(Id::from(person_id)),
                                 ..Default::default()
                             };
                             match api.update_vignette(tree_id, vignette_id, &body).await {

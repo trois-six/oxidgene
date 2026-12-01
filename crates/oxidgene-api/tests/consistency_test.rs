@@ -2157,7 +2157,7 @@ async fn media_writes_validate_alike_on_both_surfaces() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     let response = gql(
         &app,
-        "mutation($t: ID!, $m: ID!, $p: String!) { updateMedia(treeId: $t, id: $m, input: { placeId: $p }) { id } }",
+        "mutation($t: ID!, $m: ID!, $p: ID!) { updateMedia(treeId: $t, id: $m, input: { placeId: $p }) { id } }",
         json!({ "t": tree_id, "m": page, "p": foreign_place }),
     )
     .await;
@@ -2197,8 +2197,8 @@ async fn a_vignette_only_names_persons_and_events_of_its_tree() {
     assert_eq!(status, StatusCode::NOT_FOUND);
     let response = gql(
         &app,
-        r#"mutation($t: ID!, $m: String!, $p: String!) {
-            createVignette(treeId: $t, input: { mediaId: $m, x: 0, y: 0, width: 10, height: 10, personId: $p }) { id }
+        r#"mutation($t: ID!, $m: ID!, $p: ID!) {
+            createVignette(treeId: $t, mediaId: $m, input: { x: 0, y: 0, width: 10, height: 10, personId: $p }) { id }
         }"#,
         json!({ "t": tree_id, "m": page, "p": stranger }),
     )
@@ -2233,7 +2233,7 @@ async fn a_vignette_only_names_persons_and_events_of_its_tree() {
         let response = gql(
             &app,
             &format!(
-                "mutation($t: ID!, $v: ID!, $x: String!) {{ updateVignette(treeId: $t, id: $v, input: {{ {input} }}) {{ id }} }}"
+                "mutation($t: ID!, $v: ID!, $x: ID!) {{ updateVignette(treeId: $t, id: $v, input: {{ {input} }}) {{ id }} }}"
             ),
             json!({ "t": tree_id, "v": vignette, "x": if input.starts_with("person") { &stranger } else { &foreign_event } }),
         )
@@ -2312,7 +2312,7 @@ async fn linking_a_picture_over_graphql_rewrites_the_card_as_rest_does() {
 
     let data = common::gql_ok(
         &app,
-        "mutation($t: ID!, $m: String!, $p: String!) { createMediaLink(treeId: $t, input: { mediaId: $m, personId: $p }) { id } }",
+        "mutation($t: ID!, $m: ID!, $p: ID!) { createMediaLink(treeId: $t, input: { mediaId: $m, personId: $p }) { id } }",
         json!({ "t": tree_id, "m": document, "p": person_id }),
     )
     .await;

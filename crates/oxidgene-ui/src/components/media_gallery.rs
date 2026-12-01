@@ -39,8 +39,8 @@ use oxidgene_core::types::{PersonName, RecordKind, Vignette};
 use uuid::Uuid;
 
 use crate::api::{
-    ApiClient, ApiError, CreateMediaLinkBody, CroppedSource, GalleryPdfPage, MediaKind,
-    MediaSource, MediaWithLink, SetPortraitBody, UpdateMediaBody, UpdateVignetteBody,
+    ApiClient, ApiError, CroppedSource, GalleryPdfPage, MediaKind, MediaSource, MediaWithLink,
+    SetPortraitBody,
 };
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::context_menu::{
@@ -70,6 +70,9 @@ use crate::permissions::{IfCan, Permission, use_can, use_tree_permissions};
 use crate::router::Route;
 use crate::ui_observability::{UiCommand, measure_ui, trace_ui_action, use_ui_resource};
 use crate::writes::use_write_generations;
+use oxidgene_contract::media::{MediaUpdate, NewMediaLink, VignetteUpdate};
+use oxidgene_contract::patch::Patch;
+use oxidgene_core::id::Id;
 
 mod attachment;
 mod cropper_host;

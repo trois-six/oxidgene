@@ -15,13 +15,12 @@
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::history::{AuditAction, AuditEntity};
+use oxidgene_core::id::Id;
 use oxidgene_core::types::{Media, RecordKind, normalize_mime};
-use oxidgene_core::{Calendar, DateQualifier};
 use oxidgene_db::repo::{
     MediaLinkRepo, MediaPatch, MediaPurge, MediaRepo, PersonRepo, VignetteRepo,
 };
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection};
-use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::authz::records::Records;
@@ -31,35 +30,8 @@ use crate::service::event_date;
 use crate::service::history::Change;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
 use crate::service::tree::trust_media_address_in;
-use oxidgene_contract::patch::double_option;
-
-/// A page that names a file without holding its bytes — a URL an archive
-/// serves, or a path a GEDCOM mentioned.
-#[derive(Debug, Deserialize)]
-pub struct NewPage {
-    /// The document this becomes a page of.
-    ///
-    /// Required: bytes and URLs live on pages, and a page always belongs to a
-    /// document. The document is created first.
-    pub document_id: Uuid,
-    pub file_name: String,
-    pub mime_type: String,
-    pub file_path: String,
-    pub file_size: i64,
-    pub title: Option<String>,
-    pub description: Option<String>,
-    /// For a page held as an `http(s)` URL, the address of a small picture of
-    /// it its server also serves, which gallery tiles draw instead of the full
-    /// picture.
-    #[serde(default)]
-    pub thumbnail_url: Option<String>,
-    /// The picture's pixel size, when the client already knows it — an
-    /// archive's image service states it. Sent together or not at all.
-    #[serde(default)]
-    pub width: Option<i32>,
-    #[serde(default)]
-    pub height: Option<i32>,
-}
+use oxidgene_contract::media::{MediaUpdate, NewPage};
+use oxidgene_contract::patch::Patch;
 
 /// Uploaded bytes, and where they go.
 pub struct NewUpload {
@@ -78,56 +50,6 @@ pub enum UploadTarget {
     /// This existing page, which had no bytes — the flow for filling in a
     /// GEDCOM-imported page that names a photograph nobody had.
     Attach { media_id: Uuid },
-}
-
-/// The metadata a media update changes: `None` keeps a field, and
-/// `Some(None)` clears an optional one.
-///
-/// A media carries the same descriptive fields a fact does — a date with its
-/// qualifier and calendar, a place, a description — because "a photograph
-/// taken around 1890 at Nantes" is the same kind of statement as an event.
-/// There is deliberately no source field: a media *is* a source document.
-/// `date_sort` is absent on purpose: it is derived from `calendar` and
-/// `date_value`, exactly as for an event.
-#[derive(Debug, Default, Deserialize)]
-pub struct MediaUpdate {
-    #[serde(default, deserialize_with = "double_option")]
-    pub title: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub description: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub date_value: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub date_value2: Option<Option<String>>,
-    pub date_qualifier: Option<DateQualifier>,
-    pub calendar: Option<Calendar>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub place_id: Option<Option<Uuid>>,
-    /// Where the file is. For a remote media this is the URL, and editing it
-    /// is how a broken link gets fixed. Refused for a media whose bytes we
-    /// hold — there `file_path` is the GEDCOM value an export writes back.
-    pub file_path: Option<String>,
-    /// Only meaningful alongside a `file_path` we cannot sniff. Left out, the
-    /// type is guessed from the URL's extension.
-    pub mime_type: Option<String>,
-    /// The picture's pixel size, sent together or not at all, and only for a
-    /// page we do not hold: the client that displayed it is the only witness
-    /// to its size. For our own bytes the size is decoded from them.
-    pub width: Option<i32>,
-    pub height: Option<i32>,
-    /// A remote page's thumbnail address, an `http(s)` URL; `null` clears
-    /// it. Repointing the page at another address without sending one clears
-    /// it too, since it pictured the old address.
-    #[serde(default, deserialize_with = "double_option")]
-    pub thumbnail_url: Option<Option<String>>,
-    /// Whether this is shown when the tree is published. Recorded now,
-    /// enforced when authentication lands.
-    pub privacy: Option<oxidgene_core::enums::Privacy>,
-    /// What the medium physically is, in GEDCOM's own vocabulary.
-    pub source_media_type: Option<oxidgene_core::enums::SourceMediaType>,
-    /// What kind of record it is; clearing it is meaningful.
-    #[serde(default, deserialize_with = "double_option")]
-    pub document_category: Option<Option<oxidgene_core::enums::DocumentCategory>>,
 }
 
 /// Add a page naming a file we do not hold to a document of `tree_id`.
@@ -157,13 +79,13 @@ pub async fn create_page(
     let dimensions = page_dimensions(new.width, new.height)?;
     let id = Uuid::now_v7();
     let txn = begin_tree_write(db, tree_id).await?;
-    require_tree_resource(&txn, tree_id, TreeResource::Media, new.document_id).await?;
+    require_tree_resource(&txn, tree_id, TreeResource::Media, new.document_id.uuid()).await?;
     // `create` counts the page into its document's `page_count`.
     let mut page = MediaRepo::create(
         &txn,
         id,
         tree_id,
-        Some(new.document_id),
+        Some(new.document_id.uuid()),
         new.file_name,
         mime_type,
         new.file_path,
@@ -184,9 +106,9 @@ pub async fn create_page(
         )
         .await?;
     }
-    refresh_showing(&txn, profiles, tree_id, new.document_id).await?;
+    refresh_showing(&txn, profiles, tree_id, new.document_id.uuid()).await?;
     Change::create(viewer, tree_id, AuditEntity::MediaPage, id)
-        .media(new.document_id)
+        .media(new.document_id.uuid())
         .record_unversioned(&txn)
         .await?;
     trust_page_hosts(viewer, &txn, tree_id, &page).await?;
@@ -389,8 +311,8 @@ pub async fn update_media(
 ) -> Result<Media, OxidGeneError> {
     let txn = begin_tree_write(db, tree_id).await?;
     require_tree_resource(&txn, tree_id, TreeResource::Media, id).await?;
-    if let Some(Some(place_id)) = update.place_id {
-        require_tree_resource(&txn, tree_id, TreeResource::Place, place_id).await?;
+    if let Patch::Set(place_id) = update.place_id {
+        require_tree_resource(&txn, tree_id, TreeResource::Place, place_id.uuid()).await?;
     }
     let stored = MediaRepo::get(&txn, id).await?;
     let patch = media_patch(&stored, update)?;
@@ -435,30 +357,38 @@ fn given_addresses(stored: &Media, patch: &MediaPatch) -> Vec<String> {
 fn media_patch(stored: &Media, update: MediaUpdate) -> Result<MediaPatch, OxidGeneError> {
     let (file_path, mime_type) = file_change(stored, update.file_path, update.mime_type)?;
     let dimensions = dimensions(stored, update.width, update.height)?;
-    let thumbnail_url = thumbnail_change(stored, file_path.as_deref(), update.thumbnail_url)?;
+    let thumbnail_url = thumbnail_change(
+        stored,
+        file_path.as_deref(),
+        update.thumbnail_url.into_option(),
+    )?;
     // The calendar and the value are only meaningful together, so a patch that
     // moves one re-reads the other from the stored row before converting.
     let date_sort = Some(event_date::derive_patch(
         stored.calendar,
         stored.date_value.as_deref(),
         update.calendar,
-        update.date_value.as_ref().map(|v| v.as_deref()),
+        update
+            .date_value
+            .as_ref()
+            .into_option()
+            .map(|v| v.map(String::as_str)),
     ));
     Ok(MediaPatch {
-        title: update.title,
-        description: update.description,
-        date_value: update.date_value,
-        date_value2: update.date_value2,
+        title: update.title.into_option(),
+        description: update.description.into_option(),
+        date_value: update.date_value.into_option(),
+        date_value2: update.date_value2.into_option(),
         date_qualifier: update.date_qualifier,
         calendar: update.calendar,
-        place_id: update.place_id,
+        place_id: update.place_id.map(Id::uuid).into_option(),
         file_path,
         mime_type,
         dimensions,
         thumbnail_url,
         privacy: update.privacy,
         source_media_type: update.source_media_type,
-        document_category: update.document_category,
+        document_category: update.document_category.into_option(),
         date_sort,
     })
 }

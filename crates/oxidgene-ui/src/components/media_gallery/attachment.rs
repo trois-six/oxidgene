@@ -61,15 +61,15 @@ async fn attach_media_to(
 }
 
 /// The link attaching `media_id` to `target`.
-fn link_body(media_id: Uuid, target: MediaAttachmentTarget) -> CreateMediaLinkBody {
-    CreateMediaLinkBody {
-        media_id,
+fn link_body(media_id: Uuid, target: MediaAttachmentTarget) -> NewMediaLink {
+    NewMediaLink {
+        media_id: media_id.into(),
         person_id: match target {
-            MediaAttachmentTarget::Person(person_id) => Some(person_id),
+            MediaAttachmentTarget::Person(person_id) => Some(person_id.into()),
             MediaAttachmentTarget::Family(_) => None,
         },
         family_id: match target {
-            MediaAttachmentTarget::Family(family_id) => Some(family_id),
+            MediaAttachmentTarget::Family(family_id) => Some(family_id.into()),
             MediaAttachmentTarget::Person(_) => None,
         },
         event_id: None,
@@ -93,7 +93,10 @@ pub(super) async fn set_event_link(
     trace_ui_action(UiCommand::MediaLink, async {
         if attach {
             return api
-                .create_media_link(tree_id, &CreateMediaLinkBody::to_event(media_id, event_id))
+                .create_media_link(
+                    tree_id,
+                    &NewMediaLink::to_event(media_id.into(), event_id.into()),
+                )
                 .await
                 .map(|_| ());
         }

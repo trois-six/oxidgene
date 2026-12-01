@@ -28,10 +28,7 @@ use oxidgene_contract::note::NewNote;
 use oxidgene_core::enums::{DocumentCategory, Privacy, SourceMediaType};
 use uuid::Uuid;
 
-use crate::api::{
-    ApiClient, ApiError, CreateMediaBody, CreateMediaLinkBody, MediaKind, MediaUpload,
-    UpdateMediaBody,
-};
+use crate::api::{ApiClient, ApiError, MediaKind, MediaUpload};
 use crate::archive_viewer::{ArchiveRegister, ViewPage};
 use crate::components::context_menu::{MenuButton, MenuClose};
 use crate::components::date_input::{DateInput, DateParts};
@@ -42,6 +39,9 @@ use crate::components::place_input::{render_place_input, resolve_place};
 use crate::components::remote_media::{GatedImage, PlaceholderSize, use_remote_gate};
 use crate::components::text_field::{TextArea, TextInput};
 use crate::i18n::use_i18n;
+use oxidgene_contract::media::{MediaUpdate, NewMediaLink, NewPage};
+use oxidgene_contract::patch::Patch;
+use oxidgene_core::id::Id;
 
 /// A page somebody else serves, held by its address. Nothing is fetched,
 /// then or later.
@@ -919,17 +919,17 @@ async fn write_document(
     api.update_media(
         tree_id,
         document_id,
-        &UpdateMediaBody {
-            description: Some((!description.is_empty()).then_some(description)),
-            date_value: Some(date.date_value()),
-            date_value2: Some(date.date_value2()),
+        &MediaUpdate {
+            description: Patch::write((!description.is_empty()).then_some(description)),
+            date_value: Patch::write(date.date_value()),
+            date_value2: Patch::write(date.date_value2()),
             date_qualifier: Some(date.qualifier),
             calendar: Some(date.calendar),
-            place_id: Some(place_id),
+            place_id: Patch::write(place_id.map(Id::from)),
             privacy: Some(privacy),
             source_media_type: Some(medium),
-            document_category: Some(category),
-            ..UpdateMediaBody::default()
+            document_category: Patch::write(category),
+            ..MediaUpdate::default()
         },
     )
     .await
@@ -988,8 +988,8 @@ async fn add_page(
         PendingPage::Remote(page) => api
             .create_media(
                 tree_id,
-                &CreateMediaBody {
-                    document_id,
+                &NewPage {
+                    document_id: document_id.into(),
                     file_name: page.file_name,
                     // Left empty on purpose: the server guesses from the
                     // address, which is the only evidence there is for a
@@ -1022,11 +1022,11 @@ async fn link_document(
 ) -> Result<(), ApiError> {
     api.create_media_link(
         tree_id,
-        &CreateMediaLinkBody {
-            media_id: document_id,
-            person_id: matches!(owner, MediaOwner::Person(_)).then(|| owner.id()),
-            family_id: matches!(owner, MediaOwner::Family(_)).then(|| owner.id()),
-            event_id: matches!(owner, MediaOwner::Event(_)).then(|| owner.id()),
+        &NewMediaLink {
+            media_id: document_id.into(),
+            person_id: matches!(owner, MediaOwner::Person(_)).then(|| owner.id().into()),
+            family_id: matches!(owner, MediaOwner::Family(_)).then(|| owner.id().into()),
+            event_id: matches!(owner, MediaOwner::Event(_)).then(|| owner.id().into()),
             source_id: None,
             sort_order: 0,
         },
@@ -1039,14 +1039,14 @@ async fn link_document(
         }
         api.create_media_link(
             tree_id,
-            &CreateMediaLinkBody::to_event(document_id, event_id),
+            &NewMediaLink::to_event(document_id.into(), event_id.into()),
         )
         .await?;
     }
     if let Some(source_id) = source_id {
         api.create_media_link(
             tree_id,
-            &CreateMediaLinkBody::to_source(document_id, source_id),
+            &NewMediaLink::to_source(document_id.into(), source_id.into()),
         )
         .await?;
     }

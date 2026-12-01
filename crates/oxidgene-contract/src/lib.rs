@@ -15,6 +15,7 @@ pub mod citation;
 pub mod event;
 pub mod family;
 pub mod geneanet;
+pub mod media;
 pub mod note;
 pub mod notification;
 pub mod patch;
@@ -51,5 +52,7 @@ mod tests {
         sends_nothing(crate::citation::CitationPatch::default());
         sends_nothing(crate::note::NotePatch::default());
         sends_nothing(crate::tree::TreePatch::default());
+        sends_nothing(crate::media::MediaUpdate::default());
+        sends_nothing(crate::media::VignetteUpdate::default());
     }
 }

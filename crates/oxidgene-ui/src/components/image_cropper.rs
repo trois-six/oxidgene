@@ -25,12 +25,14 @@ use dioxus::prelude::*;
 use oxidgene_core::types::{Media, Vignette};
 use uuid::Uuid;
 
-use crate::api::{ApiClient, CreateVignetteBody};
+use crate::api::ApiClient;
 use crate::components::modal::Modal;
 use crate::components::remote_media::{
     Picture, PlaceholderSize, RemotePlaceholder, use_remote_gate,
 };
 use crate::i18n::use_i18n;
+use oxidgene_contract::media::{MediaUpdate, NewVignette};
+use oxidgene_core::id::Id;
 
 /// A rectangle in the source image's pixel space.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -117,13 +119,13 @@ async fn measure_then_crop(
     tree_id: Uuid,
     media_id: Uuid,
     learnt: Option<(i32, i32)>,
-    body: &CreateVignetteBody,
+    body: &NewVignette,
 ) -> Result<Vignette, crate::api::ApiError> {
     if let Some((width, height)) = learnt {
-        let size = crate::api::UpdateMediaBody {
+        let size = MediaUpdate {
             width: Some(width),
             height: Some(height),
-            ..crate::api::UpdateMediaBody::default()
+            ..MediaUpdate::default()
         };
         api.update_media(tree_id, media_id, &size).await?;
     }
@@ -376,13 +378,13 @@ pub fn ImageCropper(props: ImageCropperProps) -> Element {
         spawn(async move {
             saving.set(true);
             error.set(None);
-            let body = CreateVignetteBody {
+            let body = NewVignette {
                 x: rect.x,
                 y: rect.y,
                 width: rect.width,
                 height: rect.height,
-                person_id,
-                event_id: event,
+                person_id: person_id.map(Id::from),
+                event_id: event.map(Id::from),
             };
             match measure_then_crop(&api, tree_id, media_id, learnt, &body).await {
                 Ok(vignette) => {

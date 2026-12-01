@@ -5,13 +5,14 @@
 //! have no chosen portrait, so linking or unlinking one rewrites their
 //! projection, in the transaction that records the change.
 
+use oxidgene_contract::media::NewMediaLink;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::history::AuditEntity;
+use oxidgene_core::id::Id;
 use oxidgene_core::types::{Media, MediaLink, RecordKind};
 use oxidgene_db::repo::{MediaLinkRepo, MediaLinkRow, MediaLinkTarget};
 use oxidgene_db::sea_orm::DatabaseConnection;
-use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::authz::records::Records;
@@ -70,18 +71,6 @@ pub async fn tree_links(
     Ok(rows)
 }
 
-/// A media link to create: the media, and what it is attached to.
-#[derive(Debug, Deserialize)]
-pub struct NewMediaLink {
-    pub media_id: Uuid,
-    pub person_id: Option<Uuid>,
-    pub event_id: Option<Uuid>,
-    pub source_id: Option<Uuid>,
-    pub family_id: Option<Uuid>,
-    #[serde(default)]
-    pub sort_order: i32,
-}
-
 /// Link a media of `tree_id` to records of the same tree.
 pub async fn create_media_link(
     viewer: &ViewerContext,
@@ -91,7 +80,7 @@ pub async fn create_media_link(
     new: NewMediaLink,
 ) -> Result<MediaLink, OxidGeneError> {
     let txn = begin_tree_write(db, tree_id).await?;
-    require_tree_resource(&txn, tree_id, TreeResource::Media, new.media_id).await?;
+    require_tree_resource(&txn, tree_id, TreeResource::Media, new.media_id.uuid()).await?;
     for (resource, id) in [
         (TreeResource::Person, new.person_id),
         (TreeResource::Event, new.event_id),
@@ -99,18 +88,18 @@ pub async fn create_media_link(
         (TreeResource::Family, new.family_id),
     ] {
         if let Some(id) = id {
-            require_tree_resource(&txn, tree_id, resource, id).await?;
+            require_tree_resource(&txn, tree_id, resource, id.uuid()).await?;
         }
     }
     let id = Uuid::now_v7();
     let link = MediaLinkRepo::create(
         &txn,
         id,
-        new.media_id,
-        new.person_id,
-        new.event_id,
-        new.source_id,
-        new.family_id,
+        new.media_id.uuid(),
+        new.person_id.map(Id::uuid),
+        new.event_id.map(Id::uuid),
+        new.source_id.map(Id::uuid),
+        new.family_id.map(Id::uuid),
         new.sort_order,
     )
     .await?;
