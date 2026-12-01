@@ -15,7 +15,7 @@ use oxidgene_archives::{ArchiveTarget, ArchiveView, Renumbering};
 use oxidgene_contract::place::PlaceKind;
 use oxidgene_core::enums::{
     Calendar, ChildType, DateQualifier, DocumentCategory, EventType, HiddenDisplay, MediaFileKind,
-    NameType, Privacy, Sex, SourceMediaType, SpouseRole, TreeDefaultPrivacy,
+    NameType, Sex, SpouseRole, TreeDefaultPrivacy,
 };
 use oxidgene_core::projection::Placeholder;
 use oxidgene_core::sharing::TreeVisibility;
@@ -30,7 +30,7 @@ use super::loaders::{
     PersonNames, PersonNotes, PlaceById, RepositoryById, RepositorySources, SourceById,
     SourceCitations, SourceRepositories, TreeFamilyCount, TreePersonCount,
 };
-use super::scope::{records, records_of, uuid};
+use super::scope::{records, uuid};
 
 use oxidgene_db::repo::{MediaLinkTarget, PortraitRow};
 
@@ -434,7 +434,7 @@ impl GqlPerson {
     }
 
     /// Media linked to this person, in gallery order.
-    async fn media(&self, ctx: &Context<'_>) -> Result<Vec<GqlMedia>> {
+    async fn media(&self, ctx: &Context<'_>) -> Result<Vec<oxidgene_core::types::Media>> {
         linked_media(
             ctx,
             self.person.tree_id,
@@ -479,20 +479,22 @@ pub struct GqlPersonWithDepth {
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(complex)]
 pub struct GqlFamily {
-    pub id: ID,
-    pub tree_id: ID,
-    /// The tags the couple carries, sorted by label.
-    pub tags: Vec<TagRef>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[graphql(flatten)]
+    pub family: oxidgene_core::types::Family,
+}
+
+impl From<oxidgene_core::types::Family> for GqlFamily {
+    fn from(family: oxidgene_core::types::Family) -> Self {
+        Self { family }
+    }
 }
 
 #[ComplexObject]
 impl GqlFamily {
     /// Spouses in this family.
     async fn spouses(&self, ctx: &Context<'_>) -> Result<Vec<GqlFamilySpouseDetail>> {
-        let spouses = loaders::list(ctx, FamilySpouses(uuid(&self.id)?)).await?;
-        let records = records_of(ctx, &self.tree_id).await?;
+        let spouses = loaders::list(ctx, FamilySpouses(self.family.id)).await?;
+        let records = records(ctx, self.family.tree_id).await?;
         let spouses: Vec<_> = spouses
             .into_iter()
             .filter(|s| records.redaction().appears(s.person_id))
@@ -514,8 +516,8 @@ impl GqlFamily {
 
     /// Children in this family.
     async fn children(&self, ctx: &Context<'_>) -> Result<Vec<GqlFamilyChildDetail>> {
-        let children = loaders::list(ctx, FamilyChildren(uuid(&self.id)?)).await?;
-        let records = records_of(ctx, &self.tree_id).await?;
+        let children = loaders::list(ctx, FamilyChildren(self.family.id)).await?;
+        let records = records(ctx, self.family.tree_id).await?;
         let children: Vec<_> = children
             .into_iter()
             .filter(|c| records.redaction().appears(c.person_id))
@@ -537,9 +539,9 @@ impl GqlFamily {
 
     /// Events associated with this family.
     async fn events(&self, ctx: &Context<'_>) -> Result<Vec<GqlEvent>> {
-        let mut events = loaders::list(ctx, FamilyEvents(uuid(&self.id)?)).await?;
+        let mut events = loaders::list(ctx, FamilyEvents(self.family.id)).await?;
         events.sort_by_key(|event| event.id);
-        let events = records_of(ctx, &self.tree_id).await?.retain(events);
+        let events = records(ctx, self.family.tree_id).await?.retain(events);
         Ok(events.into_iter().map(GqlEvent::from).collect())
     }
 }
@@ -551,22 +553,10 @@ async fn linked_media(
     tree_id: Uuid,
     target: MediaLinkTarget,
     id: Uuid,
-) -> Result<Vec<GqlMedia>> {
+) -> Result<Vec<oxidgene_core::types::Media>> {
     let media = loaders::list(ctx, LinkedMedia(target, id)).await?;
     let media = records(ctx, tree_id).await?.retain(media);
-    Ok(media.into_iter().map(GqlMedia::from).collect())
-}
-
-impl From<oxidgene_core::types::Family> for GqlFamily {
-    fn from(f: oxidgene_core::types::Family) -> Self {
-        Self {
-            id: ID(f.id.to_string()),
-            tree_id: ID(f.tree_id.to_string()),
-            tags: f.tags,
-            created_at: f.created_at,
-            updated_at: f.updated_at,
-        }
-    }
+    Ok(media)
 }
 
 // ── Family Connection ────────────────────────────────────────────────
@@ -657,7 +647,7 @@ impl GqlEvent {
     }
 
     /// Media linked to this event, in gallery order.
-    async fn media(&self, ctx: &Context<'_>) -> Result<Vec<GqlMedia>> {
+    async fn media(&self, ctx: &Context<'_>) -> Result<Vec<oxidgene_core::types::Media>> {
         linked_media(
             ctx,
             self.event.tree_id,
@@ -1064,105 +1054,12 @@ pub struct GqlMediaDownload {
     pub url: String,
 }
 
-/// A media file.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlMedia {
-    pub id: ID,
-    pub tree_id: ID,
-    pub file_name: String,
-    pub mime_type: String,
-    /// Path as it appears in GEDCOM. Not a URL and not where our copy lives —
-    /// fetch the bytes from `/api/v1/trees/{treeId}/media/{id}/file`.
-    pub file_path: String,
-    /// Key of the stored bytes, or null when the record names a file we have
-    /// never received (every GEDCOM-imported row starts that way).
-    pub storage_key: Option<String>,
-    /// Hex SHA-256 of the stored bytes.
-    pub sha256: Option<String>,
-    /// Key of the generated thumbnail, of the scan page 1 paints for a PDF;
-    /// null when none could be made and for byte-less records.
-    pub thumbnail_key: Option<String>,
-    /// Key of the card rendition: the picture at the size of a portrait on a
-    /// card, made beside the thumbnail of a raster page.
-    pub card_key: Option<String>,
-    /// For a page held only as a URL, the address of a small picture of it
-    /// that its server also serves; gallery tiles draw it instead of the
-    /// full picture.
-    pub thumbnail_url: Option<String>,
-    /// Intrinsic pixel size, after applying any EXIF orientation.
-    pub width: Option<i32>,
-    pub height: Option<i32>,
-    /// Pages in the document; 1 for photos and single-page files. For an
-    /// `isDocument` row it is the number of page images assembled into it.
-    pub page_count: i32,
-    /// The document this is a page of, or null when this row *is* a document.
-    ///
-    /// The only thing separating the two kinds of row, on both APIs: a null
-    /// parent means a document — the container a gallery lists, carrying the
-    /// title, date, place, category, medium, privacy, description, tags and
-    /// note, and no bytes. Anything else is a page, which carries the bytes
-    /// or the remote URL and nothing else of consequence.
-    pub parent_media_id: Option<ID>,
-    /// Zero-based position within that document.
-    pub page_index: i32,
-    pub file_size: i64,
-    pub title: Option<String>,
-    pub description: Option<String>,
-    pub date_value: Option<String>,
-    pub date_sort: Option<String>,
-    /// Whether this is shown when the tree is published.
-    pub privacy: Privacy,
-    /// What the medium physically is, in GEDCOM's own vocabulary.
-    pub source_media_type: SourceMediaType,
-    /// What kind of record it is; null when unclassified.
-    pub document_category: Option<DocumentCategory>,
-    /// Free-form labels for this media or document.
-    pub tags: Vec<TagRef>,
-    pub place_id: Option<ID>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-impl From<oxidgene_core::types::Media> for GqlMedia {
-    fn from(m: oxidgene_core::types::Media) -> Self {
-        Self {
-            id: ID(m.id.to_string()),
-            tree_id: ID(m.tree_id.to_string()),
-            file_name: m.file_name,
-            mime_type: m.mime_type,
-            file_path: m.file_path,
-            storage_key: m.storage_key,
-            sha256: m.sha256,
-            thumbnail_key: m.thumbnail_key,
-            card_key: m.card_key,
-            thumbnail_url: m.thumbnail_url,
-            width: m.width,
-            height: m.height,
-            page_count: m.page_count,
-            parent_media_id: m.parent_media_id.map(|id| ID(id.to_string())),
-            page_index: m.page_index,
-            file_size: m.file_size,
-            title: m.title,
-            description: m.description,
-            date_value: m.date_value,
-            date_sort: m.date_sort.map(|d| d.to_string()),
-            privacy: m.privacy,
-            source_media_type: m.source_media_type,
-            document_category: m.document_category,
-            tags: m.tags,
-            place_id: m.place_id.map(|id| ID(id.to_string())),
-            created_at: m.created_at,
-            updated_at: m.updated_at,
-        }
-    }
-}
-
 /// A media together with the link that attached it — one gallery tile.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlMediaWithLink {
     pub link_id: ID,
     pub sort_order: i32,
-    pub media: GqlMedia,
+    pub media: oxidgene_core::types::Media,
 }
 
 /// A flat media link with the display fields needed by tree-wide consumers.
@@ -1195,49 +1092,12 @@ impl From<oxidgene_db::repo::MediaLinkRow> for GqlTreeMediaLink {
 
 // ── Vignette ─────────────────────────────────────────────────────────
 
-/// A rectangular region of a media file, kept as coordinates rather than as a
-/// second copy of the pixels.
-///
-/// Fetch the cropped image itself from
-/// `/api/v1/trees/{treeId}/vignettes/{id}/image`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlVignette {
-    pub id: ID,
-    pub media_id: ID,
-    /// Crop rectangle, in the source image's own pixel coordinates.
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
-    pub person_id: Option<ID>,
-    pub event_id: Option<ID>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-impl From<oxidgene_core::types::Vignette> for GqlVignette {
-    fn from(v: oxidgene_core::types::Vignette) -> Self {
-        Self {
-            id: ID(v.id.to_string()),
-            media_id: ID(v.media_id.to_string()),
-            x: v.x,
-            y: v.y,
-            width: v.width,
-            height: v.height,
-            person_id: v.person_id.map(|id| ID(id.to_string())),
-            event_id: v.event_id.map(|id| ID(id.to_string())),
-            created_at: v.created_at,
-            updated_at: v.updated_at,
-        }
-    }
-}
-
 // ── Media Connection ─────────────────────────────────────────────────
 
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlMediaEdge {
     pub cursor: String,
-    pub node: GqlMedia,
+    pub node: oxidgene_core::types::Media,
     /// How many records — persons, families, events and sources — the
     /// document is attached to, through itself or one of its pages.
     pub usage_count: i64,
@@ -1262,7 +1122,7 @@ impl From<MediaListConnection> for GqlMediaConnection {
                 .map(|e| GqlMediaEdge {
                     cursor: e.cursor,
                     usage_count: e.node.usage_count,
-                    node: e.node.media.into(),
+                    node: e.node.media,
                 })
                 .collect(),
             page_info: GqlPageInfo {
@@ -1346,79 +1206,9 @@ impl From<crate::service::media_library::MediaFacets> for GqlMediaFacets {
 
 // ── MediaLink ────────────────────────────────────────────────────────
 
-/// A link between media and an entity.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlMediaLink {
-    pub id: ID,
-    pub media_id: ID,
-    pub person_id: Option<ID>,
-    pub event_id: Option<ID>,
-    pub source_id: Option<ID>,
-    pub family_id: Option<ID>,
-    pub sort_order: i32,
-}
-
-impl From<oxidgene_core::types::MediaLink> for GqlMediaLink {
-    fn from(l: oxidgene_core::types::MediaLink) -> Self {
-        Self {
-            id: ID(l.id.to_string()),
-            media_id: ID(l.media_id.to_string()),
-            person_id: l.person_id.map(|id| ID(id.to_string())),
-            event_id: l.event_id.map(|id| ID(id.to_string())),
-            source_id: l.source_id.map(|id| ID(id.to_string())),
-            family_id: l.family_id.map(|id| ID(id.to_string())),
-            sort_order: l.sort_order,
-        }
-    }
-}
-
 // ── FamilySpouse (raw) ──────────────────────────────────────────────
 
-/// Raw family spouse record (returned from mutations).
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlFamilySpouse {
-    pub id: ID,
-    pub family_id: ID,
-    pub person_id: ID,
-    pub role: SpouseRole,
-    pub sort_order: i32,
-}
-
-impl From<oxidgene_core::types::FamilySpouse> for GqlFamilySpouse {
-    fn from(s: oxidgene_core::types::FamilySpouse) -> Self {
-        Self {
-            id: ID(s.id.to_string()),
-            family_id: ID(s.family_id.to_string()),
-            person_id: ID(s.person_id.to_string()),
-            role: s.role,
-            sort_order: s.sort_order,
-        }
-    }
-}
-
 // ── FamilyChild (raw) ───────────────────────────────────────────────
-
-/// Raw family child record (returned from mutations).
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlFamilyChild {
-    pub id: ID,
-    pub family_id: ID,
-    pub person_id: ID,
-    pub child_type: ChildType,
-    pub sort_order: i32,
-}
-
-impl From<oxidgene_core::types::FamilyChild> for GqlFamilyChild {
-    fn from(c: oxidgene_core::types::FamilyChild) -> Self {
-        Self {
-            id: ID(c.id.to_string()),
-            family_id: ID(c.family_id.to_string()),
-            person_id: ID(c.person_id.to_string()),
-            child_type: c.child_type,
-            sort_order: c.sort_order,
-        }
-    }
-}
 
 // ── Note ─────────────────────────────────────────────────────────────
 
@@ -2434,46 +2224,20 @@ impl From<PortraitRow> for GqlPortrait {
     }
 }
 
-/// A region of a picture the client fetches for itself, and therefore has to
-/// cut for itself.
-#[derive(Debug, Clone, Copy, SimpleObject)]
-pub struct GqlImageCrop {
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
-    /// The full picture's pixel size, which is what `x`/`y` are measured in.
-    pub source_width: i32,
-    pub source_height: i32,
-}
-
-impl From<oxidgene_core::types::ImageCrop> for GqlImageCrop {
-    fn from(crop: oxidgene_core::types::ImageCrop) -> Self {
-        Self {
-            x: crop.x,
-            y: crop.y,
-            width: crop.width,
-            height: crop.height,
-            source_width: crop.source_width,
-            source_height: crop.source_height,
-        }
-    }
-}
-
 /// Where a person's portrait is drawn from, as pedigree nodes and search rows
 /// carry it.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlPortraitRef {
     pub source: GqlImageSource,
     /// Set when `source` is a whole picture the client must crop itself.
-    pub crop: Option<GqlImageCrop>,
+    pub crop: Option<oxidgene_core::types::ImageCrop>,
 }
 
 impl From<oxidgene_core::types::PortraitRef> for GqlPortraitRef {
     fn from(portrait: oxidgene_core::types::PortraitRef) -> Self {
         Self {
             source: portrait.source.into(),
-            crop: portrait.crop.map(Into::into),
+            crop: portrait.crop,
         }
     }
 }
@@ -2484,7 +2248,7 @@ pub struct GqlPortraitImage {
     pub person_id: ID,
     pub source: GqlImageSource,
     /// Set when `source` is a whole picture the client must crop itself.
-    pub crop: Option<GqlImageCrop>,
+    pub crop: Option<oxidgene_core::types::ImageCrop>,
 }
 
 impl From<crate::service::portrait::PortraitImage> for GqlPortraitImage {
@@ -2492,7 +2256,7 @@ impl From<crate::service::portrait::PortraitImage> for GqlPortraitImage {
         Self {
             person_id: ID(image.person_id.to_string()),
             source: image.source.into(),
-            crop: image.crop.map(Into::into),
+            crop: image.crop,
         }
     }
 }
@@ -2614,7 +2378,7 @@ pub struct GqlGalleryVignette {
     pub vignette_id: ID,
     pub source: GqlImageSource,
     /// Set when `source` is a whole picture the client must crop itself.
-    pub crop: Option<GqlImageCrop>,
+    pub crop: Option<oxidgene_core::types::ImageCrop>,
 }
 
 impl From<crate::service::gallery::GalleryBundle> for GqlGalleryBundle {
@@ -2646,7 +2410,7 @@ impl From<crate::service::gallery::GalleryBundle> for GqlGalleryBundle {
                 .map(|item| GqlGalleryVignette {
                     vignette_id: ID(item.vignette_id.to_string()),
                     source: item.source.into(),
-                    crop: item.crop.map(Into::into),
+                    crop: item.crop,
                 })
                 .collect(),
         }
@@ -2660,8 +2424,8 @@ pub struct GqlPersonDetailBundle {
     pub names: Vec<PersonName>,
     pub events: Vec<GqlEvent>,
     pub places: Vec<oxidgene_core::types::Place>,
-    pub spouses: Vec<GqlFamilySpouse>,
-    pub children: Vec<GqlFamilyChild>,
+    pub spouses: Vec<oxidgene_core::types::FamilySpouse>,
+    pub children: Vec<oxidgene_core::types::FamilyChild>,
     pub citations: Vec<oxidgene_core::types::Citation>,
     pub sources: Vec<GqlSource>,
     /// The repositories holding each source, under their call numbers.
@@ -2669,7 +2433,7 @@ pub struct GqlPersonDetailBundle {
     /// The web addresses of the media linked to each source.
     pub source_links: Vec<GqlSourceLink>,
     pub profile_media: Vec<GqlProfileMediaTile>,
-    pub profile_vignettes: Vec<GqlVignette>,
+    pub profile_vignettes: Vec<oxidgene_core::types::Vignette>,
     pub event_media: Vec<GqlEventMediaTile>,
     /// The regions cut from a page as evidence for one of `events`, shown
     /// for the event instead of the whole medium.
@@ -2686,7 +2450,7 @@ pub struct GqlPersonDetailBundle {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlCoupleDetailBundle {
     pub family: GqlFamily,
-    pub spouses: Vec<GqlFamilySpouse>,
+    pub spouses: Vec<oxidgene_core::types::FamilySpouse>,
     /// One per spouse, in the order of `spouses`.
     pub persons: Vec<GqlPersonDetailBundle>,
     /// The family's notes, then each spouse's.
@@ -2700,7 +2464,7 @@ impl From<crate::service::couple_detail::CoupleDetailBundle> for GqlCoupleDetail
     fn from(bundle: crate::service::couple_detail::CoupleDetailBundle) -> Self {
         Self {
             family: bundle.family.into(),
-            spouses: bundle.spouses.into_iter().map(Into::into).collect(),
+            spouses: bundle.spouses,
             persons: bundle.persons.into_iter().map(Into::into).collect(),
             notes: bundle.notes,
             media: bundle.media.into_iter().map(Into::into).collect(),
@@ -2714,9 +2478,9 @@ impl From<crate::service::couple_detail::CoupleDetailBundle> for GqlCoupleDetail
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlMediaViewerBundle {
     /// The document opened: a page's document, when the id named a page.
-    pub media: GqlMedia,
+    pub media: oxidgene_core::types::Media,
     /// The document's pages, in order.
-    pub pages: Vec<GqlMedia>,
+    pub pages: Vec<oxidgene_core::types::Media>,
     /// The zero-based position in `pages` of the page described.
     pub page: u64,
     /// The note about the whole document.
@@ -2726,9 +2490,9 @@ pub struct GqlMediaViewerBundle {
     /// Where the document is filed.
     pub place: Option<oxidgene_core::types::Place>,
     /// The links of the document and of the page; `mediaId` says which.
-    pub links: Vec<GqlMediaLink>,
+    pub links: Vec<oxidgene_core::types::MediaLink>,
     /// The regions identified on the page.
-    pub vignettes: Vec<GqlVignette>,
+    pub vignettes: Vec<oxidgene_core::types::Vignette>,
     /// The names of the persons the links and regions name, and the spouses
     /// of the couples the links name.
     pub labels: GqlRelationLabels,
@@ -2750,14 +2514,14 @@ pub struct GqlMediaViewerPerson {
 impl From<crate::service::media_viewer::MediaViewerBundle> for GqlMediaViewerBundle {
     fn from(bundle: crate::service::media_viewer::MediaViewerBundle) -> Self {
         Self {
-            media: bundle.media.into(),
-            pages: bundle.pages.into_iter().map(Into::into).collect(),
+            media: bundle.media,
+            pages: bundle.pages,
             page: u64::try_from(bundle.page).unwrap_or(u64::MAX),
             note: bundle.note,
             page_note: bundle.page_note,
             place: bundle.place,
-            links: bundle.links.into_iter().map(Into::into).collect(),
-            vignettes: bundle.vignettes.into_iter().map(Into::into).collect(),
+            links: bundle.links,
+            vignettes: bundle.vignettes,
             labels: bundle.labels.into(),
             persons: bundle
                 .persons
@@ -2779,7 +2543,7 @@ impl From<crate::service::person_detail::ProfileMediaTile> for GqlProfileMediaTi
             link_id: ID(item.link_id.to_string()),
             sort_order: item.sort_order,
             family_id: item.family_id.map(|id| ID(id.to_string())),
-            media: item.media.into(),
+            media: item.media,
         }
     }
 }
@@ -2787,14 +2551,14 @@ impl From<crate::service::person_detail::ProfileMediaTile> for GqlProfileMediaTi
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlRelationLabels {
     pub names: Vec<PersonName>,
-    pub spouses: Vec<GqlFamilySpouse>,
+    pub spouses: Vec<oxidgene_core::types::FamilySpouse>,
 }
 
 impl From<crate::service::relation_labels::RelationLabels> for GqlRelationLabels {
     fn from(labels: crate::service::relation_labels::RelationLabels) -> Self {
         Self {
             names: labels.names,
-            spouses: labels.spouses.into_iter().map(Into::into).collect(),
+            spouses: labels.spouses,
         }
     }
 }
@@ -2822,14 +2586,14 @@ pub struct GqlEventMediaTile {
     pub event_id: ID,
     pub link_id: ID,
     pub sort_order: i32,
-    pub media: GqlMedia,
+    pub media: oxidgene_core::types::Media,
 }
 
 /// A region standing as evidence for an event, with the document its page
 /// belongs to.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlEventVignette {
-    pub vignette: GqlVignette,
+    pub vignette: oxidgene_core::types::Vignette,
     /// The document grouping the region's page; null for a page of its own.
     pub document_id: Option<ID>,
 }
@@ -2841,7 +2605,7 @@ pub struct GqlProfileMediaTile {
     /// The conjugal family this media reaches the profile through; null when
     /// it is attached to the person directly.
     pub family_id: Option<ID>,
-    pub media: GqlMedia,
+    pub media: oxidgene_core::types::Media,
 }
 
 impl From<crate::service::person_detail::PersonDetailBundle> for GqlPersonDetailBundle {
@@ -2852,8 +2616,8 @@ impl From<crate::service::person_detail::PersonDetailBundle> for GqlPersonDetail
             names: bundle.names,
             events: bundle.events.into_iter().map(Into::into).collect(),
             places: bundle.places,
-            spouses: bundle.spouses.into_iter().map(Into::into).collect(),
-            children: bundle.children.into_iter().map(Into::into).collect(),
+            spouses: bundle.spouses,
+            children: bundle.children,
             citations: bundle.citations,
             sources: bundle.sources.into_iter().map(Into::into).collect(),
             source_holdings: bundle
@@ -2875,11 +2639,7 @@ impl From<crate::service::person_detail::PersonDetailBundle> for GqlPersonDetail
                 })
                 .collect(),
             profile_media: bundle.profile_media.into_iter().map(Into::into).collect(),
-            profile_vignettes: bundle
-                .profile_vignettes
-                .into_iter()
-                .map(Into::into)
-                .collect(),
+            profile_vignettes: bundle.profile_vignettes.into_iter().collect(),
             event_media: bundle
                 .event_media
                 .into_iter()
@@ -2887,14 +2647,14 @@ impl From<crate::service::person_detail::PersonDetailBundle> for GqlPersonDetail
                     event_id: ID(item.event_id.to_string()),
                     link_id: ID(item.link_id.to_string()),
                     sort_order: item.sort_order,
-                    media: item.media.into(),
+                    media: item.media,
                 })
                 .collect(),
             event_vignettes: bundle
                 .event_vignettes
                 .into_iter()
                 .map(|item| GqlEventVignette {
-                    vignette: item.vignette.into(),
+                    vignette: item.vignette,
                     document_id: item.document_id.map(|id| ID(id.to_string())),
                 })
                 .collect(),

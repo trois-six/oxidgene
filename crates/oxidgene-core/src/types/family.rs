@@ -7,8 +7,21 @@ use crate::types::TagRef;
 
 /// A family unit linking spouses and children.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "FamilyFields")
+)]
 pub struct Family {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "tree_id", into = "crate::id::Id", owned = true))
+    )]
     pub tree_id: Uuid,
     /// Whether this is shown when the tree is published. Recorded now,
     /// enforced when authentication lands — see the roadmap.
@@ -23,9 +36,32 @@ pub struct Family {
 
 /// A spouse's membership in a family.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlFamilySpouse")
+)]
 pub struct FamilySpouse {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "family_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub family_id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub person_id: Uuid,
     pub role: SpouseRole,
     pub sort_order: i32,
@@ -33,9 +69,32 @@ pub struct FamilySpouse {
 
 /// A child's membership in a family.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlFamilyChild")
+)]
 pub struct FamilyChild {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "family_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub family_id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub person_id: Uuid,
     pub child_type: ChildType,
     pub sort_order: i32,

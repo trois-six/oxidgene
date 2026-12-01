@@ -44,17 +44,17 @@ use super::types::{
     GqlCitationConnection, GqlDictionaryEntry, GqlDownloadableExport, GqlEvent, GqlEventConnection,
     GqlExportJobStatus, GqlFamily, GqlFamilyConnection, GqlGalleryBundle, GqlGeneanetDepositSize,
     GqlGeneanetInspection, GqlGeneanetNeededMedia, GqlGeneanetPreview, GqlGeneanetSessionContents,
-    GqlGivenNameReference, GqlGivenNameReferenceMatch, GqlImportJobStatus, GqlKinship, GqlMedia,
-    GqlMediaConnection, GqlMediaDownload, GqlMediaFacets, GqlMediaLink, GqlMediaWithLink,
-    GqlNoteConnection, GqlOccupationReference, GqlOccupationReferenceMatch, GqlPedigree,
-    GqlPedigreeDelta, GqlPedigreeEntry, GqlPerson, GqlPersonConnection, GqlPersonDetailBundle,
-    GqlPersonProfile, GqlPersonUsageEntry, GqlPersonWithDepth, GqlPlaceConnection,
-    GqlPlaceDictionaryEntry, GqlPlaceSuggestion, GqlPortrait, GqlPortraitImage, GqlRelationLabels,
-    GqlRepository, GqlRepositoryConnection, GqlSearchEntry, GqlSearchResult, GqlSource,
-    GqlSourceConnection, GqlSourceDictionaryDrill, GqlSourceDictionaryEntry,
-    GqlSourceDictionaryGroup, GqlSurnameDescent, GqlTag, GqlTagTargetCounts,
-    GqlTaggedRecordConnection, GqlTree, GqlTreeConnection, GqlTreeMediaLink, GqlValueSuggestion,
-    GqlVignette, media_from_ctx, profiles_from_ctx, reader_from_ctx,
+    GqlGivenNameReference, GqlGivenNameReferenceMatch, GqlImportJobStatus, GqlKinship,
+    GqlMediaConnection, GqlMediaDownload, GqlMediaFacets, GqlMediaWithLink, GqlNoteConnection,
+    GqlOccupationReference, GqlOccupationReferenceMatch, GqlPedigree, GqlPedigreeDelta,
+    GqlPedigreeEntry, GqlPerson, GqlPersonConnection, GqlPersonDetailBundle, GqlPersonProfile,
+    GqlPersonUsageEntry, GqlPersonWithDepth, GqlPlaceConnection, GqlPlaceDictionaryEntry,
+    GqlPlaceSuggestion, GqlPortrait, GqlPortraitImage, GqlRelationLabels, GqlRepository,
+    GqlRepositoryConnection, GqlSearchEntry, GqlSearchResult, GqlSource, GqlSourceConnection,
+    GqlSourceDictionaryDrill, GqlSourceDictionaryEntry, GqlSourceDictionaryGroup,
+    GqlSurnameDescent, GqlTag, GqlTagTargetCounts, GqlTaggedRecordConnection, GqlTree,
+    GqlTreeConnection, GqlTreeMediaLink, GqlValueSuggestion, media_from_ctx, profiles_from_ctx,
+    reader_from_ctx,
 };
 
 /// How a job status query waits: REST's `since` and `wait`, a negative wait
@@ -1617,7 +1617,12 @@ impl TreeQuery {
     }
 
     /// Get a single media by ID.
-    async fn media(&self, ctx: &Context<'_>, tree_id: ID, id: ID) -> Result<Option<GqlMedia>> {
+    async fn media(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+        id: ID,
+    ) -> Result<Option<oxidgene_core::types::Media>> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
@@ -1734,7 +1739,7 @@ impl TreeQuery {
                 .map(|(link, media)| GqlMediaWithLink {
                     link_id: ID(link.id.to_string()),
                     sort_order: link.sort_order,
-                    media: media.into(),
+                    media,
                 })
                 .collect())
         })
@@ -1751,7 +1756,7 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         media_id: ID,
-    ) -> Result<Vec<GqlMediaLink>> {
+    ) -> Result<Vec<oxidgene_core::types::MediaLink>> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
@@ -1759,7 +1764,7 @@ impl TreeQuery {
             let records = records(ctx, tid).await?;
             let links =
                 crate::service::media_link::links_of_media(db, &records, tid, media_id).await?;
-            Ok(links.into_iter().map(Into::into).collect())
+            Ok(links)
         })
         .await
     }
@@ -1787,7 +1792,7 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         media_id: ID,
-    ) -> Result<Vec<GqlMedia>> {
+    ) -> Result<Vec<oxidgene_core::types::Media>> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
@@ -1796,7 +1801,7 @@ impl TreeQuery {
             let records = records(ctx, tid).await?;
             records.require_id(RecordKind::Media, media_id)?;
             let pages = records.retain(MediaRepo::list_pages(db, media_id).await?);
-            Ok(pages.into_iter().map(Into::into).collect())
+            Ok(pages.into_iter().collect())
         })
         .await
     }
@@ -1809,7 +1814,7 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         media_id: ID,
-    ) -> Result<Vec<GqlVignette>> {
+    ) -> Result<Vec<oxidgene_core::types::Vignette>> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
@@ -1818,7 +1823,7 @@ impl TreeQuery {
             let records = records(ctx, tid).await?;
             records.require_id(RecordKind::Media, mid)?;
             let vignettes = records.vignettes(VignetteRepo::list_for_media(db, mid).await?);
-            Ok(vignettes.into_iter().map(Into::into).collect())
+            Ok(vignettes)
         })
         .await
     }
@@ -1833,7 +1838,7 @@ impl TreeQuery {
         tree_id: ID,
         person_id: Option<ID>,
         event_id: Option<ID>,
-    ) -> Result<Vec<GqlVignette>> {
+    ) -> Result<Vec<oxidgene_core::types::Vignette>> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
@@ -1856,7 +1861,7 @@ impl TreeQuery {
                 }
             };
             let vignettes = records(ctx, tid).await?.vignettes(vignettes);
-            Ok(vignettes.into_iter().map(Into::into).collect())
+            Ok(vignettes)
         })
         .await
     }
@@ -1867,7 +1872,7 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         id: ID,
-    ) -> Result<Option<GqlVignette>> {
+    ) -> Result<Option<oxidgene_core::types::Vignette>> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;

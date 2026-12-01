@@ -36,10 +36,9 @@ use super::inputs::{
 };
 use super::scope::{boxed, job_tree, live_tree, opt_uuid, uuid, uuids, viewer_from_ctx};
 use super::types::{
-    GqlBackgroundJobStarted, GqlEvent, GqlEventWitness, GqlFamily, GqlFamilyChild,
-    GqlFamilyNameParticleUpdate, GqlFamilyNameRename, GqlFamilySpouse, GqlMedia, GqlMediaLink,
-    GqlOccupationRename, GqlPerson, GqlProfileRebuildResult, GqlRepository, GqlSource,
-    GqlSourceRepository, GqlTag, GqlTree, GqlVignette, db_from_ctx, media_from_ctx,
+    GqlBackgroundJobStarted, GqlEvent, GqlEventWitness, GqlFamily, GqlFamilyNameParticleUpdate,
+    GqlFamilyNameRename, GqlOccupationRename, GqlPerson, GqlProfileRebuildResult, GqlRepository,
+    GqlSource, GqlSourceRepository, GqlTag, GqlTree, db_from_ctx, media_from_ctx,
     profiles_from_ctx, purge_from_ctx, reader_from_ctx,
 };
 use super::types::{GqlBulkTagCount, GqlExportJobStatus, GqlImportJobStatus};
@@ -450,7 +449,7 @@ impl TreeMutation {
         tree_id: ID,
         family_id: ID,
         input: NewSpouse,
-    ) -> Result<GqlFamilySpouse> {
+    ) -> Result<oxidgene_core::types::FamilySpouse> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let spouse = family::add_spouse(
@@ -462,7 +461,7 @@ impl TreeMutation {
                 input,
             )
             .await?;
-            Ok(spouse.into())
+            Ok(spouse)
         })
         .await
     }
@@ -499,7 +498,7 @@ impl TreeMutation {
         tree_id: ID,
         family_id: ID,
         input: NewChild,
-    ) -> Result<GqlFamilyChild> {
+    ) -> Result<oxidgene_core::types::FamilyChild> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let child = family::add_child(
@@ -511,7 +510,7 @@ impl TreeMutation {
                 input,
             )
             .await?;
-            Ok(child.into())
+            Ok(child)
         })
         .await
     }
@@ -1053,7 +1052,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         input: UploadMediaInput,
-    ) -> Result<GqlMedia> {
+    ) -> Result<oxidgene_core::types::Media> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let page = media::create_page(
@@ -1064,7 +1063,7 @@ impl TreeMutation {
                 input.try_into()?,
             )
             .await?;
-            Ok(page.into())
+            Ok(page)
         })
         .await
     }
@@ -1080,7 +1079,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         input: UploadMediaFileInput,
-    ) -> Result<GqlMedia> {
+    ) -> Result<oxidgene_core::types::Media> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let _intake = crate::service::intake::slot(viewer_from_ctx(ctx)).await?;
@@ -1122,7 +1121,7 @@ impl TreeMutation {
                 },
             )
             .await?;
-            Ok(page.into())
+            Ok(page)
         })
         .await
     }
@@ -1134,7 +1133,7 @@ impl TreeMutation {
         tree_id: ID,
         id: ID,
         input: UpdateMediaInput,
-    ) -> Result<GqlMedia> {
+    ) -> Result<oxidgene_core::types::Media> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let media = media::update_media(
@@ -1146,7 +1145,7 @@ impl TreeMutation {
                 input.try_into()?,
             )
             .await?;
-            Ok(media.into())
+            Ok(media)
         })
         .await
     }
@@ -1230,13 +1229,12 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         title: Option<String>,
-    ) -> Result<GqlMedia> {
+    ) -> Result<oxidgene_core::types::Media> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             Ok(
                 media::create_document(viewer_from_ctx(ctx), db_from_ctx(ctx), tree_id, title)
-                    .await?
-                    .into(),
+                    .await?,
             )
         })
         .await
@@ -1249,7 +1247,7 @@ impl TreeMutation {
         tree_id: ID,
         document_id: ID,
         page_ids: Vec<ID>,
-    ) -> Result<Vec<GqlMedia>> {
+    ) -> Result<Vec<oxidgene_core::types::Media>> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let pages = media::reorder_pages(
@@ -1261,7 +1259,7 @@ impl TreeMutation {
                 &uuids(&page_ids)?,
             )
             .await?;
-            Ok(pages.into_iter().map(Into::into).collect())
+            Ok(pages.into_iter().collect())
         })
         .await
     }
@@ -1302,7 +1300,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         input: CreateVignetteInput,
-    ) -> Result<GqlVignette> {
+    ) -> Result<oxidgene_core::types::Vignette> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let media_id = uuid(&input.media_id)?;
@@ -1314,7 +1312,7 @@ impl TreeMutation {
                 input.try_into()?,
             )
             .await?;
-            Ok(vignette.into())
+            Ok(vignette)
         })
         .await
     }
@@ -1326,7 +1324,7 @@ impl TreeMutation {
         tree_id: ID,
         id: ID,
         input: UpdateVignetteInput,
-    ) -> Result<GqlVignette> {
+    ) -> Result<oxidgene_core::types::Vignette> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let vignette = vignette::update_vignette(
@@ -1338,7 +1336,7 @@ impl TreeMutation {
                 input.try_into()?,
             )
             .await?;
-            Ok(vignette.into())
+            Ok(vignette)
         })
         .await
     }
@@ -1367,7 +1365,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         input: CreateMediaLinkInput,
-    ) -> Result<GqlMediaLink> {
+    ) -> Result<oxidgene_core::types::MediaLink> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let link = media_link::create_media_link(
@@ -1378,7 +1376,7 @@ impl TreeMutation {
                 input.try_into()?,
             )
             .await?;
-            Ok(link.into())
+            Ok(link)
         })
         .await
     }

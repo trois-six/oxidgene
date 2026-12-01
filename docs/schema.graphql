@@ -1994,7 +1994,12 @@ type GqlFamily {
 	id: ID!
 	treeId: ID!
 	"""
-	The tags the couple carries, sorted by label.
+	Whether this is shown when the tree is published. Recorded now,
+	enforced when authentication lands — see the roadmap.
+	"""
+	privacy: GqlPrivacy!
+	"""
+	The tags the couple carries, sorted by folded label (docs/data-model.md, Tag).
 	"""
 	tags: [GqlTagRef!]!
 	createdAt: DateTime!
@@ -2014,7 +2019,7 @@ type GqlFamily {
 }
 
 """
-Raw family child record (returned from mutations).
+A child's membership in a family.
 """
 type GqlFamilyChild {
 	id: ID!
@@ -2077,7 +2082,7 @@ type GqlFamilyNameRename {
 }
 
 """
-Raw family spouse record (returned from mutations).
+A spouse's membership in a family.
 """
 type GqlFamilySpouse {
 	id: ID!
@@ -2304,8 +2309,13 @@ enum GqlHiddenDisplay {
 }
 
 """
-A region of a picture the client fetches for itself, and therefore has to
-cut for itself.
+A region to cut out of an image the reader will fetch for themselves.
+
+Sent instead of a cropped image when the crop cannot be cut here: cutting
+means re-decoding our own copy, and a remote file is never fetched by us.
+The rectangle and the size it was measured against are enough for the
+reader to show exactly the same region, so a face identified on somebody
+else's photograph draws as a face and not as the whole group.
 """
 type GqlImageCrop {
 	x: Int!
@@ -2313,7 +2323,7 @@ type GqlImageCrop {
 	width: Int!
 	height: Int!
 	"""
-	The full picture's pixel size, which is what `x`/`y` are measured in.
+	The full image's pixel size, which is what `x`/`y` are measured in.
 	"""
 	sourceWidth: Int!
 	sourceHeight: Int!
@@ -2501,7 +2511,10 @@ type GqlMe {
 }
 
 """
-A media file.
+A document shell or one of its file pages (image, PDF, video, etc.).
+
+`PartialEq` so Dioxus props holding one can diff — a gallery tile is keyed
+on the media it shows.
 """
 type GqlMedia {
 	id: ID!
@@ -2509,33 +2522,39 @@ type GqlMedia {
 	fileName: String!
 	mimeType: String!
 	"""
-	Path as it appears in GEDCOM. Not a URL and not where our copy lives —
-	fetch the bytes from `/api/v1/trees/{treeId}/media/{id}/file`.
+	Path as it appears in GEDCOM (`OBJE.FILE`) — the producer's own path,
+	preserved verbatim so an export round-trips. Not where our copy lives.
 	"""
 	filePath: String!
 	"""
-	Key of the stored bytes, or null when the record names a file we have
-	never received (every GEDCOM-imported row starts that way).
+	Key of the stored bytes in the media store, or `None` when the record
+	names a file we have never received — every GEDCOM-imported row starts
+	that way.
 	"""
 	storageKey: String
 	"""
-	Hex SHA-256 of the stored bytes.
+	Hex SHA-256 of the stored bytes. Doubles as the `ETag`.
 	"""
 	sha256: String
 	"""
-	Key of the generated thumbnail, of the scan page 1 paints for a PDF;
-	null when none could be made and for byte-less records.
+	Key of the generated thumbnail. For a PDF, a thumbnail of the scan its
+	first page paints. `None` for records with no bytes, for a PDF whose
+	first page paints no image we can decode, and wherever generation
+	failed.
 	"""
 	thumbnailKey: String
 	"""
-	Key of the card rendition: the picture at the size of a portrait on a
-	card, made beside the thumbnail of a raster page.
+	Key of the card rendition: the picture scaled for a portrait on a card,
+	generated beside the thumbnail for every raster page that gets one.
+	`None` wherever there is no thumbnail, and for a PDF, which is never a
+	portrait.
 	"""
 	cardKey: String
 	"""
 	For a page held only as a URL, the address of a small picture of it
-	that its server also serves; gallery tiles draw it instead of the
-	full picture.
+	that its server also serves — an archive's thumbnail of a view. Gallery
+	tiles draw it instead of the full picture. `None` for every other row,
+	and for a remote page whose server offers no thumbnail.
 	"""
 	thumbnailUrl: String
 	"""
@@ -2544,18 +2563,23 @@ type GqlMedia {
 	width: Int
 	height: Int
 	"""
-	Pages in the document; 1 for photos and single-page files. For an
-	`isDocument` row it is the number of page images assembled into it.
+	How many pages this row has, which means one of two things depending on
+	which kind of row it is — see [`Media::is_document`].
+	
+	On a document, the number of page media assembled into it, `0` included:
+	a document whose pages have all been removed is an empty shell that
+	still carries its metadata. On a page, the number of images inside the
+	file itself — a multi-page TIFF is one page media holding several.
 	"""
 	pageCount: Int!
 	"""
-	The document this is a page of, or null when this row *is* a document.
+	The document this is a page of, or `None` when this row *is* a document.
 	
-	The only thing separating the two kinds of row, on both APIs: a null
-	parent means a document — the container a gallery lists, carrying the
-	title, date, place, category, medium, privacy, description, tags and
-	note, and no bytes. Anything else is a page, which carries the bytes
-	or the remote URL and nothing else of consequence.
+	This is the only thing that separates the two kinds of row. A page holds
+	the bytes (or the remote URL) and nothing else of consequence; the
+	document holds the title, date, place, category, medium, privacy,
+	description, tags and note that describe the whole, and holds no bytes
+	at all.
 	"""
 	parentMediaId: ID
 	"""
@@ -2565,25 +2589,48 @@ type GqlMedia {
 	fileSize: Int!
 	title: String
 	description: String
+	"""
+	Date the media was created or applies to — the same shape as an event's,
+	down to the qualifier and calendar, so one date widget edits both.
+	"""
 	dateValue: String
+	"""
+	Normalized Gregorian date for sorting. Derived server-side from
+	`calendar` + `date_value`; never accepted from a client.
+	"""
 	dateSort: String
+	dateQualifier: GqlDateQualifier!
 	"""
-	Whether this is shown when the tree is published.
+	The second date of a range (`Between`, `From`/`To`).
 	"""
-	privacy: GqlPrivacy!
+	dateValue2: String
+	calendar: GqlCalendar!
 	"""
-	What the medium physically is, in GEDCOM's own vocabulary.
+	What the medium physically is, in GEDCOM's own vocabulary. Exported as
+	`OBJE.FILE.FORM.TYPE` and read back from it, so this round-trips.
 	"""
 	sourceMediaType: GqlSourceMediaType!
 	"""
-	What kind of record it is; null when unclassified.
+	What kind of *record* it is — the distinction GEDCOM's enumeration
+	cannot draw, since a census return and a marriage contract are both
+	`Manuscript` to it. `None` when unclassified, which a photograph
+	ordinarily is.
 	"""
 	documentCategory: GqlDocumentCategory
 	"""
-	Free-form labels for this media or document.
+	Free-form labels used to group and find this media. Tags belong to the
+	document row, not its individual pages.
 	"""
 	tags: [GqlTagRef!]!
+	"""
+	Location where the media was created or applies to.
+	"""
 	placeId: ID
+	"""
+	Whether this is shown when the tree is published. Recorded now,
+	enforced when authentication lands — see the roadmap.
+	"""
+	privacy: GqlPrivacy!
 	createdAt: DateTime!
 	updatedAt: DateTime!
 }
@@ -2660,7 +2707,7 @@ type GqlMediaKindFacet {
 }
 
 """
-A link between media and an entity.
+A link between a media item and a person, event, source, or family.
 """
 type GqlMediaLink {
 	id: ID!
@@ -4829,14 +4876,20 @@ type GqlViewerAccess {
 }
 
 """
-A rectangular region of a media file, kept as coordinates rather than as a
-second copy of the pixels.
+A rectangular region of a stored media file, kept as coordinates rather
+than as a second copy of the pixels.
 
-Fetch the cropped image itself from
-`/api/v1/trees/{treeId}/vignettes/{id}/image`.
+One parish-register page routinely documents several unrelated families.
+Recording each entry as a rectangle on the single stored scan means the
+scan is stored once, a better scan can replace it without orphaning
+anything, and the crop can still be served as if it were its own image.
 """
 type GqlVignette {
 	id: ID!
+	"""
+	The media this is a region of. Always a page — the row that holds the
+	pixels — never the document that groups pages together.
+	"""
 	mediaId: ID!
 	"""
 	Crop rectangle, in the source image's own pixel coordinates.
@@ -4845,7 +4898,13 @@ type GqlVignette {
 	y: Int!
 	width: Int!
 	height: Int!
+	"""
+	Who the region shows, if attributed.
+	"""
 	personId: ID
+	"""
+	The event this region is evidence for, if any.
+	"""
 	eventId: ID
 	createdAt: DateTime!
 	updatedAt: DateTime!

@@ -153,15 +153,6 @@ pub(crate) async fn records(
     .await?)
 }
 
-/// [`records`] of the tree `tree_id` names: a nested field's, whose parent
-/// carries it.
-pub(crate) async fn records_of(
-    ctx: &Context<'_>,
-    tree_id: &ID,
-) -> Result<crate::authz::records::Records> {
-    records(ctx, uuid(tree_id)?).await
-}
-
 /// The tree a job's status or cancellation names. The local owner's is not
 /// read: a running job answers from memory, without the database, and the
 /// service checks the tree when it has to read. Anyone else's goes through

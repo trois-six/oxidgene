@@ -17,8 +17,21 @@ pub const DOCUMENT_MIME: &str = "application/x-oxidgene-document";
 /// `PartialEq` so Dioxus props holding one can diff — a gallery tile is keyed
 /// on the media it shows.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlMedia")
+)]
 pub struct Media {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "tree_id", into = "crate::id::Id", owned = true))
+    )]
     pub tree_id: Uuid,
     pub file_name: String,
     pub mime_type: String,
@@ -66,6 +79,18 @@ pub struct Media {
     /// document holds the title, date, place, category, medium, privacy,
     /// description, tags and note that describe the whole, and holds no bytes
     /// at all.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "parent_media_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub parent_media_id: Option<Uuid>,
     /// Zero-based position within that document.
     #[serde(default)]
@@ -78,6 +103,18 @@ pub struct Media {
     pub date_value: Option<String>,
     /// Normalized Gregorian date for sorting. Derived server-side from
     /// `calendar` + `date_value`; never accepted from a client.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "date_sort",
+                into = "Option<String>",
+                with = "crate::graphql::date_text",
+                owned = true
+            )
+        )
+    )]
     pub date_sort: Option<NaiveDate>,
     #[serde(default)]
     pub date_qualifier: DateQualifier,
@@ -100,6 +137,18 @@ pub struct Media {
     #[serde(default)]
     pub tags: Vec<TagRef>,
     /// Location where the media was created or applies to.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "place_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub place_id: Option<Uuid>,
     /// Whether this is shown when the tree is published. Recorded now,
     /// enforced when authentication lands — see the roadmap.
@@ -218,12 +267,73 @@ impl Media {
 
 /// A link between a media item and a person, event, source, or family.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlMediaLink")
+)]
 pub struct MediaLink {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "media_id", into = "crate::id::Id", owned = true))
+    )]
     pub media_id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "person_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub person_id: Option<Uuid>,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "event_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub event_id: Option<Uuid>,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "source_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub source_id: Option<Uuid>,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "family_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub family_id: Option<Uuid>,
     pub sort_order: i32,
 }
@@ -263,10 +373,23 @@ impl Portrait {
 /// scan is stored once, a better scan can replace it without orphaning
 /// anything, and the crop can still be served as if it were its own image.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlVignette")
+)]
 pub struct Vignette {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
     /// The media this is a region of. Always a page — the row that holds the
     /// pixels — never the document that groups pages together.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "media_id", into = "crate::id::Id", owned = true))
+    )]
     pub media_id: Uuid,
     /// Crop rectangle, in the source image's own pixel coordinates.
     pub x: i32,
@@ -274,8 +397,32 @@ pub struct Vignette {
     pub width: i32,
     pub height: i32,
     /// Who the region shows, if attributed.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "person_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub person_id: Option<Uuid>,
     /// The event this region is evidence for, if any.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "event_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub event_id: Option<Uuid>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
@@ -289,6 +436,11 @@ pub struct Vignette {
 /// reader to show exactly the same region, so a face identified on somebody
 /// else's photograph draws as a face and not as the whole group.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlImageCrop")
+)]
 pub struct ImageCrop {
     pub x: i32,
     pub y: i32,
