@@ -235,7 +235,6 @@ const PENDING_OUTPUTS: &[&str] = &[
     "GqlDescentLine",
     "GqlDescentPerson",
     "GqlEventSnapshot",
-    "GqlImageSource",
     "GqlKinship",
     "GqlKinshipPath",
     "GqlKinshipSegment",
@@ -252,7 +251,6 @@ const PENDING_OUTPUTS: &[&str] = &[
     "GqlPersonProfile",
     "GqlPersonSnapshot",
     "GqlPlaceSnapshot",
-    "GqlPortrait",
     "GqlPortraitRef",
     "GqlProfileChildLink",
     "GqlProfileEvent",
@@ -261,7 +259,6 @@ const PENDING_OUTPUTS: &[&str] = &[
     "GqlProfileName",
     "GqlQualifiedYear",
     "GqlRecordLabel",
-    "GqlRecordSnapshot",
     "GqlRecordVersion",
     "GqlRepositorySnapshot",
     "GqlSearchEntry",
@@ -313,9 +310,21 @@ fn struct_fields(source: &str, name: &str) -> Vec<(String, bool)> {
 /// types).
 #[test]
 fn no_output_object_redeclares_a_record() {
+    // Records are structs: an object shaping one of the core's enums (a
+    // snapshot of one record type or another, a portrait that is a medium or
+    // a crop) is a GraphQL view of its variants, not a copy of its fields.
     let mut records = BTreeSet::new();
     for dir in ["crates/oxidgene-core/src", "crates/oxidgene-contract/src"] {
-        records.extend(declared_in(dir));
+        for path in files(dir, "rs") {
+            let source = std::fs::read_to_string(&path).unwrap();
+            for (at, _) in without_test_modules(&source).match_indices("pub struct ") {
+                let name: String = source[at + "pub struct ".len()..]
+                    .chars()
+                    .take_while(|c| c.is_alphanumeric() || *c == '_')
+                    .collect();
+                records.insert(name);
+            }
+        }
     }
     let pending: BTreeSet<&str> = PENDING_OUTPUTS.iter().copied().collect();
     let mut problems = Vec::new();
