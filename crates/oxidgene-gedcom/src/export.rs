@@ -1970,6 +1970,15 @@ fn tag_nodes(tag: TagId, tags: &[TagRef]) -> Vec<Node> {
         .collect()
 }
 
+/// How many OxidGene place records the rows of `records`, a page of tagged
+/// places with the events naming them, make in an export `ctx` describes:
+/// the tagged places no event written names (see [`ExportPart::Places`]).
+#[must_use]
+pub fn standalone_place_count(ctx: &ExportContext, records: &ExportRecords<'_>) -> usize {
+    let written = written_events(ctx, records.events);
+    standalone_places(records.places, records.events, &written).len()
+}
+
 /// The tagged places no written event names, in slice order: a `PLAC` writes
 /// the tags of every place a written event names, so these have no other
 /// carrier. An event of a person or family that is not exported is not

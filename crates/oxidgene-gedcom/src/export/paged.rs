@@ -5,9 +5,10 @@
 //! that need it whole.
 //!
 //! `oxidged` writes record by record exactly what its in-memory writer
-//! writes of the whole dataset once a survey has seen every record first
-//! (`StreamSurvey`): the pages are built twice, for the survey, then for the
-//! writer ([`PagedExport::survey`], [`PagedExport::stream`]). Its export
+//! writes of the whole dataset once a survey knows every record's tag and
+//! identifier (`StreamSurvey`): those are declared from the context's
+//! numbers, no record built ([`PagedExport::survey`]), and each page is
+//! built once, then written ([`PagedExport::stream`]). Its export
 //! profiles stream when their folds read nothing but the record they fold;
 //! for the others (Geneanet, Ancestry…), and for a GEDZIP that keeps media as
 //! extension records, which only a rewrite of the whole dataset expresses,
@@ -126,24 +127,65 @@ impl<'c> PagedExport<'c> {
         }
     }
 
-    /// The first pass of a streamed export: the survey of every record,
-    /// given the pages in the order they are written.
+    /// The survey a streamed export starts with: every record it writes
+    /// declared, its tag and its identifier, in the order it writes them,
+    /// from the numbers of the context — no record built. `places` is how
+    /// many OxidGene place records the export writes
+    /// ([`super::standalone_place_count`]).
+    ///
+    /// The records of a type are those the context numbers, in the order of
+    /// their numbers, then the records kept whole of that type; the place
+    /// records come last, then the kept extension records.
     ///
     /// # Errors
     ///
     /// [`ExportError::Write`] when the destination does not stream.
-    pub fn survey(&self) -> Result<Pass<'_, 'c, std::io::Sink>, ExportError> {
-        let survey = match self.options.target {
+    pub fn survey(&self, places: usize) -> Result<StreamSurvey, ExportError> {
+        let mut survey = match self.options.target {
             ExportTarget::Gedzip { .. } => StreamSurvey::new(gedzip_writer().config(), &self.front),
             ExportTarget::Gedcom => exporter(&self.options)
                 .survey(&self.front)
                 .ok_or_else(|| not_streamed(&self.options))?,
         };
-        Ok(self.pass(Sink::Survey(survey)))
+        let ctx = self.ctx;
+        let declared: [(&str, &str, usize); 8] = [
+            ("SUBM", "SUBM", 1),
+            ("", "", 0),
+            ("INDI", "I", ctx.persons().ids().len()),
+            ("FAM", "F", ctx.families().ids().len()),
+            ("NOTE", "N", ctx.shared_note_count()),
+            ("SOUR", "S", ctx.sources().ids().len()),
+            ("REPO", "R", ctx.repositories().ids().len()),
+            ("OBJE", "M", ctx.media().ids().len()),
+        ];
+        for (rank, (tag, prefix, count)) in (1..).zip(declared) {
+            for number in 1..=count {
+                survey.declare(tag, Some(&format!("@{prefix}{number}@")));
+            }
+            self.declare_kept(&mut survey, rank);
+        }
+        for number in 1..=places {
+            survey.declare(super::PLACE_TAG, Some(&format!("@P{number}@")));
+        }
+        self.declare_kept(&mut survey, 9);
+        Ok(survey)
     }
 
-    /// The second pass of a streamed export: the records written into
-    /// `out` as the pages give them again, `survey` the first pass's.
+    /// Declare to `survey` the records kept whole whose type ranks `rank`.
+    fn declare_kept(&self, survey: &mut StreamSurvey, rank_of: usize) {
+        let Some(kept) = &self.kept else {
+            return;
+        };
+        for record in kept.records.records().skip(1) {
+            if rank(&record) == rank_of {
+                let xref = record.xref().map(|id| record.store().xref(id).to_owned());
+                survey.declare(record.tag(GedcomVersion::V5_5_1), xref.as_deref());
+            }
+        }
+    }
+
+    /// A streamed export: the records written into `out` as the pages give
+    /// them, `survey` declaring them all first ([`PagedExport::survey`]).
     ///
     /// # Errors
     ///
@@ -154,15 +196,15 @@ impl<'c> PagedExport<'c> {
         out: W,
     ) -> Result<Pass<'_, 'c, W>, ExportError> {
         let sink = match self.options.target {
-            ExportTarget::Gedzip { .. } => Sink::Plain(
+            ExportTarget::Gedzip { .. } => Sink::Plain(Box::new(
                 GedcomStreamWriter::surveyed(out, &self.front, survey)
                     .map_err(ExportError::Write)?,
-            ),
-            ExportTarget::Gedcom => Sink::Profile(
+            )),
+            ExportTarget::Gedcom => Sink::Profile(Box::new(
                 exporter(&self.options)
                     .stream(out, &self.front, survey)
                     .map_err(ExportError::Write)?,
-            ),
+            )),
         };
         Ok(self.pass(sink))
     }
@@ -172,7 +214,7 @@ impl<'c> PagedExport<'c> {
     #[must_use]
     pub fn whole(&self) -> Pass<'_, 'c, std::io::Sink> {
         self.pass(Sink::Whole {
-            data: self.built_front.clone(),
+            data: Box::new(self.built_front.clone()),
             rows: Vec::new(),
         })
     }
@@ -210,14 +252,13 @@ fn not_streamed(options: &ExportOptions<'_>) -> ExportError {
 
 /// Where a pass sends the records of its pages.
 enum Sink<W: Write> {
-    Survey(StreamSurvey),
     /// A `.ged`, written by the destination's export profile.
-    Profile(ExportStream<W>),
+    Profile(Box<ExportStream<W>>),
     /// The `gedcom.ged` of a GEDZIP.
-    Plain(GedcomStreamWriter<W>),
+    Plain(Box<GedcomStreamWriter<W>>),
     /// One dataset, and the kept rows of its records, put back at its end.
     Whole {
-        data: Dataset,
+        data: Box<Dataset>,
         rows: Vec<GedcomKept>,
     },
 }
@@ -320,7 +361,6 @@ impl<W: Write> Pass<'_, '_, W> {
 
     fn send(&mut self, record: RecordRef<'_>) -> Result<(), ExportError> {
         match &mut self.sink {
-            Sink::Survey(survey) => survey.add(record),
             Sink::Profile(stream) => stream.write_record(record).map_err(ExportError::Write)?,
             Sink::Plain(writer) => writer.write_record(record).map_err(ExportError::Write)?,
             Sink::Whole { .. } => unreachable!("a whole pass sends no record"),
@@ -343,19 +383,6 @@ impl<W: Write> Pass<'_, '_, W> {
 }
 
 impl Pass<'_, '_, std::io::Sink> {
-    /// The survey a first pass made.
-    ///
-    /// # Errors
-    ///
-    /// [`ExportError::Write`] when this is not a survey.
-    pub fn into_survey(mut self) -> Result<StreamSurvey, ExportError> {
-        self.catch_up(usize::MAX)?;
-        match self.sink {
-            Sink::Survey(survey) => Ok(survey),
-            _ => Err(not_streamed(&self.export.options)),
-        }
-    }
-
     /// The dataset a whole pass collected, what the import kept put back.
     ///
     /// # Panics
@@ -367,14 +394,14 @@ impl Pass<'_, '_, std::io::Sink> {
         let Sink::Whole { data, rows } = std::mem::replace(
             &mut self.sink,
             Sink::Whole {
-                data: Dataset::default(),
+                data: Box::default(),
                 rows: Vec::new(),
             },
         ) else {
             unreachable!("a pass collecting no dataset")
         };
         let (data, left_out) = match &export.kept {
-            None => (data, 0),
+            None => (*data, 0),
             Some(kept) => keeping::read_again(
                 &data,
                 &rows,
@@ -395,7 +422,7 @@ impl Pass<'_, '_, std::io::Sink> {
 }
 
 impl<W: Write> Pass<'_, '_, W> {
-    /// The end of a streamed export's second pass: the trailer written.
+    /// The end of a streamed export: the trailer written.
     ///
     /// # Errors
     ///
@@ -423,7 +450,7 @@ impl<W: Write> Pass<'_, '_, W> {
                     report: None,
                 })
             }
-            Sink::Survey(_) | Sink::Whole { .. } => Err(not_streamed(&self.export.options)),
+            Sink::Whole { .. } => Err(not_streamed(&self.export.options)),
         }
     }
 }

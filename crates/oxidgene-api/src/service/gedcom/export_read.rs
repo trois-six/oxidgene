@@ -17,8 +17,7 @@
 //! (16 bytes each), the events by an index of their pages (20 bytes an
 //! event). The skeleton of the cut is taken from the same rows when the
 //! cut reads the links. Nothing else of the rows is held: they are read
-//! back from the spool a page at a time, as many times as the export
-//! writes them.
+//! back from the spool a page at a time, once.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::{BufRead as _, Write as _};
@@ -72,8 +71,8 @@ impl Bucket {
     }
 }
 
-/// A row of a spool.
-#[derive(serde::Serialize, serde::Deserialize)]
+/// A row of a spool, as read back.
+#[derive(serde::Deserialize)]
 pub(super) enum Row {
     Person(Person),
     Name(PersonName),
@@ -92,11 +91,33 @@ pub(super) enum Row {
     Kept(GedcomKept),
 }
 
+/// A row of a spool, as written: [`Row`] borrowing what the read holds.
+#[derive(serde::Serialize)]
+enum RowRef<'a> {
+    Person(&'a Person),
+    Name(&'a PersonName),
+    Family(&'a Family),
+    Spouse(&'a FamilySpouse),
+    Child(&'a FamilyChild),
+    Event(&'a Event),
+    Witness(&'a EventWitness),
+    Citation(&'a Citation),
+    Note(&'a Note),
+    Link(&'a MediaLink),
+    Crop(&'a Vignette),
+    Source(&'a Source),
+    Repository(&'a Repository),
+    SourceRepository(&'a SourceRepository),
+    Kept(&'a GedcomKept),
+}
+
 /// The spools of the pages of an export, files of a directory of the job's
 /// scratch space, removed with it.
 pub(super) struct Partition {
     dir: PathBuf,
     open: BTreeMap<Bucket, std::io::BufWriter<std::fs::File>>,
+    /// A row encoded once for every spool it goes to.
+    line: Vec<u8>,
 }
 
 impl Partition {
@@ -106,6 +127,7 @@ impl Partition {
         Ok(Self {
             dir,
             open: BTreeMap::new(),
+            line: Vec::new(),
         })
     }
 
@@ -113,28 +135,27 @@ impl Partition {
         self.dir.join(bucket.file_name())
     }
 
-    /// Spool `row` for `bucket`.
-    fn put(&mut self, bucket: Bucket, row: &Row) -> Result<(), OxidGeneError> {
-        let file = match self.open.entry(bucket) {
-            std::collections::btree_map::Entry::Occupied(file) => file.into_mut(),
-            std::collections::btree_map::Entry::Vacant(slot) => {
-                let file = std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(self.dir.join(bucket.file_name()))?;
-                slot.insert(std::io::BufWriter::new(file))
-            }
-        };
-        serde_json::to_writer(&mut *file, row)
+    /// Spool `row` for each of `buckets`, encoded once.
+    fn put_all(&mut self, buckets: &[Bucket], row: &RowRef<'_>) -> Result<(), OxidGeneError> {
+        if buckets.is_empty() {
+            return Ok(());
+        }
+        self.line.clear();
+        serde_json::to_writer(&mut self.line, row)
             .map_err(|error| OxidGeneError::Internal(error.to_string()))?;
-        file.write_all(b"\n")?;
-        Ok(())
-    }
-
-    /// Spool `row` for each of `buckets`.
-    fn put_all(&mut self, buckets: &[Bucket], row: &Row) -> Result<(), OxidGeneError> {
+        self.line.push(b'\n');
         for bucket in dedup(buckets) {
-            self.put(bucket, row)?;
+            let file = match self.open.entry(bucket) {
+                std::collections::btree_map::Entry::Occupied(file) => file.into_mut(),
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    let file = std::fs::OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(self.dir.join(bucket.file_name()))?;
+                    slot.insert(std::io::BufWriter::with_capacity(SPOOL_BUFFER, file))
+                }
+            };
+            file.write_all(&self.line)?;
         }
         Ok(())
     }
@@ -170,6 +191,9 @@ impl Drop for Partition {
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
+
+/// The buffer of each spool being written: what one write sends.
+const SPOOL_BUFFER: usize = 64 * 1024;
 
 /// `buckets`, each once.
 fn dedup(buckets: &[Bucket]) -> Vec<Bucket> {
@@ -325,20 +349,33 @@ pub(super) async fn read_tree(
     Ok(reader.read)
 }
 
-/// Read every page of `fetch`, in id order, each to `each`.
+/// Read every page of `fetch`, in id order, each to `each`: the next page
+/// asked for while `each` spools the one read, so that the database reads
+/// as the rows are written out.
 macro_rules! pages {
     ($reader:expr, $fetch:path, |$rows:ident| $each:block) => {{
-        let mut after = None;
-        loop {
-            let page = KeysetPage {
-                tree_id: $reader.tree_id,
-                after,
-                limit: $reader.limit,
+        let db = $reader.db;
+        let (tree_id, limit) = ($reader.tree_id, $reader.limit);
+        let first = KeysetPage {
+            tree_id,
+            after: None,
+            limit,
+        };
+        let mut read = $fetch(db, first).await?;
+        while let Some(last) = read.last() {
+            let next = KeysetPage {
+                tree_id,
+                after: Some(last.id),
+                limit,
             };
-            let $rows = $fetch($reader.db, page).await?;
-            let Some(last) = $rows.last() else { break };
-            after = Some(last.id);
-            $each
+            let $rows = read;
+            let spooled = async {
+                $each
+                Ok::<(), OxidGeneError>(())
+            };
+            let (fetched, spooled) = futures_util::future::join($fetch(db, next), spooled).await;
+            spooled?;
+            read = fetched?;
         }
     }};
 }
@@ -368,7 +405,7 @@ impl Reader<'_> {
         self.read.skeleton.as_mut()
     }
 
-    fn put(&mut self, buckets: &[Bucket], row: &Row) -> Result<(), OxidGeneError> {
+    fn put(&mut self, buckets: &[Bucket], row: &RowRef<'_>) -> Result<(), OxidGeneError> {
         self.read.partition.put_all(buckets, row)
     }
 
@@ -457,7 +494,7 @@ impl Reader<'_> {
                 .into_iter()
                 .flatten()
                 .collect();
-                self.put(&buckets, &Row::Spouse(link.clone()))?;
+                self.put(&buckets, &RowRef::Spouse(link))?;
                 if let Some(family) = self.read.layout.families(link.family_id) {
                     self.spouse_pages
                         .entry(link.person_id)
@@ -493,7 +530,7 @@ impl Reader<'_> {
                     .into_iter()
                     .collect();
                 buckets.extend(spouse_pages.get(&person.id).into_iter().flatten());
-                self.put(&buckets, &Row::Person(person.clone()))?;
+                self.put(&buckets, &RowRef::Person(person))?;
             }
             let children = self.names_and_children(&ids).await?;
             if let Some(skeleton) = self.read.skeleton.as_mut() {
@@ -530,7 +567,7 @@ impl Reader<'_> {
             if Some(name.person_id) == self.self_person {
                 buckets.push(Bucket::Submitter);
             }
-            self.put(&buckets, &Row::Name(name))?;
+            self.put(&buckets, &RowRef::Name(&name))?;
         }
         let children = ExportRepo::children_of(self.db, ids).await?;
         for link in &children {
@@ -541,7 +578,7 @@ impl Reader<'_> {
             .into_iter()
             .flatten()
             .collect();
-            self.put(&buckets, &Row::Child(link.clone()))?;
+            self.put(&buckets, &RowRef::Child(link))?;
         }
         Ok(children)
     }
@@ -552,7 +589,7 @@ impl Reader<'_> {
             for family in &rows {
                 let buckets: Vec<Bucket> =
                     self.read.layout.families(family.id).into_iter().collect();
-                self.put(&buckets, &Row::Family(family.clone()))?;
+                self.put(&buckets, &RowRef::Family(family))?;
             }
             if let Some(skeleton) = self.skeleton() {
                 skeleton
@@ -589,7 +626,7 @@ impl Reader<'_> {
                 let mut buckets: Vec<Bucket> =
                     self.events.owner(witness.event_id).into_iter().collect();
                 buckets.extend(self.read.layout.individuals(witness.person_id));
-                self.put(&buckets, &Row::Witness(witness.clone()))?;
+                self.put(&buckets, &RowRef::Witness(witness))?;
             }
             if let Some(skeleton) = self.read.skeleton.as_mut() {
                 skeleton.events.extend(rows.iter().map(LightEvent::of));
@@ -637,7 +674,7 @@ impl Reader<'_> {
         if let Some(owner) = owner {
             self.events.owners.push((event.id, owner));
         }
-        self.put(&buckets, &Row::Event(event.clone()))
+        self.put(&buckets, &RowRef::Event(event))
     }
 
     /// The links and crops, to the pages of what they show: their persons,
@@ -652,7 +689,7 @@ impl Reader<'_> {
             if let Some(event) = link.event_id {
                 buckets.extend(self.events.shown(event));
             }
-            self.put(&buckets, &Row::Link(link))?;
+            self.put(&buckets, &RowRef::Link(&link))?;
         }
         let crops = std::mem::take(&mut self.crops);
         for crop in crops {
@@ -674,7 +711,7 @@ impl Reader<'_> {
                     u32::try_from(at / layout.size).unwrap_or(0),
                 ));
             }
-            self.put(&buckets, &Row::Crop(crop))?;
+            self.put(&buckets, &RowRef::Crop(&crop))?;
         }
         Ok(())
     }
@@ -704,7 +741,7 @@ impl Reader<'_> {
                 buckets.extend(citation.person_id.and_then(|p| layout.individuals(p)));
                 buckets.extend(citation.family_id.and_then(|f| layout.families(f)));
                 buckets.extend(citation.event_id.and_then(|e| self.events.owner(e)));
-                self.put(&buckets, &Row::Citation(citation.clone()))?;
+                self.put(&buckets, &RowRef::Citation(citation))?;
             }
             if let Some(skeleton) = self.skeleton() {
                 skeleton
@@ -738,7 +775,7 @@ impl Reader<'_> {
                 if let Some(medium) = note.media_id {
                     buckets.extend(self.media_pages(medium));
                 }
-                self.put(&buckets, &Row::Note(note.clone()))?;
+                self.put(&buckets, &RowRef::Note(note))?;
             }
             self.read
                 .shared_notes
@@ -760,7 +797,7 @@ impl Reader<'_> {
                     .layout
                     .page_of(&self.read.layout.sources, source.id);
                 let buckets: Vec<Bucket> = page.map(Bucket::Sources).into_iter().collect();
-                self.put(&buckets, &Row::Source(source.clone()))?;
+                self.put(&buckets, &RowRef::Source(source))?;
             }
             let links = ExportRepo::repositories_of(self.db, &ids).await?;
             for link in &links {
@@ -769,7 +806,7 @@ impl Reader<'_> {
                     .layout
                     .page_of(&self.read.layout.sources, link.source_id);
                 let buckets: Vec<Bucket> = page.map(Bucket::Sources).into_iter().collect();
-                self.put(&buckets, &Row::SourceRepository(link.clone()))?;
+                self.put(&buckets, &RowRef::SourceRepository(link))?;
             }
             if let Some(skeleton) = self.read.skeleton.as_mut() {
                 skeleton
@@ -797,7 +834,7 @@ impl Reader<'_> {
                 let layout = &self.read.layout;
                 let page = layout.page_of(&layout.repositories, repository.id);
                 let buckets: Vec<Bucket> = page.map(Bucket::Repositories).into_iter().collect();
-                self.put(&buckets, &Row::Repository(repository.clone()))?;
+                self.put(&buckets, &RowRef::Repository(repository))?;
             }
             if let Some(skeleton) = self.skeleton() {
                 skeleton
@@ -837,7 +874,7 @@ impl Reader<'_> {
                     KeptEntityKind::Note => buckets.push(Bucket::SharedNotes),
                     KeptEntityKind::Record => {}
                 }
-                self.put(&buckets, &Row::Kept(row.clone()))?;
+                self.put(&buckets, &RowRef::Kept(row))?;
             }
             if let Some(skeleton) = self.skeleton() {
                 skeleton.gedcom_kept.extend(rows.iter().map(LightKept::of));

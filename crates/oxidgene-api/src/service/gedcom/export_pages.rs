@@ -63,6 +63,34 @@ pub(super) fn each_page(
     read: &Read,
     mut each: impl FnMut(Page) -> Result<(), OxidGeneError>,
 ) -> Result<(), OxidGeneError> {
+    let buckets = buckets(plan, read);
+    // The pages are read back and decoded on a thread of their own, two
+    // ahead of the one built and written.
+    std::thread::scope(|scope| {
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Result<Page, OxidGeneError>>(2);
+        scope.spawn(move || {
+            for (bucket, part) in buckets {
+                let decoded = page(plan, read, bucket, part).map(|mut page| {
+                    plan.cut.apply(&mut page.rows);
+                    page.rows.order();
+                    page
+                });
+                let failed = decoded.is_err();
+                if tx.send(decoded).is_err() || failed {
+                    return;
+                }
+            }
+        });
+        for page in rx {
+            each(page?)?;
+        }
+        Ok(())
+    })
+}
+
+/// The spools of the pages of the export `plan` describes, read by pages
+/// from `read`, with what each builds, in the order they are written.
+fn buckets(plan: &ExportPlan, read: &Read) -> Vec<(Bucket, PagePart)> {
     let layout = &read.layout;
     let mut buckets = vec![(Bucket::Submitter, PagePart::Submitter)];
     for n in 0..layout.count(&layout.persons) {
@@ -95,13 +123,22 @@ pub(super) fn each_page(
             buckets.push((Bucket::Vignettes(n), PagePart::Vignettes));
         }
     }
-    for (bucket, part) in buckets {
-        let mut page = page(plan, read, bucket, part)?;
+    buckets
+}
+
+/// How many OxidGene place records the export `plan` describes writes,
+/// from the pages of its tagged places: what the survey of a streamed
+/// export declares before any page is written.
+pub(super) fn standalone_places(plan: &ExportPlan, read: &Read) -> Result<usize, OxidGeneError> {
+    let mut count = 0;
+    for n in 0..read.layout.count(&read.layout.tagged) {
+        let mut page = page(plan, read, Bucket::Places(n), PagePart::Places)?;
         plan.cut.apply(&mut page.rows);
         page.rows.order();
-        each(page)?;
+        count +=
+            oxidgene_gedcom::export::standalone_place_count(&plan.ctx, &page.rows.export_records());
     }
-    Ok(())
+    Ok(count)
 }
 
 /// The page of `bucket`: its rows read back, with the places and media

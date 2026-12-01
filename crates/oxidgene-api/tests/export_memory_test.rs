@@ -45,11 +45,11 @@ const EXPORTS: &[(&str, &str)] = &[
 ];
 
 /// The most resident memory the process may reach while an export of
-/// 100,000 persons read by pages runs, in MiB, in a release build: a
-/// quarter above the highest measured, 245 MiB for the `.ged` leaving out
+/// 100,000 persons read by pages runs, in MiB, in a release build: about a
+/// seventh above the highest measured, 244 MiB for the `.ged` leaving out
 /// the private persons, whose cut keeps the skeleton of the tree's links
-/// (128 MiB for the `.ged`, 123 MiB for the GEDZIP). Read whole, the tree
-/// takes 1,086 MiB.
+/// (140 MiB for the `.ged`, 135 MiB for the GEDZIP). Read whole, the tree
+/// takes 1,083 MiB.
 const PEAK_BUDGET_MIB: u64 = 280;
 
 /// Deletes the run's directory, whatever the outcome.
@@ -130,7 +130,7 @@ async fn an_export_holds_a_page_of_the_tree_at_a_time() {
         let paging = ExportPaging::new(ExportReading::Whole);
         let choices = export_choices(None, None, None).unwrap();
         let tree_id = tree.parse().unwrap();
-        let plan = plan_export(
+        let plan = Box::pin(plan_export(
             &db,
             tree_id,
             choices,
@@ -138,7 +138,7 @@ async fn an_export_holds_a_page_of_the_tree_at_a_time() {
             false,
             ExportPrivacy::default(),
             paging,
-        )
+        ))
         .await
         .expect("plans the export");
         let output = ExportOutput::Ged {

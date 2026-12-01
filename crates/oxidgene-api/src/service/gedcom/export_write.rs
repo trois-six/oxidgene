@@ -1,9 +1,9 @@
 //! An export written (docs/architecture.md §6.2): a tree read whole as one
-//! page, written whole; a tree read by pages, its pages handed to
-//! `oxidged`'s streaming writer when the destination streams — read back
-//! from their spools twice, for the survey that writer starts with, then
-//! for the writer — collected into one dataset otherwise. Blocking work: no
-//! page reads the database again.
+//! page, written whole; a tree read by pages, its pages read back from
+//! their spools once and handed to `oxidged`'s streaming writer when the
+//! destination streams — its survey declared from the export's numbers —
+//! collected into one dataset otherwise. Blocking work: no page reads the
+//! database again.
 
 use std::io::Write as _;
 use std::path::PathBuf;
@@ -13,7 +13,7 @@ use oxidgene_core::OxidGeneError;
 use oxidgene_gedcom::export::{ExportPart, GedzipFileWriter, PagedExport};
 
 use super::GedzipArchiveWriter;
-use super::export_pages::each_page;
+use super::export_pages::{each_page, standalone_places};
 use super::export_plan::ExportPlan;
 use super::export_read::Read;
 
@@ -112,9 +112,9 @@ fn write_pages_whole(
     Ok(done)
 }
 
-/// The two passes of a streamed export over the pages: the survey, then
-/// the writer, which writes the `.ged` or the GEDZIP's `gedcom.ged` as the
-/// pages come.
+/// A streamed export: every record declared to the writer's survey from
+/// the export's numbers, then each page built once and written as it
+/// comes, the `.ged` or the GEDZIP's `gedcom.ged`.
 fn write_streamed(
     plan: &ExportPlan,
     read: &Read,
@@ -130,11 +130,7 @@ fn write_streamed(
         }
     };
     let export = PagedExport::new(&plan.ctx, plan.options(), &plan.kept);
-    let mut survey = export.survey()?;
-    each_page(plan, read, |p| {
-        Ok(survey.page(&p.rows.export_records(), &[p.part()], &p.kept)?)
-    })?;
-    let survey = survey.into_survey()?;
+    let survey = export.survey(standalone_places(plan, read)?)?;
     let out = std::io::BufWriter::new(std::fs::File::create(file)?);
     let mut pass = export.stream(survey, out)?;
     each_page(plan, read, |p| {

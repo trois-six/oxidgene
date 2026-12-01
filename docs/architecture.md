@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-11-30T21:29:14Z }
+generated: { by: human:maintainer, at: 2026-12-01T08:19:46Z }
 ---
 
 
@@ -1083,7 +1083,7 @@ the tree's size (`oxidgene-api::service::gedcom::export_read`,
 `export_pages`, `export_write`):
 
 1. **One read.** Every table of the tree is read once, 2,000 rows at a time
-   in id order (keyset on the `(tree_id, id)` indexes; the tables without
+   in id order, the next page asked for while the last one is spooled (keyset on the `(tree_id, id)` indexes; the tables without
    one by the ids of a page of their parents, as the whole read does). A
    page of the export is the persons, families, sources, repositories or
    pages of documents of a run of 2,000 ids; each row read is written to
@@ -1107,14 +1107,18 @@ the tree's size (`oxidgene-api::service::gedcom::export_read`,
    pointer from one page to a record of another resolve. The kept GEDCOM
    rows are scanned once: the records kept whole are held, the rest is put
    back with the page of its record.
-2. **Pages.** Each page is read back from its spool, cut, put in the order
-   of the whole read, and its records built as a dataset of their own by
-   the same code that builds the whole tree's.
+2. **Pages.** Each page is read back from its spool once, on a thread of
+   its own two pages ahead of the writer, cut, put in the order of the
+   whole read, and its records built as a dataset of their own by the same
+   code that builds the whole tree's.
 3. **Writing.** `oxidged`'s streaming writer writes exactly what its
-   in-memory writer writes of the whole dataset once a survey has seen
-   every record: the pages are built twice from their spools, for the
-   survey (about 100 bytes an identifier), then for the writer, which
-   writes them as they come; the database is not read again. The records
+   in-memory writer writes of the whole dataset once its survey knows
+   every record's tag and identifier: these are declared from the
+   export's numbers, before any record is built (`StreamSurvey::declare`,
+   about 100 bytes an identifier), and each page is then built once and
+   written as it comes; a GEDZIP's `gedcom.ged`, whose header declares in
+   `HEAD.SCHMA` the extension tags the records used, gets its header last,
+   `oxidged` holding the body in a temporary file. The records
    are built as GEDCOM 5.5.1. A `.ged` streams when its destination writes
    5.5.1 and its folds read nothing but the record they fold (any 5.5.1
    importer, FamilySearch, Geni, Généatique, WikiTree); a GEDZIP, converted
@@ -1126,11 +1130,11 @@ the tree's size (`oxidgene-api::service::gedcom::export_read`,
 Either way, the file is the same bytes: whole or by pages, two records a
 page or 2,000, the records in the order of their ids.
 On a generated tree of 100,000 persons (`just export-memory`), read whole
-the export peaks at 1.1 GiB in 8.4 s, 7 s of it the read; read by pages
-it peaks at 123 to 128 MiB, 245 MiB when private persons are left out, in
-16 to 19 s: the read, with its spooling, takes 8.7 s, and the two builds
-of the pages, their decoding from the spools and the survey take the
-rest.
+the export peaks at 1.1 GiB in 7.4 s, 6.1 s of it the read; read by pages
+it peaks at 135 to 140 MiB, 244 MiB when private persons are left out
+(the skeleton of the cut), in 9.3 to 9.7 s (11.2 s leaving private
+persons out): the read with its spooling takes 7.2 to 7.6 s, the pages'
+building and writing under 2 s.
 
 The archive's `gedcom.ged` is GEDCOM 7.0, as GEDZIP requires, written by
 `oxidged` from the records a `.ged` export builds (see
