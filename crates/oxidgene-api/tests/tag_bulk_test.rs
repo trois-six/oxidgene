@@ -10,10 +10,11 @@ use crate::common;
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
-use common::{
-    all_profiles, app_on, gql, gql_error_code, gql_ok, new_person, new_tree, ok, send, setup_db,
-};
+#[cfg(feature = "graphql")]
+use common::gql_ok;
+use common::{all_profiles, app_on, gql, gql_error_code, new_person, new_tree, ok, send, setup_db};
 use serde_json::{Value, json};
+#[cfg(feature = "graphql")]
 use uuid::Uuid;
 
 struct Fixture {
@@ -62,6 +63,7 @@ impl Fixture {
             .to_owned()
     }
 
+    #[cfg(feature = "graphql")]
     /// A family with the given spouses `(person, role)` and children.
     async fn family(&self, spouses: &[(&str, &str)], children: &[&str]) -> String {
         let family = ok(&self.app, Method::POST, &self.path("/families"), None).await["id"]
@@ -99,6 +101,7 @@ impl Fixture {
         .await
     }
 
+    #[cfg(feature = "graphql")]
     async fn target_rest(&self, target: Value) -> (StatusCode, Value) {
         send(
             &self.app,
@@ -118,6 +121,7 @@ impl Fixture {
         .await
     }
 
+    #[cfg(feature = "graphql")]
     async fn target_gql(&self, target: Value) -> Value {
         gql(
             &self.app,
@@ -158,6 +162,7 @@ const BULK_TAG: &str = r#"mutation($tree: ID!, $tag: ID!, $action: GqlBulkTagAct
     bulkTag(treeId: $tree, tagId: $tag, action: $action, target: $target) { count }
 }"#;
 
+#[cfg(feature = "graphql")]
 const TAG_TARGET: &str = r#"query($tree: ID!, $target: TagTargetInput!) {
     tagTarget(treeId: $tree, target: $target) { total tags { tagId count } }
 }"#;
@@ -172,6 +177,7 @@ fn audit_counts(audit: &[Value]) -> Vec<i64> {
     counts
 }
 
+#[cfg(feature = "graphql")]
 fn count_of(tags: &Value, tag: &str) -> i64 {
     tags.as_array()
         .unwrap()
@@ -213,6 +219,7 @@ async fn bulk_add_and_remove_over_rest() {
     assert_eq!(audit_counts(&audit), [1, 2], "{audit:?}");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn bulk_add_and_remove_over_graphql() {
     let f = Fixture::new("Bulk GraphQL").await;
@@ -234,6 +241,7 @@ async fn bulk_add_and_remove_over_graphql() {
     assert_eq!(audit_counts(&audit), [1, 2], "{audit:?}");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn target_counts_over_rest_and_graphql() {
     let f = Fixture::new("Target Counts").await;
@@ -259,6 +267,7 @@ async fn target_counts_over_rest_and_graphql() {
     assert_eq!(count_of(&data["data"]["tagTarget"]["tags"], &ledger), 2);
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn branch_targets_over_rest_and_graphql() {
     let f = Fixture::new("Branches").await;
@@ -315,6 +324,7 @@ async fn branch_targets_over_rest_and_graphql() {
     }
 }
 
+#[cfg(feature = "graphql")]
 /// The GraphQL spelling of a REST target: its keys in camelCase.
 fn camel(target: &Value) -> Value {
     let mut out = serde_json::Map::new();
@@ -336,6 +346,7 @@ fn camel(target: &Value) -> Value {
     Value::Object(out)
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn ancestors_and_descendants_count_a_person_once() {
     let f = Fixture::new("Both Sides").await;
@@ -411,6 +422,7 @@ async fn ancestors_and_descendants_count_a_person_once() {
 /// A deleted family cuts the walks through it, on both sides: its children
 /// are not descendants and the parents it held are not ancestors, its links
 /// gone with it.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn branches_do_not_walk_through_a_deleted_family() {
     let f = Fixture::new("Deleted Family").await;
@@ -466,6 +478,7 @@ async fn branches_do_not_walk_through_a_deleted_family() {
     }
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn search_target_covers_every_page_over_rest_and_graphql() {
     let f = Fixture::new("Search Target").await;
@@ -492,6 +505,7 @@ async fn search_target_covers_every_page_over_rest_and_graphql() {
     assert!(!f.carries(&matches[0], "Ledger").await);
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn malformed_and_oversized_targets_are_refused_over_rest_and_graphql() {
     let f = Fixture::new("Bounds").await;
@@ -523,6 +537,7 @@ async fn malformed_and_oversized_targets_are_refused_over_rest_and_graphql() {
     assert_eq!(body["error"], "validation_error");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn persons_of_another_or_deleted_tree_are_not_found() {
     let f = Fixture::new("Refusals").await;

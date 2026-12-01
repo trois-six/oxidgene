@@ -9,7 +9,9 @@ use crate::common;
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
-use common::{app_on, gql_ok, new_person, new_tree, ok, send, setup_db};
+#[cfg(feature = "graphql")]
+use common::gql_ok;
+use common::{app_on, new_person, new_tree, ok, send, setup_db};
 use oxidgene_api::service::tag;
 use oxidgene_db::sea_orm::DatabaseConnection;
 use serde_json::{Value, json};
@@ -280,6 +282,7 @@ async fn deleted_and_foreign_records_are_not_read_over_rest() {
 
 // ── GraphQL twins ────────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn place_repository_and_note_reads_carry_their_tags_over_graphql() {
     let f = Fixture::new("Tags Record Reads GraphQL").await;
@@ -360,6 +363,7 @@ async fn place_repository_and_note_reads_carry_their_tags_over_graphql() {
     assert_eq!(labels(&updated["updatePlace"]["tags"]), ["alpha", "Bravo"]);
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn dictionary_place_reads_carry_their_tags_over_graphql() {
     let f = Fixture::new("Tags Dictionary Places GraphQL").await;
@@ -401,6 +405,7 @@ async fn dictionary_place_reads_carry_their_tags_over_graphql() {
     assert!(labels(&entry(&plain)["place"]["tags"]).is_empty());
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn deleted_and_foreign_records_are_not_read_over_graphql() {
     let f = Fixture::new("Tags Record Deleted GraphQL").await;

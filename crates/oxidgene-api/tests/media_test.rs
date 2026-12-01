@@ -689,6 +689,7 @@ async fn uploading_a_photo_creates_a_record_that_knows_its_own_shape() {
     assert!(media["thumbnail_key"].is_string());
 }
 
+#[cfg(feature = "graphql")]
 /// The files stored under `root` for tree `tree_id`.
 fn stored_files(root: &std::path::Path, tree_id: Uuid) -> usize {
     fn count(directory: &std::path::Path) -> usize {
@@ -707,6 +708,7 @@ fn stored_files(root: &std::path::Path, tree_id: Uuid) -> usize {
 
 /// An upload into a record of another tree is not found, and stores no
 /// byte — on both surfaces.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn an_upload_into_a_document_of_another_tree_stores_nothing() {
     let h = setup().await;
@@ -736,6 +738,7 @@ async fn an_upload_into_a_document_of_another_tree_stores_nothing() {
     assert_eq!(stored_files(&h.root.0, h.tree_id), 0);
 }
 
+#[cfg(feature = "graphql")]
 /// Upload `bytes` as a new page of `document_id` through GraphQL; the whole
 /// response.
 async fn upload_over_graphql(
@@ -759,6 +762,7 @@ async fn upload_over_graphql(
 
 /// An upload whose rows cannot be written deletes the objects it stored —
 /// on both surfaces.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn an_upload_whose_rows_fail_leaves_no_stored_object() {
     // The trigger that makes the write fail is SQLite's.
@@ -4041,6 +4045,7 @@ fn facet_counts(facets: &Value) -> Vec<(String, i64)> {
 
 // ── Import receipts ─────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 /// The media records stored in tree `tree_id`, counted as a receipt counts
 /// them.
 async fn stored_media_counts(
@@ -4063,6 +4068,7 @@ async fn stored_media_counts(
 /// GEDCOM, GEDZIP and GeneWeb imports report their media alike: images (a
 /// record of one page) apart from documents and their pages, and exactly
 /// what they stored, on both surfaces.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn every_import_receipt_counts_the_media_records_it_stored() {
     let h = setup().await;
@@ -4129,6 +4135,7 @@ async fn every_import_receipt_counts_the_media_records_it_stored() {
     }
 }
 
+#[cfg(feature = "graphql")]
 /// The id of the one import job of tree `tree_id`.
 async fn job_id_of(h: &Harness, tree_id: &str) -> String {
     use oxidgene_db::entities::background_job;
@@ -4905,6 +4912,7 @@ async fn an_address_somebody_adds_is_trusted_and_one_a_file_brings_is_not() {
 /// A JPEG XL is a picture like any other, whichever surface uploads it: its
 /// type read from its bytes, its size from its header, its thumbnail and
 /// card drawn (docs/architecture.md §4.4).
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_jpeg_xl_is_accepted_measured_and_thumbnailed_on_both_surfaces() {
     use base64::Engine as _;

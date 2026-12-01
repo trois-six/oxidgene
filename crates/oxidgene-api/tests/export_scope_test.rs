@@ -14,12 +14,12 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use common::populated::{png, upload_page};
-use common::{
-    all_profiles, app_on, gql, gql_error_code, gql_ok, import_gedcom, new_tree, ok, send, setup_db,
-    worker_on,
-};
+use common::{all_profiles, app_on, import_gedcom, new_tree, ok, send, setup_db, worker_on};
+#[cfg(feature = "graphql")]
+use common::{gql, gql_error_code, gql_ok};
 use http_body_util::BodyExt;
 use oxidgene_api::service::gedcom::{ExportChoices, ExportPrivacy, load_and_export};
+#[cfg(feature = "graphql")]
 use oxidgene_api::service::tag;
 use oxidgene_api::service::tag_bulk::TagTargetSpec;
 use oxidgene_db::entities::tag as tag_entity;
@@ -155,6 +155,7 @@ fn branch_rest(root: &str, depth: i64) -> Value {
     json!({ "descendants_of": root, "depth": depth, "include_self": true })
 }
 
+#[cfg(feature = "graphql")]
 /// The same branch as GraphQL's scope input.
 fn branch_gql(root: &str, depth: i64) -> Value {
     json!({ "descendantsOf": root, "depth": depth, "includeSelf": true })
@@ -250,6 +251,7 @@ impl Fixture {
         )
     }
 
+    #[cfg(feature = "graphql")]
     /// A GraphQL `.ged` export job of the tree, limited to `scope` when
     /// given: the response refusing its start, or the file once it ran, as
     /// `{ "gedcom" }`.
@@ -293,6 +295,7 @@ impl Fixture {
         body["gedcom"].as_str().expect("gedcom text").to_owned()
     }
 
+    #[cfg(feature = "graphql")]
     /// The GEDCOM text of a successful GraphQL export.
     async fn gedcom_gql(&self, scope: Option<&Value>) -> String {
         let response = self.export_gql(scope).await;
@@ -330,6 +333,7 @@ async fn a_branch_at_a_depth_keeps_the_branch_and_nothing_pointing_out_of_it() {
     assert!(!gedcom.contains("Fictitious note"), "a note on a stranger");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_branch_at_a_depth_keeps_the_branch_over_graphql_too() {
     let f = Fixture::new("Scope Branch GraphQL").await;
@@ -359,6 +363,7 @@ async fn a_tag_scope_keeps_the_tagged_persons_and_their_families() {
     );
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_tag_scope_keeps_the_tagged_persons_over_graphql_too() {
     let f = Fixture::new("Scope Tag GraphQL").await;
@@ -371,6 +376,7 @@ async fn a_tag_scope_keeps_the_tagged_persons_over_graphql_too() {
     );
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn an_export_without_a_scope_is_the_whole_tree() {
     let f = Fixture::new("Scope Whole").await;
@@ -390,6 +396,7 @@ async fn an_export_without_a_scope_is_the_whole_tree() {
     );
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_scope_holding_no_person_is_refused() {
     let f = Fixture::new("Scope Empty").await;
@@ -414,6 +421,7 @@ async fn a_scope_holding_no_person_is_refused() {
     assert_eq!(gql_error_code(&response), "VALIDATION_ERROR", "{response}");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_scope_naming_an_unknown_tag_is_not_found() {
     let f = Fixture::new("Scope Unknown").await;
@@ -453,6 +461,7 @@ async fn a_scoped_export_names_its_scope_in_the_audit_entry() {
     assert!(entries.contains(&root), "{entries}");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_scoped_export_names_its_scope_in_the_audit_entry_over_graphql() {
     let f = Fixture::new("Scope Audit GraphQL").await;
@@ -479,6 +488,7 @@ async fn a_scoped_export_names_its_scope_in_the_audit_entry_over_graphql() {
     assert!(scope.contains(&root), "{scope}");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_whole_tree_export_has_no_scope_in_the_audit_entry_over_graphql() {
     let f = Fixture::new("Scope Audit Whole").await;
@@ -573,6 +583,7 @@ async fn rest_archive(f: &Fixture, job: &str) -> (String, Vec<String>) {
     archive_at(&f.app, url).await
 }
 
+#[cfg(feature = "graphql")]
 /// The archive of export job `job`, once completed, downloaded from the URL
 /// GraphQL's status reports.
 async fn gql_archive(f: &Fixture, job: &str) -> (String, Vec<String>) {
@@ -603,6 +614,7 @@ async fn start_rest_job(f: &Fixture, scope: &Value) -> String {
     started["job_id"].as_str().expect("job id").to_owned()
 }
 
+#[cfg(feature = "graphql")]
 /// Queues a GEDZIP export job over GraphQL with `scope`, and returns its id.
 async fn start_gql_job(f: &Fixture, scope: &Value) -> String {
     let response = gql(
@@ -632,6 +644,7 @@ async fn an_export_job_with_a_scope_runs_over_rest() {
     );
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn an_export_job_with_a_scope_runs_over_graphql() {
     let f = Fixture::new("Scope Job GraphQL").await;
@@ -673,6 +686,7 @@ async fn an_export_job_with_a_scope_packs_only_its_media_over_rest() {
     assert_packed(&media, &[&kept_page, &left_out_page], &[]);
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn an_export_job_with_a_scope_packs_only_its_media_over_graphql() {
     let f = Fixture::new("Scope Job Media GraphQL").await;
@@ -716,6 +730,7 @@ async fn a_gedzip_packs_only_the_media_of_the_scope() {
     assert!(dangling.is_empty(), "dangling pointers: {dangling:?}");
 }
 
+#[cfg(feature = "graphql")]
 /// The name the `SUBM` record of a GEDCOM file gives.
 fn submitter_name(gedcom: &str) -> String {
     let mut lines = gedcom.lines();
@@ -729,6 +744,7 @@ fn submitter_name(gedcom: &str) -> String {
         .to_owned()
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_scope_leaving_out_who_am_i_names_the_same_submitter() {
     let f = Fixture::new("Scope Submitter").await;

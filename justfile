@@ -430,8 +430,7 @@ test-redis:
 # `graphql`, `auth`, `postgres` and `s3` features into the API: the API the
 # desktop links — `mcp` and the telemetry context, nothing else — is linted
 # by `just clippy-api` and tested only here. The tests that call GraphQL are
-# not compiled out without the `graphql` feature yet and fail in this build
-# (docs/roadmap.md §12c).
+# compiled only with the `graphql` feature.
 # Run the API's tests in the desktop's feature set
 test-desktop-api:
     cargo nextest run --locked -p oxidgene-api --features mcp,telemetry-context --no-fail-fast

@@ -9,9 +9,9 @@ use crate::common;
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use common::populated::{png, upload_page};
-use common::{
-    all_profiles, app_on, gql, gql_error_code, gql_ok, new_person, new_tree, ok, send, setup_db,
-};
+use common::{all_profiles, app_on, new_person, new_tree, ok, send, setup_db};
+#[cfg(feature = "graphql")]
+use common::{gql, gql_error_code, gql_ok};
 use oxidgene_api::authz::records::Records;
 use oxidgene_api::profile::ProfileService;
 use oxidgene_api::service::tag;
@@ -521,6 +521,7 @@ async fn tags_show_on_profile_and_search_rows_over_rest() {
     assert!(row(&plain)["tags"].as_array().unwrap().is_empty());
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn tags_show_on_profile_and_search_rows_over_graphql() {
     let f = Fixture::new("Tags GraphQL").await;
@@ -551,20 +552,25 @@ async fn tags_show_on_profile_and_search_rows_over_graphql() {
 //
 // Each operation has a REST test and its GraphQL twin with the same cases.
 
+#[cfg(feature = "graphql")]
 const CREATE_TAG: &str = r#"mutation($tree: ID!, $input: CreateTagInput!) {
     createTag(treeId: $tree, input: $input) { id label color counts { persons families } }
 }"#;
 
+#[cfg(feature = "graphql")]
 const UPDATE_TAG: &str = r#"mutation($tree: ID!, $id: ID!, $input: UpdateTagInput!) {
     updateTag(treeId: $tree, id: $id, input: $input) { id label color }
 }"#;
 
+#[cfg(feature = "graphql")]
 const DELETE_TAG: &str = r#"mutation($tree: ID!, $id: ID!) { deleteTag(treeId: $tree, id: $id) }"#;
 
+#[cfg(feature = "graphql")]
 const TAG_RECORD: &str = r#"mutation($tree: ID!, $tag: ID!, $kind: String!, $record: ID!) {
     tagRecord(treeId: $tree, tagId: $tag, kind: $kind, recordId: $record)
 }"#;
 
+#[cfg(feature = "graphql")]
 const UNTAG_RECORD: &str = r#"mutation($tree: ID!, $tag: ID!, $kind: String!, $record: ID!) {
     untagRecord(treeId: $tree, tagId: $tag, kind: $kind, recordId: $record)
 }"#;
@@ -657,6 +663,7 @@ async fn vocabulary_over_rest() {
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn vocabulary_over_graphql() {
     let f = Fixture::new("Tags GraphQL Vocabulary").await;
@@ -760,6 +767,7 @@ async fn tagging_is_idempotent_over_rest() {
     assert_eq!(vocabulary[0]["counts"]["persons"], 0);
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn tagging_is_idempotent_over_graphql() {
     let f = Fixture::new("Tags GraphQL Idempotent").await;
@@ -821,6 +829,7 @@ async fn merge_drops_the_links_the_target_already_has_over_rest() {
     assert_eq!(label_list(&vocabulary), ["Bravo"]);
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn merge_drops_the_links_the_target_already_has_over_graphql() {
     let f = Fixture::new("Tags GraphQL Merge").await;
@@ -885,6 +894,7 @@ async fn deleting_a_tag_removes_its_links_over_rest() {
     );
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn deleting_a_tag_removes_its_links_over_graphql() {
     let f = Fixture::new("Tags GraphQL Delete").await;
@@ -950,6 +960,7 @@ async fn foreign_and_deleted_records_are_not_found_over_rest() {
     assert_eq!(status, StatusCode::NOT_FOUND, "{body}");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn foreign_and_deleted_records_are_not_found_over_graphql() {
     let f = Fixture::new("Tags GraphQL Scope A").await;
@@ -1019,6 +1030,7 @@ async fn a_page_is_tagged_on_its_document_over_rest() {
     assert_eq!(label_list(&media["tags"]), ["Scanned"]);
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_page_is_tagged_on_its_document_over_graphql() {
     let f = Fixture::new("Tags GraphQL Page").await;
@@ -1067,6 +1079,7 @@ async fn search_filters_by_tag_over_rest() {
     assert!(!ids.contains(&plain.as_str()));
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn search_filters_by_tag_over_graphql() {
     let f = Fixture::new("Tags GraphQL Search").await;
@@ -1109,6 +1122,7 @@ async fn an_unknown_record_kind_is_not_found_over_rest() {
     }
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn an_unknown_record_kind_is_not_found_over_graphql() {
     let f = Fixture::new("Tags GraphQL Unknown Kind").await;
@@ -1184,6 +1198,7 @@ async fn tagged_records_are_listed_with_labels_over_rest() {
     assert!(events["edges"][0]["node"]["person"].is_null());
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn tagged_records_are_listed_with_labels_over_graphql() {
     let f = Fixture::new("Tags GraphQL Records").await;
@@ -1232,6 +1247,7 @@ async fn merging_persons_keeps_both_persons_tags_over_rest() {
     assert_eq!(f.profile_tags(&kept).await, ["Alpha", "Bravo"]);
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn merging_persons_keeps_both_persons_tags_over_graphql() {
     let f = Fixture::new("Tags GraphQL Person Merge").await;
@@ -1314,6 +1330,7 @@ async fn citations_of_a_deleted_source_leave_the_counts_over_rest() {
     assert!(listed["edges"].as_array().unwrap().is_empty());
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn citations_of_a_deleted_source_leave_the_counts_over_graphql() {
     let f = Fixture::new("Tags GraphQL Deleted Source").await;
@@ -1572,6 +1589,7 @@ async fn a_long_note_is_listed_by_its_first_line_cut_to_an_excerpt() {
     );
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn tagged_records_carry_their_summaries_over_graphql() {
     let s = SummaryFixture::new("Tags GraphQL Summaries").await;

@@ -8,7 +8,9 @@
 use crate::common;
 
 use axum::http::{Method, StatusCode};
-use common::{app_on, gql, gql_ok, new_tree, ok, send, setup_db};
+use common::{app_on, new_tree, ok, send, setup_db};
+#[cfg(feature = "graphql")]
+use common::{gql, gql_ok};
 use serde_json::{Value, json};
 
 /// Fictitious source titles: one exact title in two spellings, a title that
@@ -46,6 +48,7 @@ fn rest_titles(entries: &Value) -> Vec<String> {
     titles
 }
 
+#[cfg(feature = "graphql")]
 /// The sorted titles of a GraphQL dictionary-source list.
 fn graphql_titles(entries: &Value) -> Vec<String> {
     let mut titles: Vec<String> = entries
@@ -102,6 +105,7 @@ async fn exact_title_sources_match_over_rest() {
     }
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn exact_title_sources_match_over_graphql() {
     let app = app_on(setup_db().await);

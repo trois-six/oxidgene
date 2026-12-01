@@ -11,10 +11,14 @@
 use crate::common;
 
 use axum::http::{Method, StatusCode, header};
+#[cfg(feature = "graphql")]
 use common::populated::{png, upload_page};
-use common::{all_profiles, family_blocks_tree, gql_ok, ok, send, setup_db};
+use common::{all_profiles, family_blocks_tree, ok, setup_db};
+#[cfg(feature = "graphql")]
+use common::{gql_ok, send};
 use serde_json::{Value, json};
 
+#[cfg(feature = "graphql")]
 /// A person of the fixture by given name; their id.
 fn person(profiles: &[Value], given: &str) -> String {
     profiles
@@ -79,8 +83,10 @@ async fn fixture() -> Fixture {
     }
 }
 
+#[cfg(feature = "graphql")]
 const PORTRAIT_URL: &str = "https://archives.example.invalid/portrait.jpg";
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn pedigree_nodes_carry_their_portrait_and_sosa_mark() {
     let f = fixture().await;
@@ -219,6 +225,7 @@ async fn a_batch_of_pedigrees_draws_each_as_alone() {
     }
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn the_default_pedigree_is_drawn_around_the_sosa_root() {
     let f = fixture().await;
@@ -260,6 +267,7 @@ async fn the_default_pedigree_is_drawn_around_the_sosa_root() {
     assert_eq!(common::gql_error_code(&response), "NOT_FOUND");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn search_rows_carry_their_portrait() {
     let f = fixture().await;
@@ -286,6 +294,7 @@ async fn search_rows_carry_their_portrait() {
     );
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_person_bundle_carries_the_portrait_and_the_sosa_marks() {
     let f = fixture().await;
@@ -327,6 +336,7 @@ async fn a_person_bundle_carries_the_portrait_and_the_sosa_marks() {
     );
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_couple_bundle_holds_the_family_its_spouses_notes_and_media() {
     let f = fixture().await;
@@ -434,6 +444,7 @@ async fn a_couple_bundle_holds_the_family_its_spouses_notes_and_media() {
     assert_eq!(common::gql_error_code(&response), "NOT_FOUND");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_media_viewer_bundle_holds_the_document_its_page_and_their_relations() {
     let f = fixture().await;
@@ -576,6 +587,7 @@ async fn a_media_viewer_bundle_holds_the_document_its_page_and_their_relations()
     }
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn the_recent_persons_of_several_trees_come_in_one_answer() {
     let f = fixture().await;
@@ -637,6 +649,7 @@ async fn the_recent_persons_of_several_trees_come_in_one_answer() {
 /// The home page asks the recent persons of every tree of its list, up to a
 /// page of 100: the batch takes as many, and refuses one more on both
 /// surfaces.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn the_recent_persons_batch_takes_a_whole_page_of_trees() {
     let f = fixture().await;
@@ -682,6 +695,7 @@ async fn the_recent_persons_batch_takes_a_whole_page_of_trees() {
     assert_eq!(common::gql_error_code(&response), "VALIDATION_ERROR");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn the_last_source_level_comes_with_its_sources() {
     let f = fixture().await;
@@ -753,6 +767,7 @@ async fn the_base_map_is_immutable_at_its_version() {
     assert!(response.headers().get(header::ETAG).is_none());
 }
 
+#[cfg(feature = "graphql")]
 /// A source cited for an event of `person_id`, held at a repository under a
 /// call number and with a remote page linked to it.
 async fn held_source(app: &axum::Router, tree: &str, person_id: &str) {
@@ -765,6 +780,7 @@ async fn held_source(app: &axum::Router, tree: &str, person_id: &str) {
     .await;
 }
 
+#[cfg(feature = "graphql")]
 /// [`held_source`], its remote page stored as `file_path`.
 async fn held_source_at(app: &axum::Router, tree: &str, person_id: &str, file_path: &str) {
     let post = |path: String, body: Value| async move {
@@ -824,6 +840,7 @@ async fn held_source_at(app: &axum::Router, tree: &str, person_id: &str, file_pa
 /// A remote page stored with surrounding blanks is still a remote page: it
 /// is offered, trimmed, among the addresses that recognize archive
 /// citations — on both surfaces.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_remote_page_stored_with_blanks_is_still_a_source_address() {
     let f = fixture().await;
@@ -862,6 +879,7 @@ async fn a_remote_page_stored_with_blanks_is_still_a_source_address() {
     );
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_person_bundle_carries_what_recognizes_archive_citations() {
     let f = fixture().await;

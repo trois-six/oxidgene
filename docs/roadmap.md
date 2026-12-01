@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-12-01T18:40:00Z }
+generated: { by: human:maintainer, at: 2026-12-01T20:36:53Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -668,7 +668,7 @@ of the whole application called for, ticked once delivered:
 - [x] One typed person-search table for both database backends: typed
   rows and a table of their words, matched by key ranges, the same
   statements on SQLite and PostgreSQL ([Data Model §4.3](data-model.md)).
-- [ ] Gate the API tests that call GraphQL behind the `graphql` feature, so
+- [x] Gate the API tests that call GraphQL behind the `graphql` feature, so
   that the API's suite passes in the desktop's feature set
   (`just test-desktop-api`) and its weekly job can fail the run
   ([Development §2.8](development.md#28-guards)).

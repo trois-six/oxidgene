@@ -9,20 +9,27 @@
 
 use crate::common;
 
-use axum::http::{Method, StatusCode};
+use axum::http::Method;
+#[cfg(feature = "graphql")]
+use axum::http::StatusCode;
 use oxidgene_core::history::{RecordSnapshot, RecordType};
-use oxidgene_db::repo::{PersonRepo, SnapshotRepo, TreeRepo};
+use oxidgene_db::repo::SnapshotRepo;
+#[cfg(feature = "graphql")]
+use oxidgene_db::repo::{PersonRepo, TreeRepo};
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use common::{app_on, family_blocks_gedcom, ok, send, setup_db};
+#[cfg(feature = "graphql")]
+use common::send;
+use common::{app_on, family_blocks_gedcom, ok, setup_db};
 
 async fn setup() -> (DatabaseConnection, axum::Router) {
     let db = setup_db().await;
     (db.clone(), app_on(db))
 }
 
+#[cfg(feature = "graphql")]
 async fn graphql(app: &axum::Router, query: &str, variables: Value) -> Value {
     let body = json!({ "query": query, "variables": variables });
     let (status, json) = send(app, Method::POST, "/graphql", Some(body)).await;
@@ -68,6 +75,7 @@ async fn create_person(app: &axum::Router, tree: &str, given: &str, surname: &st
     id
 }
 
+#[cfg(feature = "graphql")]
 /// A record's versions over REST, latest first — checked against the same
 /// read over GraphQL, so both surfaces present the history alike.
 async fn versions(app: &axum::Router, tree: &str, record_type: &str, id: &str) -> Vec<Value> {
@@ -234,6 +242,7 @@ async fn assert_no_duplicated_state(db: &DatabaseConnection) {
     }
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn every_person_write_is_audited_and_stores_the_state_it_replaced() {
     let (db, app) = setup().await;
@@ -283,6 +292,7 @@ async fn every_person_write_is_audited_and_stores_the_state_it_replaced() {
     assert_no_duplicated_state(&db).await;
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn an_edit_stores_only_the_records_it_changed() {
     let (db, app) = setup().await;
@@ -353,6 +363,7 @@ async fn an_edit_stores_only_the_records_it_changed() {
 /// An imported tree stores no state at all; each edit then stores exactly
 /// the state it replaced, and the live record is the current version. Run
 /// with `--no-capture` to see what the history weighs.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn an_import_stores_nothing_and_edits_store_only_prior_states() {
     let (db, app) = setup().await;
@@ -537,6 +548,7 @@ async fn a_family_edit_stores_the_prior_states_of_the_persons_it_links() {
 /// A deletion stores the person's last state; restoring it re-creates the
 /// person under their id, and the deleted state stays readable between
 /// them.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_deletion_stores_the_last_state_and_a_restore_re_creates() {
     let (db, app) = setup().await;
@@ -676,6 +688,7 @@ async fn a_deletion_stores_the_last_state_and_a_restore_re_creates() {
     assert_no_duplicated_state(&db).await;
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn reverting_a_person_restores_names_events_and_deletion() {
     let (db, app) = setup().await;
@@ -795,6 +808,7 @@ async fn reverting_a_person_restores_names_events_and_deletion() {
 
 /// An event's age and agency and a source's agency are part of the versioned
 /// state: a version holds them and a revert brings them back.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn event_ages_and_agencies_are_versioned() {
     let (_db, app) = setup().await;
@@ -859,6 +873,7 @@ async fn event_ages_and_agencies_are_versioned() {
 
 /// A family event's spouse ages are part of each spouse's versioned union,
 /// and a revert brings them back.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn spouse_ages_are_versioned() {
     let (_db, app) = setup().await;
@@ -923,6 +938,7 @@ async fn spouse_ages_are_versioned() {
 /// A repository is a versioned record of its own, and a source's links to
 /// repositories are part of the source's state, labelled with the
 /// repositories' names: reverting either brings it back.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn repositories_and_source_holdings_are_versioned() {
     let (_db, app) = setup().await;
@@ -1012,6 +1028,7 @@ async fn repositories_and_source_holdings_are_versioned() {
     assert_eq!(back[0]["call_number"], "E 1");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn reverting_a_spouse_restores_the_union() {
     let (db, app) = setup().await;
@@ -1111,6 +1128,7 @@ async fn reverting_a_spouse_restores_the_union() {
     assert_no_duplicated_state(&db).await;
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn settings_media_and_exports_are_audited() {
     let (db, app) = setup().await;
@@ -1195,6 +1213,7 @@ async fn statistics_include_what_an_import_writes() {
 /// A copy that fails at its last step — the source tree's audit entry —
 /// leaves nothing behind: no tree, no rows, no entry for the new tree — on
 /// both surfaces.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_failed_duplication_leaves_no_tree() {
     // The trigger that makes the last write fail is SQLite's.
@@ -1240,6 +1259,7 @@ async fn a_failed_duplication_leaves_no_tree() {
     );
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn graphql_mirrors_the_history_surface() {
     let (db, app) = setup().await;
@@ -1344,6 +1364,7 @@ async fn graphql_mirrors_the_history_surface() {
     assert_no_duplicated_state(&db).await;
 }
 
+#[cfg(feature = "graphql")]
 async fn recently_modified(app: &axum::Router, tree: &str, query: &str) -> Vec<Value> {
     ok(
         app,
@@ -1360,6 +1381,7 @@ async fn recently_modified(app: &axum::Router, tree: &str, query: &str) -> Vec<V
 /// The home page's list: the persons the latest writes were about, newest
 /// first, less those an import brought in and those deleted since — over
 /// REST and GraphQL alike.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn recently_modified_persons_follow_the_audit_log() {
     let (db, app) = setup().await;
@@ -1445,6 +1467,7 @@ async fn recently_modified_persons_follow_the_audit_log() {
     assert!(json.get("errors").is_some(), "{json}");
 }
 
+#[cfg(feature = "graphql")]
 /// The totals of a growth response: persons added, persons removed, and its
 /// imports as `(format, persons)`.
 fn growth_totals(growth: &Value) -> (i64, i64, Vec<(String, i64)>) {
@@ -1467,6 +1490,7 @@ fn growth_totals(growth: &Value) -> (i64, i64, Vec<(String, i64)>) {
 /// The Growth tab's data: persons created, imported, deleted, merged and
 /// restored, filed by day, with the imports to mark — over REST and GraphQL
 /// alike.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn growth_counts_the_persons_over_time() {
     let (db, app) = setup().await;
@@ -1590,6 +1614,7 @@ async fn growth_counts_the_persons_over_time() {
 
 /// The anomaly thresholds are a tree setting: set through either surface,
 /// each change versioned with the tree, and a revert brings them back.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn anomaly_thresholds_are_versioned_and_reverted() {
     let (db, app) = setup().await;
@@ -1660,6 +1685,7 @@ async fn anomaly_thresholds_are_versioned_and_reverted() {
 /// The trusted media hosts are a tree setting: each change of the list,
 /// whichever operation made it, is a version of the tree, and a revert
 /// brings an earlier list back.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn trusted_media_hosts_are_versioned_and_reverted() {
     let (db, app) = setup().await;

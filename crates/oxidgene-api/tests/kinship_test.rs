@@ -8,11 +8,16 @@
 use crate::common;
 
 use axum::http::{Method, StatusCode};
-use serde_json::{Value, json};
+use serde_json::Value;
+#[cfg(feature = "graphql")]
+use serde_json::json;
 
 use common::capture::global_capture;
-use common::{send, setup_app};
+use common::send;
+#[cfg(feature = "graphql")]
+use common::setup_app;
 
+#[cfg(feature = "graphql")]
 async fn create_tree(app: &axum::Router) -> String {
     let (status, body) = send(
         app,
@@ -25,6 +30,7 @@ async fn create_tree(app: &axum::Router) -> String {
     body["id"].as_str().unwrap().to_string()
 }
 
+#[cfg(feature = "graphql")]
 async fn create_person(app: &axum::Router, tree_id: &str, given_names: &str) -> String {
     let (status, body) = send(
         app,
@@ -51,6 +57,7 @@ async fn create_person(app: &axum::Router, tree_id: &str, given_names: &str) -> 
     person_id
 }
 
+#[cfg(feature = "graphql")]
 async fn create_family(
     app: &axum::Router,
     tree_id: &str,
@@ -103,6 +110,7 @@ async fn rest_kinship(
     .await
 }
 
+#[cfg(feature = "graphql")]
 async fn graphql_kinship(app: &axum::Router, tree_id: &str, from: &str, to: &str) -> Value {
     let (status, body) = send(
         app,
@@ -124,6 +132,7 @@ async fn graphql_kinship(app: &axum::Router, tree_id: &str, from: &str, to: &str
     body
 }
 
+#[cfg(feature = "graphql")]
 /// A small tree: grandparents with two children, one grandchild from each,
 /// and the spouse of one child, who has a sibling of their own.
 struct Cousins {
@@ -140,6 +149,7 @@ struct Cousins {
     marriage: String,
 }
 
+#[cfg(feature = "graphql")]
 async fn cousins(app: &axum::Router) -> Cousins {
     let tree_id = create_tree(app).await;
     let grandfather = create_person(app, &tree_id, "Grandfather_1").await;
@@ -190,6 +200,7 @@ async fn cousins(app: &axum::Router) -> Cousins {
     }
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn both_surfaces_trace_first_cousins_to_their_grandparents() {
     let app = setup_app().await;
@@ -239,6 +250,7 @@ async fn both_surfaces_trace_first_cousins_to_their_grandparents() {
     assert_eq!(kinship["persons"].as_array().unwrap().len(), 6);
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn both_surfaces_fall_back_to_a_path_through_a_union() {
     let app = setup_app().await;
@@ -265,6 +277,7 @@ async fn both_surfaces_fall_back_to_a_path_through_a_union() {
     assert_eq!(segments[1]["toLine"], json!([tree.in_law_sibling]));
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_deleted_person_links_nobody() {
     let app = setup_app().await;
@@ -286,6 +299,7 @@ async fn a_deleted_person_links_nobody() {
     assert_eq!(graphql["data"]["kinship"]["paths"], json!([]));
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn both_surfaces_refuse_the_same_person_and_other_trees() {
     let app = setup_app().await;

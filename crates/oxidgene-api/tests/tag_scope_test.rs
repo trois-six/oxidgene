@@ -8,7 +8,9 @@ use crate::common;
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
-use common::{app_on, gql_ok, new_person, new_tree, ok, send, setup_db};
+#[cfg(feature = "graphql")]
+use common::gql_ok;
+use common::{app_on, new_person, new_tree, ok, send, setup_db};
 use oxidgene_api::service::tag;
 use oxidgene_db::sea_orm::DatabaseConnection;
 use serde_json::{Value, json};
@@ -308,6 +310,7 @@ async fn anomalies_limited_to_a_tag_name_only_its_persons_over_rest() {
 
 // ── GraphQL ──────────────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 const GQL_STATISTICS: &str = r#"query($tree: ID!, $tag: ID) {
     treeStatistics(treeId: $tree, tag: $tag) {
         persons unions places sources topPlaces { name count }
@@ -315,6 +318,7 @@ const GQL_STATISTICS: &str = r#"query($tree: ID!, $tag: ID) {
     }
 }"#;
 
+#[cfg(feature = "graphql")]
 const GQL_ANOMALIES: &str = r#"query($tree: ID!, $tag: ID) {
     treeAnomalies(treeId: $tree, tag: $tag) {
         persons
@@ -322,6 +326,7 @@ const GQL_ANOMALIES: &str = r#"query($tree: ID!, $tag: ID) {
     }
 }"#;
 
+#[cfg(feature = "graphql")]
 async fn gql_statistics(f: &Fixture, tag: Option<Uuid>) -> Value {
     gql_ok(
         &f.app,
@@ -332,6 +337,7 @@ async fn gql_statistics(f: &Fixture, tag: Option<Uuid>) -> Value {
         .clone()
 }
 
+#[cfg(feature = "graphql")]
 async fn gql_anomalies(f: &Fixture, tag: Option<Uuid>) -> Value {
     gql_ok(
         &f.app,
@@ -342,6 +348,7 @@ async fn gql_anomalies(f: &Fixture, tag: Option<Uuid>) -> Value {
         .clone()
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn statistics_limited_to_a_tag_count_only_its_persons_over_graphql() {
     let f = Fixture::new("Tag Scope Statistics GraphQL").await;
@@ -372,6 +379,7 @@ async fn statistics_limited_to_a_tag_count_only_its_persons_over_graphql() {
     );
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn anomalies_limited_to_a_tag_name_only_its_persons_over_graphql() {
     let f = Fixture::new("Tag Scope Anomalies GraphQL").await;
@@ -412,6 +420,7 @@ async fn anomalies_limited_to_a_tag_name_only_its_persons_over_graphql() {
     );
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_union_ends_by_an_untagged_spouse_as_in_the_whole_tree_over_graphql() {
     let f = Fixture::new("Tag Scope Union End GraphQL").await;
@@ -426,6 +435,7 @@ async fn a_union_ends_by_an_untagged_spouse_as_in_the_whole_tree_over_graphql() 
     assert_eq!(limited["unionDuration"], whole["unionDuration"]);
 }
 
+#[cfg(feature = "graphql")]
 /// Runs `query` with `tag` as its `$tag` variable, returning the whole
 /// response, errors included.
 async fn gql(f: &Fixture, query: &str, tag: Option<Uuid>) -> Value {

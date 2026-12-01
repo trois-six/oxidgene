@@ -8,7 +8,9 @@ use crate::common;
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
-use common::{all_profiles, app_on, gql_ok, new_person, new_tree, ok, send, setup_db};
+#[cfg(feature = "graphql")]
+use common::gql_ok;
+use common::{all_profiles, app_on, new_person, new_tree, ok, send, setup_db};
 use oxidgene_api::profile::ProfileService;
 use oxidgene_api::service::tag;
 use oxidgene_db::sea_orm::DatabaseConnection;
@@ -367,10 +369,12 @@ async fn records_of_another_tree_are_not_read_over_rest() {
 
 // ── GraphQL twins ────────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 const EVENT_TAGS: &str = r#"query ($tree: ID!, $id: ID!) {
     event(treeId: $tree, id: $id) { tags { label } citations { tags { label } } }
 }"#;
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn event_source_and_citation_reads_carry_their_tags_over_graphql() {
     let f = Fixture::new("Tags Reads GraphQL").await;
@@ -433,6 +437,7 @@ async fn event_source_and_citation_reads_carry_their_tags_over_graphql() {
     );
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn deleted_records_are_not_read_over_graphql() {
     let f = Fixture::new("Tags Deleted GraphQL").await;
@@ -467,6 +472,7 @@ async fn deleted_records_are_not_read_over_graphql() {
     assert!(data["events"]["edges"].as_array().unwrap().is_empty());
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_family_event_tag_shows_on_the_spouse_profile_over_graphql() {
     let f = Fixture::new("Tags Family Event GraphQL").await;
@@ -570,6 +576,7 @@ async fn dictionary_source_reads_carry_their_tags_over_rest() {
     );
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn dictionary_source_reads_carry_their_tags_over_graphql() {
     let f = Fixture::new("Tags Dictionary GraphQL").await;

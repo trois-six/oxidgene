@@ -250,6 +250,7 @@ pub async fn export_gedcom(
     })
 }
 
+#[cfg(feature = "graphql")]
 /// The `.ged` export of `tree_id` queued through GraphQL's `startExportJob`
 /// with the field arguments `arguments` (`, leaveOutPrivate: true`), as a
 /// client gets it once the worker ran it: `{ "gedcom", "warnings",

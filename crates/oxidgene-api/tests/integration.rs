@@ -20,8 +20,10 @@ mod common;
 mod consistency_test;
 mod database_health_test;
 mod deletion_test;
+#[cfg(feature = "graphql")]
 mod dictionary_bulk_test;
 mod dictionary_exact_title_test;
+#[cfg(feature = "graphql")]
 mod entry_lookup_test;
 #[cfg(feature = "auth")]
 mod exclusion_test;
@@ -29,11 +31,14 @@ mod export_memory_test;
 mod export_privacy_test;
 mod export_scope_test;
 mod export_stream_test;
+#[cfg(feature = "graphql")]
 mod family_name_descent_test;
+#[cfg(feature = "graphql")]
 mod family_name_test;
 mod gedcom_place_test;
 mod gedcom_tag_test;
 mod geneanet_session_test;
+#[cfg(feature = "graphql")]
 mod graphql_test;
 mod guards;
 #[cfg(feature = "auth")]

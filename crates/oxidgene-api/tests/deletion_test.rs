@@ -7,14 +7,20 @@
 //! of every table, on SQLite and PostgreSQL alike — so a table added later is
 //! covered without touching this file.
 
+#[cfg(feature = "graphql")]
 use axum::Router;
 use axum::http::Method;
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement, Value};
-use serde_json::{Value as Json, json};
+#[cfg(feature = "graphql")]
+use serde_json::Value as Json;
+use serde_json::json;
 use uuid::Uuid;
 
+#[cfg(feature = "graphql")]
+use crate::common::gql_ok;
+#[cfg(feature = "graphql")]
 use crate::common::populated::{Populated, populated_tree};
-use crate::common::{app_on, gql_ok, new_person, new_tree, ok, setup_db};
+use crate::common::{app_on, new_person, new_tree, ok, setup_db};
 
 /// The columns that may still name a deleted record: the change history's,
 /// which has to outlive what it records, and the root of a sharing
@@ -141,6 +147,7 @@ async fn assert_gone(db: &DatabaseConnection, what: &str, id: &str) {
     }
 }
 
+#[cfg(feature = "graphql")]
 async fn scalar(db: &DatabaseConnection, sql: &str, id: &str) -> i64 {
     let id: Uuid = id.parse().unwrap();
     query(db, sql, vec![id.into()]).await[0]
@@ -148,6 +155,7 @@ async fn scalar(db: &DatabaseConnection, sql: &str, id: &str) -> i64 {
         .unwrap()
 }
 
+#[cfg(feature = "graphql")]
 /// The ids of the rows of `table` whose `column` is `id`.
 async fn ids_where(db: &DatabaseConnection, table: &str, column: &str, id: &str) -> Vec<String> {
     let id: Uuid = id.parse().unwrap();
@@ -159,6 +167,7 @@ async fn ids_where(db: &DatabaseConnection, table: &str, column: &str, id: &str)
         .collect()
 }
 
+#[cfg(feature = "graphql")]
 /// A record's versions, latest first.
 async fn versions(app: &Router, tree: &str, record_type: &str, id: &str) -> Vec<Json> {
     let page = ok(
@@ -176,6 +185,7 @@ async fn versions(app: &Router, tree: &str, record_type: &str, id: &str) -> Vec<
         .collect()
 }
 
+#[cfg(feature = "graphql")]
 /// Where a deletion is asked.
 #[derive(Clone, Copy, Debug)]
 enum Surface {
@@ -183,6 +193,7 @@ enum Surface {
     Graphql,
 }
 
+#[cfg(feature = "graphql")]
 /// Delete record `id`, of the REST collection `collection`, through
 /// `surface`.
 async fn delete(app: &Router, surface: Surface, tree: &str, collection: &str, id: &str) {
@@ -222,6 +233,7 @@ async fn delete(app: &Router, surface: Surface, tree: &str, collection: &str, id
 /// the citation of it, an event with a place and a witness, a family, and
 /// the person at the centre of it all, with names, events, notes, citations,
 /// media links, an identification box, a tag and the SOSA root.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn every_record_kind_deletes_on_both_surfaces_and_leaves_nothing() {
     for surface in [Surface::Rest, Surface::Graphql] {
@@ -258,6 +270,7 @@ async fn every_record_kind_deletes_on_both_surfaces_and_leaves_nothing() {
     }
 }
 
+#[cfg(feature = "graphql")]
 /// The family, then its spouse, the anchor of the populated tree.
 async fn delete_person_and_check(
     app: &Router,
@@ -282,6 +295,7 @@ async fn delete_person_and_check(
     check_last_state(app, t, person).await;
 }
 
+#[cfg(feature = "graphql")]
 /// The anchor's family, with its events; its members stay.
 async fn delete_family_and_check(
     app: &Router,
@@ -307,6 +321,7 @@ async fn delete_family_and_check(
     .await;
 }
 
+#[cfg(feature = "graphql")]
 /// What a person's deletion leaves: the identification box on its page,
 /// unattributed, the document in the library, the family they were a child
 /// of; the tree's SOSA root cleared, its former value versioned with the
@@ -344,6 +359,7 @@ async fn check_what_stays(app: &Router, db: &DatabaseConnection, tree: &Populate
     );
 }
 
+#[cfg(feature = "graphql")]
 /// The history alone holds a deleted person's last state.
 async fn check_last_state(app: &Router, tree: &str, person: &str) {
     let history = versions(app, tree, "person", person).await;
@@ -423,6 +439,7 @@ async fn a_family_left_with_nobody_stays() {
 
 /// A deleted source and a deleted repository come back from their history,
 /// on both surfaces, with their notes and the link between them.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_deleted_source_and_repository_are_restored_from_their_history() {
     let db = setup_db().await;
@@ -547,6 +564,7 @@ async fn a_deleted_source_and_repository_are_restored_from_their_history() {
 /// the identification boxes showing them or standing as evidence for their
 /// event, their distinct-person confirmation and their kept GEDCOM. A tag
 /// deleted meanwhile is skipped, and the restore says so.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_restore_brings_back_what_hung_off_the_deleted_person() {
     for surface in [Surface::Rest, Surface::Graphql] {

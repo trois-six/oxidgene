@@ -5,15 +5,20 @@
 //! so that a rule enforced on one and forgotten on the other fails here. All
 //! data is fictitious.
 
+#[cfg(feature = "graphql")]
 use crate::common;
 
+#[cfg(feature = "graphql")]
 use axum::http::{Method, StatusCode};
+#[cfg(feature = "graphql")]
 use serde_json::json;
 
+#[cfg(feature = "graphql")]
 use common::{gql, gql_error_code, send, setup_app};
 
 // ── Errors ──────────────────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_second_job_on_a_busy_tree_is_a_conflict() {
     let app = setup_app().await;
@@ -42,6 +47,7 @@ async fn a_second_job_on_a_busy_tree_is_a_conflict() {
     assert_eq!(gql_error_code(&response), "CONFLICT");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn reference_lookups_report_errors_alike() {
     let app = setup_app().await;
@@ -124,6 +130,7 @@ async fn reference_lookups_report_errors_alike() {
 
 // ── Live trees ──────────────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_deleted_or_unknown_tree_is_not_found_on_both_surfaces() {
     let app = setup_app().await;
@@ -185,6 +192,7 @@ async fn a_deleted_or_unknown_tree_is_not_found_on_both_surfaces() {
     }
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_malformed_identifier_is_a_validation_error_on_both_surfaces() {
     let app = setup_app().await;
@@ -211,6 +219,7 @@ async fn a_malformed_identifier_is_a_validation_error_on_both_surfaces() {
 
 // ── Trees ───────────────────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_tree_needs_a_name_on_both_surfaces() {
     let app = setup_app().await;
@@ -255,6 +264,7 @@ async fn a_tree_needs_a_name_on_both_surfaces() {
     assert_eq!(gql_error_code(&response), "VALIDATION_ERROR", "{response}");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn tree_settings_only_name_persons_of_the_tree() {
     let app = setup_app().await;
@@ -310,6 +320,7 @@ async fn tree_settings_only_name_persons_of_the_tree() {
 
 /// The submitter settings are set, kept and cleared alike on both surfaces,
 /// a blank value clearing like null.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn submitter_settings_behave_alike_on_both_surfaces() {
     let app = setup_app().await;
@@ -359,6 +370,7 @@ async fn submitter_settings_behave_alike_on_both_surfaces() {
     assert_eq!(cleared["updateTree"]["submitterAddress"], "2 Sample Lane");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn the_tree_list_reports_a_running_import_on_both_surfaces() {
     let app = setup_app().await;
@@ -415,6 +427,7 @@ async fn the_tree_list_reports_a_running_import_on_both_surfaces() {
 
 // ── Persons ─────────────────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn the_person_list_filters_by_name_on_both_surfaces() {
     let app = setup_app().await;
@@ -464,6 +477,7 @@ async fn the_person_list_filters_by_name_on_both_surfaces() {
 /// The `search` of the person and place lists ignores case on both
 /// backends: a bare `LIKE` does on SQLite only, so on PostgreSQL "birch"
 /// found no "Birchley".
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn the_list_searches_ignore_case_on_both_surfaces() {
     let app = setup_app().await;
@@ -519,6 +533,7 @@ async fn the_list_searches_ignore_case_on_both_surfaces() {
     }
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn ancestry_depth_is_bounded_on_both_surfaces() {
     let app = setup_app().await;
@@ -556,6 +571,7 @@ async fn ancestry_depth_is_bounded_on_both_surfaces() {
     assert_eq!(status, StatusCode::OK);
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_sosa_root_of_another_tree_is_no_root() {
     let db = common::setup_db().await;
@@ -604,6 +620,7 @@ async fn a_sosa_root_of_another_tree_is_no_root() {
 
 // ── Person names ────────────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 /// A person of `tree_id` with one primary name; the person's id and the
 /// name's.
 async fn named_person(app: &axum::Router, tree_id: &str, given: &str) -> (String, String) {
@@ -623,6 +640,7 @@ async fn named_person(app: &axum::Router, tree_id: &str, given: &str) -> (String
     (person_id, name["id"].as_str().unwrap().to_owned())
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_name_is_only_reachable_through_its_own_person() {
     let app = setup_app().await;
@@ -689,6 +707,7 @@ async fn a_name_is_only_reachable_through_its_own_person() {
 
 // ── Families ────────────────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 /// A new family of `tree_id`; its id.
 async fn new_family(app: &axum::Router, tree_id: &str) -> String {
     common::ok(
@@ -703,6 +722,7 @@ async fn new_family(app: &axum::Router, tree_id: &str) -> String {
         .to_owned()
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_family_link_is_only_removed_through_its_own_family() {
     let app = setup_app().await;
@@ -799,6 +819,7 @@ async fn a_family_link_is_only_removed_through_its_own_family() {
     assert!(profile["families_as_spouse"].is_null(), "{profile}");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_malformed_family_update_is_refused() {
     let app = setup_app().await;
@@ -833,6 +854,7 @@ async fn a_malformed_family_update_is_refused() {
 
 // ── Events ──────────────────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 /// A birth of `person_id` in `tree_id`; its id.
 async fn new_birth(app: &axum::Router, tree_id: &str, person_id: &str) -> String {
     common::ok(
@@ -847,6 +869,7 @@ async fn new_birth(app: &axum::Router, tree_id: &str, person_id: &str) -> String
         .to_owned()
 }
 
+#[cfg(feature = "graphql")]
 /// A place named `name` in `tree_id`; its id.
 async fn new_place(app: &axum::Router, tree_id: &str, name: &str) -> String {
     common::ok(
@@ -863,6 +886,7 @@ async fn new_place(app: &axum::Router, tree_id: &str, name: &str) -> String {
 
 /// A search offset past what SQL can skip is refused, never wrapped into a
 /// negative OFFSET — on both surfaces.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_search_offset_past_the_signed_range_is_refused_alike() {
     let app = setup_app().await;
@@ -889,6 +913,7 @@ async fn a_search_offset_past_the_signed_range_is_refused_alike() {
 
 /// An event belongs to a person or to a family: one naming both is refused,
 /// and nothing is written — on both surfaces.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn an_event_owned_by_both_a_person_and_a_family_is_refused_alike() {
     let app = setup_app().await;
@@ -928,6 +953,7 @@ async fn an_event_owned_by_both_a_person_and_a_family_is_refused_alike() {
 /// An event's age is stored in canonical GEDCOM form, an age that is not
 /// one is refused, a family event takes none, and an update leaves age and
 /// agency alone when omitted and clears them on null — on both surfaces.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn an_event_age_and_agency_behave_alike_on_both_surfaces() {
     let app = setup_app().await;
@@ -1035,6 +1061,7 @@ async fn an_event_age_and_agency_behave_alike_on_both_surfaces() {
     }
 }
 
+#[cfg(feature = "graphql")]
 /// A couple: a family of `tree_id` with a husband and a wife; the family's,
 /// the husband's and the wife's ids.
 async fn couple(app: &axum::Router, tree_id: &str) -> (String, String, String) {
@@ -1057,6 +1084,7 @@ async fn couple(app: &axum::Router, tree_id: &str) -> (String, String, String) {
 /// by an update; a person outside the couple, an individual event and a
 /// value that is not an age are refused — on both surfaces. Each spouse's
 /// profile carries their own age.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn spouse_ages_behave_alike_on_both_surfaces() {
     let app = setup_app().await;
@@ -1177,6 +1205,7 @@ async fn spouse_ages_behave_alike_on_both_surfaces() {
 }
 
 /// A source's agency is set, kept and cleared alike on both surfaces.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_source_agency_behaves_alike_on_both_surfaces() {
     let app = setup_app().await;
@@ -1226,6 +1255,7 @@ async fn a_source_agency_behaves_alike_on_both_surfaces() {
     }
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn an_event_cannot_move_to_a_place_of_another_tree() {
     let app = setup_app().await;
@@ -1261,6 +1291,7 @@ async fn an_event_cannot_move_to_a_place_of_another_tree() {
     assert!(event["place_id"].is_null(), "{event}");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn an_event_filter_naming_another_tree_is_not_found_on_both_surfaces() {
     let app = setup_app().await;
@@ -1285,6 +1316,7 @@ async fn an_event_filter_naming_another_tree_is_not_found_on_both_surfaces() {
     assert_eq!(gql_error_code(&response), "NOT_FOUND", "{response}");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_witness_is_only_removed_through_its_own_event() {
     let app = setup_app().await;
@@ -1338,6 +1370,7 @@ async fn a_witness_is_only_removed_through_its_own_event() {
 
 // ── Places, sources, citations, notes ───────────────────────────────────
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_place_needs_a_name_and_a_source_a_title_on_both_surfaces() {
     let app = setup_app().await;
@@ -1408,6 +1441,7 @@ async fn a_place_needs_a_name_and_a_source_a_title_on_both_surfaces() {
 /// A citation's confidence is optional: omitted at creation it is not
 /// assessed (null), an update leaves it alone when omitted and clears it on
 /// null — on both surfaces.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_citation_confidence_is_optional_on_both_surfaces() {
     let app = setup_app().await;
@@ -1480,6 +1514,7 @@ async fn a_citation_confidence_is_optional_on_both_surfaces() {
 
 // ── Repositories ────────────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 /// A source titled `title` in `tree_id`; its id.
 async fn new_source(app: &axum::Router, tree_id: &str, title: &str) -> String {
     common::ok(
@@ -1496,6 +1531,7 @@ async fn new_source(app: &axum::Router, tree_id: &str, title: &str) -> String {
 
 /// A repository is written, read and deleted alike on both surfaces: a blank
 /// name is refused, a cleanup delete keeps one still holding a source.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn repositories_behave_alike_on_both_surfaces() {
     let app = setup_app().await;
@@ -1616,6 +1652,7 @@ async fn repositories_behave_alike_on_both_surfaces() {
 /// A source's repository links are added, updated, listed and removed alike
 /// on both surfaces; a link of another source and a repository of another
 /// tree are not found.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn source_repository_links_behave_alike_on_both_surfaces() {
     let app = setup_app().await;
@@ -1774,6 +1811,7 @@ async fn source_repository_links_behave_alike_on_both_surfaces() {
 }
 
 /// A note about a repository is written and listed alike on both surfaces.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn repository_notes_are_listed_alike_on_both_surfaces() {
     let app = setup_app().await;
@@ -1818,6 +1856,7 @@ async fn repository_notes_are_listed_alike_on_both_surfaces() {
     assert_eq!(gql["notes"]["totalCount"], 2);
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_citation_filter_naming_another_tree_is_not_found_on_both_surfaces() {
     let app = setup_app().await;
@@ -1851,6 +1890,7 @@ async fn a_citation_filter_naming_another_tree_is_not_found_on_both_surfaces() {
     assert_eq!(gql_error_code(&response), "NOT_FOUND", "{response}");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_single_note_is_readable_on_both_surfaces() {
     let app = setup_app().await;
@@ -1904,6 +1944,7 @@ async fn a_single_note_is_readable_on_both_surfaces() {
 
 // ── Media ───────────────────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 /// A document of `tree_id` with one page naming a remote picture, linked to
 /// `person_id`; the document's id and the page's.
 async fn linked_document(app: &axum::Router, tree_id: &str, person_id: &str) -> (String, String) {
@@ -1943,6 +1984,7 @@ async fn linked_document(app: &axum::Router, tree_id: &str, person_id: &str) -> 
     (document, page)
 }
 
+#[cfg(feature = "graphql")]
 /// The projection of `person_id`.
 async fn profile(app: &axum::Router, tree_id: &str, person_id: &str) -> serde_json::Value {
     common::ok(
@@ -1954,6 +1996,7 @@ async fn profile(app: &axum::Router, tree_id: &str, person_id: &str) -> serde_js
     .await
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn deleting_a_media_rewrites_the_cards_that_drew_it_on_both_surfaces() {
     let app = setup_app().await;
@@ -1993,6 +2036,7 @@ async fn deleting_a_media_rewrites_the_cards_that_drew_it_on_both_surfaces() {
     }
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn deleting_the_page_a_card_drew_rewrites_the_card_on_both_surfaces() {
     let app = setup_app().await;
@@ -2024,6 +2068,7 @@ async fn deleting_the_page_a_card_drew_rewrites_the_card_on_both_surfaces() {
     }
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn media_writes_validate_alike_on_both_surfaces() {
     let app = setup_app().await;
@@ -2090,6 +2135,7 @@ async fn media_writes_validate_alike_on_both_surfaces() {
 
 // ── Vignettes and media links ───────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_vignette_only_names_persons_and_events_of_its_tree() {
     let app = setup_app().await;
@@ -2160,6 +2206,7 @@ async fn a_vignette_only_names_persons_and_events_of_its_tree() {
     }
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn deleting_a_portrait_crop_rewrites_the_card_on_both_surfaces() {
     let app = setup_app().await;
@@ -2214,6 +2261,7 @@ async fn deleting_a_portrait_crop_rewrites_the_card_on_both_surfaces() {
     }
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn linking_a_picture_over_graphql_rewrites_the_card_as_rest_does() {
     let app = setup_app().await;
@@ -2248,6 +2296,7 @@ async fn linking_a_picture_over_graphql_rewrites_the_card_as_rest_does() {
 
 // ── Import and export ───────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 /// The export entries of `tree_id`'s audit log.
 async fn exports(app: &axum::Router, tree_id: &str) -> Vec<serde_json::Value> {
     common::ok(
@@ -2264,6 +2313,7 @@ async fn exports(app: &axum::Router, tree_id: &str) -> Vec<serde_json::Value> {
         .collect()
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_gedcom_export_is_audited_on_both_surfaces() {
     let db = common::setup_db().await;
@@ -2284,6 +2334,7 @@ async fn a_gedcom_export_is_audited_on_both_surfaces() {
     );
 }
 
+#[cfg(feature = "graphql")]
 /// A person with a note and a cited source.
 const DOCUMENTED_GEDCOM: &str = "\
 0 HEAD
@@ -2299,6 +2350,7 @@ const DOCUMENTED_GEDCOM: &str = "\
 0 TRLR
 ";
 
+#[cfg(feature = "graphql")]
 /// The `gedcom.ged` of the GEDZIP export job `job_id` once `worker` has run
 /// it.
 async fn exported_archive(
@@ -2338,6 +2390,7 @@ async fn exported_archive(
     gedcom
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn export_choices_travel_alike_on_both_surfaces() {
     let db = common::setup_db().await;
@@ -2403,6 +2456,7 @@ async fn export_choices_travel_alike_on_both_surfaces() {
     }
 }
 
+#[cfg(feature = "graphql")]
 /// A person with two occupations, which Geneanet reads as one field.
 const TWO_OCCUPATIONS_GEDCOM: &str = "\
 0 HEAD
@@ -2415,6 +2469,7 @@ const TWO_OCCUPATIONS_GEDCOM: &str = "\
 0 TRLR
 ";
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn the_export_destinations_are_listed_alike_on_both_surfaces() {
     let app = setup_app().await;
@@ -2482,6 +2537,7 @@ fn every_export_destination_is_described() {
     assert!(missing.is_empty(), "undescribed destinations: {missing:?}");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn an_export_destination_travels_alike_on_both_surfaces() {
     let db = common::setup_db().await;
@@ -2561,6 +2617,7 @@ async fn an_export_destination_travels_alike_on_both_surfaces() {
     assert_eq!(gql_error_code(&response), "VALIDATION_ERROR", "{response}");
 }
 
+#[cfg(feature = "graphql")]
 /// The tree's export still to download, as both surfaces report it: `null`
 /// or the same fields.
 async fn downloadable_export_on_both(app: &axum::Router, tree_id: &str) -> serde_json::Value {
@@ -2606,6 +2663,7 @@ async fn downloadable_export_on_both(app: &axum::Router, tree_id: &str) -> serde
 /// A reloaded page finds the export it can download again: the tree's
 /// latest, while its archive is kept, and nothing once it has expired or
 /// is gone.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn the_downloadable_export_reads_alike_on_both_surfaces() {
     use oxidgene_db::entities::background_job;
@@ -2691,6 +2749,7 @@ async fn the_downloadable_export_reads_alike_on_both_surfaces() {
     assert!(downloadable_export_on_both(&app, &tree_id).await.is_null());
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn job_status_reads_alike_on_both_surfaces() {
     let app = setup_app().await;
@@ -2745,6 +2804,7 @@ async fn job_status_reads_alike_on_both_surfaces() {
 
 // ── Pedigrees ───────────────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn pedigree_depths_are_bounded_alike_on_both_surfaces() {
     let app = setup_app().await;
@@ -2815,6 +2875,7 @@ async fn pedigree_depths_are_bounded_alike_on_both_surfaces() {
 /// sister — carries only what a chart draws of them, the same on both
 /// surfaces: no display name and no event ids, and their birth reduced to
 /// its kind, its date and the line under it.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_member_outside_the_window_carries_what_the_chart_draws_on_both_surfaces() {
     let db = common::setup_db().await;
@@ -2908,6 +2969,7 @@ async fn a_member_outside_the_window_carries_what_the_chart_draws_on_both_surfac
 
 // ── GraphQL nested lists ────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn graphql_nested_lists_are_complete_past_a_hundred() {
     use oxidgene_core::{Calendar, Confidence, DateQualifier, EventType, SpouseRole};
@@ -3049,6 +3111,7 @@ async fn graphql_nested_lists_are_complete_past_a_hundred() {
 
 // ── Audit log ───────────────────────────────────────────────────────────
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_single_audit_entry_is_readable_on_both_surfaces() {
     let app = setup_app().await;

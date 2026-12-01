@@ -51,6 +51,7 @@ impl Fixture {
             .to_owned()
     }
 
+    #[cfg(feature = "graphql")]
     async fn graphql(&self, leave_out_private: bool) -> String {
         let arguments = format!(", leaveOutPrivate: {leave_out_private}");
         crate::common::gql_export_gedcom(&self.app, &self.db, self.tree(), &arguments).await
@@ -96,6 +97,7 @@ async fn an_export_without_the_option_writes_every_canary() {
     assert!(!gedcom.contains("RESN privacy"), "{gedcom}");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn placeholders_keep_the_shape_on_both_surfaces() {
     let f = Fixture::new().await;
@@ -240,6 +242,7 @@ async fn a_redacted_export_imports_again_with_its_placeholders_private() {
 /// birth, a private family — goes with it (docs/privacy.md §8): neither
 /// appears in a file leaving out contemporary and private persons, on REST
 /// or GraphQL, though both are written without the option.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn the_media_of_a_left_out_record_go_with_it() {
     let f = Fixture::new().await;

@@ -7,11 +7,18 @@
 
 use crate::common;
 
-use axum::http::{Method, StatusCode};
-use serde_json::{Value, json};
+use axum::http::Method;
+#[cfg(feature = "graphql")]
+use axum::http::StatusCode;
+use serde_json::Value;
+#[cfg(feature = "graphql")]
+use serde_json::json;
 
-use common::{gql, gql_error_code, gql_ok, new_person, new_tree, ok, send, setup_app};
+#[cfg(feature = "graphql")]
+use common::{gql, gql_error_code, gql_ok, new_person, send, setup_app};
+use common::{new_tree, ok};
 
+#[cfg(feature = "graphql")]
 /// A new record at `path` of `tree`, created from `body`; its id.
 async fn create(app: &axum::Router, tree: &str, path: &str, body: Value) -> String {
     ok(
@@ -26,6 +33,7 @@ async fn create(app: &axum::Router, tree: &str, path: &str, body: Value) -> Stri
         .to_owned()
 }
 
+#[cfg(feature = "graphql")]
 /// `POST body` at `path` of `tree`: the status and the error code.
 async fn refused(app: &axum::Router, tree: &str, path: &str, body: Value) -> (StatusCode, String) {
     let (status, answer) = send(
@@ -41,6 +49,7 @@ async fn refused(app: &axum::Router, tree: &str, path: &str, body: Value) -> (St
     )
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_note_a_citation_and_a_media_link_name_exactly_one_record() {
     let app = setup_app().await;
@@ -154,6 +163,7 @@ async fn a_note_a_citation_and_a_media_link_name_exactly_one_record() {
     }
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_person_joins_a_family_and_witnesses_an_event_once() {
     let app = setup_app().await;
@@ -255,6 +265,7 @@ async fn a_person_joins_a_family_and_witnesses_an_event_once() {
     assert_eq!(listed(witnesses).await, Some(3));
 }
 
+#[cfg(feature = "graphql")]
 /// The names of `person`, as `(given names, is_primary)` in id order.
 async fn names(app: &axum::Router, tree: &str, person: &str) -> Vec<(String, bool)> {
     let mut names: Vec<(String, String, bool)> = ok(
@@ -282,6 +293,7 @@ async fn names(app: &axum::Router, tree: &str, person: &str) -> Vec<(String, boo
         .collect()
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn a_new_primary_name_takes_the_place_of_the_previous_one() {
     let app = setup_app().await;

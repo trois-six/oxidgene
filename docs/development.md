@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-12-01T20:23:12Z }
+generated: { by: human:maintainer, at: 2026-12-01T20:36:53Z }
 ---
 
 # Development Environment and Workflows
@@ -97,7 +97,7 @@ the repository root.
 | `just test-postgres` | Migrate the disposable PostgreSQL database named by `OXIDGENE_TEST_DATABASE_URL` up and down, then run the repository and API functional tests on it (§2.7), and follow jobs on it across processes: a cancellation through the database, progress through notifications, a job queued by another process waking an idle worker, and a notification written by another process waking a long poll. |
 | `just test-s3` | Start the Compose stack's RustFS service with its bucket, round-trip media and crops through it, then run the stored crops' lifecycle on it: stored and read back, deleted when a rectangle moves, swept (§3). |
 | `just test-redis` | Keep, index, expire and end sessions in the Redis server `OXIDGENE_TEST_REDIS_URL` names, such as the Compose stack's ([Authentication §4.5](authentication.md#45-session-store)). |
-| `just test-desktop-api` | Run the tests of `oxidgene-api` with the features the desktop gives it, `mcp` and the telemetry context: `just test` builds the workspace, which unifies the server's features into the API, so only this recipe runs the API the desktop links (§2.7). The tests that call GraphQL still fail there, until they are gated behind the `graphql` feature (§2.8). |
+| `just test-desktop-api` | Run the tests of `oxidgene-api` with the features the desktop gives it, `mcp` and the telemetry context: `just test` builds the workspace, which unifies the server's features into the API, so only this recipe runs the API the desktop links (§2.7). The tests that call GraphQL are compiled only with the `graphql` feature (§2.8). |
 | `just fuzz [SECONDS]` | Fuzz the Geneanet session decoder on synthetic inputs for SECONDS, 60 by default, on the nightly toolchain (§5.7). |
 | `just scale-large [PERSONS]` | Import a generated, fictitious tree of PERSONS persons, 100,000 by default, in release mode, time every tree-wide operation on it with its peak memory, and fail over the budgets the size has (§2.1). |
 | `just session-check` | Stream the private Geneanet session archive named by `OXIDGENE_GENEANET_SESSION` through REST (§5.7). |
@@ -786,7 +786,7 @@ failing).
 | PostgreSQL | 4 | `just test-postgres` | Weekly: PostgreSQL suite | The migrations run up and down, on an empty database and over a row in every table, and the repository and API functional tests pass on PostgreSQL, the database of the web deployments: every backend-specific branch and raw statement the SQLite suites of tiers 1 and 2 never execute; the person searches' statements read the search tables through an index, `EXPLAIN` showing no sequential scan of them with sequential scans priced out (`person_search_test`); jobs and notifications cross processes |
 | Redis | 4 | `just test-redis` | Weekly: Redis suite | Sessions are kept, indexed, expired and ended on Redis as in memory |
 | S3 | 4 | `just test-s3` | Weekly: S3 suite | Media and stored crops live and die on an S3 store as on disk |
-| Desktop feature set | 4 | `just test-desktop-api` | Weekly: API tests in the desktop's feature set | The API's tests pass built as the desktop builds it, without the features the workspace build unifies into it. Reported without failing the run for now: the tests that call GraphQL are not compiled out without the `graphql` feature and fail there ([Roadmap §12c](roadmap.md#12c-active-structural-follow-ups)) |
+| Desktop feature set | 4 | `just test-desktop-api` | Weekly: API tests in the desktop's feature set | The API's tests pass built as the desktop builds it, without the features the workspace build unifies into it. A failure fails the weekly run. The tests that call GraphQL are compiled only with the `graphql` feature, so they do not run in this build; the workspace build runs them |
 | Fuzzing | 4 | `just fuzz 900` | Weekly: Fuzz the session decoder | The Geneanet session decoder survives a quarter of an hour of libFuzzer; a crash leaves its input as an artifact (§5.7) |
 | Other engines | 4 | `E2E_BROWSERS=webkit just e2e --project=webkit`, `just e2e --project=touch` | Weekly: E2E (webkit), E2E (touch) | The browser suite passes in WebKit, and the pedigree chart, the statistics map and the media viewer pan and pinch under real touches, and the chart long-presses; a project the Playwright configuration does not define is skipped with a warning |
 | Large trees | 4 | `just scale-large` | Weekly: Large trees | A generated tree of 100,000 persons is imported, rebuilt, read, edited and exported within the time and memory budgets of `large_tree_test.rs` |
