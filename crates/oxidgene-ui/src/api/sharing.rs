@@ -11,7 +11,7 @@
 
 use chrono::{DateTime, Utc};
 use oxidgene_core::access::TreeRole;
-use oxidgene_core::sharing::{ScopeDefinition, TreeVisibility};
+use oxidgene_core::sharing::ScopeDefinition;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -174,15 +174,6 @@ struct OwnershipBody {
     user_id: Uuid,
 }
 
-/// A tree's visibility and visitor scope, as the tree update sets them.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct VisibilityBody {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub visibility: Option<TreeVisibility>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub visitor_scope: Option<Option<ScopeDefinition>>,
-}
-
 /// Pages read at once for the owner's lists, which a tree keeps short.
 const PAGE: u64 = 100;
 
@@ -319,16 +310,6 @@ impl ApiClient {
     pub async fn visitor_scope(&self, tree_id: Uuid) -> Result<Option<ScopeView>, ApiError> {
         self.get_fresh(&format!("/api/v1/trees/{tree_id}/visitor-scope"))
             .await
-    }
-
-    /// Sets who the tree is visible to.
-    pub async fn update_visibility(
-        &self,
-        tree_id: Uuid,
-        body: &VisibilityBody,
-    ) -> Result<(), ApiError> {
-        let _: serde_json::Value = self.put(&format!("/api/v1/trees/{tree_id}"), body).await?;
-        Ok(())
     }
 
     /// Every page of the cursor-paginated list at `path`, never cached.

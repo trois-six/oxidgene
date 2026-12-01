@@ -190,7 +190,7 @@ async fn fill_accounts(db: &DatabaseConnection, tree_id: Uuid, person_id: Uuid) 
         tree_id,
         &ScopeDefinition {
             kind: ScopeKind::AncestorsOf,
-            person_id,
+            person_id: person_id.into(),
             depth: Some(2),
             include_self: true,
             include_spouses: false,

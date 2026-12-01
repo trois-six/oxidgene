@@ -142,7 +142,7 @@ impl AccessScopeRepo {
             if scope.definition.person_id != from {
                 continue;
             }
-            scope.definition.person_id = to;
+            scope.definition.person_id = to.into();
             let json = serde_json::to_string(&scope.definition)
                 .map_err(|error| OxidGeneError::Internal(error.to_string()))?;
             let mut active: ActiveModel = model.into();

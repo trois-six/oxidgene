@@ -1,15 +1,30 @@
 """
-An access scope to store: REST's `scope` object.
+The persons a share is limited to (§6.5), stored as the JSON
+`definition` of an `access_scope` (docs/data-model.md §6.5).
 """
 input AccessScopeInput {
 	kind: GqlScopeKind!
+	"""
+	The root person.
+	"""
 	personId: ID!
 	"""
-	Generations walked, 1 to 30; all of them when absent.
+	The generations walked, 1 to 30; all of them, up to
+	`MAX_SCOPE_GENERATIONS`, when none.
 	"""
 	depth: Int
+	"""
+	The root itself.
+	"""
 	includeSelf: Boolean! = true
+	"""
+	The spouses of the persons the walk reached, the root's own
+	excepted, as the API's bulk targets name them.
+	"""
 	includeSpouses: Boolean! = false
+	"""
+	The siblings of the persons reached, and the siblings' spouses.
+	"""
 	collateral: Boolean! = false
 }
 
@@ -219,27 +234,79 @@ type AnomalyRule {
 }
 
 """
-The thresholds of the anomaly rules, all at once: a threshold left
-out takes its default.
+The thresholds of the anomaly rules (`docs/ui-tools.md` §3.3), a tree
+setting: each in whole years, days, kilometres, or a year for
+`centenarian_before_year`. A field a stored or sent value leaves out
+keeps its default, so a threshold added later reads as its default.
 """
 input AnomalyThresholdsInput {
-	maxLifespanYears: Int
-	oldCentenarianYears: Int
-	centenarianBeforeYear: Int
-	minParentAgeYears: Int
-	maxFatherAgeYears: Int
-	maxMotherAgeYears: Int
-	maxPosthumousBirthDays: Int
-	twinDays: Int
-	minSiblingGapDays: Int
-	maxSiblingGapYears: Int
-	minUnionAgeYears: Int
-	maxUnionAgeYears: Int
-	maxSpouseGapYears: Int
-	recordedAgeToleranceYears: Int
-	approximateSlackYears: Int
-	maxAgeAliveYears: Int
-	maxSameDayDistanceKm: Int
+	"""
+	A life longer than this is flagged whenever it was lived.
+	"""
+	maxLifespanYears: Int! = 105
+	"""
+	A life longer than this is flagged when it began before
+	`centenarian_before_year`, when centenarians were rarer still.
+	"""
+	oldCentenarianYears: Int! = 100
+	centenarianBeforeYear: Int! = 1900
+	"""
+	A parent younger than this at a child's birth.
+	"""
+	minParentAgeYears: Int! = 11
+	"""
+	A father older than this at a child's birth.
+	"""
+	maxFatherAgeYears: Int! = 70
+	"""
+	A mother older than this at a child's birth.
+	"""
+	maxMotherAgeYears: Int! = 55
+	"""
+	A child born more than this many days after the father's death.
+	"""
+	maxPosthumousBirthDays: Int! = 300
+	"""
+	Two children of a union born fewer days apart than this are twins.
+	"""
+	twinDays: Int! = 11
+	"""
+	Two children of a union born fewer days apart than this, twins
+	aside, are too close.
+	"""
+	minSiblingGapDays: Int! = 213
+	"""
+	Two consecutive children of a union born further apart than this.
+	"""
+	maxSiblingGapYears: Int! = 50
+	"""
+	A spouse younger than this at the union.
+	"""
+	minUnionAgeYears: Int! = 12
+	"""
+	A spouse older than this at the union.
+	"""
+	maxUnionAgeYears: Int! = 100
+	"""
+	Spouses born further apart than this.
+	"""
+	maxSpouseGapYears: Int! = 50
+	"""
+	How far an age a record gives may stray from the dates, each way.
+	"""
+	recordedAgeToleranceYears: Int! = 2
+	"""
+	How far a date about, calculated or estimated may stray, each way.
+	"""
+	approximateSlackYears: Int! = 2
+	"""
+	A person with no death recorded born longer ago than this.
+	"""
+	maxAgeAliveYears: Int! = 110
+	"""
+	Two events of one person on one day further apart than this.
+	"""
+	maxSameDayDistanceKm: Int! = 100
 }
 
 """
@@ -475,7 +542,7 @@ input CreateTagInput {
 }
 
 """
-Input for creating a new tree.
+A tree to create.
 """
 input CreateTreeInput {
 	name: String!
@@ -7220,11 +7287,26 @@ input UpdateTagInput {
 }
 
 """
-Input for updating an existing tree.
+The settings a tree update changes: a field left out keeps its value,
+and a clearable one is cleared with `null`.
+
+`visibility` and `visitor_scope` exist in every build, so that the UI
+sends one shape to both; only the web build stores them, and the
+desktop's API leaves them out of what it applies.
 """
 input UpdateTreeInput {
+	name: String
+	description: String
 	"""
-	What `Default` privacy resolves to for everything in this tree.
+	The person SOSA numbers count from.
+	"""
+	sosaRootPersonId: ID
+	"""
+	The person identifying the current user.
+	"""
+	selfPersonId: ID
+	"""
+	What `privacy: "default"` resolves to for everything in the tree.
 	"""
 	defaultPrivacy: GqlTreeDefaultPrivacy
 	"""
@@ -7260,10 +7342,6 @@ input UpdateTreeInput {
 	build only.
 	"""
 	visitorScope: AccessScopeInput
-	name: String
-	description: String
-	sosaRootPersonId: String
-	selfPersonId: String
 	"""
 	Who the tree's GEDCOM exports say they are from.
 	"""
@@ -7271,12 +7349,13 @@ input UpdateTreeInput {
 	submitterEmail: String
 	submitterAddress: String
 	"""
-	The thresholds of the anomaly rules.
+	The thresholds of the anomaly rules, all at once: a threshold left
+	out takes its default.
 	"""
 	anomalyThresholds: AnomalyThresholdsInput
 	"""
 	The hosts whose pictures the tree's readers load without being
-	asked, all at once.
+	asked, all at once (`docs/cross-cutting.md` §7.2).
 	"""
 	trustedMediaHosts: [String!]
 }

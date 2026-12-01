@@ -12,6 +12,8 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use dioxus::prelude::*;
+use oxidgene_contract::patch::Patch;
+use oxidgene_contract::tree::TreePatch;
 use oxidgene_core::access::{Permission, TreeRole};
 use oxidgene_core::sharing::{ScopeDefinition, ScopeKind, TreeVisibility};
 use uuid::Uuid;
@@ -20,7 +22,6 @@ use super::home_sharing::role_key;
 use super::settings::{SettingsCheck, parse_depth, root_person_row};
 use crate::api::sharing::{
     Invitation, Member, MemberPatchBody, ScopeView, ShareBody, ShareLink, ShareLinkBody,
-    VisibilityBody,
 };
 use crate::api::{ApiClient, ApiError};
 use crate::components::confirm_dialog::ConfirmDialog;
@@ -73,7 +74,7 @@ impl ScopeDraft {
         let definition = scope.definition;
         Self {
             branch: true,
-            root: Some(definition.person_id),
+            root: Some(definition.person_id.uuid()),
             kind: definition.kind,
             depth_text: definition
                 .depth
@@ -98,7 +99,7 @@ impl ScopeDraft {
         }
         Ok(Some(ScopeDefinition {
             kind: self.kind,
-            person_id: root,
+            person_id: root.into(),
             depth: depth.and_then(|depth| u32::try_from(depth).ok()),
             include_self: self.include_self,
             include_spouses: self.include_spouses,
@@ -766,19 +767,20 @@ fn visibility_update(
     chosen: TreeVisibility,
     stored: Option<&ScopeDraft>,
     draft: &ScopeDraft,
-) -> Option<Result<VisibilityBody, &'static str>> {
+) -> Option<Result<TreePatch, &'static str>> {
     let stored = stored?;
     let visitor_scope = if draft == stored {
-        None
+        Patch::Keep
     } else {
         match draft.definition() {
-            Ok(scope) => Some(scope),
+            Ok(scope) => Patch::write(scope),
             Err(problem) => return Some(Err(problem)),
         }
     };
-    Some(Ok(VisibilityBody {
+    Some(Ok(TreePatch {
         visibility: Some(chosen),
         visitor_scope,
+        ..TreePatch::default()
     }))
 }
 
@@ -824,8 +826,8 @@ fn VisibilityCard(tree_id: Uuid, visibility: TreeVisibility) -> Element {
             }
         };
         spawn(async move {
-            match api.update_visibility(tree_id, &body).await {
-                Ok(()) => {
+            match api.update_tree(tree_id, &body).await {
+                Ok(_) => {
                     error.set(None);
                     saved.set(true);
                     // What is stored now is the draft just sent.
@@ -1239,7 +1241,7 @@ mod tests {
             .unwrap()
             .unwrap();
         assert_eq!(
-            body.visitor_scope.flatten().map(|scope| scope.person_id),
+            body.visitor_scope.into_option().flatten().map(|scope| scope.person_id.uuid()),
             Some(other)
         );
 

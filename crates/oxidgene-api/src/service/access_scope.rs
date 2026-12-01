@@ -78,13 +78,13 @@ pub async fn views(
     if scopes.is_empty() {
         return Ok(HashMap::new());
     }
-    let roots: Vec<Uuid> = scopes.values().map(|s| s.definition.person_id).collect();
+    let roots: Vec<Uuid> = scopes.values().map(|s| s.definition.person_id.uuid()).collect();
     let names: HashMap<Uuid, String> = display_names(conn, &roots).await?.into_iter().collect();
     let live = live_among(conn, &roots).await?;
     Ok(scopes
         .into_values()
         .map(|scope| {
-            let root = scope.definition.person_id;
+            let root = scope.definition.person_id.uuid();
             let view = ScopeView {
                 id: scope.id,
                 definition: scope.definition,
@@ -116,7 +116,7 @@ pub async fn check_definition(
     definition: &ScopeDefinition,
 ) -> Result<(), OxidGeneError> {
     definition.check().map_err(OxidGeneError::Validation)?;
-    require_tree_resource(conn, tree_id, TreeResource::Person, definition.person_id).await
+    require_tree_resource(conn, tree_id, TreeResource::Person, definition.person_id.uuid()).await
 }
 
 /// Store `definition` as a new scope of `tree_id` in the caller's

@@ -16,7 +16,8 @@ use uuid::Uuid;
 
 use super::settings::SettingsCheck;
 use super::sharing_settings::{LISTED, Listed};
-use crate::api::{ApiClient, UpdateTreeBody};
+use crate::api::ApiClient;
+use oxidgene_contract::tree::TreePatch;
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::resource_view::{Skeleton, retry_of};
 use crate::components::text_field::TextInput;
@@ -34,7 +35,7 @@ fn save(
     i18n: I18n,
     mut error: Signal<Option<String>>,
     tree_id: Option<Uuid>,
-    body: UpdateTreeBody,
+    body: TreePatch,
 ) {
     let api = api.clone();
     let Some(tree_id) = tree_id else { return };
@@ -102,7 +103,7 @@ pub fn PrivacySection(tree_id: String, tree_resource: TreeResource) -> Element {
                                         i18n,
                                         save_error,
                                         tree_id_parsed,
-                                        UpdateTreeBody {
+                                        TreePatch {
                                             default_privacy: Some(value),
                                             ..Default::default()
                                         },
@@ -188,7 +189,7 @@ fn MediaHostsCard(tree_id: Uuid, hosts: Vec<String>) -> Element {
                                             i18n,
                                             error,
                                             Some(tree_id),
-                                            UpdateTreeBody {
+                                            TreePatch {
                                                 trusted_media_hosts: Some(kept.clone()),
                                                 ..Default::default()
                                             },
@@ -243,7 +244,7 @@ fn ContemporaryCard(tree_id: Uuid, settings: PrivacySettings) -> Element {
         .is_ok_and(|years| (MIN_CONTEMPORARY_YEARS..=MAX_CONTEMPORARY_YEARS).contains(&years));
     let change = {
         let api = api.clone();
-        move |next: PrivacySettings, body: UpdateTreeBody| {
+        move |next: PrivacySettings, body: TreePatch| {
             shown.set(next);
             save(&api, i18n, error, Some(tree_id), body);
         }
@@ -274,7 +275,7 @@ fn ContemporaryCard(tree_id: Uuid, settings: PrivacySettings) -> Element {
                         if on {
                             change(
                                 PrivacySettings { contemporary_rule: true, ..current },
-                                UpdateTreeBody { contemporary_rule: Some(true), ..Default::default() },
+                                TreePatch { contemporary_rule: Some(true), ..Default::default() },
                             );
                         } else {
                             confirming_off.set(true);
@@ -300,7 +301,7 @@ fn ContemporaryCard(tree_id: Uuid, settings: PrivacySettings) -> Element {
                             {
                                 change(
                                     PrivacySettings { contemporary_years: years, ..shown() },
-                                    UpdateTreeBody { contemporary_years: Some(years), ..Default::default() },
+                                    TreePatch { contemporary_years: Some(years), ..Default::default() },
                                 );
                             }
                         }
@@ -323,7 +324,7 @@ fn ContemporaryCard(tree_id: Uuid, settings: PrivacySettings) -> Element {
                             let mut change = change.clone();
                             move |_| change(
                                 PrivacySettings { hidden_display: value, ..current },
-                                UpdateTreeBody { hidden_display: Some(value), ..Default::default() },
+                                TreePatch { hidden_display: Some(value), ..Default::default() },
                             )
                         },
                         {i18n.t(&format!("settings.hidden_display.{}", value.as_str()))}
@@ -340,7 +341,7 @@ fn ContemporaryCard(tree_id: Uuid, settings: PrivacySettings) -> Element {
                         let mut change = change.clone();
                         move |on: bool| change(
                             PrivacySettings { hidden_navigation: on, ..current },
-                            UpdateTreeBody { hidden_navigation: Some(on), ..Default::default() },
+                            TreePatch { hidden_navigation: Some(on), ..Default::default() },
                         )
                     },
                 }
@@ -352,7 +353,7 @@ fn ContemporaryCard(tree_id: Uuid, settings: PrivacySettings) -> Element {
                         let mut change = change.clone();
                         move |on: bool| change(
                             PrivacySettings { contemporary_photos: on, ..current },
-                            UpdateTreeBody { contemporary_photos: Some(on), ..Default::default() },
+                            TreePatch { contemporary_photos: Some(on), ..Default::default() },
                         )
                     },
                 }
@@ -364,7 +365,7 @@ fn ContemporaryCard(tree_id: Uuid, settings: PrivacySettings) -> Element {
                         let mut change = change.clone();
                         move |on: bool| change(
                             PrivacySettings { guests_may_export: on, ..current },
-                            UpdateTreeBody { guests_may_export: Some(on), ..Default::default() },
+                            TreePatch { guests_may_export: Some(on), ..Default::default() },
                         )
                     },
                 }
@@ -385,7 +386,7 @@ fn ContemporaryCard(tree_id: Uuid, settings: PrivacySettings) -> Element {
                         confirming_off.set(false);
                         change(
                             PrivacySettings { contemporary_rule: false, ..shown() },
-                            UpdateTreeBody { contemporary_rule: Some(false), ..Default::default() },
+                            TreePatch { contemporary_rule: Some(false), ..Default::default() },
                         );
                     }
                 },

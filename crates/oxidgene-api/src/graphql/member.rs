@@ -148,7 +148,7 @@ pub struct UpdateTreeMemberInput {
     pub role: Option<String>,
     /// The part of the tree the member is limited to; `null` for the whole
     /// tree.
-    pub scope: MaybeUndefined<super::inputs::AccessScopeInput>,
+    pub scope: MaybeUndefined<oxidgene_core::sharing::ScopeDefinition>,
     pub expires_at: MaybeUndefined<DateTime<Utc>>,
     pub self_person_id: MaybeUndefined<ID>,
 }
@@ -175,11 +175,7 @@ impl UpdateTreeMemberInput {
             Some(None) => Some(None),
             None => None,
         };
-        let scope = match maybe(self.scope) {
-            Some(Some(scope)) => Some(Some(scope.definition()?)),
-            Some(None) => Some(None),
-            None => None,
-        };
+        let scope = maybe(self.scope);
         Ok(MemberPatch {
             role,
             scope,

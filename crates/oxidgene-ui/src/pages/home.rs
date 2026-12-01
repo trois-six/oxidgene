@@ -10,8 +10,9 @@ use oxidgene_core::projection::SearchEntry;
 use uuid::Uuid;
 
 use super::home_sharing::{HomeInvitations, Ownership, OwnershipFilter, RoleBadge};
+use oxidgene_contract::tree::{NewTree, TreePatch};
 use crate::api::{
-    ApiClient, CreateTreeBody, DuplicateTreeBody, FileImportJobStatus, UpdateTreeBody, follow_job,
+    ApiClient, DuplicateTreeBody, FileImportJobStatus, follow_job,
 };
 use crate::browser::Module;
 use crate::components::confirm_dialog::ConfirmDialog;
@@ -638,7 +639,7 @@ fn CreateTreeModal(on_close: EventHandler<()>, on_created: EventHandler<()>) -> 
             return;
         }
         spawn(async move {
-            let body = CreateTreeBody {
+            let body = NewTree {
                 name,
                 description: Some(desc).filter(|desc| !desc.is_empty()),
             };
@@ -723,7 +724,7 @@ fn RenameTreeModal(
             return;
         }
         spawn(async move {
-            let body = UpdateTreeBody {
+            let body = TreePatch {
                 name: Some(name),
                 ..Default::default()
             };

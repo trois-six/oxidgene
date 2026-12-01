@@ -611,7 +611,7 @@ async fn a_visitor_scope_outlives_nothing_but_its_tree() {
     let f = fixture().await;
     let definition = ScopeDefinition {
         kind: ScopeKind::AncestorsOf,
-        person_id: f.person,
+        person_id: f.person.into(),
         depth: None,
         include_self: true,
         include_spouses: false,

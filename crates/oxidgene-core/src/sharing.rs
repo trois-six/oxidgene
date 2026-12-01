@@ -19,6 +19,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+use crate::id::Id;
 use crate::privacy::Kinship;
 
 /// The deepest a scope walks when it names no depth: the bound every
@@ -123,23 +124,31 @@ fn default_true() -> bool {
 /// The persons a share is limited to (§6.5), stored as the JSON
 /// `definition` of an `access_scope` (docs/data-model.md §6.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "AccessScopeInput")
+)]
 pub struct ScopeDefinition {
     pub kind: ScopeKind,
     /// The root person.
-    pub person_id: Uuid,
+    pub person_id: Id,
     /// The generations walked, 1 to 30; all of them, up to
-    /// [`MAX_SCOPE_GENERATIONS`], when none.
+    /// `MAX_SCOPE_GENERATIONS`, when none.
     #[serde(default)]
     pub depth: Option<u32>,
     /// The root itself.
     #[serde(default = "default_true")]
+    #[cfg_attr(feature = "graphql", graphql(default = true))]
     pub include_self: bool,
     /// The spouses of the persons the walk reached, the root's own
     /// excepted, as the API's bulk targets name them.
     #[serde(default)]
+    #[cfg_attr(feature = "graphql", graphql(default))]
     pub include_spouses: bool,
     /// The siblings of the persons reached, and the siblings' spouses.
     #[serde(default)]
+    #[cfg_attr(feature = "graphql", graphql(default))]
     pub collateral: bool,
 }
 
@@ -160,18 +169,19 @@ impl ScopeDefinition {
     /// scope is empty until it is restored.
     #[must_use]
     pub fn persons(&self, kin: &Kinship, live: &HashSet<Uuid>) -> HashSet<Uuid> {
+        let root = self.person_id.uuid();
         let mut reached = HashSet::new();
-        if !live.contains(&self.person_id) {
+        if !live.contains(&root) {
             return reached;
         }
         let depth = self.depth.unwrap_or(MAX_SCOPE_GENERATIONS);
         if self.kind != ScopeKind::DescendantsOf {
-            walk(self.person_id, depth, live, &mut reached, |person| {
+            walk(root, depth, live, &mut reached, |person| {
                 kin.parents_of(person)
             });
         }
         if self.kind != ScopeKind::AncestorsOf {
-            walk(self.person_id, depth, live, &mut reached, |person| {
+            walk(root, depth, live, &mut reached, |person| {
                 kin.children_of(person)
             });
         }
@@ -183,7 +193,7 @@ impl ScopeDefinition {
             HashSet::new()
         };
         if self.include_self {
-            reached.insert(self.person_id);
+            reached.insert(root);
         }
         let mut persons = reached.clone();
         persons.extend(spouses);
@@ -304,7 +314,7 @@ mod tests {
     fn scope(kind: ScopeKind, root: u128) -> ScopeDefinition {
         ScopeDefinition {
             kind,
-            person_id: p(root),
+            person_id: p(root).into(),
             depth: None,
             include_self: true,
             include_spouses: false,

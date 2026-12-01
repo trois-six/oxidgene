@@ -29,6 +29,7 @@ use oxidgene_contract::search::PersonSearchSort;
 use oxidgene_contract::source::{NewSource, SourcePatch};
 use oxidgene_contract::suggestion::SuggestionField;
 use oxidgene_contract::tag::BulkTagAction;
+use oxidgene_contract::tree::{NewTree, TreePatch};
 use oxidgene_core::projection::{Pedigree, PersonProfile, SearchEntry, SearchResult};
 use oxidgene_core::types::{
     AnomalyThresholds, Citation, Connection, DOCUMENT_MIME, Event, EventWitness, Family,
@@ -38,7 +39,6 @@ use oxidgene_core::types::{
 };
 use oxidgene_core::{
     Calendar, DateQualifier, DocumentCategory, EventType, Privacy, Sex, SourceMediaType,
-    TreeDefaultPrivacy,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -728,13 +728,6 @@ fn reference_term_batches(terms: &[String]) -> std::slice::Chunks<'_, String> {
 
 // ── Tree request bodies ─────────────────────────────────────────────
 
-#[derive(Debug, Serialize)]
-pub struct CreateTreeBody {
-    pub name: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<String>,
-}
-
 /// A tree as listed on the home page, with transient server-job state.
 #[derive(Debug, Clone, Deserialize)]
 pub struct TreeListItem {
@@ -766,48 +759,6 @@ impl std::ops::Deref for TreeListItem {
     fn deref(&self) -> &Self::Target {
         &self.tree
     }
-}
-
-#[derive(Debug, Default, Serialize)]
-pub struct UpdateTreeBody {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sosa_root_person_id: Option<Option<Uuid>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub self_person_id: Option<Option<Uuid>>,
-    /// What `Privacy::Default` resolves to for everything in this tree.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub default_privacy: Option<TreeDefaultPrivacy>,
-    /// The privacy settings (`docs/privacy.md` §9), each saved on its own.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub contemporary_rule: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub contemporary_years: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hidden_display: Option<oxidgene_core::HiddenDisplay>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub hidden_navigation: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub contemporary_photos: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub guests_may_export: Option<bool>,
-    /// Who the tree's GEDCOM exports say they are from.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub submitter_name: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub submitter_email: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub submitter_address: Option<Option<String>>,
-    /// The thresholds of the anomaly rules, all at once.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub anomaly_thresholds: Option<AnomalyThresholds>,
-    /// The hosts whose pictures the tree's readers load without being
-    /// asked, all at once.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub trusted_media_hosts: Option<Vec<String>>,
 }
 
 /// An exclusion from sharing, as the tree's list shows it
@@ -3448,11 +3399,11 @@ impl ApiClient {
             .map(|read| read.viewer_access)
     }
 
-    pub async fn create_tree(&self, body: &CreateTreeBody) -> Result<Tree, ApiError> {
+    pub async fn create_tree(&self, body: &NewTree) -> Result<Tree, ApiError> {
         self.post("/api/v1/trees", body).await
     }
 
-    pub async fn update_tree(&self, id: Uuid, body: &UpdateTreeBody) -> Result<Tree, ApiError> {
+    pub async fn update_tree(&self, id: Uuid, body: &TreePatch) -> Result<Tree, ApiError> {
         self.put(&format!("/api/v1/trees/{id}"), body).await
     }
 

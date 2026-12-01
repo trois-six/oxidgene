@@ -9,10 +9,10 @@ use std::collections::HashMap;
 
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::{Principal, TreeAccess, TreeRole, ViewerAccess, ViewerContext};
-use oxidgene_core::enums::{HiddenDisplay, TreeDefaultPrivacy};
 use oxidgene_core::history::AuditEntity;
+use oxidgene_core::id::Id;
 use oxidgene_core::remote_media;
-use oxidgene_core::types::{AnomalyThresholds, Connection, Tree, check_contemporary_years};
+use oxidgene_core::types::{Connection, Tree, check_contemporary_years};
 use oxidgene_db::repo::{
     BackgroundJobRepo, MembershipRepo, PaginationParams, TreeChanges, TreeRepo,
 };
@@ -29,7 +29,7 @@ use crate::service::scope::{
     TreeResource, begin_tree_write, begin_write, commit_tx, require_tree_resource,
 };
 use crate::tree_cache::TreeCache;
-use oxidgene_contract::patch::double_option;
+use oxidgene_contract::tree::{NewTree, TreePatch};
 
 /// A tree as the tree list shows it, with the import running into it.
 ///
@@ -85,63 +85,6 @@ async fn active_imports(
             ))
         })
         .collect())
-}
-
-/// A tree to create.
-#[derive(Debug, Deserialize)]
-pub struct NewTree {
-    pub name: String,
-    pub description: Option<String>,
-}
-
-/// The settings a tree update changes: `None` keeps a field, and `Some(None)`
-/// clears an optional one.
-#[derive(Debug, Default, Deserialize)]
-pub struct TreePatch {
-    pub name: Option<String>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub description: Option<Option<String>>,
-    /// The person SOSA numbers count from.
-    #[serde(default, deserialize_with = "double_option")]
-    pub sosa_root_person_id: Option<Option<Uuid>>,
-    /// The person identifying the current user.
-    #[serde(default, deserialize_with = "double_option")]
-    pub self_person_id: Option<Option<Uuid>>,
-    /// What `privacy: "default"` resolves to for everything in the tree.
-    pub default_privacy: Option<TreeDefaultPrivacy>,
-    /// Whether contemporary persons are hidden (`docs/privacy.md` §9).
-    pub contemporary_rule: Option<bool>,
-    /// The contemporary rule's threshold, 50 to 150 years.
-    pub contemporary_years: Option<i32>,
-    /// How a hidden person appears.
-    pub hidden_display: Option<HiddenDisplay>,
-    /// Whether a hidden person's placeholder can be navigated through.
-    pub hidden_navigation: Option<bool>,
-    /// Whether visitors see the photographs of contemporary persons.
-    pub contemporary_photos: Option<bool>,
-    /// Whether guests may export the tree.
-    pub guests_may_export: Option<bool>,
-    /// Who is a Visitor (`docs/authorization.md` §6.4). Web build only.
-    #[cfg(feature = "auth")]
-    pub visibility: Option<oxidgene_core::sharing::TreeVisibility>,
-    /// The scope Visitors are limited to; `null` for the whole tree. Web
-    /// build only.
-    #[cfg(feature = "auth")]
-    #[serde(default, deserialize_with = "double_option")]
-    pub visitor_scope: Option<Option<oxidgene_core::sharing::ScopeDefinition>>,
-    /// Who the tree's GEDCOM exports say they are from.
-    #[serde(default, deserialize_with = "double_option")]
-    pub submitter_name: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub submitter_email: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub submitter_address: Option<Option<String>>,
-    /// The thresholds of the anomaly rules, all at once: a threshold left
-    /// out takes its default.
-    pub anomaly_thresholds: Option<AnomalyThresholds>,
-    /// The hosts whose pictures the tree's readers load without being
-    /// asked, all at once (`docs/cross-cutting.md` §7.2).
-    pub trusted_media_hosts: Option<Vec<String>>,
 }
 
 /// A host to add to a tree's trusted media hosts.
@@ -326,7 +269,9 @@ pub async fn update_tree(
 ) -> Result<Tree, OxidGeneError> {
     let trusted_media_hosts = checked(&patch)?;
     let txn = begin_tree_write(db, tree_id).await?;
-    for person_id in [patch.sosa_root_person_id, patch.self_person_id]
+    let sosa_root_person_id = patch.sosa_root_person_id.map(Id::uuid).into_option();
+    let self_person_id = patch.self_person_id.map(Id::uuid).into_option();
+    for person_id in [sosa_root_person_id, self_person_id]
         .into_iter()
         .flatten()
         .flatten()
@@ -334,7 +279,7 @@ pub async fn update_tree(
         require_tree_resource(&txn, tree_id, TreeResource::Person, person_id).await?;
     }
     #[cfg(feature = "auth")]
-    let sharing = (patch.visibility, patch.visitor_scope);
+    let sharing = (patch.visibility, patch.visitor_scope.into_option());
     let pending = Change::update(viewer, tree_id, AuditEntity::Tree, tree_id)
         .tree_settings()
         .prepare(&txn)
@@ -344,9 +289,9 @@ pub async fn update_tree(
         tree_id,
         TreeChanges {
             name: patch.name,
-            description: patch.description,
-            sosa_root_person_id: patch.sosa_root_person_id,
-            self_person_id: patch.self_person_id,
+            description: patch.description.into_option(),
+            sosa_root_person_id,
+            self_person_id,
             default_privacy: patch.default_privacy,
             contemporary_rule: patch.contemporary_rule,
             contemporary_years: patch.contemporary_years,
@@ -354,9 +299,9 @@ pub async fn update_tree(
             hidden_navigation: patch.hidden_navigation,
             contemporary_photos: patch.contemporary_photos,
             guests_may_export: patch.guests_may_export,
-            submitter_name: patch.submitter_name.map(blank_to_none),
-            submitter_email: patch.submitter_email.map(blank_to_none),
-            submitter_address: patch.submitter_address.map(blank_to_none),
+            submitter_name: patch.submitter_name.into_option().map(blank_to_none),
+            submitter_email: patch.submitter_email.into_option().map(blank_to_none),
+            submitter_address: patch.submitter_address.into_option().map(blank_to_none),
             anomaly_thresholds: patch.anomaly_thresholds,
             trusted_media_hosts,
             ..TreeChanges::default()

@@ -7,9 +7,12 @@ use dioxus::prelude::*;
 use serde_json::json;
 use uuid::Uuid;
 
+use oxidgene_contract::patch::Patch;
+use oxidgene_contract::tree::TreePatch;
+use oxidgene_core::id::Id;
 use crate::api::{
     ApiClient, ApiError, ArchiveChoices, DestinationReport, DownloadableExport, ExportDestination,
-    ExportPrivacy, TagSummary, UpdateTreeBody, follow_job,
+    ExportPrivacy, TagSummary, follow_job,
 };
 use crate::components::audit_log::AuditLogSection;
 use crate::components::cancel_job::{CancelJobButton, JobKind, can_cancel};
@@ -821,7 +824,7 @@ fn TreeNameCard(tree_id: Uuid, name: String) -> Element {
             }
             loading.set(true);
             spawn(async move {
-                let body = UpdateTreeBody {
+                let body = TreePatch {
                     name: Some(name),
                     ..Default::default()
                 };
@@ -925,14 +928,14 @@ impl TreePerson {
     }
 
     /// The update setting this person to `person`, or clearing it.
-    fn update(self, person: Option<Uuid>) -> UpdateTreeBody {
+    fn update(self, person: Option<Uuid>) -> TreePatch {
         match self {
-            Self::SosaRoot => UpdateTreeBody {
-                sosa_root_person_id: Some(person),
+            Self::SosaRoot => TreePatch {
+                sosa_root_person_id: Patch::write(person.map(Id::from)),
                 ..Default::default()
             },
-            Self::SelfPerson => UpdateTreeBody {
-                self_person_id: Some(person),
+            Self::SelfPerson => TreePatch {
+                self_person_id: Patch::write(person.map(Id::from)),
                 ..Default::default()
             },
         }
@@ -1151,7 +1154,7 @@ fn ThresholdsForm(tree_id: Uuid, thresholds: oxidgene_core::types::AnomalyThresh
 
     let save = move |_| {
         let api = api.clone();
-        let body = UpdateTreeBody {
+        let body = TreePatch {
             anomaly_thresholds: Some(values),
             ..Default::default()
         };
@@ -1935,10 +1938,11 @@ fn SubmitterCard(tree_id: Uuid, tree: oxidgene_core::types::Tree) -> Element {
     let mut saving = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let toasts = use_toasts();
-    let field = |text: String| Some(Some(text.trim().to_string()).filter(|t| !t.is_empty()));
+    let field =
+        |text: String| Patch::write(Some(text.trim().to_string()).filter(|t| !t.is_empty()));
     let save = move |_| {
         let api = api.clone();
-        let body = UpdateTreeBody {
+        let body = TreePatch {
             submitter_name: field(name()),
             submitter_email: field(email()),
             submitter_address: field(address()),

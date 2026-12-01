@@ -75,46 +75,6 @@ pub(crate) fn limits_from_ctx(ctx: &Context<'_>) -> crate::limits::IntakeLimits 
 
 // ── Tree ─────────────────────────────────────────────────────────────
 
-/// The input of the anomaly rules' thresholds, naming the fields of
-/// `AnomalyThresholds` (its output object), whose documentation it follows.
-macro_rules! anomaly_thresholds {
-    ($($field:ident),+ $(,)?) => {
-        /// The thresholds of the anomaly rules, all at once: a threshold left
-        /// out takes its default.
-        #[derive(Debug, Clone, Copy, Default, InputObject)]
-        pub struct AnomalyThresholdsInput {
-            $(pub $field: Option<i32>,)+
-        }
-
-        impl From<AnomalyThresholdsInput> for oxidgene_core::types::AnomalyThresholds {
-            fn from(input: AnomalyThresholdsInput) -> Self {
-                let defaults = Self::default();
-                Self { $($field: input.$field.unwrap_or(defaults.$field),)+ }
-            }
-        }
-    };
-}
-
-anomaly_thresholds!(
-    max_lifespan_years,
-    old_centenarian_years,
-    centenarian_before_year,
-    min_parent_age_years,
-    max_father_age_years,
-    max_mother_age_years,
-    max_posthumous_birth_days,
-    twin_days,
-    min_sibling_gap_days,
-    max_sibling_gap_years,
-    min_union_age_years,
-    max_union_age_years,
-    max_spouse_gap_years,
-    recorded_age_tolerance_years,
-    approximate_slack_years,
-    max_age_alive_years,
-    max_same_day_distance_km,
-);
-
 /// A genealogical tree.
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(complex)]

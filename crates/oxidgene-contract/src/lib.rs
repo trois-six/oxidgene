@@ -26,6 +26,7 @@ pub mod sharing;
 pub mod source;
 pub mod suggestion;
 pub mod tag;
+pub mod tree;
 
 #[cfg(test)]
 mod tests {
@@ -49,5 +50,6 @@ mod tests {
         sends_nothing(crate::repository::SourceRepositoryPatch::default());
         sends_nothing(crate::citation::CitationPatch::default());
         sends_nothing(crate::note::NotePatch::default());
+        sends_nothing(crate::tree::TreePatch::default());
     }
 }

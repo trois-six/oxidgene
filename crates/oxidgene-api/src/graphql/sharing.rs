@@ -8,11 +8,10 @@ use chrono::{DateTime, Utc};
 use oxidgene_contract::sharing::Delivery;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::TreeRole;
-use oxidgene_core::sharing::ScopeKind;
+use oxidgene_core::sharing::{ScopeDefinition, ScopeKind};
 use oxidgene_db::repo::PaginationParams;
 
 use super::account::auth_from_ctx;
-use super::inputs::{AccessScopeInput, definition};
 use super::member::GqlTreeMember;
 use super::scope::{boxed, live_tree, uuid, viewer_from_ctx};
 use super::types::{db_from_ctx, profiles_from_ctx, reader_from_ctx};
@@ -65,7 +64,7 @@ impl From<ScopeView> for GqlAccessScope {
         Self {
             id: id(view.id),
             kind: view.definition.kind,
-            person_id: id(view.definition.person_id),
+            person_id: id(view.definition.person_id.uuid()),
             depth: view
                 .definition
                 .depth
@@ -180,7 +179,7 @@ pub struct ShareTreeInput {
     pub user_id: Option<ID>,
     /// `editor` or `guest`.
     pub role: String,
-    pub scope: Option<AccessScopeInput>,
+    pub scope: Option<ScopeDefinition>,
     pub expires_at: Option<DateTime<Utc>>,
     pub invitation_expires_at: Option<DateTime<Utc>>,
 }
@@ -240,7 +239,7 @@ impl From<CreatedShareLink> for GqlCreatedShareLink {
 #[derive(Debug, InputObject)]
 pub struct CreateShareLinkInput {
     pub label: Option<String>,
-    pub scope: Option<AccessScopeInput>,
+    pub scope: Option<ScopeDefinition>,
     pub expires_at: Option<DateTime<Utc>>,
 }
 
@@ -249,7 +248,7 @@ pub struct CreateShareLinkInput {
 #[derive(Debug, InputObject)]
 pub struct UpdateShareLinkInput {
     pub label: MaybeUndefined<String>,
-    pub scope: MaybeUndefined<AccessScopeInput>,
+    pub scope: MaybeUndefined<ScopeDefinition>,
     pub expires_at: MaybeUndefined<DateTime<Utc>>,
 }
 
@@ -370,14 +369,12 @@ impl SharingQuery {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        scope: Option<AccessScopeInput>,
+        scope: Option<ScopeDefinition>,
     ) -> Result<GqlScopePreview> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             auth_from_ctx(ctx).sharing_env()?;
-            let request = ScopePreviewRequest {
-                scope: definition(scope)?,
-            };
+            let request = ScopePreviewRequest { scope };
             let preview =
                 access_scope::preview(db_from_ctx(ctx), profiles_from_ctx(ctx), tree_id, &request)
                     .await?;
@@ -410,7 +407,7 @@ impl SharingMutation {
                 username: input.username,
                 user_id: input.user_id.as_ref().map(uuid).transpose()?,
                 role: shared_role(&input.role)?,
-                scope: definition(input.scope)?,
+                scope: input.scope,
                 expires_at: input.expires_at,
                 invitation_expires_at: input.invitation_expires_at,
             };
@@ -523,7 +520,7 @@ impl SharingMutation {
             let env = auth_from_ctx(ctx).sharing_env()?;
             let request = NewShareLinkRequest {
                 label: input.label,
-                scope: definition(input.scope)?,
+                scope: input.scope,
                 expires_at: input.expires_at,
             };
             let created = share_link::create(
@@ -550,11 +547,7 @@ impl SharingMutation {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             auth_from_ctx(ctx).sharing_env()?;
-            let scope = match maybe(input.scope) {
-                Some(Some(scope)) => Some(Some(scope.definition()?)),
-                Some(None) => Some(None),
-                None => None,
-            };
+            let scope = maybe(input.scope);
             let patch = ShareLinkPatch {
                 label: maybe(input.label),
                 scope,

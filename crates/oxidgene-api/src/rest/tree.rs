@@ -11,7 +11,8 @@ use super::authorize::Viewer;
 use super::dto::{DuplicateTreeRequest, PaginationQuery};
 use super::error::ApiError;
 use super::state::AppState;
-use crate::service::tree::{self, NewTree, TreeListItem, TreePatch, TreeView, TrustedMediaHost};
+use crate::service::tree::{self, TreeListItem, TreeView, TrustedMediaHost};
+use oxidgene_contract::tree::{NewTree, TreePatch};
 
 /// GET /api/v1/trees
 pub async fn list_trees(

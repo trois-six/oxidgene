@@ -167,6 +167,11 @@ pub fn check_contemporary_years(years: i32) -> Result<(), String> {
 /// `centenarian_before_year`. A field a stored or sent value leaves out
 /// keeps its default, so a threshold added later reads as its default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "AnomalyThresholdsInput")
+)]
 #[serde(default, deny_unknown_fields)]
 #[cfg_attr(
     feature = "graphql",
@@ -175,39 +180,107 @@ pub fn check_contemporary_years(years: i32) -> Result<(), String> {
 )]
 pub struct AnomalyThresholds {
     /// A life longer than this is flagged whenever it was lived.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().max_lifespan_years")
+    )]
     pub max_lifespan_years: i32,
     /// A life longer than this is flagged when it began before
     /// `centenarian_before_year`, when centenarians were rarer still.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().old_centenarian_years")
+    )]
     pub old_centenarian_years: i32,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().centenarian_before_year")
+    )]
     pub centenarian_before_year: i32,
     /// A parent younger than this at a child's birth.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().min_parent_age_years")
+    )]
     pub min_parent_age_years: i32,
     /// A father older than this at a child's birth.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().max_father_age_years")
+    )]
     pub max_father_age_years: i32,
     /// A mother older than this at a child's birth.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().max_mother_age_years")
+    )]
     pub max_mother_age_years: i32,
     /// A child born more than this many days after the father's death.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().max_posthumous_birth_days")
+    )]
     pub max_posthumous_birth_days: i32,
     /// Two children of a union born fewer days apart than this are twins.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().twin_days")
+    )]
     pub twin_days: i32,
     /// Two children of a union born fewer days apart than this, twins
     /// aside, are too close.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().min_sibling_gap_days")
+    )]
     pub min_sibling_gap_days: i32,
     /// Two consecutive children of a union born further apart than this.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().max_sibling_gap_years")
+    )]
     pub max_sibling_gap_years: i32,
     /// A spouse younger than this at the union.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().min_union_age_years")
+    )]
     pub min_union_age_years: i32,
     /// A spouse older than this at the union.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().max_union_age_years")
+    )]
     pub max_union_age_years: i32,
     /// Spouses born further apart than this.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().max_spouse_gap_years")
+    )]
     pub max_spouse_gap_years: i32,
     /// How far an age a record gives may stray from the dates, each way.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().recorded_age_tolerance_years")
+    )]
     pub recorded_age_tolerance_years: i32,
     /// How far a date about, calculated or estimated may stray, each way.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().approximate_slack_years")
+    )]
     pub approximate_slack_years: i32,
     /// A person with no death recorded born longer ago than this.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().max_age_alive_years")
+    )]
     pub max_age_alive_years: i32,
     /// Two events of one person on one day further apart than this.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(default_with = "AnomalyThresholds::default().max_same_day_distance_km")
+    )]
     pub max_same_day_distance_km: i32,
 }
 

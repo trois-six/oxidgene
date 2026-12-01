@@ -23,14 +23,15 @@ use oxidgene_contract::repository::{
 };
 use oxidgene_contract::source::{NewSource, SourcePatch};
 use oxidgene_contract::tag::BulkTagAction;
+use oxidgene_contract::tree::{NewTree, TreePatch};
 use oxidgene_core::history::RecordType;
 use oxidgene_core::types::PersonName;
 use uuid::Uuid;
 
 use super::inputs::{
-    CreateMediaLinkInput, CreateTagInput, CreateTreeInput, CreateVignetteInput,
+    CreateMediaLinkInput, CreateTagInput, CreateVignetteInput,
     GeneanetSessionImportInput, MergeChoicesInput, RenameFamilyNameInput, RenameOccupationInput,
-    SetFamilyNameParticleInput, TagTargetInput, UpdateMediaInput, UpdateTagInput, UpdateTreeInput,
+    SetFamilyNameParticleInput, TagTargetInput, UpdateMediaInput, UpdateTagInput,
     UpdateVignetteInput, UploadMediaFileInput, UploadMediaInput, tag_target_spec,
 };
 use super::scope::{boxed, job_tree, live_tree, opt_uuid, uuid, uuids, viewer_from_ctx};
@@ -88,10 +89,10 @@ impl TreeMutation {
     // ── Tree Mutations ───────────────────────────────────────────────
 
     /// Create a new tree. A blank name is refused.
-    async fn create_tree(&self, ctx: &Context<'_>, input: CreateTreeInput) -> Result<GqlTree> {
+    async fn create_tree(&self, ctx: &Context<'_>, input: NewTree) -> Result<GqlTree> {
         boxed(async move {
             Ok(
-                tree::create_tree(viewer_from_ctx(ctx), db_from_ctx(ctx), input.into())
+                tree::create_tree(viewer_from_ctx(ctx), db_from_ctx(ctx), input)
                     .await?
                     .into(),
             )
@@ -131,7 +132,7 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         id: ID,
-        input: UpdateTreeInput,
+        input: TreePatch,
     ) -> Result<GqlTree> {
         boxed(async move {
             let id = live_tree(ctx, &id).await?;
@@ -140,7 +141,7 @@ impl TreeMutation {
                 db_from_ctx(ctx),
                 profiles_from_ctx(ctx).cache(),
                 id,
-                input.try_into()?,
+                input,
             )
             .await?;
             Ok(tree.into())

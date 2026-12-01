@@ -327,7 +327,7 @@ async fn tree_settings_only_name_persons_of_the_tree() {
         let response = gql(
             &app,
             &format!(
-                "mutation($t: ID!, $p: String!) {{ updateTree(id: $t, input: {{ {field}: $p }}) {{ id }} }}"
+                "mutation($t: ID!, $p: ID!) {{ updateTree(id: $t, input: {{ {field}: $p }}) {{ id }} }}"
             ),
             json!({ "t": tree_id, "p": stranger }),
         )
