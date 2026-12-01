@@ -105,9 +105,9 @@
     }
 
     .dict-warning {
-        background: color-mix(in srgb, var(--orange) 12%, transparent);
-        border: 1px solid var(--orange);
-        color: var(--orange);
+        background: color-mix(in srgb, var(--warning) 12%, transparent);
+        border: 1px solid var(--warning);
+        color: var(--warning-text);
         border-radius: var(--radius);
         padding: var(--space-4) var(--space-6);
         font-size: var(--text-80);

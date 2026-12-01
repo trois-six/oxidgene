@@ -18,9 +18,9 @@
     }
 
     .warning-msg {
-        background: color-mix(in srgb, var(--orange) 10%, transparent);
-        border: 1px solid color-mix(in srgb, var(--orange) 35%, transparent);
-        color: var(--orange-light);
+        background: color-mix(in srgb, var(--warning) 10%, transparent);
+        border: 1px solid color-mix(in srgb, var(--warning) 35%, transparent);
+        color: var(--warning-text);
         padding: var(--space-6) var(--space-8);
         border-radius: var(--radius);
         margin-bottom: var(--space-8);

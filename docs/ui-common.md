@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Common UI"
 description: "Shared layout, navigation, design tokens, components, accessibility, and responsive behavior."
 tags: [oxidgene, specification, ui, ux, design-system]
-generated: { by: human:maintainer, at: 2026-12-01T18:40:00Z }
+generated: { by: human:maintainer, at: 2026-12-01T19:44:07Z }
 ---
 
 # Visual & Functional Specifications — Common UI
@@ -305,6 +305,11 @@ show the stock orange everywhere else.
 overrides these same tokens from one of them; their values live in their own
 files rather than being repeated here.
 
+Every warning drawn by the interface takes `--warning` and `--warning-text`, never the primary
+accent: the inline notice boxes (`.warning-msg`, the Geneanet import's, the
+homonym and dictionary warnings), a form hint that something was not applied,
+the import findings' marks and the anomalies' warning severity.
+
 | Token | Light | Dark | Purpose |
 |---|---|---|---|
 | `--bg-deep` | `#ffffff` | `#0d0f14` | Page background |
@@ -328,8 +333,8 @@ files rather than being repeated here.
 | `--red` | `#e05555` | `#e05555` | Destructive hover and emphasis |
 | `--danger` | `#e05252` | `#e05252` | Destructive fills |
 | `--danger-text` | `#ca2323` | `#f87171` | Destructive text |
-| `--warning` | `#d49a1a` | `#d49a1a` | Warning marks and borders |
-| `--warning-text` | `#8a5b00` | `#f2c14e` | Warning text and glyphs |
+| `--warning` | `#d49a1a` | `#d49a1a` | Warning borders and washes: the toast's edge, the notice boxes, the anomaly severity |
+| `--warning-text` | `#8a5b00` | `#f2c14e` | Warning text and glyphs, at 4.5:1 on the page, panel and card surfaces |
 | `--connector` | `#a0937f` | `#2e4a6a` | Pedigree connectors |
 | `--shadow` | `#000000` | `#000000` | Base shadow colour |
 | `--shadow-weak` | `#00000014` | `#00000059` | Resting elevation |
@@ -1416,7 +1421,8 @@ a **Dismiss** button. It is a success (green), a failure (red) or a warning
 triangle where a failure has an exclamation mark). A warning says something
 that calls for attention without an operation having failed — the connection
 lost, a database file found holding rows that name rows that do not exist —
-whereas a failure says that what the reader asked for did not happen. A success leaves by itself after 5 seconds, a failure
+whereas a failure says that what the reader asked for did not happen.
+A success leaves by itself after 5 seconds, a failure
 after 10; a warning stays as long as a failure. At most four are shown, the oldest leaving first; the same outcome
 said again replaces its earlier toast instead of stacking under it.
 

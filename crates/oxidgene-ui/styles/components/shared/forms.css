@@ -26,6 +26,6 @@
     /* A particle that could not be applied: informational, not an error —
        nothing was lost, the cut simply did not happen. */
     .field-hint-warn {
-        color: var(--orange);
+        color: var(--warning-text);
     }
 }
