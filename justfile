@@ -253,7 +253,7 @@ cyclomatic:
 # broken or private intra-doc link fails here rather than in the Pages job
 # (scripts/site.py documents the same crates).
 doc-check:
-    RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps -p oxidgene-core -p oxidgene-db -p oxidgene-gedcom -p oxidgene-geneanet -p oxidgene-archives -p oxidgene-observability -p oxidgene-api -p oxidgene-ui
+    RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps -p oxidgene-core -p oxidgene-contract -p oxidgene-db -p oxidgene-gedcom -p oxidgene-geneanet -p oxidgene-archives -p oxidgene-observability -p oxidgene-api -p oxidgene-ui
 
 # The gate: every check the `CI` status of a pull request or of a push to
 # `main` gathers (.github/workflows/ci.yml, a job per recipe), in one

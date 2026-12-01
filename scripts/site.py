@@ -51,6 +51,7 @@ REPOSITORY = "https://github.com/trois-six/oxidgene"
 # The library crates whose rustdoc is published, in dependency order.
 CRATES = [
     ("oxidgene_core", "Domain types, enums, errors and projections."),
+    ("oxidgene_contract", "Wire shapes of the API operations, declared once."),
     ("oxidgene_db", "SeaORM entities, migrations and repositories."),
     ("oxidgene_gedcom", "GEDCOM and GeneWeb conversion into the domain."),
     ("oxidgene_geneanet", "Geneanet join, key folding, archive indexing and hashing."),
