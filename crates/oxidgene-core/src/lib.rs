@@ -10,6 +10,7 @@ pub mod collections;
 pub mod enums;
 pub mod error;
 pub mod history;
+pub mod id;
 pub mod notification;
 pub mod privacy;
 pub mod projection;

@@ -21,7 +21,7 @@ async fn save_media_note(
                     event_id: None,
                     family_id: None,
                     source_id: None,
-                    media_id: Some(media_id),
+                    media_id: Some(media_id.into()),
                     repository_id: None,
                     confidential: false,
                 },

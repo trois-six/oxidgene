@@ -9,6 +9,7 @@
 
 use dioxus::prelude::*;
 use oxidgene_contract::note::{NewNote, NotePatch};
+use oxidgene_contract::patch::Patch;
 use oxidgene_contract::repository::{
     NewRepository, NewSourceRepository, RepositoryMerge, RepositoryPatch,
 };
@@ -133,10 +134,10 @@ pub fn SourceEditor(
         let api = api.clone();
         let body = SourcePatch {
             title: Some(title().trim().to_string()),
-            author: Some(field(&author())),
-            publisher: Some(field(&publisher())),
-            abbreviation: Some(field(&abbreviation())),
-            agency: Some(field(&agency())),
+            author: Patch::write(field(&author())),
+            publisher: Patch::write(field(&publisher())),
+            abbreviation: Patch::write(field(&abbreviation())),
+            agency: Patch::write(field(&agency())),
         };
         if title().trim().is_empty() {
             error.set(Some(i18n.t("dictionary.source.title_required")));
@@ -436,7 +437,7 @@ async fn add_link(
         tree_id,
         source_id,
         &NewSourceRepository {
-            repository_id,
+            repository_id: repository_id.into(),
             call_number,
             media_type,
             sort_order: None,
@@ -501,10 +502,10 @@ async fn save_repository(
                 repository.id,
                 &RepositoryPatch {
                     name: Some(fields.name),
-                    address: Some(fields.address),
-                    phone: Some(fields.phone),
-                    email: Some(fields.email),
-                    website: Some(fields.website),
+                    address: Patch::write(fields.address),
+                    phone: Patch::write(fields.phone),
+                    email: Patch::write(fields.email),
+                    website: Patch::write(fields.website),
                 },
             )
             .await?
@@ -579,7 +580,7 @@ async fn save_note(
                     family_id: None,
                     source_id: None,
                     media_id: None,
-                    repository_id: Some(repository_id),
+                    repository_id: Some(repository_id.into()),
                     confidential: false,
                 },
             )
@@ -664,7 +665,7 @@ fn repository_merge(
             .filter(|value| !value.is_empty())
     };
     RepositoryMerge {
-        into: target.id,
+        into: target.id.into(),
         name: value("name").unwrap_or_else(|| target.name.clone()),
         address: value("address"),
         phone: value("phone"),

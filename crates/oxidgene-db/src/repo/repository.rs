@@ -140,16 +140,16 @@ impl RepositoryRepo {
         if let Some(name) = patch.name {
             active.name = Set(name);
         }
-        if let Some(address) = patch.address {
+        if let Some(address) = patch.address.into_option() {
             active.address = Set(address);
         }
-        if let Some(phone) = patch.phone {
+        if let Some(phone) = patch.phone.into_option() {
             active.phone = Set(phone);
         }
-        if let Some(email) = patch.email {
+        if let Some(email) = patch.email.into_option() {
             active.email = Set(email);
         }
-        if let Some(website) = patch.website {
+        if let Some(website) = patch.website.into_option() {
             active.website = Set(website);
         }
         active.updated_at = Set(Utc::now());
@@ -398,12 +398,12 @@ impl SourceRepositoryRepo {
             })?;
         let mut active = existing.into_active_model();
         if let Some(repository_id) = patch.repository_id {
-            active.repository_id = Set(repository_id);
+            active.repository_id = Set(repository_id.uuid());
         }
-        if let Some(call_number) = patch.call_number {
+        if let Some(call_number) = patch.call_number.into_option() {
             active.call_number = Set(call_number);
         }
-        if let Some(media_type) = patch.media_type {
+        if let Some(media_type) = patch.media_type.into_option() {
             active.media_type = Set(media_type.map(Into::into));
         }
         if let Some(sort_order) = patch.sort_order {

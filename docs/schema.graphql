@@ -14,25 +14,25 @@ input AccessScopeInput {
 }
 
 """
-Input for adding a child to a family.
+A child to add to a family.
 """
 input AddChildInput {
-	personId: String!
+	personId: ID!
 	childType: GqlChildType!
 	sortOrder: Int! = 0
 }
 
 """
-Input for adding a witness to an event.
+A witness to add to an event.
 """
 input AddEventWitnessInput {
-	personId: String!
+	personId: ID!
 	relation: String
 	sortOrder: Int! = 0
 }
 
 """
-Input for recording that a source is held at a repository.
+A source's link to a repository holding it, to create.
 """
 input AddSourceRepositoryInput {
 	repositoryId: ID!
@@ -45,10 +45,10 @@ input AddSourceRepositoryInput {
 }
 
 """
-Input for adding a spouse to a family.
+A spouse to add to a family.
 """
 input AddSpouseInput {
-	personId: String!
+	personId: ID!
 	role: GqlSpouseRole!
 	sortOrder: Int! = 0
 }
@@ -308,34 +308,36 @@ type CountEntry {
 }
 
 """
-Input for creating a citation.
+A citation to create: the source it cites, what it is attached to, and
+what it says.
 """
 input CreateCitationInput {
-	sourceId: String!
-	personId: String
-	eventId: String
-	familyId: String
+	sourceId: ID!
+	personId: ID
+	eventId: ID
+	familyId: ID
 	page: String
 	"""
-	Omitted or null when the evidence is not assessed.
+	`None` (or omitted) when the evidence is not assessed.
 	"""
 	confidence: GqlConfidence
 	text: String
 }
 
 """
-Input for creating an event.
+An event to create: what happened, when, where, and to whom — a person or
+a family.
 """
 input CreateEventInput {
 	eventType: GqlEventType!
 	dateValue: String
-	dateQualifier: GqlDateQualifier
+	dateQualifier: GqlDateQualifier! = EXACT
 	dateValue2: String
-	calendar: GqlCalendar
+	calendar: GqlCalendar! = GREGORIAN
 	cause: String
 	"""
 	The age the record gives, for an individual event: a GEDCOM age
-	(`34y`, `< 1y 6m`, `CHILD`), returned in canonical form.
+	(`34y`, `< 1y 6m`, `CHILD`), stored in canonical form.
 	"""
 	age: String
 	"""
@@ -351,14 +353,14 @@ input CreateEventInput {
 	For an individual event, a family it names without belonging to it
 	(an adoptive family, the family a child is sealed to).
 	"""
-	relatedFamilyId: String
+	relatedFamilyId: ID
 	"""
 	For a family event, the age its record gives for each spouse named.
 	"""
-	spouseAges: [SpouseAgeInput!]
-	placeId: String
-	personId: String
-	familyId: String
+	spouseAges: [SpouseAgeInput!]! = []
+	placeId: ID
+	personId: ID
+	familyId: ID
 	description: String
 }
 
@@ -386,39 +388,40 @@ input CreateMediaLinkInput {
 }
 
 """
-Input for creating a note.
+A note to create: its text and what it is about.
 """
 input CreateNoteInput {
 	text: String!
-	personId: String
-	eventId: String
-	familyId: String
-	sourceId: String
+	personId: ID
+	eventId: ID
+	familyId: ID
+	sourceId: ID
 	"""
 	The media this note is about — distinct from the media's own
 	description, which is the caption shown under its tile.
 	"""
-	mediaId: String
+	mediaId: ID
 	"""
 	The repository this note is about.
 	"""
-	repositoryId: String
+	repositoryId: ID
 	"""
-	Withhold the note from viewers without `read_confidential`; `false`
-	when omitted. Setting it takes `privacy_edit`.
+	Withhold the note from viewers without `read_confidential`
+	(docs/privacy.md §3.2). Defaults to `false`; setting it takes
+	`privacy_edit`.
 	"""
-	confidential: Boolean
+	confidential: Boolean! = false
 }
 
 """
-Input for creating a new person.
+A person to create.
 """
 input CreatePersonInput {
 	sex: GqlSex!
 }
 
 """
-Input for creating a place.
+A place to create.
 """
 input CreatePlaceInput {
 	name: String!
@@ -427,7 +430,7 @@ input CreatePlaceInput {
 }
 
 """
-Input for creating a repository.
+A repository to create.
 """
 input CreateRepositoryInput {
 	name: String!
@@ -447,7 +450,7 @@ input CreateShareLinkInput {
 }
 
 """
-Input for creating a source.
+A source to create.
 """
 input CreateSourceInput {
 	title: String!
@@ -4892,8 +4895,8 @@ input MergeChoicesInput {
 }
 
 """
-Input for folding a place into another: the place kept, and the fields it
-takes, chosen field by field from either place.
+Place `id` folded into place `into`, which takes the fields given: the
+ones the merge chose, field by field, from either place.
 """
 input MergePlaceInput {
 	into: ID!
@@ -4903,8 +4906,8 @@ input MergePlaceInput {
 }
 
 """
-Input for folding a repository into another: the repository kept, and the
-fields it takes, chosen field by field from either repository.
+Repository `id` folded into repository `into`, which takes the fields
+given: the ones the merge chose, field by field, from either repository.
 """
 input MergeRepositoryInput {
 	into: ID!
@@ -5473,7 +5476,7 @@ type ParentAgeSeries {
 }
 
 """
-Input for adding or updating a person name.
+A name to give a person.
 """
 input PersonNameInput {
 	nameType: GqlNameType!
@@ -5482,7 +5485,7 @@ input PersonNameInput {
 	The surname root, particle excluded.
 	
 	Stored verbatim: the server does not detect a particle hiding in it.
-	Callers holding a full surname should split it with
+	Callers holding a full surname split it with
 	`oxidgene_core::types::split_surname_particle` first, as the UI does.
 	"""
 	surname: String
@@ -5494,7 +5497,7 @@ input PersonNameInput {
 	suffix: String
 	nickname: String
 	isPrimary: Boolean!
-	sortOrder: Int
+	sortOrder: Int! = 0
 }
 
 type PersonRecord {
@@ -6208,12 +6211,12 @@ input ShareTreeInput {
 }
 
 """
-The age a family event's record gives for one spouse.
+The age a family event's record gives for one of the family's spouses.
 """
 input SpouseAgeInput {
 	personId: ID!
 	"""
-	A GEDCOM age (`34y`, `< 1y 6m`, `CHILD`); blank leaves it out.
+	Canonical GEDCOM age (`34y`, `< 1y 6m`, `CHILD`).
 	"""
 	age: String!
 }
@@ -6542,7 +6545,8 @@ type UnionRecord {
 }
 
 """
-Input for updating a citation.
+The fields a citation update changes: `None` keeps a field, and
+`Some(None)` clears an optional one.
 """
 input UpdateCitationInput {
 	"""
@@ -6551,14 +6555,15 @@ input UpdateCitationInput {
 	sourceId: ID
 	page: String
 	"""
-	Null marks the evidence as not assessed.
+	`Some(None)` (JSON `null`) marks the evidence as not assessed.
 	"""
 	confidence: GqlConfidence
 	text: String
 }
 
 """
-Input for updating an event.
+The fields an event update changes: `None` keeps a field, and `Some(None)`
+clears an optional one. The owner of an event never changes.
 """
 input UpdateEventInput {
 	eventType: GqlEventType
@@ -6573,18 +6578,19 @@ input UpdateEventInput {
 	"""
 	The family an individual event names without belonging to it.
 	"""
-	relatedFamilyId: String
+	relatedFamilyId: ID
 	"""
 	Replaces a family event's spouse ages when given; an empty list
 	clears them.
 	"""
 	spouseAges: [SpouseAgeInput!]
-	placeId: String
+	placeId: ID
 	description: String
 }
 
 """
-Input for updating a family.
+The fields a family update changes; `None` keeps a field. An update
+touches `updated_at` whatever it carries.
 """
 input UpdateFamilyInput {
 	privacy: GqlPrivacy
@@ -6648,7 +6654,8 @@ input UpdateMediaInput {
 }
 
 """
-Input for updating a note.
+What a note update changes: `None` keeps the text, and the
+confidentiality.
 """
 input UpdateNoteInput {
 	text: String
@@ -6659,7 +6666,7 @@ input UpdateNoteInput {
 }
 
 """
-Input for updating a person.
+The fields a person update changes; `None` keeps a field.
 """
 input UpdatePersonInput {
 	sex: GqlSex
@@ -6667,7 +6674,8 @@ input UpdatePersonInput {
 }
 
 """
-Input for updating a person name (all fields optional except id).
+The fields a name update changes: `None` keeps a field, and `Some(None)`
+clears an optional one.
 """
 input UpdatePersonNameInput {
 	nameType: GqlNameType
@@ -6682,7 +6690,8 @@ input UpdatePersonNameInput {
 }
 
 """
-Input for updating a place.
+The fields a place update changes: `None` keeps a field, and `Some(None)`
+clears a coordinate.
 """
 input UpdatePlaceInput {
 	name: String
@@ -6691,7 +6700,8 @@ input UpdatePlaceInput {
 }
 
 """
-Input for updating a repository.
+The fields a repository update changes: `None` keeps a field, and
+`Some(None)` clears an optional one.
 """
 input UpdateRepositoryInput {
 	name: String
@@ -6712,7 +6722,8 @@ input UpdateShareLinkInput {
 }
 
 """
-Input for updating a source.
+The fields a source update changes: `None` keeps a field, and `Some(None)`
+clears an optional one.
 """
 input UpdateSourceInput {
 	title: String
@@ -6723,7 +6734,8 @@ input UpdateSourceInput {
 }
 
 """
-Input for updating a source's link to a repository.
+The fields a link update changes: `None` keeps a field, and `Some(None)`
+clears an optional one.
 """
 input UpdateSourceRepositoryInput {
 	"""

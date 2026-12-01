@@ -1890,7 +1890,7 @@ fn spouse_ages(
     .filter_map(|(member, spouse)| {
         let xref = spouses.st.xref(spouse?);
         Some(oxidgene_core::types::SpouseAge {
-            person_id: *ctx.indi_map.get(xref)?,
+            person_id: (*ctx.indi_map.get(xref)?).into(),
             age: import_age(member?.age(), owner, warnings)?,
         })
     })

@@ -11,6 +11,7 @@
 
 use dioxus::prelude::*;
 use oxidgene_contract::note::{NewNote, NotePatch};
+use oxidgene_contract::patch::Patch;
 use oxidgene_contract::person::PersonNamePatch;
 use oxidgene_contract::suggestion::SuggestionField;
 use oxidgene_core::EventType;
@@ -507,12 +508,12 @@ impl NameEdit {
             let split = resolve_particle(&surname, particle_override.as_deref());
             let body = PersonNamePatch {
                 name_type: Some(name_type),
-                given_names: Some(opt_str(&given)),
-                surname: Some(opt_str(&split.root)),
-                surname_prefix: Some(split.particle),
-                prefix: Some(opt_str(&prefix)),
-                suffix: Some(opt_str(&suffix)),
-                nickname: Some(opt_str(&nickname)),
+                given_names: Patch::write(opt_str(&given)),
+                surname: Patch::write(opt_str(&split.root)),
+                surname_prefix: Patch::write(split.particle),
+                prefix: Patch::write(opt_str(&prefix)),
+                suffix: Patch::write(opt_str(&suffix)),
+                nickname: Patch::write(opt_str(&nickname)),
                 is_primary: Some(is_primary),
                 sort_order: None,
             };
@@ -997,7 +998,7 @@ fn NewPersonNote(scope: FormScope, show: Signal<bool>) -> Element {
                     media_id: None,
                     repository_id: None,
                     text,
-                    person_id: Some(pid),
+                    person_id: Some(pid.into()),
                     event_id: None,
                     family_id: None,
                     source_id: None,

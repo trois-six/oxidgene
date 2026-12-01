@@ -28,6 +28,7 @@ use oxidgene_contract::citation::{CitationPatch, NewCitation};
 use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
 use oxidgene_contract::family::{NewChild, NewSpouse};
 use oxidgene_contract::note::{NewNote, NotePatch};
+use oxidgene_contract::patch::Patch;
 use oxidgene_contract::person::{NewPerson, NewPersonName, PersonNamePatch, PersonPatch};
 use oxidgene_contract::source::NewSource;
 use oxidgene_contract::suggestion::SuggestionField;
@@ -124,7 +125,7 @@ impl ParentLink {
                     return Err(i18n.t("person_form.create_failed"));
                 };
                 let child_body = NewChild {
-                    person_id: self.child_id,
+                    person_id: self.child_id.into(),
                     child_type: ChildType::Biological,
                     sort_order: 0,
                 };
@@ -138,7 +139,7 @@ impl ParentLink {
             }
         };
         let spouse_body = NewSpouse {
-            person_id,
+            person_id: person_id.into(),
             role: if self.is_father {
                 SpouseRole::Husband
             } else {
@@ -1253,9 +1254,9 @@ pub(crate) struct EventExtras {
 /// `Some(None)` clears it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct EventExtrasPatch {
-    pub cause: Option<Option<String>>,
-    pub age: Option<Option<String>>,
-    pub agency: Option<Option<String>>,
+    pub cause: Patch<String>,
+    pub age: Patch<String>,
+    pub agency: Patch<String>,
     /// Replaces a family event's spouse ages when set.
     pub spouse_ages: Option<Vec<SpouseAge>>,
 }
@@ -1280,9 +1281,9 @@ impl EventExtras {
     /// the spouses the form showed them for.
     pub(crate) fn into_patch(self, spouses: bool) -> EventExtrasPatch {
         EventExtrasPatch {
-            cause: Some(self.cause),
-            age: Some(self.age),
-            agency: Some(self.agency),
+            cause: Patch::write(self.cause),
+            age: Patch::write(self.age),
+            agency: Patch::write(self.agency),
             spouse_ages: spouses.then_some(self.spouse_ages),
         }
     }
@@ -1302,7 +1303,7 @@ pub(crate) fn spouse_ages_from_form(
             oxidgene_core::types::age::normalize(text).map_err(|_| "person_form.age_invalid")?
         {
             ages.push(SpouseAge {
-                person_id: *person_id,
+                person_id: (*person_id).into(),
                 age,
             });
         }
@@ -1312,7 +1313,9 @@ pub(crate) fn spouse_ages_from_form(
 
 /// The ages a family event gives, by spouse, as a form edits them.
 pub(crate) fn typed_spouse_ages(ages: &[SpouseAge]) -> HashMap<Uuid, String> {
-    ages.iter().map(|a| (a.person_id, a.age.clone())).collect()
+    ages.iter()
+        .map(|a| (a.person_id.uuid(), a.age.clone()))
+        .collect()
 }
 
 /// One "Age of {name}" field per spouse of a family event.
@@ -1363,9 +1366,9 @@ pub(crate) fn create_event_body(
         classification: None,
         related_family_id: None,
         spouse_ages: extras.spouse_ages,
-        place_id,
-        person_id,
-        family_id,
+        place_id: place_id.map(Into::into),
+        person_id: person_id.map(Into::into),
+        family_id: family_id.map(Into::into),
         description,
     }
 }
@@ -1382,18 +1385,18 @@ pub(crate) fn update_event_body(
 ) -> EventPatch {
     EventPatch {
         event_type,
-        date_value: Some(parts.date_value()),
+        date_value: Patch::write(parts.date_value()),
         date_qualifier: Some(parts.stored_qualifier()),
-        date_value2: Some(parts.date_value2()),
+        date_value2: Patch::write(parts.date_value2()),
         calendar: Some(parts.calendar),
         cause: extras.cause,
         age: extras.age,
         agency: extras.agency,
-        classification: None,
-        related_family_id: None,
+        classification: Patch::Keep,
+        related_family_id: Patch::Keep,
         spouse_ages: extras.spouse_ages,
-        place_id: Some(place_id),
-        description,
+        place_id: place_id.map_or(Patch::Clear, |id| Patch::Set(id.into())),
+        description: description.into(),
     }
 }
 
@@ -1547,12 +1550,12 @@ async fn save_held_records(
     if let Some(name_id) = written.birth_name_id {
         let name_body = PersonNamePatch {
             name_type: None,
-            given_names: Some(opt_str(&held.given)),
-            surname: Some(opt_str(&split.root)),
-            surname_prefix: Some(split.particle),
-            prefix: None,
-            suffix: None,
-            nickname: None,
+            given_names: Patch::write(opt_str(&held.given)),
+            surname: Patch::write(opt_str(&split.root)),
+            surname_prefix: Patch::write(split.particle),
+            prefix: Patch::Keep,
+            suffix: Patch::Keep,
+            nickname: Patch::Keep,
             is_primary: None,
             sort_order: None,
         };
@@ -1845,7 +1848,7 @@ fn EventWitnesses(tree_id: Uuid, event_id: Option<Uuid>) -> Element {
                             let relation = opt_str(&relation_input());
                             spawn(async move {
                                 let body = NewWitness {
-                                    person_id,
+                                    person_id: person_id.into(),
                                     relation,
                                     sort_order: 0,
                                 };
@@ -2034,8 +2037,8 @@ pub(crate) async fn save_notes_source(
                     media_id: None,
                     repository_id: None,
                     text: notes.to_string(),
-                    person_id: owner,
-                    event_id,
+                    person_id: owner.map(Into::into),
+                    event_id: event_id.map(Into::into),
                     family_id: None,
                     source_id: None,
                     confidential: false,
@@ -2074,10 +2077,8 @@ pub(crate) async fn save_notes_source(
                 tree_id,
                 cid,
                 &CitationPatch {
-                    source_id: Some(sid),
-                    page: None,
-                    confidence: None,
-                    text: None,
+                    source_id: Some(sid.into()),
+                    ..CitationPatch::default()
                 },
             )
             .await?;
@@ -2092,9 +2093,9 @@ pub(crate) async fn save_notes_source(
                 api.create_citation(
                     tree_id,
                     &NewCitation {
-                        source_id: sid,
-                        person_id: owner,
-                        event_id,
+                        source_id: sid.into(),
+                        person_id: owner.map(Into::into),
+                        event_id: event_id.map(Into::into),
                         family_id: None,
                         page: None,
                         confidence: None,
@@ -2484,10 +2485,8 @@ async fn save_reliability(
             tree_id,
             citation_id,
             &CitationPatch {
-                source_id: None,
-                page: None,
-                confidence: Some(confidence),
-                text: None,
+                confidence: Patch::write(confidence),
+                ..CitationPatch::default()
             },
         )
         .await?;
@@ -3173,16 +3172,16 @@ mod information_form_tests {
             ))
             .expect("serializes")
         };
-        assert_eq!(body(Some(Some("Fever".into())))["cause"], "Fever");
-        assert!(body(Some(None))["cause"].is_null());
+        assert_eq!(body(Patch::Set("Fever".into()))["cause"], "Fever");
+        assert!(body(Patch::Clear)["cause"].is_null());
         assert!(
-            body(Some(None))
+            body(Patch::Clear)
                 .as_object()
                 .expect("object")
                 .contains_key("cause")
         );
         assert!(
-            !body(None)
+            !body(Patch::Keep)
                 .as_object()
                 .expect("object")
                 .contains_key("cause")

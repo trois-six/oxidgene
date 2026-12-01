@@ -13,23 +13,25 @@ use crate::service::{
 use async_graphql::{Context, ID, MaybeUndefined, Object, Result};
 use base64::Engine as _;
 use oxidgene_contract::citation::{CitationPatch, NewCitation};
+use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
+use oxidgene_contract::family::{FamilyPatch, NewChild, NewSpouse};
 use oxidgene_contract::note::{NewNote, NotePatch};
+use oxidgene_contract::person::{NewPerson, NewPersonName, PersonNamePatch, PersonPatch};
+use oxidgene_contract::place::{NewPlace, PlaceMerge, PlacePatch};
+use oxidgene_contract::repository::{
+    NewRepository, NewSourceRepository, RepositoryMerge, RepositoryPatch, SourceRepositoryPatch,
+};
+use oxidgene_contract::source::{NewSource, SourcePatch};
 use oxidgene_contract::tag::BulkTagAction;
 use oxidgene_core::history::RecordType;
 use uuid::Uuid;
 
 use super::history::GqlAuditEntry;
 use super::inputs::{
-    AddChildInput, AddEventWitnessInput, AddSourceRepositoryInput, AddSpouseInput,
-    CreateCitationInput, CreateEventInput, CreateMediaLinkInput, CreateNoteInput,
-    CreatePersonInput, CreatePlaceInput, CreateRepositoryInput, CreateSourceInput, CreateTagInput,
-    CreateTreeInput, CreateVignetteInput, GeneanetSessionImportInput, MergeChoicesInput,
-    MergePlaceInput, MergeRepositoryInput, PersonNameInput, RenameFamilyNameInput,
-    RenameOccupationInput, SetFamilyNameParticleInput, TagTargetInput, UpdateCitationInput,
-    UpdateEventInput, UpdateFamilyInput, UpdateMediaInput, UpdateNoteInput, UpdatePersonInput,
-    UpdatePersonNameInput, UpdatePlaceInput, UpdateRepositoryInput, UpdateSourceInput,
-    UpdateSourceRepositoryInput, UpdateTagInput, UpdateTreeInput, UpdateVignetteInput,
-    UploadMediaFileInput, UploadMediaInput, tag_target_spec,
+    CreateMediaLinkInput, CreateTagInput, CreateTreeInput, CreateVignetteInput,
+    GeneanetSessionImportInput, MergeChoicesInput, RenameFamilyNameInput, RenameOccupationInput,
+    SetFamilyNameParticleInput, TagTargetInput, UpdateMediaInput, UpdateTagInput, UpdateTreeInput,
+    UpdateVignetteInput, UploadMediaFileInput, UploadMediaInput, tag_target_spec,
 };
 use super::scope::{boxed, job_tree, live_tree, opt_uuid, uuid, uuids, viewer_from_ctx};
 use super::types::{
@@ -63,16 +65,6 @@ pub(crate) fn patch_id(value: MaybeUndefined<String>) -> Result<Option<Option<Uu
         MaybeUndefined::Undefined => Ok(None),
         MaybeUndefined::Null => Ok(Some(None)),
         MaybeUndefined::Value(v) => uuid(v).map(|id| Some(Some(id))),
-    }
-}
-
-/// Maps a non-nullable update field (one that can be set or left alone, but
-/// never cleared) from `MaybeUndefined`. `Undefined` and `Null` both leave the
-/// column untouched; only a real value updates it.
-pub(crate) fn patch_scalar<T>(value: MaybeUndefined<T>) -> Option<T> {
-    match value {
-        MaybeUndefined::Value(v) => Some(v),
-        _ => None,
     }
 }
 
@@ -203,7 +195,7 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        input: CreatePersonInput,
+        input: NewPerson,
     ) -> Result<GqlPerson> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -212,7 +204,7 @@ impl TreeMutation {
                 db_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 tree_id,
-                input.into(),
+                input,
             )
             .await?;
             Ok(person.into())
@@ -226,7 +218,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         id: ID,
-        input: UpdatePersonInput,
+        input: PersonPatch,
     ) -> Result<GqlPerson> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -236,7 +228,7 @@ impl TreeMutation {
                 profiles_from_ctx(ctx),
                 tree_id,
                 uuid(&id)?,
-                input.into(),
+                input,
             )
             .await?;
             Ok(person.into())
@@ -324,7 +316,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         person_id: ID,
-        input: PersonNameInput,
+        input: NewPersonName,
     ) -> Result<GqlPersonName> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -334,7 +326,7 @@ impl TreeMutation {
                 profiles_from_ctx(ctx),
                 tree_id,
                 uuid(&person_id)?,
-                input.into(),
+                input,
             )
             .await?;
             Ok(name.into())
@@ -349,7 +341,7 @@ impl TreeMutation {
         tree_id: ID,
         person_id: ID,
         id: ID,
-        input: UpdatePersonNameInput,
+        input: PersonNamePatch,
     ) -> Result<GqlPersonName> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -360,7 +352,7 @@ impl TreeMutation {
                 tree_id,
                 uuid(&person_id)?,
                 uuid(&id)?,
-                input.into(),
+                input,
             )
             .await?;
             Ok(name.into())
@@ -414,7 +406,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         id: ID,
-        input: UpdateFamilyInput,
+        input: FamilyPatch,
     ) -> Result<GqlFamily> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -423,7 +415,7 @@ impl TreeMutation {
                 db_from_ctx(ctx),
                 tree_id,
                 uuid(&id)?,
-                input.into(),
+                input,
             )
             .await?;
             Ok(family.into())
@@ -456,7 +448,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         family_id: ID,
-        input: AddSpouseInput,
+        input: NewSpouse,
     ) -> Result<GqlFamilySpouse> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -466,7 +458,7 @@ impl TreeMutation {
                 profiles_from_ctx(ctx),
                 tree_id,
                 uuid(&family_id)?,
-                input.try_into()?,
+                input,
             )
             .await?;
             Ok(spouse.into())
@@ -505,7 +497,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         family_id: ID,
-        input: AddChildInput,
+        input: NewChild,
     ) -> Result<GqlFamilyChild> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -515,7 +507,7 @@ impl TreeMutation {
                 profiles_from_ctx(ctx),
                 tree_id,
                 uuid(&family_id)?,
-                input.try_into()?,
+                input,
             )
             .await?;
             Ok(child.into())
@@ -555,7 +547,7 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        input: CreateEventInput,
+        input: NewEvent,
     ) -> Result<GqlEvent> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -564,7 +556,7 @@ impl TreeMutation {
                 db_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 tree_id,
-                input.try_into()?,
+                input,
             )
             .await?;
             Ok(event.into())
@@ -578,7 +570,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         id: ID,
-        input: UpdateEventInput,
+        input: EventPatch,
     ) -> Result<GqlEvent> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -588,7 +580,7 @@ impl TreeMutation {
                 profiles_from_ctx(ctx),
                 tree_id,
                 uuid(&id)?,
-                input.try_into()?,
+                input,
             )
             .await?;
             Ok(event.into())
@@ -620,7 +612,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         event_id: ID,
-        input: AddEventWitnessInput,
+        input: NewWitness,
     ) -> Result<GqlEventWitness> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -629,7 +621,7 @@ impl TreeMutation {
                 db_from_ctx(ctx),
                 tree_id,
                 uuid(&event_id)?,
-                input.try_into()?,
+                input,
             )
             .await?;
             Ok(witness.into())
@@ -668,18 +660,15 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        input: CreatePlaceInput,
+        input: NewPlace,
     ) -> Result<GqlPlace> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            Ok(place::create_place(
-                viewer_from_ctx(ctx),
-                db_from_ctx(ctx),
-                tree_id,
-                input.into(),
+            Ok(
+                place::create_place(viewer_from_ctx(ctx), db_from_ctx(ctx), tree_id, input)
+                    .await?
+                    .into(),
             )
-            .await?
-            .into())
         })
         .await
     }
@@ -690,7 +679,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         id: ID,
-        input: UpdatePlaceInput,
+        input: PlacePatch,
     ) -> Result<GqlPlace> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -700,7 +689,7 @@ impl TreeMutation {
                 profiles_from_ctx(ctx),
                 tree_id,
                 uuid(&id)?,
-                input.into(),
+                input,
             )
             .await?;
             Ok(place.into())
@@ -717,7 +706,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         id: ID,
-        input: MergePlaceInput,
+        input: PlaceMerge,
     ) -> Result<GqlPlace> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -727,7 +716,7 @@ impl TreeMutation {
                 profiles_from_ctx(ctx),
                 tree_id,
                 uuid(&id)?,
-                input.try_into()?,
+                input,
             )
             .await?;
             Ok(place.into())
@@ -759,18 +748,15 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        input: CreateSourceInput,
+        input: NewSource,
     ) -> Result<GqlSource> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            Ok(source::create_source(
-                viewer_from_ctx(ctx),
-                db_from_ctx(ctx),
-                tree_id,
-                input.into(),
+            Ok(
+                source::create_source(viewer_from_ctx(ctx), db_from_ctx(ctx), tree_id, input)
+                    .await?
+                    .into(),
             )
-            .await?
-            .into())
         })
         .await
     }
@@ -781,7 +767,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         id: ID,
-        input: UpdateSourceInput,
+        input: SourcePatch,
     ) -> Result<GqlSource> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -790,7 +776,7 @@ impl TreeMutation {
                 db_from_ctx(ctx),
                 tree_id,
                 uuid(&id)?,
-                input.into(),
+                input,
             )
             .await?;
             Ok(source.into())
@@ -831,7 +817,7 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        input: CreateRepositoryInput,
+        input: NewRepository,
     ) -> Result<GqlRepository> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -839,7 +825,7 @@ impl TreeMutation {
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
                 tree_id,
-                input.into(),
+                input,
             )
             .await?
             .into())
@@ -853,7 +839,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         id: ID,
-        input: UpdateRepositoryInput,
+        input: RepositoryPatch,
     ) -> Result<GqlRepository> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -862,7 +848,7 @@ impl TreeMutation {
                 db_from_ctx(ctx),
                 tree_id,
                 uuid(&id)?,
-                input.into(),
+                input,
             )
             .await?
             .into())
@@ -879,7 +865,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         id: ID,
-        input: MergeRepositoryInput,
+        input: RepositoryMerge,
     ) -> Result<GqlRepository> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -888,7 +874,7 @@ impl TreeMutation {
                 db_from_ctx(ctx),
                 tree_id,
                 uuid(&id)?,
-                input.try_into()?,
+                input,
             )
             .await?
             .into())
@@ -927,7 +913,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         source_id: ID,
-        input: AddSourceRepositoryInput,
+        input: NewSourceRepository,
     ) -> Result<GqlSourceRepository> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -936,7 +922,7 @@ impl TreeMutation {
                 db_from_ctx(ctx),
                 tree_id,
                 uuid(&source_id)?,
-                input.try_into()?,
+                input,
             )
             .await?;
             Ok(link.into())
@@ -952,7 +938,7 @@ impl TreeMutation {
         tree_id: ID,
         source_id: ID,
         id: ID,
-        input: UpdateSourceRepositoryInput,
+        input: SourceRepositoryPatch,
     ) -> Result<GqlSourceRepository> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -962,7 +948,7 @@ impl TreeMutation {
                 tree_id,
                 uuid(&source_id)?,
                 uuid(&id)?,
-                input.try_into()?,
+                input,
             )
             .await?;
             Ok(link.into())
@@ -1001,25 +987,16 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        input: CreateCitationInput,
+        input: NewCitation,
     ) -> Result<GqlCitation> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
-            let new = NewCitation {
-                source_id: uuid(&input.source_id)?,
-                person_id: opt_uuid(input.person_id)?,
-                event_id: opt_uuid(input.event_id)?,
-                family_id: opt_uuid(input.family_id)?,
-                page: input.page,
-                confidence: input.confidence,
-                text: input.text,
-            };
             let citation = citation::create_citation(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 tid,
-                new,
+                input,
             )
             .await?;
             Ok(citation.into())
@@ -1033,24 +1010,18 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         id: ID,
-        input: UpdateCitationInput,
+        input: CitationPatch,
     ) -> Result<GqlCitation> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let id = uuid(&id)?;
-            let patch = CitationPatch {
-                source_id: opt_uuid(input.source_id)?,
-                page: patch(input.page),
-                confidence: patch(input.confidence),
-                text: patch(input.text),
-            };
             let citation = citation::update_citation(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 tid,
                 id,
-                patch,
+                input,
             )
             .await?;
             Ok(citation.into())
@@ -1435,30 +1406,15 @@ impl TreeMutation {
     // ── Note Mutations ───────────────────────────────────────────────
 
     /// Create a new note.
-    async fn create_note(
-        &self,
-        ctx: &Context<'_>,
-        tree_id: ID,
-        input: CreateNoteInput,
-    ) -> Result<GqlNote> {
+    async fn create_note(&self, ctx: &Context<'_>, tree_id: ID, input: NewNote) -> Result<GqlNote> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
-            let new = NewNote {
-                text: input.text,
-                person_id: opt_uuid(input.person_id)?,
-                event_id: opt_uuid(input.event_id)?,
-                family_id: opt_uuid(input.family_id)?,
-                source_id: opt_uuid(input.source_id)?,
-                media_id: opt_uuid(input.media_id)?,
-                repository_id: opt_uuid(input.repository_id)?,
-                confidential: input.confidential.unwrap_or(false),
-            };
             let note = note::create_note(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 tid,
-                new,
+                input,
             )
             .await?;
             Ok(note.into())
@@ -1472,7 +1428,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         id: ID,
-        input: UpdateNoteInput,
+        input: NotePatch,
     ) -> Result<GqlNote> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
@@ -1483,10 +1439,7 @@ impl TreeMutation {
                 profiles_from_ctx(ctx),
                 tid,
                 id,
-                NotePatch {
-                    text: input.text,
-                    confidential: input.confidential,
-                },
+                input,
             )
             .await?;
             Ok(note.into())

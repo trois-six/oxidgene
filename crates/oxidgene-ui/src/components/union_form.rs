@@ -538,7 +538,7 @@ impl FormScope {
             let scope = scope.clone();
             spawn(async move {
                 let body = NewChild {
-                    person_id,
+                    person_id: person_id.into(),
                     child_type: ChildType::Biological,
                     sort_order: 0,
                 };

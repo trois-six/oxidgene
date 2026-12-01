@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::enums::{Calendar, DateQualifier, EventType};
+use crate::id::Id;
 use crate::types::TagRef;
 
 /// A genealogical event (birth, death, marriage, etc.).
@@ -69,8 +70,13 @@ pub struct Event {
 /// The age a family event's record gives for one of the family's spouses.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "SpouseAgeInput")
+)]
 pub struct SpouseAge {
-    pub person_id: Uuid,
+    pub person_id: Id,
     /// Canonical GEDCOM age (`34y`, `< 1y 6m`, `CHILD`).
     pub age: String,
 }

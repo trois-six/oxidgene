@@ -8,6 +8,7 @@ use oxidgene_contract::note::{NewNote, NotePatch};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::{Permission, ViewerContext};
 use oxidgene_core::history::AuditAction;
+use oxidgene_core::id::Id;
 use oxidgene_core::types::{Connection, Note, RecordKind};
 use oxidgene_db::repo::{NoteFilter, NoteRepo, PaginationParams};
 use oxidgene_db::sea_orm::DatabaseConnection;
@@ -70,17 +71,17 @@ pub async fn create_note(
         (TreeResource::Repository, new.repository_id),
     ] {
         if let Some(id) = id {
-            require_tree_resource(&txn, tree_id, resource, id).await?;
+            require_tree_resource(&txn, tree_id, resource, id.uuid()).await?;
         }
     }
     let id = Uuid::now_v7();
     let target = NoteTarget {
-        person_id: new.person_id,
-        event_id: new.event_id,
-        family_id: new.family_id,
-        source_id: new.source_id,
-        media_id: new.media_id,
-        repository_id: new.repository_id,
+        person_id: new.person_id.map(Id::uuid),
+        event_id: new.event_id.map(Id::uuid),
+        family_id: new.family_id.map(Id::uuid),
+        source_id: new.source_id.map(Id::uuid),
+        media_id: new.media_id.map(Id::uuid),
+        repository_id: new.repository_id.map(Id::uuid),
     };
     let pending = history::note_change(viewer, tree_id, AuditAction::Create, id, target)
         .prepare(&txn)
@@ -92,12 +93,12 @@ pub async fn create_note(
         new.text,
         new.confidential,
         &NoteFilter {
-            person_id: new.person_id,
-            event_id: new.event_id,
-            family_id: new.family_id,
-            source_id: new.source_id,
-            media_id: new.media_id,
-            repository_id: new.repository_id,
+            person_id: new.person_id.map(Id::uuid),
+            event_id: new.event_id.map(Id::uuid),
+            family_id: new.family_id.map(Id::uuid),
+            source_id: new.source_id.map(Id::uuid),
+            media_id: new.media_id.map(Id::uuid),
+            repository_id: new.repository_id.map(Id::uuid),
         },
     )
     .await?;

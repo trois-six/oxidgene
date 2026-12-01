@@ -6,9 +6,11 @@
 //! through its event and must belong to it.
 
 use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
+use oxidgene_contract::patch::Patch;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::history::AuditEntity;
+use oxidgene_core::id::Id;
 use oxidgene_core::types::{Connection, Event, EventWitness, RecordKind, SpouseAge};
 use oxidgene_db::repo::{
     EventDetails, EventDetailsPatch, EventFilter, EventRepo, EventSpouseAgeRepo, EventWitnessRepo,
@@ -67,11 +69,16 @@ pub async fn create_event(
     let (details, spouse_ages) = new_details(&mut new)?;
     // Derived here, never taken from the request — see `service::event_date`.
     let date_sort = event_date::derive(new.calendar, new.date_value.as_deref());
+    let (place_id, person_id, family_id) = (
+        new.place_id.map(Id::uuid),
+        new.person_id.map(Id::uuid),
+        new.family_id.map(Id::uuid),
+    );
     let txn = begin_tree_write(db, tree_id).await?;
     for (resource, id) in [
-        (TreeResource::Place, new.place_id),
-        (TreeResource::Person, new.person_id),
-        (TreeResource::Family, new.family_id),
+        (TreeResource::Place, place_id),
+        (TreeResource::Person, person_id),
+        (TreeResource::Family, family_id),
         (TreeResource::Family, details.related_family_id),
     ] {
         if let Some(id) = id {
@@ -81,7 +88,7 @@ pub async fn create_event(
     let id = Uuid::now_v7();
     // The event does not exist yet: its owner is named directly.
     let pending = Change::create(viewer, tree_id, AuditEntity::Event, id)
-        .owner(new.person_id, None, new.family_id, None)
+        .owner(person_id, None, family_id, None)
         .event(id)
         .prepare(&txn)
         .await?;
@@ -92,9 +99,9 @@ pub async fn create_event(
         new.event_type,
         new.date_value,
         date_sort,
-        new.place_id,
-        new.person_id,
-        new.family_id,
+        place_id,
+        person_id,
+        family_id,
         new.description,
         new.date_qualifier,
         new.date_value2,
@@ -109,8 +116,7 @@ pub async fn create_event(
     )
     .await?;
     // A person's event or a family's.
-    let affected =
-        invalidation::affected_persons_for_event(&txn, new.person_id, new.family_id).await?;
+    let affected = invalidation::affected_persons_for_event(&txn, person_id, family_id).await?;
     profiles
         .invalidate_for_mutation(&txn, tree_id, &affected)
         .await?;
@@ -144,18 +150,18 @@ pub async fn update_event(
         stored.calendar,
         stored.date_value.as_deref(),
         patch.calendar,
-        patch.date_value.as_ref().map(Option::as_deref),
+        patch.date_value.as_ref().map(String::as_str).into_option(),
     ));
     let event = EventRepo::update(
         &txn,
         id,
         patch.event_type,
-        patch.date_value,
+        patch.date_value.into_option(),
         date_sort,
-        patch.place_id,
-        patch.description,
+        patch.place_id.map(Id::uuid).into_option(),
+        patch.description.into_option(),
         patch.date_qualifier,
-        patch.date_value2,
+        patch.date_value2.into_option(),
         patch.calendar,
         details,
     )
@@ -178,11 +184,11 @@ async fn require_patched_records(
     tree_id: Uuid,
     patch: &EventPatch,
 ) -> Result<(), OxidGeneError> {
-    if let Some(Some(place_id)) = patch.place_id {
-        require_tree_resource(txn, tree_id, TreeResource::Place, place_id).await?;
+    if let Patch::Set(place_id) = patch.place_id {
+        require_tree_resource(txn, tree_id, TreeResource::Place, place_id.uuid()).await?;
     }
-    if let Some(Some(family_id)) = patch.related_family_id {
-        require_tree_resource(txn, tree_id, TreeResource::Family, family_id).await?;
+    if let Patch::Set(family_id) = patch.related_family_id {
+        require_tree_resource(txn, tree_id, TreeResource::Family, family_id.uuid()).await?;
     }
     Ok(())
 }
@@ -224,13 +230,13 @@ fn new_details(new: &mut NewEvent) -> Result<(EventDetails, Vec<SpouseAge>), Oxi
     }
     let family_event = new.family_id.is_some();
     let individual = new.person_id.is_some();
-    check_related_family(new.related_family_id, individual)?;
+    check_related_family(new.related_family_id.map(Id::uuid), individual)?;
     let details = EventDetails {
         cause: new.cause.take(),
         age: canonical_age(new.age.as_deref(), family_event)?,
         agency: blank_to_none(new.agency.take()),
         classification: blank_to_none(new.classification.take()),
-        related_family_id: new.related_family_id,
+        related_family_id: new.related_family_id.map(Id::uuid),
     };
     let ages = canonical_spouse_ages(std::mem::take(&mut new.spouse_ages), family_event)?;
     Ok((details, ages))
@@ -244,17 +250,22 @@ fn patch_details(
     individual: bool,
 ) -> Result<(EventDetailsPatch, Option<Vec<SpouseAge>>), OxidGeneError> {
     // A clearing patch (`Some(None)`) is always allowed.
-    check_related_family(patch.related_family_id.flatten(), individual)?;
+    check_related_family(patch.related_family_id.set().map(Id::uuid), individual)?;
     let details = EventDetailsPatch {
-        cause: patch.cause.take(),
-        age: patch
-            .age
-            .take()
+        cause: std::mem::take(&mut patch.cause).into_option(),
+        age: std::mem::take(&mut patch.age)
+            .into_option()
             .map(|age| canonical_age(age.as_deref(), family_event))
             .transpose()?,
-        agency: patch.agency.take().map(blank_to_none),
-        classification: patch.classification.take().map(blank_to_none),
-        related_family_id: patch.related_family_id.take(),
+        agency: std::mem::take(&mut patch.agency)
+            .into_option()
+            .map(blank_to_none),
+        classification: std::mem::take(&mut patch.classification)
+            .into_option()
+            .map(blank_to_none),
+        related_family_id: std::mem::take(&mut patch.related_family_id)
+            .map(Id::uuid)
+            .into_option(),
     };
     let ages = patch
         .spouse_ages
@@ -378,7 +389,7 @@ pub async fn add_witness(
     let id = Uuid::now_v7();
     let txn = begin_tree_write(db, tree_id).await?;
     require_tree_resource(&txn, tree_id, TreeResource::Event, event_id).await?;
-    require_tree_resource(&txn, tree_id, TreeResource::Person, new.person_id).await?;
+    require_tree_resource(&txn, tree_id, TreeResource::Person, new.person_id.uuid()).await?;
     let pending = Change::create(viewer, tree_id, AuditEntity::EventWitness, id)
         .event(event_id)
         .prepare(&txn)
@@ -387,7 +398,7 @@ pub async fn add_witness(
         &txn,
         id,
         event_id,
-        new.person_id,
+        new.person_id.uuid(),
         new.relation,
         new.sort_order,
     )

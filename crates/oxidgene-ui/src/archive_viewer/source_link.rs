@@ -4,6 +4,7 @@ use dioxus::document::Eval;
 use dioxus::prelude::*;
 use futures_util::StreamExt;
 use oxidgene_contract::citation::CitationPatch;
+use oxidgene_contract::patch::Patch;
 use uuid::Uuid;
 
 use oxidgene_archives::ArchiveTarget;
@@ -327,7 +328,7 @@ async fn keep_parts(
         _ => written,
     };
     let body = CitationPatch {
-        page: Some(Some(page)),
+        page: Patch::Set(page),
         ..CitationPatch::default()
     };
     if api

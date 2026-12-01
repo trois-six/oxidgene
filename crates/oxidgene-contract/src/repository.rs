@@ -1,14 +1,19 @@
 //! Repositories and the links of sources to them (docs/api.md, Repositories).
 
 use oxidgene_core::enums::SourceMediaType;
+use oxidgene_core::id::Id;
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
-use crate::patch::double_option;
+use crate::patch::Patch;
 
 /// A repository to create.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "CreateRepositoryInput")
+)]
 pub struct NewRepository {
     pub name: String,
     #[serde(default)]
@@ -25,41 +30,35 @@ pub struct NewRepository {
 /// `Some(None)` clears an optional one.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "UpdateRepositoryInput")
+)]
 pub struct RepositoryPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub address: Option<Option<String>>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub phone: Option<Option<String>>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub email: Option<Option<String>>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub website: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub address: Patch<String>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub phone: Patch<String>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub email: Patch<String>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub website: Patch<String>,
 }
 
 /// Repository `id` folded into repository `into`, which takes the fields
 /// given: the ones the merge chose, field by field, from either repository.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "MergeRepositoryInput")
+)]
 pub struct RepositoryMerge {
-    pub into: Uuid,
+    pub into: Id,
     pub name: String,
     #[serde(default)]
     pub address: Option<String>,
@@ -74,8 +73,13 @@ pub struct RepositoryMerge {
 /// A source's link to a repository holding it, to create.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "AddSourceRepositoryInput")
+)]
 pub struct NewSourceRepository {
-    pub repository_id: Uuid,
+    pub repository_id: Id,
     #[serde(default)]
     pub call_number: Option<String>,
     #[serde(default)]
@@ -89,22 +93,19 @@ pub struct NewSourceRepository {
 /// clears an optional one.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "UpdateSourceRepositoryInput")
+)]
 pub struct SourceRepositoryPatch {
     /// Points the link at another repository.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub repository_id: Option<Uuid>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub call_number: Option<Option<String>>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub media_type: Option<Option<SourceMediaType>>,
+    pub repository_id: Option<Id>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub call_number: Patch<String>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub media_type: Patch<SourceMediaType>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort_order: Option<i32>,
 }

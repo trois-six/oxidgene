@@ -903,7 +903,7 @@ async fn insert_spouse_ages(
         .filter_map(|e| Some((e.id, e.family_id?, &e.spouse_ages)))
         .flat_map(|(event_id, family_id, ages)| {
             ages.iter().filter_map(move |age| {
-                let membership = *memberships.get(&(family_id, age.person_id))?;
+                let membership = *memberships.get(&(family_id, age.person_id.uuid()))?;
                 Some(event_spouse_age::ActiveModel {
                     id: Set(Uuid::now_v7()),
                     tree_id: Set(result.tree_id),

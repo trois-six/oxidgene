@@ -67,7 +67,7 @@ impl Membership {
         let _ = match self {
             Membership::Spouse(sort_order) => {
                 let body = NewSpouse {
-                    person_id,
+                    person_id: person_id.into(),
                     role: SpouseRole::Partner,
                     sort_order,
                 };
@@ -75,7 +75,7 @@ impl Membership {
             }
             Membership::Child(sort_order) => {
                 let body = NewChild {
-                    person_id,
+                    person_id: person_id.into(),
                     child_type: ChildType::Biological,
                     sort_order,
                 };

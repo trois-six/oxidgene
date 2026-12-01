@@ -639,8 +639,8 @@ fn UnlocatedPlaces(tree_id: Uuid, tree_route: String) -> Element {
             };
             let body = PlacePatch {
                 name: Some(name),
-                latitude: known.as_ref().map(|s| s.latitude),
-                longitude: known.as_ref().map(|s| s.longitude),
+                latitude: known.as_ref().map(|s| s.latitude).into(),
+                longitude: known.as_ref().map(|s| s.longitude).into(),
             };
             match api.update_place(tree_id, place.place_id, &body).await {
                 Ok(_) => editing.set(None),

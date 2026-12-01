@@ -580,7 +580,7 @@ impl Xrefs {
             .chain(
                 events
                     .iter()
-                    .flat_map(|e| e.spouse_ages.iter().map(|a| a.person_id)),
+                    .flat_map(|e| e.spouse_ages.iter().map(|a| a.person_id.uuid())),
             );
         let family_ids = families
             .iter()
@@ -1693,7 +1693,7 @@ impl ExportIndex<'_> {
         warnings: &mut Vec<String>,
     ) {
         for spouse in &evt.spouse_ages {
-            let xref = self.xrefs.person.get(&spouse.person_id).copied();
+            let xref = self.xrefs.person.get(&spouse.person_id.uuid()).copied();
             let Some(age) = to_ged_age(Some(&spouse.age)) else {
                 continue;
             };

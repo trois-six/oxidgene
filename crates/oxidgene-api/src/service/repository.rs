@@ -5,6 +5,7 @@
 //! records the change in the transaction that makes it: a repository is a
 //! versioned record of its own, and a link is part of its source's state.
 
+use oxidgene_contract::patch::Patch;
 use oxidgene_contract::repository::{
     NewRepository, NewSourceRepository, RepositoryMerge, RepositoryPatch, SourceRepositoryPatch,
 };
@@ -103,10 +104,10 @@ pub async fn update_repository(
         id,
         RepositoryPatch {
             name,
-            address: patch.address.map(blank_to_none),
-            phone: patch.phone.map(blank_to_none),
-            email: patch.email.map(blank_to_none),
-            website: patch.website.map(blank_to_none),
+            address: blank_patch(patch.address),
+            phone: blank_patch(patch.phone),
+            email: blank_patch(patch.email),
+            website: blank_patch(patch.website),
         },
     )
     .await?;
@@ -166,7 +167,7 @@ pub async fn merge_repository(
     }
     let txn = begin_tree_write(db, tree_id).await?;
     require_tree_resource(&txn, tree_id, TreeResource::Repository, id).await?;
-    require_tree_resource(&txn, tree_id, TreeResource::Repository, merge.into).await?;
+    require_tree_resource(&txn, tree_id, TreeResource::Repository, merge.into.uuid()).await?;
     // Read before the merge moves them: the sources whose links change (a
     // link is part of its source's state) and the absorbed repository's name.
     let sources = RepositoryRepo::linked_sources(&txn, id).await?;
@@ -176,9 +177,9 @@ pub async fn merge_repository(
         tree_id,
         AuditAction::Merge,
         AuditEntity::Repository,
-        merge.into,
+        merge.into.uuid(),
     )
-    .repository(merge.into)
+    .repository(merge.into.uuid())
     .repository(id)
     .details(AuditDetails {
         other_label: Some(absorbed.name),
@@ -190,17 +191,17 @@ pub async fn merge_repository(
     let pending = change.prepare(&txn).await?;
     // What the absorbed repository kept from its GEDCOM file follows it, before
     // its deletion takes what is left.
-    GedcomKeptRepo::repoint(&txn, KeptEntityKind::Repository, id, merge.into).await?;
-    RepositoryRepo::absorb(&txn, tree_id, merge.into, id).await?;
+    GedcomKeptRepo::repoint(&txn, KeptEntityKind::Repository, id, merge.into.uuid()).await?;
+    RepositoryRepo::absorb(&txn, tree_id, merge.into.uuid(), id).await?;
     let repository = RepositoryRepo::update(
         &txn,
-        merge.into,
+        merge.into.uuid(),
         RepositoryPatch {
             name: Some(name),
-            address: Some(blank_to_none(merge.address)),
-            phone: Some(blank_to_none(merge.phone)),
-            email: Some(blank_to_none(merge.email)),
-            website: Some(blank_to_none(merge.website)),
+            address: Some(blank_to_none(merge.address)).into(),
+            phone: Some(blank_to_none(merge.phone)).into(),
+            email: Some(blank_to_none(merge.email)).into(),
+            website: Some(blank_to_none(merge.website)).into(),
         },
     )
     .await?;
@@ -267,7 +268,13 @@ pub async fn add_source_repository(
 ) -> Result<SourceRepository, OxidGeneError> {
     let txn = begin_tree_write(db, tree_id).await?;
     require_tree_resource(&txn, tree_id, TreeResource::Source, source_id).await?;
-    require_tree_resource(&txn, tree_id, TreeResource::Repository, new.repository_id).await?;
+    require_tree_resource(
+        &txn,
+        tree_id,
+        TreeResource::Repository,
+        new.repository_id.uuid(),
+    )
+    .await?;
     let sort_order = match new.sort_order {
         Some(order) => order,
         None => next_sort_order(&txn, source_id).await?,
@@ -281,7 +288,7 @@ pub async fn add_source_repository(
         &txn,
         id,
         source_id,
-        new.repository_id,
+        new.repository_id.uuid(),
         SourceRepositoryFields {
             call_number: blank_to_none(new.call_number),
             media_type: new.media_type,
@@ -307,7 +314,13 @@ pub async fn update_source_repository(
     let txn = begin_tree_write(db, tree_id).await?;
     require_link(&txn, tree_id, source_id, id).await?;
     if let Some(repository_id) = patch.repository_id {
-        require_tree_resource(&txn, tree_id, TreeResource::Repository, repository_id).await?;
+        require_tree_resource(
+            &txn,
+            tree_id,
+            TreeResource::Repository,
+            repository_id.uuid(),
+        )
+        .await?;
     }
     let pending = Change::update(viewer, tree_id, AuditEntity::SourceRepository, id)
         .source(source_id)
@@ -318,7 +331,7 @@ pub async fn update_source_repository(
         id,
         SourceRepositoryPatch {
             repository_id: patch.repository_id,
-            call_number: patch.call_number.map(blank_to_none),
+            call_number: blank_patch(patch.call_number),
             media_type: patch.media_type,
             sort_order: patch.sort_order,
         },
@@ -391,4 +404,9 @@ fn required_name(name: &str) -> Result<String, OxidGeneError> {
 /// `text` trimmed, unless it is blank.
 fn blank_to_none(text: Option<String>) -> Option<String> {
     text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+}
+
+/// `patch` with a blank value read as a clear.
+fn blank_patch(patch: Patch<String>) -> Patch<String> {
+    patch.into_option().map(blank_to_none).into()
 }

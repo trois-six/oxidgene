@@ -57,7 +57,14 @@ pub async fn update_place(
         .place(id)
         .prepare(&txn)
         .await?;
-    let place = PlaceRepo::update(&txn, id, patch.name, patch.latitude, patch.longitude).await?;
+    let place = PlaceRepo::update(
+        &txn,
+        id,
+        patch.name,
+        patch.latitude.into_option(),
+        patch.longitude.into_option(),
+    )
+    .await?;
     profiles
         .invalidate_for_mutation(&txn, tree_id, &affected)
         .await?;
@@ -110,11 +117,11 @@ pub async fn merge_place(
     }
     let txn = begin_tree_write(db, tree_id).await?;
     require_tree_resource(&txn, tree_id, TreeResource::Place, id).await?;
-    require_tree_resource(&txn, tree_id, TreeResource::Place, merge.into).await?;
+    require_tree_resource(&txn, tree_id, TreeResource::Place, merge.into.uuid()).await?;
     // Read before the merge moves the events: the persons both places show
     // on, and the name the absorbed place leaves in the history.
     let mut affected = invalidation::affected_persons_for_place(&txn, id).await?;
-    affected.extend(invalidation::affected_persons_for_place(&txn, merge.into).await?);
+    affected.extend(invalidation::affected_persons_for_place(&txn, merge.into.uuid()).await?);
     let affected = sorted_unique(affected);
     let absorbed = PlaceRepo::get(&txn, id).await?;
     let pending = Change::new(
@@ -122,9 +129,9 @@ pub async fn merge_place(
         tree_id,
         AuditAction::Merge,
         AuditEntity::Place,
-        merge.into,
+        merge.into.uuid(),
     )
-    .place(merge.into)
+    .place(merge.into.uuid())
     .place(id)
     .persons(affected.iter().copied())
     .details(AuditDetails {
@@ -133,10 +140,10 @@ pub async fn merge_place(
     })
     .prepare(&txn)
     .await?;
-    PlaceRepo::absorb(&txn, tree_id, merge.into, id).await?;
+    PlaceRepo::absorb(&txn, tree_id, merge.into.uuid(), id).await?;
     let place = PlaceRepo::update(
         &txn,
-        merge.into,
+        merge.into.uuid(),
         Some(merge.name),
         Some(merge.latitude),
         Some(merge.longitude),

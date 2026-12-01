@@ -944,7 +944,7 @@ async fn write_document(
                 event_id: None,
                 family_id: None,
                 source_id: None,
-                media_id: Some(document_id),
+                media_id: Some(document_id.into()),
                 repository_id: None,
                 confidential: false,
             },

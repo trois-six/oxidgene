@@ -217,6 +217,46 @@ async fn a_malformed_identifier_is_a_validation_error_on_both_surfaces() {
     assert_eq!(gql_error_code(&response), "VALIDATION_ERROR", "{response}");
 }
 
+/// An identifier inside an input — the contract's `Id`, the `ID` scalar of
+/// GraphQL — is read before the write runs: malformed, it is a validation
+/// error on both surfaces, as a literal and as a variable alike.
+#[cfg(feature = "graphql")]
+#[tokio::test]
+async fn a_malformed_identifier_in_an_input_is_a_validation_error_on_both_surfaces() {
+    let app = setup_app().await;
+    let tree_id = common::new_tree(&app, "Input ids").await;
+
+    let (status, body) = send(
+        &app,
+        Method::POST,
+        &format!("/api/v1/trees/{tree_id}/events"),
+        Some(json!({ "event_type": "birth", "person_id": "not-a-uuid" })),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"], "validation_error");
+
+    let response = gql(
+        &app,
+        r#"mutation($t: ID!) {
+            createEvent(treeId: $t, input: { eventType: BIRTH, personId: "not-a-uuid" }) { id }
+        }"#,
+        json!({ "t": tree_id }),
+    )
+    .await;
+    assert_eq!(gql_error_code(&response), "VALIDATION_ERROR", "{response}");
+
+    let response = gql(
+        &app,
+        r#"mutation($t: ID!, $input: CreateEventInput!) {
+            createEvent(treeId: $t, input: $input) { id }
+        }"#,
+        json!({ "t": tree_id, "input": { "eventType": "BIRTH", "personId": "not-a-uuid" } }),
+    )
+    .await;
+    assert_eq!(gql_error_code(&response), "VALIDATION_ERROR", "{response}");
+}
+
 // ── Trees ───────────────────────────────────────────────────────────────
 
 #[cfg(feature = "graphql")]

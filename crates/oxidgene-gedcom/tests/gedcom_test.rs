@@ -1123,7 +1123,7 @@ fn spouse_ages_survive_a_round_trip() {
             result
                 .person_names
                 .iter()
-                .find(|n| n.person_id == id)
+                .find(|n| id == n.person_id)
                 .and_then(|n| n.given_names.clone())
                 .unwrap_or_default()
         };

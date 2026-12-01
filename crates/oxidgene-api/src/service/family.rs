@@ -144,19 +144,28 @@ pub async fn add_spouse(
     let id = Uuid::now_v7();
     let txn = begin_tree_write(db, tree_id).await?;
     require_tree_resource(&txn, tree_id, TreeResource::Family, family_id).await?;
-    require_tree_resource(&txn, tree_id, TreeResource::Person, new.person_id).await?;
+    require_tree_resource(&txn, tree_id, TreeResource::Person, new.person_id.uuid()).await?;
     // The new spouse is named: the family's spouses are read before the link.
     let pending = Change::create(viewer, tree_id, AuditEntity::FamilySpouse, id)
-        .person(new.person_id)
+        .person(new.person_id.uuid())
         .family(family_id)
         .prepare(&txn)
         .await?;
-    let spouse =
-        FamilySpouseRepo::create(&txn, id, family_id, new.person_id, new.role, new.sort_order)
-            .await?;
-    let affected =
-        invalidation::affected_persons_for_family_spouse_change(&txn, family_id, new.person_id)
-            .await?;
+    let spouse = FamilySpouseRepo::create(
+        &txn,
+        id,
+        family_id,
+        new.person_id.uuid(),
+        new.role,
+        new.sort_order,
+    )
+    .await?;
+    let affected = invalidation::affected_persons_for_family_spouse_change(
+        &txn,
+        family_id,
+        new.person_id.uuid(),
+    )
+    .await?;
     profiles
         .invalidate_for_mutation(&txn, tree_id, &affected)
         .await?;
@@ -212,9 +221,9 @@ pub async fn add_child(
     let id = Uuid::now_v7();
     let txn = begin_tree_write(db, tree_id).await?;
     require_tree_resource(&txn, tree_id, TreeResource::Family, family_id).await?;
-    require_tree_resource(&txn, tree_id, TreeResource::Person, new.person_id).await?;
+    require_tree_resource(&txn, tree_id, TreeResource::Person, new.person_id.uuid()).await?;
     let pending = Change::create(viewer, tree_id, AuditEntity::FamilyChild, id)
-        .person(new.person_id)
+        .person(new.person_id.uuid())
         .family(family_id)
         .prepare(&txn)
         .await?;
@@ -222,14 +231,17 @@ pub async fn add_child(
         &txn,
         id,
         family_id,
-        new.person_id,
+        new.person_id.uuid(),
         new.child_type,
         new.sort_order,
     )
     .await?;
-    let affected =
-        invalidation::affected_persons_for_family_child_change(&txn, family_id, new.person_id)
-            .await?;
+    let affected = invalidation::affected_persons_for_family_child_change(
+        &txn,
+        family_id,
+        new.person_id.uuid(),
+    )
+    .await?;
     profiles
         .invalidate_for_mutation(&txn, tree_id, &affected)
         .await?;

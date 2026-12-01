@@ -72,10 +72,10 @@ pub async fn update_source(
         &txn,
         id,
         patch.title,
-        patch.author,
-        patch.publisher,
-        patch.abbreviation,
-        patch.agency,
+        patch.author.into_option(),
+        patch.publisher.into_option(),
+        patch.abbreviation.into_option(),
+        patch.agency.into_option(),
     )
     .await?;
     pending.record(&txn).await?;

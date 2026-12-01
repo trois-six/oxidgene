@@ -3,7 +3,7 @@ type: "API Specification"
 title: "API Contract"
 description: "REST and GraphQL contract for OxidGene, including endpoints, pagination, and payload conventions."
 tags: [oxidgene, specification, api, contract]
-generated: { by: human:maintainer, at: 2026-12-01T17:40:00Z }
+generated: { by: human:maintainer, at: 2026-12-01T21:18:03Z }
 ---
 
 
@@ -90,10 +90,16 @@ the `tree_id` and record ids it names, and GraphQL takes it as one `input`
 argument. Each surface keeps its spelling — REST and MCP the serde names in
 `snake_case`, GraphQL the same fields in camelCase and enum values in upper
 case — from the same field and variant names. A GraphQL enum is the
-`async_graphql::Enum` derive of the type itself, named `Gql…` in the SDL;
-GraphQL's input and output objects are still declared in
-`crates/oxidgene-api/src/graphql/`, typed `ID` where the contract has a
-UUID, and convert into the contract's types before reaching a service.
+`async_graphql::Enum` derive of the type itself, named `Gql…` in the SDL,
+and a GraphQL input object the `async_graphql::InputObject` derive of the
+contract type, named `…Input` (`NewEvent` is `CreateEventInput`). An
+identifier the client names is an `oxidgene_core::id::Id`: a UUID string
+in JSON, the `ID` scalar in GraphQL; a malformed one is a
+`validation_error` on every surface, refused before the operation runs. A
+field the server defaults when it is left out is non-null with that
+default in the SDL (`dateQualifier: GqlDateQualifier! = EXACT`). The input
+objects of the operations not yet moved to the contract are declared in
+`crates/oxidgene-api/src/graphql/` and convert into the service's types.
 
 Changing a contract type changes every surface that uses it at once: there
 is no copy left to drift, so the change is reviewed as one diff, with the
@@ -2144,12 +2150,14 @@ nullable field distinguishes three cases:
 | `"field": null` | **clear** the stored value |
 | `"field": "value"` | set it |
 
-This holds identically on both surfaces. REST and MCP get it from
-`oxidgene_contract::patch::double_option` on the `…Patch` field (plain serde
-maps a JSON `null` to `None` for any `Option`, which would make "clear"
-indistinguishable from "omitted"), and the UI's client sends the same type,
-leaving an unchanged field out; GraphQL
-gets it from `MaybeUndefined<T>` on the input field plus `mutation::patch`.
+This holds identically on both surfaces. A contract `…Patch` types each
+such field `oxidgene_contract::patch::Patch<T>` (`Keep`, `Clear`,
+`Set(value)`), which reads the three cases from REST and MCP JSON and from
+a GraphQL input alike, and which the UI's client sends, leaving an
+unchanged field out. The update inputs not yet moved to the contract read
+them with `double_option` (plain serde maps a JSON `null` to `None` for any
+`Option`, which would make "clear" indistinguishable from "omitted") on
+REST and with `MaybeUndefined<T>` plus `mutation::patch` on GraphQL.
 Non-nullable fields (a tree's `name`, a source's `title`) stay plain optionals:
 omitting them leaves them alone, and `null` is rejected.
 
@@ -2229,7 +2237,9 @@ contract is currently exposed.
 The executable schema is the contract's GraphQL side; this specification does
 not copy it. Its source is `crates/oxidgene-api/src/graphql/`: the root
 queries in `query.rs`, the mutations in `mutation.rs`, the output types in
-`types.rs` and `history.rs`, and the input types in `inputs.rs`. Its SDL is
+`types.rs` and `history.rs`, and the input types in `inputs.rs` and, for
+those derived on the contract's types, `crates/oxidgene-contract/src/`
+([Contract types](#contract-types)). Its SDL is
 committed as [schema.graphql](schema.graphql), which `just graphql-schema`
 regenerates: a guard fails while the two differ, so every schema change is
 reviewed as a diff of that file. A client reads the schema through standard

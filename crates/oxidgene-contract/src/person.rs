@@ -3,11 +3,16 @@
 use oxidgene_core::enums::{NameType, Privacy, Sex};
 use serde::{Deserialize, Serialize};
 
-use crate::patch::double_option;
+use crate::patch::Patch;
 
 /// A person to create.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "CreatePersonInput")
+)]
 pub struct NewPerson {
     pub sex: Sex,
 }
@@ -15,6 +20,11 @@ pub struct NewPerson {
 /// The fields a person update changes; `None` keeps a field.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "UpdatePersonInput")
+)]
 pub struct PersonPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sex: Option<Sex>,
@@ -25,6 +35,11 @@ pub struct PersonPatch {
 /// A name to give a person.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "PersonNameInput")
+)]
 pub struct NewPersonName {
     pub name_type: NameType,
     pub given_names: Option<String>,
@@ -42,6 +57,7 @@ pub struct NewPersonName {
     pub nickname: Option<String>,
     pub is_primary: bool,
     #[serde(default)]
+    #[cfg_attr(feature = "graphql", graphql(default))]
     pub sort_order: i32,
 }
 
@@ -49,45 +65,26 @@ pub struct NewPersonName {
 /// clears an optional one.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "UpdatePersonNameInput")
+)]
 pub struct PersonNamePatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name_type: Option<NameType>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub given_names: Option<Option<String>>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub surname: Option<Option<String>>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub surname_prefix: Option<Option<String>>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub prefix: Option<Option<String>>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub suffix: Option<Option<String>>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub nickname: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub given_names: Patch<String>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub surname: Patch<String>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub surname_prefix: Patch<String>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub prefix: Patch<String>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub suffix: Patch<String>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub nickname: Patch<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub is_primary: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

@@ -5,6 +5,7 @@
 //! repository editor with the source forms.
 
 use dioxus::prelude::*;
+use oxidgene_contract::patch::Patch;
 use oxidgene_contract::place::{PlaceMerge, PlacePatch};
 use oxidgene_contract::suggestion::SuggestionField;
 use oxidgene_core::types::Place;
@@ -210,7 +211,7 @@ fn place_merge(
     let from_edited = picks.get("coordinates").copied().unwrap_or(1) == 0;
     let (latitude, longitude) = merged_coordinates(edited, target, from_edited);
     PlaceMerge {
-        into: target.id,
+        into: target.id.into(),
         name: merged_value(&fields[0], picks),
         latitude,
         longitude,
@@ -280,8 +281,8 @@ pub fn PlaceEditor(
                 .map(|target| place_merge(&target.place, &fields, &offer.picks.read(), (lat, lon)));
             let update = PlacePatch {
                 name: Some(name().trim().to_string()),
-                latitude: Some(lat),
-                longitude: Some(lon),
+                latitude: Patch::write(lat),
+                longitude: Patch::write(lon),
             };
             saving.set(true);
             error.set(None);

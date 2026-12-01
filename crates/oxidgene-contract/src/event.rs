@@ -1,24 +1,31 @@
 //! Events and their witnesses (docs/api.md, Events).
 
 use oxidgene_core::enums::{Calendar, DateQualifier, EventType};
+use oxidgene_core::id::Id;
 use oxidgene_core::types::SpouseAge;
 use serde::{Deserialize, Serialize};
-use uuid::Uuid;
 
-use crate::patch::double_option;
+use crate::patch::Patch;
 
 /// An event to create: what happened, when, where, and to whom — a person or
 /// a family.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "CreateEventInput")
+)]
 pub struct NewEvent {
     pub event_type: EventType,
     pub date_value: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "graphql", graphql(default))]
     pub date_qualifier: DateQualifier,
     #[serde(default)]
     pub date_value2: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "graphql", graphql(default))]
     pub calendar: Calendar,
     #[serde(default)]
     pub cause: Option<String>,
@@ -36,13 +43,14 @@ pub struct NewEvent {
     /// For an individual event, a family it names without belonging to it
     /// (an adoptive family, the family a child is sealed to).
     #[serde(default)]
-    pub related_family_id: Option<Uuid>,
+    pub related_family_id: Option<Id>,
     /// For a family event, the age its record gives for each spouse named.
     #[serde(default)]
+    #[cfg_attr(feature = "graphql", graphql(default))]
     pub spouse_ages: Vec<SpouseAge>,
-    pub place_id: Option<Uuid>,
-    pub person_id: Option<Uuid>,
-    pub family_id: Option<Uuid>,
+    pub place_id: Option<Id>,
+    pub person_id: Option<Id>,
+    pub family_id: Option<Id>,
     pub description: Option<String>,
 }
 
@@ -50,80 +58,55 @@ pub struct NewEvent {
 /// clears an optional one. The owner of an event never changes.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "UpdateEventInput")
+)]
 pub struct EventPatch {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_type: Option<EventType>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub date_value: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub date_value: Patch<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date_qualifier: Option<DateQualifier>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub date_value2: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub date_value2: Patch<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub calendar: Option<Calendar>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub cause: Option<Option<String>>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub age: Option<Option<String>>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub agency: Option<Option<String>>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub classification: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub cause: Patch<String>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub age: Patch<String>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub agency: Patch<String>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub classification: Patch<String>,
     /// The family an individual event names without belonging to it.
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub related_family_id: Option<Option<Uuid>>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub related_family_id: Patch<Id>,
     /// Replaces a family event's spouse ages when given; an empty list
     /// clears them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spouse_ages: Option<Vec<SpouseAge>>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub place_id: Option<Option<Uuid>>,
-    #[serde(
-        default,
-        deserialize_with = "double_option",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub description: Option<Option<String>>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub place_id: Patch<Id>,
+    #[serde(default, skip_serializing_if = "Patch::is_keep")]
+    pub description: Patch<String>,
 }
 
 /// A witness to add to an event.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "AddEventWitnessInput")
+)]
 pub struct NewWitness {
-    pub person_id: Uuid,
+    pub person_id: Id,
     pub relation: Option<String>,
     #[serde(default)]
+    #[cfg_attr(feature = "graphql", graphql(default))]
     pub sort_order: i32,
 }

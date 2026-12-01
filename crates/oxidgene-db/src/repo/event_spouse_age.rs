@@ -44,7 +44,7 @@ impl EventSpouseAgeRepo {
             by_event.entry(row.event_id).or_default().push((
                 spouse.sort_order,
                 SpouseAge {
-                    person_id: spouse.person_id,
+                    person_id: spouse.person_id.into(),
                     age: row.age,
                 },
             ));
@@ -107,7 +107,7 @@ impl EventSpouseAgeRepo {
         let mut seen = HashSet::new();
         let mut rows = Vec::with_capacity(ages.len());
         for age in ages {
-            let Some(&family_spouse_id) = memberships.get(&age.person_id) else {
+            let Some(&family_spouse_id) = memberships.get(&age.person_id.uuid()) else {
                 return Err(OxidGeneError::Validation(format!(
                     "spouse_ages: {} is not a spouse of the event's family",
                     age.person_id

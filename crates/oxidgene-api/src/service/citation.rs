@@ -8,6 +8,7 @@ use oxidgene_contract::citation::{CitationPatch, NewCitation};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::history::AuditEntity;
+use oxidgene_core::id::Id;
 use oxidgene_core::types::{Citation, Connection, RecordKind};
 use oxidgene_db::repo::{CitationFilter, CitationRepo, PaginationParams};
 use oxidgene_db::sea_orm::DatabaseConnection;
@@ -50,12 +51,18 @@ pub async fn create_citation(
     tree_id: Uuid,
     new: NewCitation,
 ) -> Result<Citation, OxidGeneError> {
+    let (source_id, person_id, event_id, family_id) = (
+        new.source_id.uuid(),
+        new.person_id.map(Id::uuid),
+        new.event_id.map(Id::uuid),
+        new.family_id.map(Id::uuid),
+    );
     let txn = begin_tree_write(db, tree_id).await?;
-    require_tree_resource(&txn, tree_id, TreeResource::Source, new.source_id).await?;
+    require_tree_resource(&txn, tree_id, TreeResource::Source, source_id).await?;
     for (resource, id) in [
-        (TreeResource::Person, new.person_id),
-        (TreeResource::Event, new.event_id),
-        (TreeResource::Family, new.family_id),
+        (TreeResource::Person, person_id),
+        (TreeResource::Event, event_id),
+        (TreeResource::Family, family_id),
     ] {
         if let Some(id) = id {
             require_tree_resource(&txn, tree_id, resource, id).await?;
@@ -63,16 +70,16 @@ pub async fn create_citation(
     }
     let id = Uuid::now_v7();
     let pending = Change::create(viewer, tree_id, AuditEntity::Citation, id)
-        .owner(new.person_id, new.event_id, new.family_id, None)
+        .owner(person_id, event_id, family_id, None)
         .prepare(&txn)
         .await?;
     let citation = CitationRepo::create(
         &txn,
         id,
-        new.source_id,
-        new.person_id,
-        new.event_id,
-        new.family_id,
+        source_id,
+        person_id,
+        event_id,
+        family_id,
         new.page,
         new.confidence,
         new.text,
@@ -101,7 +108,7 @@ pub async fn update_citation(
     require_tree_resource(&txn, tree_id, TreeResource::Citation, id).await?;
     let previous = CitationRepo::get(&txn, id).await?;
     if let Some(source_id) = patch.source_id {
-        require_tree_resource(&txn, tree_id, TreeResource::Source, source_id).await?;
+        require_tree_resource(&txn, tree_id, TreeResource::Source, source_id.uuid()).await?;
     }
     let pending = change_of(
         Change::update(viewer, tree_id, AuditEntity::Citation, id),
@@ -112,10 +119,10 @@ pub async fn update_citation(
     let citation = CitationRepo::update(
         &txn,
         id,
-        patch.source_id,
-        patch.page,
-        patch.confidence,
-        patch.text,
+        patch.source_id.map(Id::uuid),
+        patch.page.into_option(),
+        patch.confidence.into_option(),
+        patch.text.into_option(),
     )
     .await?;
     if let Some(person_id) = previous.person_id {
