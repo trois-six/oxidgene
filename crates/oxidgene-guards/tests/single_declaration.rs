@@ -196,6 +196,31 @@ fn graphql_derives_no_mirror_enum() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// A GraphQL input object converted into a contract type is a second
+/// declaration of that type's fields: the type derives the input object
+/// itself, behind the contract's `graphql` feature.
+#[test]
+fn no_graphql_input_converts_into_a_contract_type() {
+    let mut problems = Vec::new();
+    for path in files("crates/oxidgene-api/src/graphql", "rs") {
+        let source = std::fs::read_to_string(&path).unwrap();
+        let source = without_test_modules(&source);
+        for (at, _) in source.match_indices("impl ") {
+            let header = &source[at..source[at..].find('{').map_or(source.len(), |i| at + i)];
+            let converts = header.starts_with("impl From<") || header.starts_with("impl TryFrom<");
+            if converts && header.contains("for oxidgene_contract::") {
+                problems.push(format!(
+                    "{}:{}: {} — derive async_graphql::InputObject on the contract type instead",
+                    relative(&path),
+                    line_of(source, at),
+                    header.trim()
+                ));
+            }
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
 #[test]
 fn the_scanner_sees_declarations() {
     let source = "pub struct A {}\npub(crate) enum B {}\n    struct C;\nlet structure = 1;\n";
