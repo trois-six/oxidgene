@@ -21,8 +21,8 @@ use uuid::Uuid;
 use crate::media::MediaStore;
 use crate::profile::ProfileService;
 use crate::service::history::Change;
-use crate::service::patch::double_option;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
+use oxidgene_contract::patch::double_option;
 
 /// A region to cut out of a media file, and what it shows.
 #[derive(Debug, Deserialize)]

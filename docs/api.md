@@ -3,7 +3,7 @@ type: "API Specification"
 title: "API Contract"
 description: "REST and GraphQL contract for OxidGene, including endpoints, pagination, and payload conventions."
 tags: [oxidgene, specification, api, contract]
-generated: { by: human:maintainer, at: 2026-11-30T18:52:06Z }
+generated: { by: human:maintainer, at: 2026-12-01T17:40:00Z }
 ---
 
 
@@ -66,6 +66,40 @@ product operations. GraphQL exposes the underlying metadata and checked
 attachment URLs through `mediaDownload` and `mediaArchive`. Geneanet
 session archives retain their existing base64 representation because they are
 desktop session handoffs rather than genealogy import or export artifacts.
+
+### Contract types
+
+Each shape an operation exchanges is declared once in Rust, and REST, the
+MCP tools, the UI's client and GraphQL use that declaration
+([Architecture §9.2](architecture.md#92-crate-dependency-graph)):
+
+- **Records and enums** live in `oxidgene-core`: the entities a read
+  returns as they are stored (`Person`, `Source`…) and every enum of the
+  domain (`Sex`, `EventType`, `ScopeKind`…).
+- **Operation shapes** live in `oxidgene-contract`, one module per resource
+  family: what a write takes, named `New…` for a creation, `…Patch` for an
+  update and `…Merge` for a merge (`NewEvent`, `EventPatch`,
+  `PlaceMerge`), the enums only an operation uses (`PersonSearchSort`,
+  `SuggestionField`, `BulkTagAction`, `MediaFidelity`, `EmailPreference`,
+  `Delivery`, `PlaceKind`), and the update convention
+  ([Update semantics](#update-semantics--omitted-vs-null)).
+
+A surface adds nothing to these shapes but its envelope: REST puts the
+identifiers of its path in the path, an MCP tool flattens the shape beside
+the `tree_id` and record ids it names, and GraphQL takes it as one `input`
+argument. Each surface keeps its spelling — REST and MCP the serde names in
+`snake_case`, GraphQL the same fields in camelCase and enum values in upper
+case — from the same field and variant names. A GraphQL enum is the
+`async_graphql::Enum` derive of the type itself, named `Gql…` in the SDL;
+GraphQL's input and output objects are still declared in
+`crates/oxidgene-api/src/graphql/`, typed `ID` where the contract has a
+UUID, and convert into the contract's types before reaching a service.
+
+Changing a contract type changes every surface that uses it at once: there
+is no copy left to drift, so the change is reviewed as one diff, with the
+OpenAPI document (generated from the same sources) and the committed SDL
+moving with it. The versioning rules below apply to it as to any change of
+the contract.
 
 ### Stability and versioning
 
@@ -2110,9 +2144,11 @@ nullable field distinguishes three cases:
 | `"field": null` | **clear** the stored value |
 | `"field": "value"` | set it |
 
-This holds identically on both surfaces. REST gets it from the `double_option`
-deserializer in `rest/dto.rs` (plain serde maps a JSON `null` to `None` for any
-`Option`, which would make "clear" indistinguishable from "omitted"); GraphQL
+This holds identically on both surfaces. REST and MCP get it from
+`oxidgene_contract::patch::double_option` on the `…Patch` field (plain serde
+maps a JSON `null` to `None` for any `Option`, which would make "clear"
+indistinguishable from "omitted"), and the UI's client sends the same type,
+leaving an unchanged field out; GraphQL
 gets it from `MaybeUndefined<T>` on the input field plus `mutation::patch`.
 Non-nullable fields (a tree's `name`, a source's `title`) stay plain optionals:
 omitting them leaves them alone, and `null` is rejected.

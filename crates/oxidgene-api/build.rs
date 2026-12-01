@@ -492,9 +492,10 @@ impl TypeIndex {
             shapes: HashMap::new(),
             handlers: HashMap::new(),
         };
-        // The API's own types win over a namesake in core or db.
+        // The API's own types win over a namesake in the contract, core or db.
         for dir in [
             manifest_dir.join("src"),
+            manifest_dir.join("../oxidgene-contract/src"),
             manifest_dir.join("../oxidgene-core/src"),
             manifest_dir.join("../oxidgene-db/src"),
         ] {

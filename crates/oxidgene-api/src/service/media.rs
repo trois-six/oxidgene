@@ -29,9 +29,9 @@ use crate::media::{self, MediaStore};
 use crate::profile::ProfileService;
 use crate::service::event_date;
 use crate::service::history::Change;
-use crate::service::patch::double_option;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
 use crate::service::tree::trust_media_address_in;
+use oxidgene_contract::patch::double_option;
 
 /// A page that names a file without holding its bytes — a URL an archive
 /// serves, or a path a GEDCOM mentioned.

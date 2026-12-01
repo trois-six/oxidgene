@@ -573,9 +573,9 @@ pub async fn me(
 /// returns to the provider's name and `locale: null` to the provider's.
 #[derive(Debug, Clone, Default, Deserialize)]
 pub struct ProfilePatch {
-    #[serde(default, deserialize_with = "crate::service::patch::double_option")]
+    #[serde(default, deserialize_with = "oxidgene_contract::patch::double_option")]
     pub display_name: Option<Option<String>>,
-    #[serde(default, deserialize_with = "crate::service::patch::double_option")]
+    #[serde(default, deserialize_with = "oxidgene_contract::patch::double_option")]
     pub locale: Option<Option<String>>,
 }
 

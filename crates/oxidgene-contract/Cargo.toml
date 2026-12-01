@@ -1,0 +1,18 @@
+[package]
+name = "oxidgene-contract"
+description = "OxidGene wire shapes of the API operations, declared once for every surface"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

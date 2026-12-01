@@ -2,6 +2,7 @@
 resolver = "2"
 members = [
     "crates/oxidgene-core",
+    "crates/oxidgene-contract",
     "crates/oxidgene-archives",
     "crates/oxidgene-db",
     "crates/oxidgene-api",
@@ -47,6 +48,7 @@ publish = false
 [workspace.dependencies]
 # Internal crates
 oxidgene-core = { path = "crates/oxidgene-core" }
+oxidgene-contract = { path = "crates/oxidgene-contract" }
 oxidgene-archives = { path = "crates/oxidgene-archives" }
 oxidgene-db = { path = "crates/oxidgene-db" }
 oxidgene-api = { path = "crates/oxidgene-api" }

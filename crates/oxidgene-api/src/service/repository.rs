@@ -24,8 +24,8 @@ use uuid::Uuid;
 
 use crate::authz::records::Records;
 use crate::service::history::Change;
-use crate::service::patch::double_option;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
+use oxidgene_contract::patch::double_option;
 
 /// A repository to create.
 #[derive(Debug, Deserialize)]

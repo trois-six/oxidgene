@@ -24,12 +24,12 @@ use crate::profile::ProfileService;
 use crate::service::background_job::{active_job_cancelling, parse_off_thread};
 use crate::service::gedcom;
 use crate::service::history::{self, Change};
-use crate::service::patch::double_option;
 use crate::service::purge::PurgeQueue;
 use crate::service::scope::{
     TreeResource, begin_tree_write, begin_write, commit_tx, require_tree_resource,
 };
 use crate::tree_cache::TreeCache;
+use oxidgene_contract::patch::double_option;
 
 /// A tree as the tree list shows it, with the import running into it.
 ///

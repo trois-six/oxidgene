@@ -25,10 +25,10 @@ use uuid::Uuid;
 
 use crate::authz;
 use crate::service::access_scope::{self, ScopeView};
-use crate::service::patch::double_option;
 use crate::service::scope::{begin_tree_write, commit_tx};
 use crate::service::sharing::{SharingEnv, future, record};
 use crate::tree_cache::TreeCache;
+use oxidgene_contract::patch::double_option;
 
 /// The prefix of every share-link token.
 pub const TOKEN_PREFIX: &str = "ogs_";

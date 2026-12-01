@@ -29,6 +29,7 @@ auth = ["dep:jsonwebtoken", "dep:aws-lc-rs", "dep:lettre", "dep:redis", "dep:req
 
 [dependencies]
 oxidgene-core = { workspace = true }
+oxidgene-contract = { workspace = true }
 oxidgene-db = { workspace = true }
 oxidgene-gedcom = { workspace = true }
 oxidgene-geneanet = { workspace = true }

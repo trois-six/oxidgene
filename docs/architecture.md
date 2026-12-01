@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-12-01T08:19:46Z }
+generated: { by: human:maintainer, at: 2026-12-01T17:40:00Z }
 ---
 
 
@@ -1785,6 +1785,7 @@ oxidgene/
 ├── docs/                   # Specifications (this directory)
 ├── crates/
 │   ├── oxidgene-core/      # Domain types, enums, error types
+│   ├── oxidgene-contract/  # Wire shapes of the operations, declared once
 │   ├── oxidgene-db/        # SeaORM entities + migrations
 │   ├── oxidgene-api/       # Axum handlers + GraphQL resolvers
 │   ├── oxidgene-gedcom/    # GEDCOM import/export + GeneWeb .gw import
@@ -1810,14 +1811,16 @@ one a feature enables):
 ```
 oxidgene-core             (no internal deps)
 oxidgene-observability    (no internal deps)
-oxidgene-db               oxidgene-core, oxidgene-observability?
+oxidgene-contract         oxidgene-core
+oxidgene-db               oxidgene-core, oxidgene-contract,
+                          oxidgene-observability?
 oxidgene-gedcom           oxidgene-core
 oxidgene-geneanet         oxidgene-core
 oxidgene-archives         oxidgene-core
-oxidgene-api              oxidgene-core, oxidgene-db, oxidgene-gedcom,
-                          oxidgene-geneanet, oxidgene-archives,
-                          oxidgene-observability?
-oxidgene-ui               oxidgene-core, oxidgene-archives
+oxidgene-api              oxidgene-core, oxidgene-contract, oxidgene-db,
+                          oxidgene-gedcom, oxidgene-geneanet,
+                          oxidgene-archives, oxidgene-observability?
+oxidgene-ui               oxidgene-core, oxidgene-contract, oxidgene-archives
 
 oxidgene-server           oxidgene-api, oxidgene-observability
 oxidgene-worker           oxidgene-server, oxidgene-api, oxidgene-observability
@@ -1833,6 +1836,33 @@ oxidgene-guards           (no deps: tests that read the repository's files)
 of `oxidgene-api` and `oxidgene-db`, which the server and the worker enable,
 and through the desktop's default `telemetry` feature. The worker links the
 server crate to reuse its configuration and shutdown handling.
+
+**One declaration per wire type.** A shape the API exchanges is declared
+once, and every surface that speaks it — REST, GraphQL, the MCP tools and
+the UI's `ApiClient` — uses that declaration rather than a copy of its own
+([API Contract §1](api.md#contract-types)). Two crates hold them, split by
+what a type is rather than by surface:
+
+- `oxidgene-core` holds the records and the vocabulary of the domain: the
+  entities (`Person`, `Event`, `Source`…), which REST serves as they are,
+  and the enums they and the operations use (`Sex`, `EventType`,
+  `AuditAction`…). They are stored, computed with and served; nothing
+  about a transport shapes them.
+- `oxidgene-contract` holds the shapes of the operations: what a write
+  takes (`NewPerson`, `EventPatch`, `PlaceMerge`…), the parameters and
+  enums of a read (`PersonSearchSort`, `SuggestionField`…), and the update
+  convention they share (`patch::double_option`). It depends on
+  `oxidgene-core` alone and on nothing of the server's, so it compiles to
+  WASM for the UI.
+
+Both carry each surface's derives behind a feature, so that a build pays
+only for the surfaces it compiles: serde always; `schemars::JsonSchema`
+behind `schema`, which the `mcp` feature of `oxidgene-api` enables for the
+tool input schemas; `async_graphql::Enum` and the input derives behind
+`graphql`, which the `graphql` feature of `oxidgene-api` enables. The UI and
+the desktop build neither `graphql` derive, which the web-only guard checks
+on the resolved graph. `oxidgene-db` takes the parameters it executes, such
+as a person search's sort order, from the contract too.
 
 **`oxidgene-ui` stays platform-free.** It is compiled for wasm as well as for
 the desktop, so it depends on neither `dioxus-desktop` nor `oxidgene-geneanet`.

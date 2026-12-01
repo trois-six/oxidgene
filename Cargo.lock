@@ -5444,6 +5444,7 @@ dependencies = [
  "opentelemetry",
  "opentelemetry_sdk",
  "oxidgene-archives",
+ "oxidgene-contract",
  "oxidgene-core",
  "oxidgene-db",
  "oxidgene-gedcom",
@@ -5479,6 +5480,14 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "oxidgene-contract"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

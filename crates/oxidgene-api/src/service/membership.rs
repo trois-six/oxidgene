@@ -32,9 +32,9 @@ use crate::service::access_scope::{self, ScopeView};
 use crate::service::account::require_admin;
 use crate::service::history::Change;
 use crate::service::notification::{About, Mailing, Notices, NotificationKind};
-use crate::service::patch::double_option;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
 use crate::tree_cache::TreeCache;
+use oxidgene_contract::patch::double_option;
 
 /// A member of a tree, as the members list shows them.
 #[derive(Debug, Clone, PartialEq, Serialize)]

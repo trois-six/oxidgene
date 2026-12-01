@@ -42,7 +42,6 @@ pub mod note;
 #[cfg(feature = "auth")]
 pub mod notification;
 pub mod occupations;
-pub(crate) mod patch;
 pub mod pedigrees;
 pub mod person;
 pub mod person_detail;
