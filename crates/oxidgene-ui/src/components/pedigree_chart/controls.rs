@@ -6,13 +6,13 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use super::event_panel::EVENT_PANEL_AUTO_COLLAPSE_WIDTH;
-use super::gesture::{Contact, Gesture};
 use super::{
     FitTarget, PedigreeView, PedigreeViewState, PedigreeZoomValue, ViewStateCache, ViewportRect,
-    ViewportTransform, ZOOM_FACTOR, fit_graph_in_viewport, zoom_about, zoom_step,
+    ViewportTransform, ZOOM_FACTOR, fit_graph_in_viewport, zoom_about, zoom_bounds, zoom_step,
 };
 use crate::browser::Module;
 use crate::components::context_menu::opens_menu;
+use crate::gesture::{Contact, Gesture};
 use crate::i18n::use_i18n;
 
 /// Where the chart saves its view, and what it saves: the pan and zoom of a
@@ -341,7 +341,7 @@ pub(super) fn PanZoomViewport(
                     if held.is_travelling() {
                         bump_press(press);
                     }
-                    held.view((rect.page_x, rect.page_y), max_zoom)
+                    held.view((rect.page_x, rect.page_y), zoom_bounds(max_zoom))
                 };
                 transform.set(view);
             }),

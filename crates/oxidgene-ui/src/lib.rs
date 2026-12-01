@@ -19,6 +19,7 @@ pub mod crash;
 pub mod database_check;
 pub mod date_words;
 pub mod geneanet;
+pub mod gesture;
 pub mod i18n;
 pub mod image_host;
 pub mod listeners;

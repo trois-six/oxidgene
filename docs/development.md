@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-11-30T21:29:14Z }
+generated: { by: human:maintainer, at: 2026-12-01T18:40:00Z }
 ---
 
 # Development Environment and Workflows
@@ -415,7 +415,7 @@ an update, open a text PDF and a scanned PDF on the web and the desktop.
 | Export memory | The `#[ignore]`d `export_memory_test.rs`: the export jobs of a generated tree of 100,000 persons, in release mode, against their memory budget ([Architecture §6.2](architecture.md#62-export-job-flow)) | `just export-memory` | None | No |
 | Crop timing | The `#[ignore]`d benchmark of `portrait_crop_test.rs`: a pedigree view's portraits cut and then read back stored, in release mode | `just crop-bench` | None | No |
 | End-to-end | The Playwright suite of `e2e/`, driving every page and major dialog of the web application in Chromium, its request budgets and trace continuity included | `just e2e` | Nightly: E2E (chromium); Release: End-to-end tests of the images (§6) | No |
-| End-to-end, other engines | The same suite in WebKit, the engine of the desktop's window on Linux and macOS and of Safari (`webkit` project), and the touch gestures of the pedigree chart with real touches in a phone-sized Chromium (`touch` project) | `E2E_BROWSERS=webkit just e2e --project=webkit`, `just e2e --project=touch` | Weekly: E2E (webkit), E2E (touch) | No |
+| End-to-end, other engines | The same suite in WebKit, the engine of the desktop's window on Linux and macOS and of Safari (`webkit` project), and the touch gestures of the pedigree chart, the statistics map and the media viewer with real touches in a phone-sized Chromium (`touch` project) | `E2E_BROWSERS=webkit just e2e --project=webkit`, `just e2e --project=touch` | Weekly: E2E (webkit), E2E (touch) | No |
 | Service suites | The `#[ignore]`d and PostgreSQL-backed tests that need a service: the migrations and the functional tests on PostgreSQL, sessions on Redis, media and crops on RustFS | `just test-postgres`, `just test-redis`, `just test-s3` | Weekly: PostgreSQL suite, Redis suite, S3 suite | No |
 | Desktop feature set | The unit and functional tests of `oxidgene-api` built as the desktop builds it — `mcp` and the telemetry context, without GraphQL, authentication, PostgreSQL or S3 — a configuration the workspace build of `just test` never produces | `just test-desktop-api` | Weekly: API tests in the desktop's feature set | No |
 | Fuzzing | libFuzzer on the Geneanet session decoder (`crates/oxidgene-geneanet/fuzz`), synthetic inputs only (§5.7) | `just fuzz` | Weekly: Fuzz the session decoder | No |
@@ -787,7 +787,7 @@ failing).
 | S3 | 4 | `just test-s3` | Weekly: S3 suite | Media and stored crops live and die on an S3 store as on disk |
 | Desktop feature set | 4 | `just test-desktop-api` | Weekly: API tests in the desktop's feature set | The API's tests pass built as the desktop builds it, without the features the workspace build unifies into it. Reported without failing the run for now: the tests that call GraphQL are not compiled out without the `graphql` feature and fail there ([Roadmap §12c](roadmap.md#12c-active-structural-follow-ups)) |
 | Fuzzing | 4 | `just fuzz 900` | Weekly: Fuzz the session decoder | The Geneanet session decoder survives a quarter of an hour of libFuzzer; a crash leaves its input as an artifact (§5.7) |
-| Other engines | 4 | `E2E_BROWSERS=webkit just e2e --project=webkit`, `just e2e --project=touch` | Weekly: E2E (webkit), E2E (touch) | The browser suite passes in WebKit, and the pedigree chart pans, pinches and long-presses under real touches; a project the Playwright configuration does not define is skipped with a warning |
+| Other engines | 4 | `E2E_BROWSERS=webkit just e2e --project=webkit`, `just e2e --project=touch` | Weekly: E2E (webkit), E2E (touch) | The browser suite passes in WebKit, and the pedigree chart, the statistics map and the media viewer pan and pinch under real touches, and the chart long-presses; a project the Playwright configuration does not define is skipped with a warning |
 | Large trees | 4 | `just scale-large` | Weekly: Large trees | A generated tree of 100,000 persons is imported, rebuilt, read, edited and exported within the time and memory budgets of `large_tree_test.rs` |
 
 **Updating a budget.** A budget moves only with an intended change, in the

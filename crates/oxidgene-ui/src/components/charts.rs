@@ -11,6 +11,7 @@ use dioxus::prelude::*;
 use uuid::Uuid;
 
 use crate::api::{BasemapCountry, StatPlace, StatPyramidBand};
+use crate::gesture::{Contact, Gesture, ViewportTransform};
 use crate::i18n::I18n;
 
 /// The chart palette, as CSS variables set on `.stats-page`.
@@ -810,11 +811,22 @@ struct View {
 }
 
 const MAP_ASPECT: f64 = 0.62;
+/// The narrowest and the widest view the map zooms to, in projected units.
+const MIN_WIDTH: f64 = 0.5;
+const MAX_WIDTH: f64 = 400.0;
 /// The widest view a place is focused at, in projected units (about a
 /// degree and a half of longitude either side: the place and its region).
 const FOCUS_WIDTH: f64 = 3.0;
 
 impl View {
+    /// The top-left corner of the part shown.
+    fn origin(self) -> (f64, f64) {
+        (
+            self.cx - self.width / 2.0,
+            self.cy - self.width * MAP_ASPECT / 2.0,
+        )
+    }
+
     fn view_box(self) -> String {
         let height = self.width * MAP_ASPECT;
         format!(
@@ -863,9 +875,185 @@ impl View {
 
     fn zoomed(self, factor: f64) -> Self {
         Self {
-            width: (self.width * factor).clamp(0.5, 400.0),
+            width: (self.width * factor).clamp(MIN_WIDTH, MAX_WIDTH),
             ..self
         }
+    }
+}
+
+/// Where the map is drawn on the page when a gesture on it starts, and the
+/// view that gesture starts from: what turns a view into the transform the
+/// shared [`Gesture`] works on, and back.
+///
+/// The transform is the map's own: a projected unit is `pixels / width` screen
+/// pixels wide, and its scale, `base_width / width`, is 1 at the start of the
+/// gesture, so that a pinch spreading the fingers makes the width smaller.
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct MapFrame {
+    /// The map's top-left corner, in client coordinates.
+    left: f64,
+    top: f64,
+    /// The map's width on the screen, in pixels.
+    pixels: f64,
+    /// The width of the view the gesture started from.
+    base_width: f64,
+}
+
+impl MapFrame {
+    fn transform(self, view: View) -> ViewportTransform {
+        let pixels_per_unit = self.pixels / view.width;
+        let (left, top) = view.origin();
+        ViewportTransform {
+            x: -left * pixels_per_unit,
+            y: -top * pixels_per_unit,
+            scale: self.base_width / view.width,
+        }
+    }
+
+    fn view(self, transform: ViewportTransform) -> View {
+        let width = self.base_width / transform.scale;
+        let pixels_per_unit = self.pixels / width;
+        View {
+            cx: -transform.x / pixels_per_unit + width / 2.0,
+            cy: -transform.y / pixels_per_unit + width * MAP_ASPECT / 2.0,
+            width,
+        }
+    }
+
+    /// The smallest and largest scale: the widest and the narrowest view.
+    fn bounds(self) -> (f64, f64) {
+        (self.base_width / MAX_WIDTH, self.base_width / MIN_WIDTH)
+    }
+}
+
+/// A pan or a pinch of the map under way.
+#[derive(Debug, Clone, PartialEq)]
+struct MapTouch {
+    gesture: Gesture,
+    frame: MapFrame,
+}
+
+/// The pointers on the map: what a pan or a pinch of it is made of, and the
+/// listeners that exist while one is under way.
+#[derive(Clone, Copy)]
+struct MapPointers {
+    view: Signal<View>,
+    /// What the move listeners read: never rendered from, so a move
+    /// re-renders nothing but the view.
+    touch: Signal<Option<MapTouch>>,
+    /// Whether a pointer is down: what the listeners are mounted for.
+    active: Signal<bool>,
+    /// The pointers pressed on the map, noted as they go down, before the map
+    /// is measured: one lifted meanwhile starts no gesture.
+    pressed: Signal<Vec<i32>>,
+    mounted: Signal<Option<std::rc::Rc<MountedData>>>,
+}
+
+fn use_map_pointers(view: Signal<View>) -> MapPointers {
+    MapPointers {
+        view,
+        touch: use_signal(|| None),
+        active: use_signal(|| false),
+        pressed: use_signal(Vec::new),
+        mounted: use_signal(|| None),
+    }
+}
+
+impl MapPointers {
+    /// A pointer lifted or cancelled: no gesture starts from it any more.
+    fn lift(mut self, id: i32) {
+        self.pressed.write().retain(|down| *down != id);
+    }
+
+    /// A pointer is gone: lifted, cancelled, left the map or lost its
+    /// capture. The ones that remain carry on from the view as it is.
+    fn release(mut self, id: i32) {
+        self.lift(id);
+        let over = match self.touch.write().as_mut() {
+            Some(held) => {
+                held.gesture
+                    .leave(id, held.frame.transform(*self.view.peek()));
+                held.gesture.is_over()
+            }
+            None => return,
+        };
+        if over {
+            self.touch.set(None);
+            self.active.set(false);
+        }
+    }
+
+    /// A pointer moves.
+    fn moved(mut self, id: i32, x: f64, y: f64) {
+        let moved = {
+            let mut slot = self.touch.write();
+            let Some(held) = slot.as_mut() else {
+                return;
+            };
+            if !held.gesture.moved(id, x, y) {
+                return;
+            }
+            let page = (held.frame.left, held.frame.top);
+            held.frame
+                .view(held.gesture.view(page, held.frame.bounds()))
+        };
+        self.view.set(moved);
+    }
+
+    /// A pointer goes down: the map is measured, then the pointer starts a
+    /// gesture or, as a second finger, joins the one under way.
+    async fn press(mut self, contact: Contact) {
+        self.pressed.write().push(contact.id);
+        let Some(element) = self.mounted.peek().clone() else {
+            return;
+        };
+        let Ok(rect) = element.get_client_rect().await else {
+            return;
+        };
+        // Lifted while the map was measured: no gesture.
+        if !self.pressed.peek().contains(&contact.id) || rect.size.width <= 0.0 {
+            return;
+        }
+        let view = *self.view.peek();
+        let mut slot = self.touch.write();
+        match slot.as_mut() {
+            // A second finger: the pinch carries on from the view as it is.
+            Some(held) => held.gesture.join(contact, held.frame.transform(view)),
+            None => {
+                let frame = MapFrame {
+                    left: rect.origin.x,
+                    top: rect.origin.y,
+                    pixels: rect.size.width,
+                    base_width: view.width,
+                };
+                *slot = Some(MapTouch {
+                    gesture: Gesture::begin(contact, frame.transform(view)),
+                    frame,
+                });
+                drop(slot);
+                self.active.set(true);
+            }
+        }
+    }
+
+    /// The listeners of a gesture: spread while one is under way
+    /// (`crate::listeners::while_active`).
+    fn listeners(self) -> Vec<Attribute> {
+        vec![
+            dioxus::html::events::onpointermove(move |e: Event<PointerData>| {
+                let point = e.client_coordinates();
+                self.moved(e.pointer_id(), point.x, point.y);
+            }),
+            dioxus::html::events::onpointerup(move |e: Event<PointerData>| {
+                self.release(e.pointer_id());
+            }),
+            dioxus::html::events::onpointercancel(move |e: Event<PointerData>| {
+                self.release(e.pointer_id());
+            }),
+            dioxus::html::events::onlostpointercapture(move |e: Event<PointerData>| {
+                self.release(e.pointer_id());
+            }),
+        ]
     }
 }
 
@@ -895,28 +1083,13 @@ pub fn HeatMap(
         .collect();
     let fit = View::fitting(&located.iter().map(|(x, y, _)| (*x, *y)).collect::<Vec<_>>());
     let mut view = use_signal(|| fit);
-    let mut drag = use_signal(|| None::<(f64, f64, View)>);
+    let pointers = use_map_pointers(view);
+    let mut mounted = pointers.mounted;
     let map_id = crate::listeners::use_element_id("stats-map");
     let wheel_id = map_id.clone();
-    // Moves are listened to during a drag only, and the wheel through the
-    // page's own listener (see `crate::listeners`).
-    let dragging = crate::listeners::while_active(drag().is_some(), || {
-        vec![dioxus::html::events::onmousemove(
-            move |e: Event<MouseData>| {
-                if let Some((x0, y0, start)) = *drag.peek() {
-                    let point = e.client_coordinates();
-                    // One screen pixel is roughly this many map units on
-                    // a map about 600px wide.
-                    let scale = start.width / 600.0;
-                    view.set(View {
-                        cx: start.cx - (point.x - x0) * scale,
-                        cy: start.cy - (point.y - y0) * scale,
-                        ..start
-                    });
-                }
-            },
-        )]
-    });
+    // Moves are listened to during a gesture only, and the wheel through the
+    // page's own listener.
+    let dragging = crate::listeners::while_active((pointers.active)(), || pointers.listeners());
     // Follows the focus only: the view is peeked, not read, so panning
     // and zooming do not bring it back.
     use_effect(move || {
@@ -968,8 +1141,9 @@ pub fn HeatMap(
                     role: "img",
                     "aria-label": "{i18n.t(\"stats.map_title\")}",
                     id: map_id,
-                    onmounted: move |_| {
+                    onmounted: move |event| {
                         let id = wheel_id.clone();
+                        mounted.set(Some(event.data()));
                         async move {
                             crate::listeners::forward_wheel(&id, true, |turn| {
                                 let factor = if turn.delta_y > 0.0 { 1.2 } else { 1.0 / 1.2 };
@@ -979,12 +1153,18 @@ pub fn HeatMap(
                             .await;
                         }
                     },
-                    onmousedown: move |e: Event<MouseData>| {
+                    onpointerdown: move |e: Event<PointerData>| async move {
                         let point = e.client_coordinates();
-                        drag.set(Some((point.x, point.y, view())));
+                        let contact = Contact {
+                            id: e.pointer_id(),
+                            x: point.x,
+                            y: point.y,
+                        };
+                        pointers.press(contact).await;
                     },
-                    onmouseup: move |_| drag.set(None),
-                    onmouseleave: move |_| drag.set(None),
+                    onpointerup: move |e: Event<PointerData>| pointers.lift(e.pointer_id()),
+                    onpointercancel: move |e: Event<PointerData>| pointers.lift(e.pointer_id()),
+                    onpointerleave: move |e: Event<PointerData>| pointers.release(e.pointer_id()),
                     defs {
                         radialGradient { id: "stats-heat",
                             stop { offset: "0%", style: "stop-color: var(--red); stop-opacity: 0.55" }
@@ -1076,6 +1256,109 @@ pub fn HeatMap(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn frame(base_width: f64) -> MapFrame {
+        MapFrame {
+            left: 40.0,
+            top: 100.0,
+            pixels: 600.0,
+            base_width,
+        }
+    }
+
+    #[test]
+    fn a_view_survives_the_trip_through_the_gesture_transform() {
+        let view = View {
+            cx: 7.0,
+            cy: -52.0,
+            width: 12.0,
+        };
+        let back = frame(view.width).view(frame(view.width).transform(view));
+        assert!((back.cx - view.cx).abs() < 1e-9);
+        assert!((back.cy - view.cy).abs() < 1e-9);
+        assert!((back.width - view.width).abs() < 1e-9);
+    }
+
+    #[test]
+    fn one_finger_drags_the_map_by_its_own_pixels() {
+        let start = View {
+            cx: 10.0,
+            cy: -50.0,
+            width: 60.0,
+        };
+        let frame = frame(start.width);
+        let mut gesture = Gesture::begin(
+            Contact {
+                id: 1,
+                x: 300.0,
+                y: 300.0,
+            },
+            frame.transform(start),
+        );
+        // 60 units across 600 pixels: 30 pixels are 3 units, and the map
+        // follows the finger, so the view moves the other way.
+        gesture.moved(1, 330.0, 270.0);
+        let page = (frame.left, frame.top);
+        let moved = frame.view(gesture.view(page, frame.bounds()));
+        assert!((moved.cx - (start.cx - 3.0)).abs() < 1e-9);
+        assert!((moved.cy - (start.cy + 3.0)).abs() < 1e-9);
+        assert!((moved.width - start.width).abs() < 1e-9);
+    }
+
+    #[test]
+    fn two_fingers_spreading_zoom_in_about_their_midpoint() {
+        let start = View {
+            cx: 10.0,
+            cy: -50.0,
+            width: 60.0,
+        };
+        let frame = frame(start.width);
+        let page = (frame.left, frame.top);
+        let finger = |id, x, y| Contact { id, x, y };
+        let mut gesture = Gesture::begin(finger(1, 240.0, 300.0), frame.transform(start));
+        gesture.join(finger(2, 340.0, 300.0), frame.transform(start));
+        let midpoint = (290.0, 300.0);
+        let under = |view: View| {
+            let (left, top) = view.origin();
+            let units = view.width / frame.pixels;
+            (
+                left + (midpoint.0 - frame.left) * units,
+                top + (midpoint.1 - frame.top) * units,
+            )
+        };
+        let held = under(start);
+        gesture.moved(1, 190.0, 300.0);
+        gesture.moved(2, 390.0, 300.0);
+        let zoomed = frame.view(gesture.view(page, frame.bounds()));
+        // Twice as far apart: half as wide, the same spot under the midpoint.
+        assert!((zoomed.width - 30.0).abs() < 1e-9);
+        let now = under(zoomed);
+        assert!((now.0 - held.0).abs() < 1e-9 && (now.1 - held.1).abs() < 1e-9);
+    }
+
+    #[test]
+    fn a_pinch_stays_within_the_widths_the_map_zooms_to() {
+        let frame = frame(60.0);
+        let page = (frame.left, frame.top);
+        let start = View {
+            cx: 0.0,
+            cy: 0.0,
+            width: 60.0,
+        };
+        let finger = |id, x| Contact { id, x, y: 300.0 };
+        let mut gesture = Gesture::begin(finger(1, 300.0), frame.transform(start));
+        gesture.join(finger(2, 310.0), frame.transform(start));
+        gesture.moved(2, 5000.0, 300.0);
+        assert_eq!(
+            frame.view(gesture.view(page, frame.bounds())).width,
+            MIN_WIDTH
+        );
+        gesture.moved(2, 300.5, 300.0);
+        assert_eq!(
+            frame.view(gesture.view(page, frame.bounds())).width,
+            MAX_WIDTH
+        );
+    }
 
     #[test]
     fn axes_end_on_round_numbers() {

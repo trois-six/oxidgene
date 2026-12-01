@@ -23,7 +23,9 @@
 
     .media-viewer-controls .isb-btn { width: 30px; height: 30px; }
 
-    .media-viewer-stage.is-image { cursor: grab; }
+    /* The stage takes every touch of a picture for its own pan and pinch: the
+       browser must neither scroll the stage nor zoom the page under them. */
+    .media-viewer-stage.is-image { cursor: grab; touch-action: none; }
 
     .media-viewer-stage.is-image.is-dragging { cursor: grabbing; user-select: none; }
 

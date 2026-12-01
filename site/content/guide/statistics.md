@@ -38,7 +38,7 @@ Below them, the **Events** block shows a donut of the ten most frequent event ty
 
 The **Places** tab opens with the **Map of the places**: a heat map of where the events of your tree happened. Each located place adds a soft spot weighted by how often it is used, so the warm areas show the regions where your family was active. The precision is deliberately coarse: the map shows regions, not villages. The map works offline; no map service is contacted.
 
-- Zoom with the mouse wheel or the **Zoom in** and **Zoom out** buttons, drag to move, and use **Fit to the places** to see every place again.
+- Zoom with the mouse wheel or the **Zoom in** and **Zoom out** buttons, drag to move, and use **Fit to the places** to see every place again. On a touch screen, one finger moves the map and pinching with two fingers zooms around the middle of your fingers; the map takes those touches, so scroll the page from beside it.
 - Beside the map, the **10 most used places** are listed with their number of uses and a number repeated as a marker on the map. Click a marker or a place in the list to centre the map on it.
 - At the bottom of the list, a line tells you how many places could not be located. The [tools page](@/guide/tools.md) lists them and lets you correct them.
 

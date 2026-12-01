@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Statistics"
 description: "Tree statistics page in tabs: an overview with completeness and averages, a heat map of places with births by country, region and subdivision, names, demographic charts per period under a year ruler, event and family distributions, the tree's records, notable lists, and the number of persons the tree held over the days it was worked on."
 tags: [oxidgene, specification, ui, statistics]
-generated: { by: human:maintainer, at: 2026-11-30T16:38:16Z }
+generated: { by: human:maintainer, at: 2026-12-01T18:40:00Z }
 ---
 
 # Visual & Functional Specifications — Statistics
@@ -163,7 +163,14 @@ Three rows of tiles, each a figure with what it counts:
   Precision is deliberately coarse: the map shows regions of activity, not
   villages.
 - The view fits the located places with a margin, and can be zoomed and
-  panned by wheel, drag and the `+`/`-`/fit buttons.
+  panned by wheel, drag and the `+`/`-`/fit buttons. On a touch screen one
+  finger pans and two fingers pinch, zooming about their midpoint, which the
+  map also follows; lifting one finger carries on panning with the other, and
+  a touch the browser cancels ends the gesture. The map owns every touch that
+  lands on it (`touch-action: none`), so the page does not scroll from it. It
+  shares the gesture arithmetic of the pedigree chart
+  ([Genealogy Tree](ui-genealogy-tree.md)) and listens to moves during the
+  gesture only ([Common UI §6.5](ui-common.md#65-continuous-events)).
 - **Place names** help the reader find their bearings, as on web maps:
   each populated place of the basemap is named from the zoom level Natural
   Earth gives it (a capital from afar, a regional town up close), the view

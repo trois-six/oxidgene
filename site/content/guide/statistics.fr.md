@@ -38,7 +38,7 @@ En dessous, le bloc **Événements** présente un anneau des dix types d'événe
 
 L'onglet **Lieux** s'ouvre sur la **Carte des lieux** : une carte de chaleur des endroits où se sont déroulés les événements de votre arbre. Chaque lieu localisé ajoute une tache diffuse, d'autant plus intense que le lieu est souvent utilisé ; les zones chaudes montrent ainsi les régions où votre famille a vécu. La précision est volontairement grossière : la carte montre des régions, pas des villages. Elle fonctionne hors ligne, sans faire appel à aucun service de cartographie.
 
-- Zoomez avec la molette ou les boutons **Zoomer** et **Dézoomer**, faites glisser la carte pour la déplacer, et utilisez **Ajuster aux lieux** pour revoir tous les lieux.
+- Zoomez avec la molette ou les boutons **Zoomer** et **Dézoomer**, faites glisser la carte pour la déplacer, et utilisez **Ajuster aux lieux** pour revoir tous les lieux. Sur un écran tactile, un doigt déplace la carte et un pincement à deux doigts la zoome autour du milieu des doigts ; la carte prend ces touchers pour elle, faites donc défiler la page à côté d'elle.
 - À côté de la carte, les **10 lieux les plus utilisés** sont listés avec leur nombre d'utilisations et un numéro repris en repère sur la carte. Cliquez sur un repère ou sur un lieu de la liste pour centrer la carte dessus.
 - En bas de la liste, une ligne indique combien de lieux n'ont pas pu être localisés. La [page des outils](@/guide/tools.fr.md) les recense et permet de les corriger.
 

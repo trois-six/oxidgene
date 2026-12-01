@@ -2,6 +2,8 @@
 
 use super::*;
 
+pub(super) use crate::gesture::{ViewportTransform, offset_holding};
+
 pub(super) const VIEWPORT_DEFAULT_W: f64 = 800.0;
 const VIEWPORT_DEFAULT_H: f64 = 600.0;
 const FIT_SIDE_PADDING_RATIO: f64 = 0.05;
@@ -76,19 +78,14 @@ impl ViewportRect {
     }
 }
 
-/// Pan and zoom move as one value so one input event produces one reactive
-/// update and the renderer never observes a half-updated transform.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct ViewportTransform {
-    pub(super) x: f64,
-    pub(super) y: f64,
-    pub(super) scale: f64,
-}
-
 /// The scale one step away, or `None` when the zoom is already at its limit.
 pub(super) fn zoom_step(current: f64, factor: f64, max: f64) -> Option<f64> {
-    let next = (current * factor).clamp(ZOOM_MIN, max.max(ZOOM_MIN));
-    ((next - current).abs() > f64::EPSILON).then_some(next)
+    crate::gesture::zoom_step(current, factor, zoom_bounds(max))
+}
+
+/// The scales a chart zooms between, given the largest its caller allows.
+pub(super) fn zoom_bounds(max: f64) -> (f64, f64) {
+    (ZOOM_MIN, max)
 }
 
 /// Zooms about a fixed point, leaving whatever is there where it is.
@@ -109,15 +106,6 @@ pub(super) fn zoom_about(
         y: offset_holding(ay, current.y, current.scale, new_scale),
         scale: new_scale,
     });
-}
-
-/// The pan offset that keeps `anchor` over the same content across a rescale.
-///
-/// One axis of [`zoom_about`], split out because it is the whole of the
-/// behaviour and the signals around it are not.
-pub(super) fn offset_holding(anchor: f64, offset: f64, old_scale: f64, new_scale: f64) -> f64 {
-    let content_under_anchor = (anchor - offset) / old_scale;
-    anchor - content_under_anchor * new_scale
 }
 
 /// What a fit frames: the graph's extent, and the root card it keeps in view.

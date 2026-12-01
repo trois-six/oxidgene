@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Genealogy Tree"
 description: "Pedigree canvas with person cards, connectors, navigation, the events sidebar, and the other charts it can draw."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-11-28T16:44:16Z }
+generated: { by: human:maintainer, at: 2026-12-01T18:40:00Z }
 ---
 
 
@@ -588,8 +588,8 @@ The canvas owns every touch that lands on it (`touch-action: none`): one finger
 pans, two pan and zoom, and neither scrolls the page or zooms it as a whole. The
 gesture follows the pointers by identity, and starts over from the view it has
 reached whenever a finger joins or leaves, so the chart never jumps. The pure
-arithmetic is `pedigree_chart/gesture.rs`; its listeners exist only while a
-finger is down ([Common UI §6.5](ui-common.md#65-continuous-events)).
+arithmetic is `gesture.rs`, shared with the statistics map and the media
+viewer's stage; its listeners exist only while a finger is down ([Common UI §6.5](ui-common.md#65-continuous-events)).
 
 A zoom holds one point of the canvas still and moves everything else around it.
 The wheel holds the point under the pointer; the buttons have no pointer of

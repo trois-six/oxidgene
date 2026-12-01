@@ -77,7 +77,6 @@ mod culling;
 mod data;
 mod descent;
 mod event_panel;
-mod gesture;
 mod highlight;
 mod layout;
 mod lifespan;
@@ -109,8 +108,8 @@ use scene::{
 };
 use viewport::{
     FitTarget, PedigreeScene, PedigreeTransform, PedigreeZoomValue, VIEWPORT, VIEWPORT_DEFAULT_W,
-    ViewportRect, ViewportTransform, ZOOM_FACTOR, ZOOM_MAX, fit_graph_in_viewport, offset_holding,
-    zoom_about, zoom_step,
+    ViewportRect, ViewportTransform, ZOOM_FACTOR, ZOOM_MAX, fit_graph_in_viewport, zoom_about,
+    zoom_bounds, zoom_step,
 };
 
 #[derive(Props, Clone, PartialEq)]

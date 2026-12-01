@@ -13,6 +13,7 @@ use dioxus::prelude::*;
 use serde_json::json;
 
 use crate::browser::Module;
+use crate::gesture::{Contact, Gesture, ViewportTransform};
 use crate::i18n::use_i18n;
 
 /// Zoom bounds and step, as percentages of the fitted size.
@@ -112,6 +113,24 @@ fn image_style(level: Option<u32>, fitted: Option<(f64, f64)>) -> String {
         format!("width: {width}px; height: {height}px; max-width: none; max-height: none;")
     })
     .unwrap_or_default()
+}
+
+/// The smallest and largest zoom a pinch asks for, as scales (1 is fitted).
+const LEVEL_BOUNDS: (f64, f64) = (MIN_ZOOM as f64 / 100.0, MAX_ZOOM as f64 / 100.0);
+
+/// The zoom `level` (`None` is fitted) as the transform a gesture starts
+/// from: only its scale matters, since the stage pans by scrolling.
+fn at_level(level: Option<u32>) -> ViewportTransform {
+    ViewportTransform {
+        x: 0.0,
+        y: 0.0,
+        scale: f64::from(level.unwrap_or(FIT_ZOOM)) / f64::from(FIT_ZOOM),
+    }
+}
+
+/// The zoom level a gesture's scale asks for, a percentage of the fit.
+fn level_of(view: ViewportTransform) -> u32 {
+    ((view.scale * f64::from(FIT_ZOOM)).round() as u32).clamp(MIN_ZOOM, MAX_ZOOM)
 }
 
 /// The stage's classes: zoomed, overflowing on an axis, being dragged.
@@ -252,33 +271,95 @@ pub(crate) fn MediaStage(
         overflow: use_signal(|| (false, false)),
         wheeling: use_signal(|| false),
     };
+    // What the move listeners read: never rendered from, so a move
+    // re-renders nothing but the stage's own class and size.
+    let mut gesture = use_signal(|| None::<Gesture>);
+    // Whether a pointer is down: what the listeners are mounted for.
     let mut dragging = use_signal(|| false);
-    let mut drag_from = use_signal(|| (0.0_f64, 0.0_f64));
+    // Where the gesture's point was at its last move, in client coordinates.
+    let mut held_at = use_signal(|| (0.0_f64, 0.0_f64));
     let stage_id = format!("media-viewer-stage-{stage_key}");
     let image_id = format!("media-viewer-image-{stage_key}");
     let fit = use_fit(zoom, stage_id.clone());
     let apply_zoom = use_apply_zoom(zoom, stage_id.clone());
     use_measure(zoom, stage_id.clone(), image_id.clone());
     let is_picture = picture.is_some();
-    let stage_id_for_move = stage_id.clone();
     let wheel_id = stage_id.clone();
+    let drag_id = stage_id.clone();
+    // A pointer is gone: lifted, cancelled, left the stage or lost its
+    // capture. The ones that remain carry on from the zoom as it is.
+    let mut release = move |id: i32| {
+        let view = at_level(*zoom.level.peek());
+        let over = match gesture.write().as_mut() {
+            Some(held) => {
+                held.leave(id, view);
+                if let Some(centre) = held.centre() {
+                    held_at.set(centre);
+                }
+                held.is_over()
+            }
+            None => return,
+        };
+        if over {
+            gesture.set(None);
+            dragging.set(false);
+        }
+    };
     // Moves are listened to only while the picture is dragged, and the wheel
     // through the page's own listener: either, mounted for the viewer's
     // whole life, would hand every move and turn in the window to Rust
     // (docs/ui-common.md §6.5).
     let drag_moves = crate::listeners::while_active(dragging(), || {
-        vec![dioxus::html::events::onpointermove(
-            move |event: Event<PointerData>| {
+        vec![
+            dioxus::html::events::onpointermove(move |event: Event<PointerData>| {
                 let point = event.client_coordinates();
-                let (from_x, from_y) = *drag_from.peek();
-                drag_from.set((point.x, point.y));
-                let (delta_x, delta_y) = (point.x - from_x, point.y - from_y);
-                let _ = STAGE.call(
-                    "drag",
-                    &[json!(stage_id_for_move), json!(delta_x), json!(delta_y)],
-                );
-            },
-        )]
+                let (centre, level) = {
+                    let mut slot = gesture.write();
+                    let Some(held) = slot.as_mut() else {
+                        return;
+                    };
+                    if !held.moved(event.pointer_id(), point.x, point.y) {
+                        return;
+                    }
+                    let Some(centre) = held.centre() else {
+                        return;
+                    };
+                    // Only two pointers zoom: a wheel step during a drag stands.
+                    let level = held
+                        .is_pinching()
+                        .then(|| level_of(held.view((0.0, 0.0), LEVEL_BOUNDS)));
+                    (centre, level)
+                };
+                // The picture follows the fingers' midpoint, then a pinch
+                // zooms about it.
+                let (from_x, from_y) = *held_at.peek();
+                held_at.set(centre);
+                if centre != (from_x, from_y) {
+                    let _ = STAGE.call(
+                        "drag",
+                        &[
+                            json!(drag_id),
+                            json!(centre.0 - from_x),
+                            json!(centre.1 - from_y),
+                        ],
+                    );
+                }
+                if let Some(level) =
+                    level.filter(|level| *level != zoom.level.peek().unwrap_or(FIT_ZOOM))
+                {
+                    apply_zoom.call((level, ZoomAnchor::Pointer(centre.0, centre.1)));
+                }
+            }),
+            dioxus::html::events::onpointerup(move |event: Event<PointerData>| {
+                release(event.pointer_id());
+            }),
+            dioxus::html::events::onpointercancel(move |event: Event<PointerData>| {
+                release(event.pointer_id());
+            }),
+            dioxus::html::events::onlostpointercapture(move |event: Event<PointerData>| {
+                release(event.pointer_id());
+            }),
+        ]
     });
 
     rsx! {
@@ -310,17 +391,37 @@ pub(crate) fn MediaStage(
                         .await;
                     }
                 },
-                onpointerdown: move |event| {
-                    if is_picture {
-                        event.prevent_default();
-                        let point = event.client_coordinates();
-                        drag_from.set((point.x, point.y));
-                        dragging.set(true);
+                onpointerdown: move |event: Event<PointerData>| {
+                    if !is_picture {
+                        return;
+                    }
+                    event.prevent_default();
+                    let point = event.client_coordinates();
+                    let contact = Contact {
+                        id: event.pointer_id(),
+                        x: point.x,
+                        y: point.y,
+                    };
+                    let view = at_level(*zoom.level.peek());
+                    let mut slot = gesture.write();
+                    match slot.as_mut() {
+                        // A second finger: the pinch starts from the zoom as it is.
+                        Some(held) => {
+                            held.join(contact, view);
+                            if let Some(centre) = held.centre() {
+                                held_at.set(centre);
+                            }
+                        }
+                        None => {
+                            *slot = Some(Gesture::begin(contact, view));
+                            drop(slot);
+                            held_at.set((point.x, point.y));
+                            dragging.set(true);
+                        }
                     }
                 },
                 ondragstart: move |event| event.prevent_default(),
-                onpointerup: move |_| dragging.set(false),
-                onpointerleave: move |_| dragging.set(false),
+                onpointerleave: move |event: Event<PointerData>| release(event.pointer_id()),
                 match picture {
                     Some(picture) => rsx! {
                         div { class: "media-viewer-image-frame",
@@ -435,6 +536,21 @@ mod tests {
             stage_class(None, (false, false), false),
             "media-viewer-stage is-image"
         );
+    }
+
+    #[test]
+    fn a_pinch_asks_for_a_level_in_percent_of_the_fit() {
+        assert_eq!(level_of(at_level(None)), 100);
+        assert_eq!(level_of(at_level(Some(250))), 250);
+        let scaled = |scale| {
+            level_of(ViewportTransform {
+                scale,
+                ..at_level(None)
+            })
+        };
+        assert_eq!(scaled(1.5), 150);
+        assert_eq!(scaled(0.01), MIN_ZOOM);
+        assert_eq!(scaled(1000.0), MAX_ZOOM);
     }
 
     #[test]

@@ -235,6 +235,9 @@
         aspect-ratio: 1 / 0.62;
         cursor: grab;
         user-select: none;
+        /* The map takes every touch for its own pan and pinch: the browser
+           must neither scroll the page nor zoom it under the fingers. */
+        touch-action: none;
     }
 
     .stats-map-land {
