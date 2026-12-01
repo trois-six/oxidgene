@@ -36,10 +36,10 @@ use super::inputs::{
 };
 use super::scope::{boxed, job_tree, live_tree, opt_uuid, uuid, uuids, viewer_from_ctx};
 use super::types::{
-    GqlBackgroundJobStarted, GqlCitation, GqlEvent, GqlEventWitness, GqlFamily, GqlFamilyChild,
+    GqlBackgroundJobStarted, GqlEvent, GqlEventWitness, GqlFamily, GqlFamilyChild,
     GqlFamilyNameParticleUpdate, GqlFamilyNameRename, GqlFamilySpouse, GqlMedia, GqlMediaLink,
-    GqlNote, GqlOccupationRename, GqlPerson, GqlPlace, GqlProfileRebuildResult, GqlRepository,
-    GqlSource, GqlSourceRepository, GqlTag, GqlTree, GqlVignette, db_from_ctx, media_from_ctx,
+    GqlOccupationRename, GqlPerson, GqlProfileRebuildResult, GqlRepository, GqlSource,
+    GqlSourceRepository, GqlTag, GqlTree, GqlVignette, db_from_ctx, media_from_ctx,
     profiles_from_ctx, purge_from_ctx, reader_from_ctx,
 };
 use super::types::{GqlBulkTagCount, GqlExportJobStatus, GqlImportJobStatus};
@@ -662,14 +662,10 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         input: NewPlace,
-    ) -> Result<GqlPlace> {
+    ) -> Result<oxidgene_core::types::Place> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            Ok(
-                place::create_place(viewer_from_ctx(ctx), db_from_ctx(ctx), tree_id, input)
-                    .await?
-                    .into(),
-            )
+            Ok(place::create_place(viewer_from_ctx(ctx), db_from_ctx(ctx), tree_id, input).await?)
         })
         .await
     }
@@ -681,7 +677,7 @@ impl TreeMutation {
         tree_id: ID,
         id: ID,
         input: PlacePatch,
-    ) -> Result<GqlPlace> {
+    ) -> Result<oxidgene_core::types::Place> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let place = place::update_place(
@@ -693,7 +689,7 @@ impl TreeMutation {
                 input,
             )
             .await?;
-            Ok(place.into())
+            Ok(place)
         })
         .await
     }
@@ -708,7 +704,7 @@ impl TreeMutation {
         tree_id: ID,
         id: ID,
         input: PlaceMerge,
-    ) -> Result<GqlPlace> {
+    ) -> Result<oxidgene_core::types::Place> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let place = place::merge_place(
@@ -720,7 +716,7 @@ impl TreeMutation {
                 input,
             )
             .await?;
-            Ok(place.into())
+            Ok(place)
         })
         .await
     }
@@ -989,7 +985,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         input: NewCitation,
-    ) -> Result<GqlCitation> {
+    ) -> Result<oxidgene_core::types::Citation> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let citation = citation::create_citation(
@@ -1000,7 +996,7 @@ impl TreeMutation {
                 input,
             )
             .await?;
-            Ok(citation.into())
+            Ok(citation)
         })
         .await
     }
@@ -1012,7 +1008,7 @@ impl TreeMutation {
         tree_id: ID,
         id: ID,
         input: CitationPatch,
-    ) -> Result<GqlCitation> {
+    ) -> Result<oxidgene_core::types::Citation> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let id = uuid(&id)?;
@@ -1025,7 +1021,7 @@ impl TreeMutation {
                 input,
             )
             .await?;
-            Ok(citation.into())
+            Ok(citation)
         })
         .await
     }
@@ -1407,7 +1403,12 @@ impl TreeMutation {
     // ── Note Mutations ───────────────────────────────────────────────
 
     /// Create a new note.
-    async fn create_note(&self, ctx: &Context<'_>, tree_id: ID, input: NewNote) -> Result<GqlNote> {
+    async fn create_note(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+        input: NewNote,
+    ) -> Result<oxidgene_core::types::Note> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let note = note::create_note(
@@ -1418,7 +1419,7 @@ impl TreeMutation {
                 input,
             )
             .await?;
-            Ok(note.into())
+            Ok(note)
         })
         .await
     }
@@ -1430,7 +1431,7 @@ impl TreeMutation {
         tree_id: ID,
         id: ID,
         input: NotePatch,
-    ) -> Result<GqlNote> {
+    ) -> Result<oxidgene_core::types::Note> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let id = uuid(&id)?;
@@ -1443,7 +1444,7 @@ impl TreeMutation {
                 input,
             )
             .await?;
-            Ok(note.into())
+            Ok(note)
         })
         .await
     }

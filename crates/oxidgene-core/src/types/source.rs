@@ -6,8 +6,21 @@ use crate::types::TagRef;
 
 /// A bibliographic source.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "SourceFields")
+)]
 pub struct Source {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "tree_id", into = "crate::id::Id", owned = true))
+    )]
     pub tree_id: Uuid,
     pub title: String,
     pub author: Option<String>,

@@ -14,8 +14,8 @@ use chrono::{DateTime, Utc};
 use oxidgene_archives::{ArchiveTarget, ArchiveView, Renumbering};
 use oxidgene_contract::place::PlaceKind;
 use oxidgene_core::enums::{
-    Calendar, ChildType, Confidence, DateQualifier, DocumentCategory, EventType, HiddenDisplay,
-    MediaFileKind, NameType, Privacy, Sex, SourceMediaType, SpouseRole, TreeDefaultPrivacy,
+    Calendar, ChildType, DateQualifier, DocumentCategory, EventType, HiddenDisplay, MediaFileKind,
+    NameType, Privacy, Sex, SourceMediaType, SpouseRole, TreeDefaultPrivacy,
 };
 use oxidgene_core::projection::Placeholder;
 use oxidgene_core::sharing::TreeVisibility;
@@ -426,11 +426,11 @@ impl GqlPerson {
     }
 
     /// Citations referencing this person directly.
-    async fn citations(&self, ctx: &Context<'_>) -> Result<Vec<GqlCitation>> {
+    async fn citations(&self, ctx: &Context<'_>) -> Result<Vec<oxidgene_core::types::Citation>> {
         let key = PersonCitations(self.person.tree_id, self.person.id);
         let citations = loaders::list(ctx, key).await?;
         let citations = records(ctx, self.person.tree_id).await?.retain(citations);
-        Ok(citations.into_iter().map(GqlCitation::from).collect())
+        Ok(citations)
     }
 
     /// Media linked to this person, in gallery order.
@@ -445,11 +445,11 @@ impl GqlPerson {
     }
 
     /// Notes attached to this person.
-    async fn notes(&self, ctx: &Context<'_>) -> Result<Vec<GqlNote>> {
+    async fn notes(&self, ctx: &Context<'_>) -> Result<Vec<oxidgene_core::types::Note>> {
         let key = PersonNotes(self.person.tree_id, self.person.id);
         let notes = loaders::list(ctx, key).await?;
         let notes = records(ctx, self.person.tree_id).await?.retain(notes);
-        Ok(notes.into_iter().map(GqlNote::from).collect())
+        Ok(notes)
     }
 }
 
@@ -620,13 +620,13 @@ impl From<oxidgene_core::types::Event> for GqlEvent {
 #[ComplexObject]
 impl GqlEvent {
     /// Resolved place for this event.
-    async fn place(&self, ctx: &Context<'_>) -> Result<Option<GqlPlace>> {
+    async fn place(&self, ctx: &Context<'_>) -> Result<Option<oxidgene_core::types::Place>> {
         let Some(pid) = self.event.place_id else {
             return Ok(None);
         };
         let place = loaders::one(ctx, PlaceById(pid)).await?;
         let records = records(ctx, self.event.tree_id).await?;
-        Ok(place.and_then(|p| records.show(p)).map(GqlPlace::from))
+        Ok(place.and_then(|p| records.show(p)))
     }
 
     /// Resolved person for this event.
@@ -649,11 +649,11 @@ impl GqlEvent {
     }
 
     /// Citations for this event.
-    async fn citations(&self, ctx: &Context<'_>) -> Result<Vec<GqlCitation>> {
+    async fn citations(&self, ctx: &Context<'_>) -> Result<Vec<oxidgene_core::types::Citation>> {
         let key = EventCitations(self.event.tree_id, self.event.id);
         let citations = loaders::list(ctx, key).await?;
         let citations = records(ctx, self.event.tree_id).await?.retain(citations);
-        Ok(citations.into_iter().map(GqlCitation::from).collect())
+        Ok(citations)
     }
 
     /// Media linked to this event, in gallery order.
@@ -668,11 +668,11 @@ impl GqlEvent {
     }
 
     /// Notes for this event.
-    async fn notes(&self, ctx: &Context<'_>) -> Result<Vec<GqlNote>> {
+    async fn notes(&self, ctx: &Context<'_>) -> Result<Vec<oxidgene_core::types::Note>> {
         let key = EventNotes(self.event.tree_id, self.event.id);
         let notes = loaders::list(ctx, key).await?;
         let notes = records(ctx, self.event.tree_id).await?.retain(notes);
-        Ok(notes.into_iter().map(GqlNote::from).collect())
+        Ok(notes)
     }
 
     /// Witnesses (godparents, etc.) linked to this event.
@@ -721,41 +721,12 @@ connection!(
 
 // ── Place ────────────────────────────────────────────────────────────
 
-/// A geographic place.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlPlace {
-    pub id: ID,
-    pub tree_id: ID,
-    pub name: String,
-    pub latitude: Option<f64>,
-    pub longitude: Option<f64>,
-    /// The tags the place carries, sorted by label.
-    pub tags: Vec<TagRef>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-impl From<oxidgene_core::types::Place> for GqlPlace {
-    fn from(p: oxidgene_core::types::Place) -> Self {
-        Self {
-            id: ID(p.id.to_string()),
-            tree_id: ID(p.tree_id.to_string()),
-            name: p.name,
-            latitude: p.latitude,
-            longitude: p.longitude,
-            tags: p.tags,
-            created_at: p.created_at,
-            updated_at: p.updated_at,
-        }
-    }
-}
-
 // ── Place Connection ─────────────────────────────────────────────────
 
 connection!(
     GqlPlaceEdge,
     GqlPlaceConnection,
-    GqlPlace,
+    oxidgene_core::types::Place,
     oxidgene_core::types::Place
 );
 
@@ -765,33 +736,29 @@ connection!(
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(complex)]
 pub struct GqlSource {
-    pub id: ID,
-    pub tree_id: ID,
-    pub title: String,
-    pub author: Option<String>,
-    pub publisher: Option<String>,
-    pub abbreviation: Option<String>,
-    /// The organisation responsible for the source's data.
-    pub agency: Option<String>,
-    /// The tags the source carries, sorted by label.
-    pub tags: Vec<TagRef>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[graphql(flatten)]
+    pub source: oxidgene_core::types::Source,
+}
+
+impl From<oxidgene_core::types::Source> for GqlSource {
+    fn from(source: oxidgene_core::types::Source) -> Self {
+        Self { source }
+    }
 }
 
 #[ComplexObject]
 impl GqlSource {
     /// Citations from this source.
-    async fn citations(&self, ctx: &Context<'_>) -> Result<Vec<GqlCitation>> {
-        let citations = loaders::list(ctx, SourceCitations(uuid(&self.id)?)).await?;
-        let citations = records_of(ctx, &self.tree_id).await?.retain(citations);
-        Ok(citations.into_iter().map(GqlCitation::from).collect())
+    async fn citations(&self, ctx: &Context<'_>) -> Result<Vec<oxidgene_core::types::Citation>> {
+        let citations = loaders::list(ctx, SourceCitations(self.source.id)).await?;
+        let citations = records(ctx, self.source.tree_id).await?.retain(citations);
+        Ok(citations)
     }
 
     /// The repositories holding this source, each under one call number.
     async fn repositories(&self, ctx: &Context<'_>) -> Result<Vec<GqlSourceRepository>> {
-        let links = loaders::list(ctx, SourceRepositories(uuid(&self.id)?)).await?;
-        let records = records_of(ctx, &self.tree_id).await?;
+        let links = loaders::list(ctx, SourceRepositories(self.source.id)).await?;
+        let records = records(ctx, self.source.tree_id).await?;
         Ok(links
             .into_iter()
             .filter(|l| !records.hides(RecordKind::Repository, l.repository_id))
@@ -831,13 +798,13 @@ impl GqlSource {
                 )
             })
             .transpose()?;
-        let records = records_of(ctx, &self.tree_id).await?;
+        let records = records(ctx, self.source.tree_id).await?;
         let target = crate::service::archive::archive_target(
             reader_from_ctx(ctx),
             ctx.data_unchecked::<Arc<ArchivePortals>>(),
             &records,
-            uuid(&self.tree_id)?,
-            uuid(&self.id)?,
+            self.source.tree_id,
+            self.source.id,
             citation_id,
             view,
             supplied,
@@ -1002,48 +969,27 @@ impl From<ArchiveView> for GqlArchiveView {
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(complex)]
 pub struct GqlRepository {
-    pub id: ID,
-    pub tree_id: ID,
-    pub name: String,
-    /// The postal address, over several lines.
-    pub address: Option<String>,
-    pub phone: Option<String>,
-    pub email: Option<String>,
-    pub website: Option<String>,
-    /// The tags the repository carries, sorted by label.
-    pub tags: Vec<TagRef>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    #[graphql(flatten)]
+    pub repository: oxidgene_core::types::Repository,
+}
+
+impl From<oxidgene_core::types::Repository> for GqlRepository {
+    fn from(repository: oxidgene_core::types::Repository) -> Self {
+        Self { repository }
+    }
 }
 
 #[ComplexObject]
 impl GqlRepository {
     /// The live sources this repository holds, one link per call number.
     async fn sources(&self, ctx: &Context<'_>) -> Result<Vec<GqlSourceRepository>> {
-        let links = loaders::list(ctx, RepositorySources(uuid(&self.id)?)).await?;
-        let records = records_of(ctx, &self.tree_id).await?;
+        let links = loaders::list(ctx, RepositorySources(self.repository.id)).await?;
+        let records = records(ctx, self.repository.tree_id).await?;
         Ok(links
             .into_iter()
             .filter(|l| !records.hides(RecordKind::Source, l.source_id))
             .map(GqlSourceRepository::from)
             .collect())
-    }
-}
-
-impl From<oxidgene_core::types::Repository> for GqlRepository {
-    fn from(r: oxidgene_core::types::Repository) -> Self {
-        Self {
-            id: ID(r.id.to_string()),
-            tree_id: ID(r.tree_id.to_string()),
-            name: r.name,
-            address: r.address,
-            phone: r.phone,
-            email: r.email,
-            website: r.website,
-            tags: r.tags,
-            created_at: r.created_at,
-            updated_at: r.updated_at,
-        }
     }
 }
 
@@ -1058,21 +1004,21 @@ connection!(
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(complex)]
 pub struct GqlSourceRepository {
-    pub id: ID,
-    pub source_id: ID,
-    pub repository_id: ID,
-    pub call_number: Option<String>,
-    /// The medium the source is kept on there.
-    pub media_type: Option<SourceMediaType>,
-    pub sort_order: i32,
+    #[graphql(flatten)]
+    pub link: oxidgene_core::types::SourceRepository,
+}
+
+impl From<oxidgene_core::types::SourceRepository> for GqlSourceRepository {
+    fn from(link: oxidgene_core::types::SourceRepository) -> Self {
+        Self { link }
+    }
 }
 
 #[ComplexObject]
 impl GqlSourceRepository {
     /// The repository, unless it was deleted.
     async fn repository(&self, ctx: &Context<'_>) -> Result<Option<GqlRepository>> {
-        let Some(repository) =
-            loaders::one(ctx, RepositoryById(uuid(&self.repository_id)?)).await?
+        let Some(repository) = loaders::one(ctx, RepositoryById(self.link.repository_id)).await?
         else {
             return Ok(None);
         };
@@ -1082,41 +1028,11 @@ impl GqlSourceRepository {
 
     /// The source, unless it was deleted.
     async fn source(&self, ctx: &Context<'_>) -> Result<Option<GqlSource>> {
-        let Some(source) = loaders::one(ctx, SourceById(uuid(&self.source_id)?)).await? else {
+        let Some(source) = loaders::one(ctx, SourceById(self.link.source_id)).await? else {
             return Ok(None);
         };
         let records = records(ctx, source.tree_id).await?;
         Ok(records.show(source).map(GqlSource::from))
-    }
-}
-
-impl From<oxidgene_core::types::SourceRepository> for GqlSourceRepository {
-    fn from(l: oxidgene_core::types::SourceRepository) -> Self {
-        Self {
-            id: ID(l.id.to_string()),
-            source_id: ID(l.source_id.to_string()),
-            repository_id: ID(l.repository_id.to_string()),
-            call_number: l.call_number,
-            media_type: l.media_type,
-            sort_order: l.sort_order,
-        }
-    }
-}
-
-impl From<oxidgene_core::types::Source> for GqlSource {
-    fn from(s: oxidgene_core::types::Source) -> Self {
-        Self {
-            id: ID(s.id.to_string()),
-            tree_id: ID(s.tree_id.to_string()),
-            title: s.title,
-            author: s.author,
-            publisher: s.publisher,
-            abbreviation: s.abbreviation,
-            agency: s.agency,
-            tags: s.tags,
-            created_at: s.created_at,
-            updated_at: s.updated_at,
-        }
     }
 }
 
@@ -1131,46 +1047,10 @@ connection!(
 
 // ── Citation ─────────────────────────────────────────────────────────
 
-/// A citation linking a source to an entity.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlCitation {
-    pub id: ID,
-    pub source_id: ID,
-    pub person_id: Option<ID>,
-    pub event_id: Option<ID>,
-    pub family_id: Option<ID>,
-    pub page: Option<String>,
-    /// Null when the evidence is not assessed.
-    pub confidence: Option<Confidence>,
-    pub text: Option<String>,
-    /// The tags the citation carries, sorted by label.
-    pub tags: Vec<TagRef>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-impl From<oxidgene_core::types::Citation> for GqlCitation {
-    fn from(c: oxidgene_core::types::Citation) -> Self {
-        Self {
-            id: ID(c.id.to_string()),
-            source_id: ID(c.source_id.to_string()),
-            person_id: c.person_id.map(|id| ID(id.to_string())),
-            event_id: c.event_id.map(|id| ID(id.to_string())),
-            family_id: c.family_id.map(|id| ID(id.to_string())),
-            page: c.page,
-            confidence: c.confidence,
-            text: c.text,
-            tags: c.tags,
-            created_at: c.created_at,
-            updated_at: c.updated_at,
-        }
-    }
-}
-
 connection!(
     GqlCitationEdge,
     GqlCitationConnection,
-    GqlCitation,
+    oxidgene_core::types::Citation,
     oxidgene_core::types::Citation
 );
 
@@ -1542,52 +1422,10 @@ impl From<oxidgene_core::types::FamilyChild> for GqlFamilyChild {
 
 // ── Note ─────────────────────────────────────────────────────────────
 
-/// A textual note.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlNote {
-    pub id: ID,
-    pub tree_id: ID,
-    pub text: String,
-    pub person_id: Option<ID>,
-    pub event_id: Option<ID>,
-    pub family_id: Option<ID>,
-    pub source_id: Option<ID>,
-    pub media_id: Option<ID>,
-    /// The shared GEDCOM note record this note was read from; set by imports
-    /// only, so it is never an input.
-    pub shared_group: Option<ID>,
-    /// Withheld from viewers without `read_confidential`.
-    pub confidential: bool,
-    /// The tags the note carries, sorted by label.
-    pub tags: Vec<TagRef>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-impl From<oxidgene_core::types::Note> for GqlNote {
-    fn from(n: oxidgene_core::types::Note) -> Self {
-        Self {
-            id: ID(n.id.to_string()),
-            tree_id: ID(n.tree_id.to_string()),
-            text: n.text,
-            person_id: n.person_id.map(|id| ID(id.to_string())),
-            event_id: n.event_id.map(|id| ID(id.to_string())),
-            family_id: n.family_id.map(|id| ID(id.to_string())),
-            source_id: n.source_id.map(|id| ID(id.to_string())),
-            media_id: n.media_id.map(|id| ID(id.to_string())),
-            shared_group: n.shared_group.map(|id| ID(id.to_string())),
-            confidential: n.confidential,
-            tags: n.tags,
-            created_at: n.created_at,
-            updated_at: n.updated_at,
-        }
-    }
-}
-
 connection!(
     GqlNoteEdge,
     GqlNoteConnection,
-    GqlNote,
+    oxidgene_core::types::Note,
     oxidgene_core::types::Note
 );
 
@@ -2441,7 +2279,7 @@ pub struct GqlSourceDictionaryEntry {
 /// A place paired with its event and media usage count.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlPlaceDictionaryEntry {
-    pub place: GqlPlace,
+    pub place: oxidgene_core::types::Place,
     pub count: i64,
 }
 
@@ -2821,10 +2659,10 @@ pub struct GqlPersonDetailBundle {
     pub persons: Vec<GqlPerson>,
     pub names: Vec<PersonName>,
     pub events: Vec<GqlEvent>,
-    pub places: Vec<GqlPlace>,
+    pub places: Vec<oxidgene_core::types::Place>,
     pub spouses: Vec<GqlFamilySpouse>,
     pub children: Vec<GqlFamilyChild>,
-    pub citations: Vec<GqlCitation>,
+    pub citations: Vec<oxidgene_core::types::Citation>,
     pub sources: Vec<GqlSource>,
     /// The repositories holding each source, under their call numbers.
     pub source_holdings: Vec<GqlSourceHolding>,
@@ -2852,7 +2690,7 @@ pub struct GqlCoupleDetailBundle {
     /// One per spouse, in the order of `spouses`.
     pub persons: Vec<GqlPersonDetailBundle>,
     /// The family's notes, then each spouse's.
-    pub notes: Vec<GqlNote>,
+    pub notes: Vec<oxidgene_core::types::Note>,
     /// The media attached to the family itself.
     pub media: Vec<GqlProfileMediaTile>,
     pub gallery: GqlGalleryBundle,
@@ -2864,7 +2702,7 @@ impl From<crate::service::couple_detail::CoupleDetailBundle> for GqlCoupleDetail
             family: bundle.family.into(),
             spouses: bundle.spouses.into_iter().map(Into::into).collect(),
             persons: bundle.persons.into_iter().map(Into::into).collect(),
-            notes: bundle.notes.into_iter().map(Into::into).collect(),
+            notes: bundle.notes,
             media: bundle.media.into_iter().map(Into::into).collect(),
             gallery: bundle.gallery.into(),
         }
@@ -2882,11 +2720,11 @@ pub struct GqlMediaViewerBundle {
     /// The zero-based position in `pages` of the page described.
     pub page: u64,
     /// The note about the whole document.
-    pub note: Option<GqlNote>,
+    pub note: Option<oxidgene_core::types::Note>,
     /// The transcript of the page.
-    pub page_note: Option<GqlNote>,
+    pub page_note: Option<oxidgene_core::types::Note>,
     /// Where the document is filed.
-    pub place: Option<GqlPlace>,
+    pub place: Option<oxidgene_core::types::Place>,
     /// The links of the document and of the page; `mediaId` says which.
     pub links: Vec<GqlMediaLink>,
     /// The regions identified on the page.
@@ -2915,9 +2753,9 @@ impl From<crate::service::media_viewer::MediaViewerBundle> for GqlMediaViewerBun
             media: bundle.media.into(),
             pages: bundle.pages.into_iter().map(Into::into).collect(),
             page: u64::try_from(bundle.page).unwrap_or(u64::MAX),
-            note: bundle.note.map(Into::into),
-            page_note: bundle.page_note.map(Into::into),
-            place: bundle.place.map(Into::into),
+            note: bundle.note,
+            page_note: bundle.page_note,
+            place: bundle.place,
             links: bundle.links.into_iter().map(Into::into).collect(),
             vignettes: bundle.vignettes.into_iter().map(Into::into).collect(),
             labels: bundle.labels.into(),
@@ -3013,10 +2851,10 @@ impl From<crate::service::person_detail::PersonDetailBundle> for GqlPersonDetail
             persons: bundle.persons.into_iter().map(Into::into).collect(),
             names: bundle.names,
             events: bundle.events.into_iter().map(Into::into).collect(),
-            places: bundle.places.into_iter().map(Into::into).collect(),
+            places: bundle.places,
             spouses: bundle.spouses.into_iter().map(Into::into).collect(),
             children: bundle.children.into_iter().map(Into::into).collect(),
-            citations: bundle.citations.into_iter().map(Into::into).collect(),
+            citations: bundle.citations,
             sources: bundle.sources.into_iter().map(Into::into).collect(),
             source_holdings: bundle
                 .source_holdings

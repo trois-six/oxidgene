@@ -3,7 +3,7 @@
 /// A Relay connection type, its edge, and the conversion from the domain's
 /// `Connection` of `$core` nodes — declared once for every paginated list.
 macro_rules! connection {
-    ($edge:ident, $connection:ident, $gql:ident, $core:ty) => {
+    ($edge:ident, $connection:ident, $gql:ty, $core:ty) => {
         #[derive(Debug, Clone, async_graphql::SimpleObject)]
         pub struct $edge {
             pub cursor: String,

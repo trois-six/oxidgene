@@ -1100,7 +1100,7 @@ enum GqlChildType {
 }
 
 """
-A citation linking a source to an entity.
+A citation linking a source to a person, event, or family.
 """
 type GqlCitation {
 	id: ID!
@@ -1108,14 +1108,20 @@ type GqlCitation {
 	personId: ID
 	eventId: ID
 	familyId: ID
+	"""
+	Page or location within the source.
+	"""
 	page: String
 	"""
-	Null when the evidence is not assessed.
+	How reliable the cited evidence is; `None` when nobody assessed it.
 	"""
 	confidence: GqlConfidence
+	"""
+	Extracted text from the source.
+	"""
 	text: String
 	"""
-	The tags the citation carries, sorted by label.
+	The tags the citation carries, sorted by folded label (docs/data-model.md, RecordTag).
 	"""
 	tags: [GqlTagRef!]!
 	createdAt: DateTime!
@@ -2816,7 +2822,8 @@ enum GqlNameType {
 }
 
 """
-A textual note.
+A textual note attached to a person, event, family, source, media, or
+repository.
 """
 type GqlNote {
 	id: ID!
@@ -2826,18 +2833,29 @@ type GqlNote {
 	eventId: ID
 	familyId: ID
 	sourceId: ID
+	"""
+	The media this note is about — "the left-hand column is water-damaged".
+	Distinct from `Media::description`, which is the caption under a tile.
+	"""
 	mediaId: ID
 	"""
-	The shared GEDCOM note record this note was read from; set by imports
-	only, so it is never an input.
+	The repository this note is about (GEDCOM `REPO.NOTE`).
+	"""
+	repositoryId: ID
+	"""
+	The shared note record (5.5.1 `NOTE`, 7.x `SNOTE`) this note was read
+	from, the same for every note read from it; `None` for a note of its
+	own. An export writes the notes of one group that say the same thing
+	as one shared record again.
 	"""
 	sharedGroup: ID
 	"""
-	Withheld from viewers without `read_confidential`.
+	Withheld from every viewer without `read_confidential`: Guests and
+	Visitors (docs/privacy.md §3.2).
 	"""
 	confidential: Boolean!
 	"""
-	The tags the note carries, sorted by label.
+	The tags the note carries, sorted by folded label (docs/data-model.md, RecordTag).
 	"""
 	tags: [GqlTagRef!]!
 	createdAt: DateTime!
@@ -3403,7 +3421,7 @@ type GqlPlace {
 	latitude: Float
 	longitude: Float
 	"""
-	The tags the place carries, sorted by label.
+	The tags the place carries, sorted by folded label (docs/data-model.md, RecordTag).
 	"""
 	tags: [GqlTagRef!]!
 	createdAt: DateTime!
@@ -3818,7 +3836,7 @@ type GqlRepository {
 	email: String
 	website: String
 	"""
-	The tags the repository carries, sorted by label.
+	The tags the repository carries, sorted by folded label (docs/data-model.md, RecordTag).
 	"""
 	tags: [GqlTagRef!]!
 	createdAt: DateTime!
@@ -4017,11 +4035,12 @@ type GqlSource {
 	publisher: String
 	abbreviation: String
 	"""
-	The organisation responsible for the source's data.
+	The organisation responsible for the source's data (GEDCOM
+	`SOUR.DATA.AGNC`).
 	"""
 	agency: String
 	"""
-	The tags the source carries, sorted by label.
+	The tags the source carries, sorted by folded label (docs/data-model.md, RecordTag).
 	"""
 	tags: [GqlTagRef!]!
 	createdAt: DateTime!

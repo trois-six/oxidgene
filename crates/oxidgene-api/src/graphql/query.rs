@@ -45,10 +45,10 @@ use super::types::{
     GqlExportJobStatus, GqlFamily, GqlFamilyConnection, GqlGalleryBundle, GqlGeneanetDepositSize,
     GqlGeneanetInspection, GqlGeneanetNeededMedia, GqlGeneanetPreview, GqlGeneanetSessionContents,
     GqlGivenNameReference, GqlGivenNameReferenceMatch, GqlImportJobStatus, GqlKinship, GqlMedia,
-    GqlMediaConnection, GqlMediaDownload, GqlMediaFacets, GqlMediaLink, GqlMediaWithLink, GqlNote,
+    GqlMediaConnection, GqlMediaDownload, GqlMediaFacets, GqlMediaLink, GqlMediaWithLink,
     GqlNoteConnection, GqlOccupationReference, GqlOccupationReferenceMatch, GqlPedigree,
     GqlPedigreeDelta, GqlPedigreeEntry, GqlPerson, GqlPersonConnection, GqlPersonDetailBundle,
-    GqlPersonProfile, GqlPersonUsageEntry, GqlPersonWithDepth, GqlPlace, GqlPlaceConnection,
+    GqlPersonProfile, GqlPersonUsageEntry, GqlPersonWithDepth, GqlPlaceConnection,
     GqlPlaceDictionaryEntry, GqlPlaceSuggestion, GqlPortrait, GqlPortraitImage, GqlRelationLabels,
     GqlRepository, GqlRepositoryConnection, GqlSearchEntry, GqlSearchResult, GqlSource,
     GqlSourceConnection, GqlSourceDictionaryDrill, GqlSourceDictionaryEntry,
@@ -767,7 +767,12 @@ impl TreeQuery {
     }
 
     /// Get a single place by ID.
-    async fn place(&self, ctx: &Context<'_>, tree_id: ID, id: ID) -> Result<Option<GqlPlace>> {
+    async fn place(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+        id: ID,
+    ) -> Result<Option<oxidgene_core::types::Place>> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
@@ -912,7 +917,12 @@ impl TreeQuery {
     }
 
     /// Get a single note by ID.
-    async fn note(&self, ctx: &Context<'_>, tree_id: ID, id: ID) -> Result<Option<GqlNote>> {
+    async fn note(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+        id: ID,
+    ) -> Result<Option<oxidgene_core::types::Note>> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let records = records(ctx, tree_id).await?;
@@ -1228,10 +1238,7 @@ impl TreeQuery {
             let entries = dictionary::places(reader_from_ctx(ctx), &seen, tree_id).await?;
             Ok(entries
                 .into_iter()
-                .map(|(place, count)| GqlPlaceDictionaryEntry {
-                    place: place.into(),
-                    count,
-                })
+                .map(|(place, count)| GqlPlaceDictionaryEntry { place, count })
                 .collect())
         })
         .await
