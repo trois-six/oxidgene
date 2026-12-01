@@ -16,26 +16,29 @@ use crate::i18n::use_i18n;
 /// The most toasts shown at once: one more pushes the oldest out.
 pub const MAX_TOASTS: usize = 4;
 
-/// Whether the operation succeeded.
+/// What the toast says of the operation: it succeeded, it failed, or it
+/// calls for attention without having failed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ToastKind {
     Success,
+    Warning,
     Error,
 }
 
 impl ToastKind {
-    /// How long the toast stays, in milliseconds: a failure longer, since
-    /// it is the one the reader has to act on.
+    /// How long the toast stays, in milliseconds: a warning or a failure
+    /// longer, since they are the ones the reader has to attend to.
     const fn lifetime_ms(self) -> u32 {
         match self {
             Self::Success => 5_000,
-            Self::Error => 10_000,
+            Self::Warning | Self::Error => 10_000,
         }
     }
 
     const fn class(self) -> &'static str {
         match self {
             Self::Success => "toast-success",
+            Self::Warning => "toast-warning",
             Self::Error => "toast-error",
         }
     }
@@ -101,6 +104,13 @@ impl Toasts {
     /// Say that an operation succeeded; `text` is already translated.
     pub fn success(self, text: impl Into<String>) {
         self.push(ToastKind::Success, text.into());
+    }
+
+    /// Say that something calls for attention without an operation having
+    /// failed — a connection lost, a file worth checking; `text` is already
+    /// translated.
+    pub fn warning(self, text: impl Into<String>) {
+        self.push(ToastKind::Warning, text.into());
     }
 
     /// Say that an operation failed; `text` is already translated.
@@ -292,5 +302,24 @@ mod tests {
     #[test]
     fn a_failure_stays_longer_than_a_success() {
         assert!(ToastKind::Error.lifetime_ms() > ToastKind::Success.lifetime_ms());
+    }
+
+    #[test]
+    fn a_warning_stays_as_long_as_a_failure_and_has_a_style_of_its_own() {
+        assert_eq!(
+            ToastKind::Warning.lifetime_ms(),
+            ToastKind::Error.lifetime_ms()
+        );
+        let classes =
+            [ToastKind::Success, ToastKind::Warning, ToastKind::Error].map(ToastKind::class);
+        assert_eq!(classes, ["toast-success", "toast-warning", "toast-error"]);
+    }
+
+    #[test]
+    fn the_same_words_as_a_warning_and_as_a_failure_are_two_toasts() {
+        let mut queue = ToastQueue::default();
+        queue.push(ToastKind::Warning, "offline".to_string());
+        queue.push(ToastKind::Error, "offline".to_string());
+        assert_eq!(queue.toasts().len(), 2);
     }
 }

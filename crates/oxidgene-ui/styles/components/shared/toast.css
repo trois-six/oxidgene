@@ -31,9 +31,15 @@
         animation: toast-in 0.2s ease-out;
     }
 
+    .toast-warning { border-inline-start-color: var(--warning); }
+
     .toast-error { border-inline-start-color: var(--danger); }
 
     .toast-mark::before { content: '✓'; color: var(--green-accent); font-weight: 700; }
+
+    /* A triangle, not the failure's exclamation mark: the two differ in shape
+       as well as in colour. */
+    .toast-warning .toast-mark::before { content: '▲'; color: var(--warning-text); }
 
     .toast-error .toast-mark::before { content: '!'; color: var(--danger-text); }
 

@@ -23,6 +23,8 @@
     "red": "#bf4036",
     "danger": "#b2342c",
     "danger-text": "#a12c25",
+    "warning": "#c98a12",
+    "warning-text": "#835700",
 
     "connector": "#899477",
     "media-frame": "#e8ecde",

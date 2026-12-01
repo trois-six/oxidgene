@@ -202,6 +202,10 @@ theme_tokens! {
     danger => "danger",
     /// Destructive text.
     danger_text => "danger-text",
+    /// Warning marks and borders.
+    warning => "warning",
+    /// Warning text and glyphs.
+    warning_text => "warning-text",
 
     // ── Structure ───────────────────────────────────────────────────────
     /// Pedigree connectors.
@@ -1376,6 +1380,7 @@ mod tests {
         ),
         ("text-secondary", &["bg-deep", "bg-panel", "bg-card"], AA),
         ("danger-text", &["bg-deep", "bg-panel", "bg-card"], AA),
+        ("warning-text", &["bg-deep", "bg-panel", "bg-card"], AA),
         ("pn-text", &["pn-bg", "pn-spouse-bg", "pn-hover-bg"], AA),
         ("pn-text-muted", &["pn-bg", "pn-spouse-bg"], AA),
         ("media-caption", &["media-bg", "media-panel"], AA),

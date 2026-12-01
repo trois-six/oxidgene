@@ -71,7 +71,7 @@ pub fn use_dangling_rows_toast() {
             && !*told.peek()
         {
             told.set(true);
-            toasts.error(dangling_message(&i18n, count));
+            toasts.warning(dangling_message(&i18n, count));
         }
     });
 }

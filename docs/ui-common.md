@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Common UI"
 description: "Shared layout, navigation, design tokens, components, accessibility, and responsive behavior."
 tags: [oxidgene, specification, ui, ux, design-system]
-generated: { by: human:maintainer, at: 2026-11-28T17:59:57Z }
+generated: { by: human:maintainer, at: 2026-12-01T18:40:00Z }
 ---
 
 # Visual & Functional Specifications — Common UI
@@ -328,6 +328,8 @@ files rather than being repeated here.
 | `--red` | `#e05555` | `#e05555` | Destructive hover and emphasis |
 | `--danger` | `#e05252` | `#e05252` | Destructive fills |
 | `--danger-text` | `#ca2323` | `#f87171` | Destructive text |
+| `--warning` | `#d49a1a` | `#d49a1a` | Warning marks and borders |
+| `--warning-text` | `#8a5b00` | `#f2c14e` | Warning text and glyphs |
 | `--connector` | `#a0937f` | `#2e4a6a` | Pedigree connectors |
 | `--shadow` | `#000000` | `#000000` | Base shadow colour |
 | `--shadow-weak` | `#00000014` | `#00000059` | Resting elevation |
@@ -774,7 +776,10 @@ the crop badge.
 
 The viewer draws a picture on one shared stage (`components/media_stage.rs`):
 fitted to the space, zoomed by the wheel and its controls, dragged when it
-overflows, with the caller's overlays — identified regions — over it in
+overflows — by one finger or the mouse — and pinched by two fingers about
+their midpoint, which the picture also follows (the shared gesture of
+[§6.5](#65-continuous-events); the stage owns its touches, `touch-action:
+none`), with the caller's overlays — identified regions — over it in
 percentages of the picture. Moving to another page starts it fitted again.
 A JPEG XL page is drawn like any other: the engine is sent the original
 where it decodes JPEG XL and the same picture re-encoded where it does not,
@@ -1406,14 +1411,19 @@ progress, not a load.
 A toast says the transient outcome of an operation
 ([Cross-cutting Rules §6.1](cross-cutting.md#61-errors)) in the bottom corner
 of the window, at the end of the reading direction: a mark, one sentence and
-a **Dismiss** button. A success leaves by itself after 5 seconds, a failure
-after 10. At most four are shown, the oldest leaving first; the same outcome
+a **Dismiss** button. It is a success (green), a failure (red) or a warning
+(amber: `--warning` for its edge and `--warning-text` for its mark, a
+triangle where a failure has an exclamation mark). A warning says something
+that calls for attention without an operation having failed — the connection
+lost, a database file found holding rows that name rows that do not exist —
+whereas a failure says that what the reader asked for did not happen. A success leaves by itself after 5 seconds, a failure
+after 10; a warning stays as long as a failure. At most four are shown, the oldest leaving first; the same outcome
 said again replaces its earlier toast instead of stacking under it.
 
 The application has one queue (`components/toast.rs`), created by the shell.
 A component raises a toast through the handle `use_toasts()` gives
-(`success`, `error`), an event handler or a task through the functions of
-the same names; the text is already translated. The timer that removes a
+(`success`, `warning`, `error`), an event handler or a task through the
+functions of the same names (`success`, `error`); the text is already translated. The timer that removes a
 toast belongs to the application, not to the component that raised it, which
 is often a dialog closing as it does.
 
@@ -1425,7 +1435,8 @@ nor reachable. The queue is drawn in the outlet mounted last, which is the
 dialog opened last, or the shell's when no dialog is open; when that dialog
 closes, the toasts still due move to the outlet under it. Each outlet is a
 polite live region (`status`) that stays mounted while empty, so a toast
-added to it is announced; a failure is an `alert` of its own. The entrance
+added to it is announced, a warning included; a failure is an `alert` of
+its own. The entrance
 animation ends at once for a reader who asks for reduced motion. Toasts do
 not print.
 
@@ -1641,6 +1652,13 @@ scrolls. No element keeps one while nothing needs it:
   would, once a drag ended, leave it deaf to presses on whatever inside it has
   no listener of its own: the chart's background between the cards, a
   picture.
+- Panning and pinching share one implementation, `gesture.rs`: the pedigree
+  chart's canvas, the statistics map and the media viewer's picture follow
+  their pointers by identity — one pans, two pan and zoom about their
+  midpoint, and a pointer that joins or leaves starts the gesture over from
+  the view reached, so nothing jumps — and each converts its own view to the
+  gesture's transform and back. A surface that uses it owns its touches
+  (`touch-action: none`).
 - A wheel that zooms is read by a listener of the page's own
   (`listeners.js`), which sends each turn on without waiting
   (`listeners::forward_wheel`).

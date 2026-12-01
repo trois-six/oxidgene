@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-11-30T20:21:47Z }
+generated: { by: human:maintainer, at: 2026-12-01T18:40:00Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -700,15 +700,18 @@ of the whole application called for, ticked once delivered:
 - [x] Frontend: WebKit and touch Playwright projects, and the touch
   gestures of the pedigree chart (one-finger pan, two-finger pinch, a
   cancelled touch) ([Development §2.7](development.md#27-test-categories)).
-- [ ] The statistics map has no touch pan and the picture viewer no pinch of
-  its own: they use their own drag code, not the pedigree's gesture helper.
+- [x] The statistics map and the picture viewer take one-finger pan and
+  two-finger pinch from the pedigree's gesture helper, now shared
+  (`gesture.rs`) and covered by the touch project
+  ([Common UI §6.5](ui-common.md#65-continuous-events)).
 - [x] The UI's CSS in files, not a Rust string: `crates/oxidgene-ui/styles/`
   in cascade layers, one hashed asset on the web, embedded on the desktop
   ([UI Common §3.5](ui-common.md#35-the-stylesheet)).
 - [x] Frontend: `pedigree_chart.rs` and `media_gallery.rs` split into modules
   along their seams (`components/pedigree_chart/`, `components/media_gallery/`).
-- [ ] A warning style for toasts, beside the error one, among the design
-  tokens: the dangling-reference notice reuses the error's red today.
+- [x] A warning style for toasts, beside the error one, among the design
+  tokens (`--warning`, `--warning-text`): the dangling-reference notice and
+  the lost connection use it ([Common UI §4.21](ui-common.md#421-toasts)).
 - [ ] Re-baseline the desktop, server and worker size budgets once (`just
   budgets --update`); the web bundle's are file by file since its locales
   and fonts became versioned files.

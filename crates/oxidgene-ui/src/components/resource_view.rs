@@ -120,7 +120,7 @@ fn use_network_events(Reconnections(mut reconnections): Reconnections) {
                 toasts.success(i18n.t("connectivity.restored"));
                 reconnections += 1;
             } else {
-                toasts.error(i18n.t("connectivity.lost"));
+                toasts.warning(i18n.t("connectivity.lost"));
             }
         }
     });

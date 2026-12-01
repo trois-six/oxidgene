@@ -136,7 +136,7 @@ test("the network going and coming back is said, and a failed load is asked agai
     await expect(failure).toBeVisible();
 
     await context.setOffline(true);
-    await expect(page.locator(".toast-error")).toHaveText(/You are offline\./);
+    await expect(page.locator(".toast-warning")).toHaveText(/You are offline\./);
 
     down = false;
     await context.setOffline(false);

@@ -26,6 +26,8 @@
     "red": "#f7768e",
     "danger": "#f7768e",
     "danger-text": "#f7768e",
+    "warning": "#e0af68",
+    "warning-text": "#e0af68",
 
     "connector": "#414868",
 
