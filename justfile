@@ -508,6 +508,12 @@ pdfjs version integrity:
 graphql-schema:
     OXIDGENE_BLESS=1 cargo nextest run -p oxidgene-api --features graphql,auth --test integration -E 'test(the_schema_matches_its_snapshot)'
 
+# Rewrite docs/mcp-tools.json, the committed input schemas of the MCP tools,
+# after an intended change of a tool or of a type it takes (a test fails
+# while the two differ).
+mcp-schema:
+    OXIDGENE_BLESS=1 cargo nextest run -p oxidgene-api --features mcp --test integration -E 'test(the_tool_schemas_match_their_snapshot)'
+
 # Regenerate the OpenAPI specification from the REST router
 openapi:
     cargo build --package oxidgene-api

@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-12-01T20:37:01Z }
+generated: { by: human:maintainer, at: 2026-12-01T20:46:40Z }
 ---
 
 # Development Environment and Workflows
@@ -105,6 +105,7 @@ the repository root.
 | `just archives-live [archive…]` | Check every catalogued archive with an adapter, or those named (`fr-ad44`), against its real portal, archives sharing a portal address paused apart: the live end-to-end checks (§2.7, [Archive Portals §9.1](archives.md#91-live-checks)). |
 | `just theme-preview` | Write an HTML preview of every theme's pedigree card to `OXIDGENE_PREVIEW_DIR`. |
 | `just graphql-schema` | Rewrite `docs/schema.graphql`, the committed SDL of the GraphQL schema, after an intended schema change ([API Contract](api.md#schema)). |
+| `just mcp-schema` | Rewrite `docs/mcp-tools.json`, the committed tool list of the MCP server — each tool's name, description, annotations and input schema —, after an intended change of a tool or of a type it takes ([Assistant Access (MCP) §5](mcp.md#5-tools)). |
 | `just openapi` | Build `oxidgene-api`, whose build script regenerates from the REST router the OpenAPI document served at `/api/v1/openapi.json` ([API Contract](api.md)). |
 | `just release-version TAG` | Check that TAG is `v` followed by the workspace's version and the chart's `appVersion`, and print that version: the release workflow's first step (§6). |
 | `just clean` | Remove Cargo build artifacts. |
@@ -761,6 +762,7 @@ failing).
 | Projection shape | 1 | `just test` | Functional tests | `PersonProfile`'s JSON shape changes only with `PROJECTION_SCHEMA_VERSION` |
 | REST/GraphQL parity | 1 | `just test` (`guards` of `oxidgene-api`) | Functional tests | Every route is mapped to its GraphQL twin in a declared table, every root field to a route |
 | api.md and schema | 1 | `just test` (`guards` of `oxidgene-api`), `just graphql-schema` | Functional tests | docs/api.md's tables list exactly the router's routes; `docs/schema.graphql` is the schema's SDL |
+| MCP tool schemas | 1 | `just test` (`mcp_test` of `oxidgene-api`), `just mcp-schema` | Functional tests | `docs/mcp-tools.json` is the tool list a session that may write receives, input schemas included |
 | Clippy matrix | 1 | `just clippy` (`just clippy-workspace`, `just clippy-archives`, `just clippy-api`, `just clippy-desktop-minimal`), `just wasm` | Clippy (5 variants) | Every build variant compiles without a warning: native, WebAssembly, desktop without telemetry, API without GraphQL, archive portals with the native transport and the live checks |
 | Cyclomatic complexity | 1 | `just cyclomatic` | Cyclomatic complexity | No function above 15 paths |
 | Rustdoc | 1 | `just doc-check` | Rustdoc | The rustdoc the documentation site publishes builds without a warning: no broken or private intra-doc link |
@@ -816,7 +818,8 @@ commit that makes it, whose message says why:
   quarter above what `just scale-large` measures and time four times it —
   a shared runner is slower than the machine measured on, and a time
   budget there only has to catch a change of order;
-- GraphQL schema and projection shape: `just graphql-schema`, and
+- GraphQL schema, MCP tool schemas and projection shape: `just graphql-schema`,
+  `just mcp-schema`, and
   `OXIDGENE_BLESS=1` on `projection_shape_test` with the version bump.
 
 **The pinned toolchain.** `rust-toolchain.toml` pins the Rust release every

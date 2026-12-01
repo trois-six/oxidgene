@@ -3,7 +3,7 @@ type: "API Specification"
 title: "Assistant Access (MCP)"
 description: "Model Context Protocol server built into the desktop binary: tools that each name their tree, read-only by default and writing only when the launch command opts in, stdio transport, consent, history, and its relation to REST and GraphQL."
 tags: [oxidgene, specification, api, mcp, privacy]
-generated: { by: human:maintainer, at: 2026-12-01T18:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-01T20:40:29Z }
 ---
 
 # Assistant Access (MCP)
@@ -155,6 +155,12 @@ caches refresh, as after a write from another REST client.
 ---
 
 ## 5. Tools
+
+The tool list a session that may write receives — every tool's name,
+description, annotations and input schema — is committed as
+[mcp-tools.json](mcp-tools.json); a test fails while the two differ, so a
+change of a tool or of a type it takes is reviewed as a diff of that file
+(`just mcp-schema` rewrites it).
 
 Every tool is annotated `openWorldHint: false`. Every tool except
 `list_trees` requires `tree_id` (§3), and every ID parameter is resolved

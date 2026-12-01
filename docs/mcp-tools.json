@@ -1,0 +1,4100 @@
+[
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Add a person to a family as a child, with how they are its child (biological,\nadopted, foster…). Returns the child link.",
+    "inputSchema": {
+      "$defs": {
+        "ChildType": {
+          "description": "Type of relationship between a child and a family.\n\nBiological by default, as GEDCOM reads a `FAMC` without a `PEDI`.",
+          "enum": [
+            "biological",
+            "adopted",
+            "foster",
+            "step",
+            "unknown"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "child_type": {
+          "$ref": "#/$defs/ChildType"
+        },
+        "family_id": {
+          "description": "ID of the family.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "person_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "sort_order": {
+          "default": 0,
+          "format": "int32",
+          "type": "integer"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "family_id",
+        "person_id",
+        "child_type"
+      ],
+      "type": "object"
+    },
+    "name": "add_child"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Name a person of the tree as a witness of an event (a godparent at a baptism, a\nwitness at a marriage), with the relation the record gives. Returns the witness.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "event_id": {
+          "description": "ID of the event witnessed.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "person_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "relation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sort_order": {
+          "default": 0,
+          "format": "int32",
+          "type": "integer"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "event_id",
+        "person_id"
+      ],
+      "type": "object"
+    },
+    "name": "add_event_witness"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Give a person a name: birth name, married name, also known as… Set `is_primary` on\nthe name the person is shown by. `surname` is the root of the surname, its particle\n(\"de la\", \"van der\") going in `surname_prefix`. Returns the name.",
+    "inputSchema": {
+      "$defs": {
+        "NameType": {
+          "description": "Type of a person's name.\n\n`Alias`, `Byname`, `Sobriquet` and `GivenName` are OxidGene-specific\nrefinements of \"also known as\": GEDCOM's `NAME.TYPE` enumeration has no\nequivalent, so all four export as `aka` (see `oxidgene-gedcom`). They exist\nbecause the UI lets the user pick between them, and collapsing them onto\n[`Self::AlsoKnownAs`] on save made the choice unrecoverable on reload.",
+          "oneOf": [
+            {
+              "enum": [
+                "birth",
+                "married",
+                "also_known_as",
+                "maiden",
+                "religious",
+                "other"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "given_name",
+              "description": "An additional given name, recorded on its own rather than as part of\nthe birth name's `given_names` piece.",
+              "type": "string"
+            },
+            {
+              "const": "alias",
+              "description": "A formally adopted alternative name (stage name, pen name).",
+              "type": "string"
+            },
+            {
+              "const": "byname",
+              "description": "A byname the person was commonly known by.",
+              "type": "string"
+            },
+            {
+              "const": "sobriquet",
+              "description": "A familiar or ironic nickname, distinct from a plain byname.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "given_names": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "is_primary": {
+          "type": "boolean"
+        },
+        "name_type": {
+          "$ref": "#/$defs/NameType"
+        },
+        "nickname": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "person_id": {
+          "description": "ID of the person the name is given to.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "prefix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sort_order": {
+          "default": 0,
+          "format": "int32",
+          "type": "integer"
+        },
+        "suffix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "surname": {
+          "description": "The surname root, particle excluded.\n\nStored verbatim: the server does not detect a particle hiding in it.\nCallers holding a full surname split it with\n`oxidgene_core::types::split_surname_particle` first, as the UI does.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "surname_prefix": {
+          "default": null,
+          "description": "The surname particle, GEDCOM `SPFX` (\"de la\", \"van der\").",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "person_id",
+        "name_type",
+        "is_primary"
+      ],
+      "type": "object"
+    },
+    "name": "add_person_name"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Add a person to a family as a spouse (`husband` or `wife`). Returns the spouse link.",
+    "inputSchema": {
+      "$defs": {
+        "SpouseRole": {
+          "description": "Role of a spouse in a family.",
+          "enum": [
+            "husband",
+            "wife",
+            "partner"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "family_id": {
+          "description": "ID of the family.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "person_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "role": {
+          "$ref": "#/$defs/SpouseRole"
+        },
+        "sort_order": {
+          "default": 0,
+          "format": "int32",
+          "type": "integer"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "family_id",
+        "person_id",
+        "role"
+      ],
+      "type": "object"
+    },
+    "name": "add_spouse"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Cite a source for a person, an event or a family: where in the source (`page`),\nwhat it says (`text`) and how far it is trusted (`confidence`). Returns the\ncitation.",
+    "inputSchema": {
+      "$defs": {
+        "Confidence": {
+          "description": "Confidence level for a citation.",
+          "enum": [
+            "very_low",
+            "low",
+            "medium",
+            "high",
+            "very_high"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "confidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Confidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "`None` (or omitted) when the evidence is not assessed."
+        },
+        "event_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "family_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "page": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "person_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_id": {
+          "format": "uuid",
+          "type": "string"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "source_id"
+      ],
+      "type": "object"
+    },
+    "name": "create_citation"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Record an event or an attribute of a person (`person_id`) or of a couple\n(`family_id`, for a marriage say), never both: its type, date, place, description.\nReturns the event.",
+    "inputSchema": {
+      "$defs": {
+        "Calendar": {
+          "description": "Calendar system used to record a date (§8 of the person edit modal spec).",
+          "enum": [
+            "gregorian",
+            "julian",
+            "hebrew",
+            "french_republican"
+          ],
+          "type": "string"
+        },
+        "DateQualifier": {
+          "description": "Qualifier describing the precision/shape of a date entry (§5 of the\nperson edit modal spec). `Or` and `Between` use two date values; the\nrest use a single one.",
+          "oneOf": [
+            {
+              "enum": [
+                "exact",
+                "about",
+                "perhaps",
+                "before",
+                "after",
+                "or",
+                "between",
+                "from_age"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "calculated",
+              "description": "Worked out from other facts (GEDCOM `CAL`).",
+              "type": "string"
+            },
+            {
+              "const": "estimated",
+              "description": "Guessed from indirect evidence (GEDCOM `EST`).",
+              "type": "string"
+            }
+          ]
+        },
+        "EventType": {
+          "description": "Type of genealogical event.",
+          "oneOf": [
+            {
+              "enum": [
+                "birth",
+                "death",
+                "baptism",
+                "confirmation",
+                "first_communion",
+                "bar_bat_mitzvah",
+                "bas_mitzvah",
+                "military_service",
+                "burial",
+                "cremation",
+                "graduation",
+                "immigration",
+                "emigration",
+                "naturalization",
+                "census",
+                "occupation",
+                "residence",
+                "retirement",
+                "will",
+                "probate",
+                "marriage",
+                "divorce",
+                "annulment",
+                "engagement",
+                "marriage_bann",
+                "marriage_contract",
+                "marriage_license",
+                "marriage_settlement",
+                "other"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "adoption",
+              "description": "Adoption (GEDCOM `ADOP`) — an individual-level event, not a family\nevent: its adoptive family, a nested `FAMC`, is its `related_family_id`.",
+              "type": "string"
+            },
+            {
+              "const": "caste_name",
+              "description": "Caste name (GEDCOM `CAST`).",
+              "type": "string"
+            },
+            {
+              "const": "physical_description",
+              "description": "Physical description (GEDCOM `DSCR`).",
+              "type": "string"
+            },
+            {
+              "const": "education",
+              "description": "Education / scholastic achievement (GEDCOM `EDUC`).",
+              "type": "string"
+            },
+            {
+              "const": "national_id",
+              "description": "National ID number (GEDCOM `IDNO`).",
+              "type": "string"
+            },
+            {
+              "const": "national_origin",
+              "description": "National or tribal origin (GEDCOM `NATI`).",
+              "type": "string"
+            },
+            {
+              "const": "children_count",
+              "description": "Count of children (GEDCOM `NCHI`).",
+              "type": "string"
+            },
+            {
+              "const": "marriages_count",
+              "description": "Count of marriages (GEDCOM `NMR`).",
+              "type": "string"
+            },
+            {
+              "const": "property",
+              "description": "Possessions / property (GEDCOM `PROP`).",
+              "type": "string"
+            },
+            {
+              "const": "religion",
+              "description": "Religious affiliation (GEDCOM `RELI`).",
+              "type": "string"
+            },
+            {
+              "const": "social_security_number",
+              "description": "Social security number (GEDCOM `SSN`).",
+              "type": "string"
+            },
+            {
+              "const": "nobility_title",
+              "description": "Title of nobility (GEDCOM `TITL` as an individual attribute).",
+              "type": "string"
+            },
+            {
+              "const": "fact",
+              "description": "Generic fact (GEDCOM `FACT`).",
+              "type": "string"
+            },
+            {
+              "const": "civil_union",
+              "description": "Civil union / PACS / cohabitation — an unmarried partnership recorded\nvia GEDCOM's generic `EVEN` family tag (no dedicated tag exists).",
+              "type": "string"
+            },
+            {
+              "const": "separation",
+              "description": "Legal separation, not yet a divorce. No GEDCOM version has a tag for\nit: a generic `EVEN` typed `Separation`, though a `SEP` is read too.",
+              "type": "string"
+            },
+            {
+              "const": "divorce_filed",
+              "description": "Divorce petition filed but not finalized (GEDCOM `DIVF` tag).",
+              "type": "string"
+            },
+            {
+              "const": "blessing",
+              "description": "GEDCOM `Blessing`.",
+              "type": "string"
+            },
+            {
+              "const": "ordination",
+              "description": "GEDCOM `Ordination`.",
+              "type": "string"
+            },
+            {
+              "const": "christening",
+              "description": "GEDCOM `Christening`.",
+              "type": "string"
+            },
+            {
+              "const": "adult_christening",
+              "description": "GEDCOM `AdultChristening`.",
+              "type": "string"
+            },
+            {
+              "const": "accomplishment",
+              "description": "GeneWeb generic `EVEN` labelled `Accomplishment`.",
+              "type": "string"
+            },
+            {
+              "const": "acquisition",
+              "description": "GeneWeb generic `EVEN` labelled `Acquisition`.",
+              "type": "string"
+            },
+            {
+              "const": "membership",
+              "description": "GeneWeb generic `EVEN` labelled `Membership`.",
+              "type": "string"
+            },
+            {
+              "const": "change_name",
+              "description": "GeneWeb generic `EVEN` labelled `Change name`.",
+              "type": "string"
+            },
+            {
+              "const": "circumcision",
+              "description": "GeneWeb generic `EVEN` labelled `Circumcision`.",
+              "type": "string"
+            },
+            {
+              "const": "award",
+              "description": "GeneWeb generic `EVEN` labelled `Award`.",
+              "type": "string"
+            },
+            {
+              "const": "military_discharge",
+              "description": "GeneWeb generic `EVEN` labelled `Military discharge`.",
+              "type": "string"
+            },
+            {
+              "const": "degree",
+              "description": "GeneWeb generic `EVEN` labelled `Degree`.",
+              "type": "string"
+            },
+            {
+              "const": "distinction",
+              "description": "GeneWeb generic `EVEN` labelled `Distinction`.",
+              "type": "string"
+            },
+            {
+              "const": "election",
+              "description": "GeneWeb generic `EVEN` labelled `Election`.",
+              "type": "string"
+            },
+            {
+              "const": "excommunication",
+              "description": "GeneWeb generic `EVEN` labelled `Excommunication`.",
+              "type": "string"
+            },
+            {
+              "const": "funeral",
+              "description": "GeneWeb generic `EVEN` labelled `Funeral`.",
+              "type": "string"
+            },
+            {
+              "const": "hospitalization",
+              "description": "GeneWeb generic `EVEN` labelled `Hospitalization`.",
+              "type": "string"
+            },
+            {
+              "const": "illness",
+              "description": "GeneWeb generic `EVEN` labelled `Illness`.",
+              "type": "string"
+            },
+            {
+              "const": "passenger_list",
+              "description": "GeneWeb generic `EVEN` labelled `Passenger list`.",
+              "type": "string"
+            },
+            {
+              "const": "military_distinction",
+              "description": "GeneWeb generic `EVEN` labelled `Military distinction`.",
+              "type": "string"
+            },
+            {
+              "const": "military_promotion",
+              "description": "GeneWeb generic `EVEN` labelled `Military promotion`.",
+              "type": "string"
+            },
+            {
+              "const": "military_mobilization",
+              "description": "GeneWeb generic `EVEN` labelled `Military mobilization`.",
+              "type": "string"
+            },
+            {
+              "const": "property_sale",
+              "description": "GeneWeb generic `EVEN` labelled `Property sale`.",
+              "type": "string"
+            },
+            {
+              "const": "endowment",
+              "description": "GeneWeb generic `EVEN` labelled `ENDL`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_dotation",
+              "description": "GeneWeb generic `EVEN` labelled `DotationLDS`.",
+              "type": "string"
+            },
+            {
+              "const": "sealing_child",
+              "description": "GeneWeb generic `EVEN` labelled `SLGC`.",
+              "type": "string"
+            },
+            {
+              "const": "sealing_spouse",
+              "description": "GeneWeb generic `EVEN` labelled `SLGS`.",
+              "type": "string"
+            },
+            {
+              "const": "sealing_parent",
+              "description": "GeneWeb generic `EVEN` labelled `Scellent parent LDS`.",
+              "type": "string"
+            },
+            {
+              "const": "family_link_lds",
+              "description": "GeneWeb generic `EVEN` labelled `Family link LDS`.",
+              "type": "string"
+            },
+            {
+              "const": "no_marriage",
+              "description": "GeneWeb generic `EVEN` labelled `unmarried`.",
+              "type": "string"
+            },
+            {
+              "const": "no_mention",
+              "description": "GeneWeb generic `EVEN` labelled `nomen`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_baptism",
+              "description": "GeneWeb generic `EVEN` labelled `BAPL`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_confirmation",
+              "description": "GeneWeb generic `EVEN` labelled `CONL`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_initiatory",
+              "description": "GEDCOM 7.x `INIL` ordinance: the initiatory performed for the living\nor the dead.",
+              "type": "string"
+            }
+          ]
+        },
+        "SpouseAge": {
+          "description": "The age a family event's record gives for one of the family's spouses.",
+          "properties": {
+            "age": {
+              "description": "Canonical GEDCOM age (`34y`, `< 1y 6m`, `CHILD`).",
+              "type": "string"
+            },
+            "person_id": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "person_id",
+            "age"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "age": {
+          "default": null,
+          "description": "The age the record gives, for an individual event: a GEDCOM age\n(`34y`, `< 1y 6m`, `CHILD`), stored in canonical form.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agency": {
+          "default": null,
+          "description": "The authority responsible for the event's record.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "calendar": {
+          "$ref": "#/$defs/Calendar",
+          "default": "gregorian"
+        },
+        "cause": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "classification": {
+          "default": null,
+          "description": "What an attribute's value is, when the record says it apart from the\nvalue (its `TYPE`); blank for none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "date_qualifier": {
+          "$ref": "#/$defs/DateQualifier",
+          "default": "exact"
+        },
+        "date_value": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "date_value2": {
+          "default": null,
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "event_type": {
+          "$ref": "#/$defs/EventType"
+        },
+        "family_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "person_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "place_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "related_family_id": {
+          "default": null,
+          "description": "For an individual event, a family it names without belonging to it\n(an adoptive family, the family a child is sealed to).",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "spouse_ages": {
+          "default": [],
+          "description": "For a family event, the age its record gives for each spouse named.",
+          "items": {
+            "$ref": "#/$defs/SpouseAge"
+          },
+          "type": "array"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "event_type"
+      ],
+      "type": "object"
+    },
+    "name": "create_event"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Create a family: a couple, empty until spouses and children are added with\n`add_spouse` and `add_child`. Returns the family.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id"
+      ],
+      "type": "object"
+    },
+    "name": "create_family"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Write a note about a person, an event, a family, a source, a repository or a\ndocument (`media_id`). The text may be simple HTML, which is sanitized. Returns the\nnote.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "confidential": {
+          "default": false,
+          "description": "Withhold the note from viewers without `read_confidential`\n(docs/privacy.md §3.2). Defaults to `false`; setting it takes\n`privacy_edit`.",
+          "type": "boolean"
+        },
+        "event_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "family_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "media_id": {
+          "description": "The media this note is about — distinct from the media's own\ndescription, which is the caption shown under its tile.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "person_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "repository_id": {
+          "default": null,
+          "description": "The repository this note is about.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "text"
+      ],
+      "type": "object"
+    },
+    "name": "create_note"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Create a person, with no name yet: give them one with `add_person_name`. Returns\nthe person.",
+    "inputSchema": {
+      "$defs": {
+        "Sex": {
+          "description": "Biological sex of a person.",
+          "enum": [
+            "male",
+            "female",
+            "unknown"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "sex": {
+          "$ref": "#/$defs/Sex"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "sex"
+      ],
+      "type": "object"
+    },
+    "name": "create_person"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Create a place: its name, as the tree writes places, and optional coordinates.\nReturns the place; events take its ID as `place_id`.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "latitude": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "longitude": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "name": "create_place"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Create a source: a register, a census, a book… Citations take its ID as\n`source_id`. Returns the source.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "abbreviation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agency": {
+          "default": null,
+          "description": "The organisation responsible for the source's data.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "publisher": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "title": {
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "name": "create_source"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Create a tag in the tree's vocabulary, or return the existing tag whose label is\nthe same once case and accents are folded; `created` says which. Returns the tag.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "color": {
+          "format": "int16",
+          "maximum": 32767,
+          "minimum": -32768,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "label": {
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "name": "create_tag"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Delete a citation.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "citation_id": {
+          "description": "ID of a citation of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "citation_id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_citation"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Delete an event.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "event_id": {
+          "description": "ID of an event of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "event_id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_event"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Delete a family (a couple). Its spouses and children stay in the tree.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "family_id": {
+          "description": "ID of a family of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "family_id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_family"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Delete a note.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "note_id": {
+          "description": "ID of a note of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "note_id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_note"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Delete a person. The families they belong to stay in the tree.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "person_id": {
+          "description": "ID of a person of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "person_id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_person"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Delete one of a person's names.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "name_id": {
+          "description": "ID of the name, the `name_id` of a profile's names.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "person_id": {
+          "description": "ID of the person bearing the name.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "person_id",
+        "name_id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_person_name"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Delete a place. The events at the place lose it.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "place_id": {
+          "description": "ID of a place of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "place_id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_place"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Delete a source. With `only_if_unused`, a source still cited is kept instead, and\n`deleted` is false.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "only_if_unused": {
+          "default": false,
+          "description": "Keep the source if any citation, note, media link or repository link still points at\nit. The answer says which happened: on REST, `204` deleted and `200` kept.",
+          "type": "boolean"
+        },
+        "source_id": {
+          "description": "ID of a source of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "source_id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_source"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Delete a tag from the vocabulary, and take it off every record carrying it.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "tag_id": {
+          "description": "ID of a tag of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "tag_id"
+      ],
+      "type": "object"
+    },
+    "name": "delete_tag"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the persons behind one dictionary entry: who carries a family name or an\noccupation (pass `value`), or who is linked to a place or a source (pass `id`).",
+    "inputSchema": {
+      "$defs": {
+        "DictionaryKind": {
+          "description": "Which dictionary to read.",
+          "enum": [
+            "family_names",
+            "occupations",
+            "places",
+            "sources"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "id": {
+          "description": "`places` and `sources`: the place or source ID.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "$ref": "#/$defs/DictionaryKind"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "value": {
+          "description": "`family_names` and `occupations`: the value, as `list_dictionary` returns it.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "tree_id",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "name": "dictionary_usage"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get a family (a couple): its privacy and tags, its spouse links (person, role) and\nits child links (person, relation type). Each link's `id` is what `remove_spouse`\nand `remove_child` take.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "family_id": {
+          "description": "ID of a family of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "family_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_family"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Say how two persons are related: every blood relationship found, each as the\nlines going up from both persons to a common ancestor (or ancestral couple); or,\nwhen they share no ancestor, the shortest paths through unions. No path means the\ntree records no link between them.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "other_person_id": {
+          "description": "The person the relationship goes to; not `person_id` itself.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "person_id": {
+          "description": "The person the relationship is read from.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "person_id",
+        "other_person_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_kinship"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Assemble a pedigree around a person: ancestors and descendants up to the given\ndepths, with their birth and death events and the families linking them.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "ancestor_depth": {
+          "description": "Generations of ancestors to include.",
+          "format": "uint32",
+          "maximum": 10,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "descendant_depth": {
+          "description": "Generations of descendants to include.",
+          "format": "uint32",
+          "maximum": 10,
+          "minimum": 0,
+          "type": "integer"
+        },
+        "root_person_id": {
+          "description": "Person at the center of the pedigree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "root_person_id",
+        "ancestor_depth",
+        "descendant_depth"
+      ],
+      "type": "object"
+    },
+    "name": "get_pedigree"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Find the person holding a SOSA-Stradonitz number in a tree.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "number": {
+          "description": "SOSA-Stradonitz number, 1 being the tree's SOSA root.",
+          "format": "uint64",
+          "minimum": 1,
+          "type": "integer"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "number"
+      ],
+      "type": "object"
+    },
+    "name": "get_person_by_sosa"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get a person's full profile: names, life events with places and dates, occupation,\nspouses with their marriages and children IDs, parents, and attachment counts.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "person_id": {
+          "description": "ID of a person of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "person_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_person_profile"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get a place: its name and coordinates.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "place_id": {
+          "description": "ID of a place of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "place_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_place"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Load the names of a set of persons, and the spouses of a set of families, in one call:\nfor example to name the children listed by a profile. At most 1,024 IDs in total.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "family_ids": {
+          "default": [],
+          "description": "Families whose spouses to load, with their names.",
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "person_ids": {
+          "default": [],
+          "description": "Persons whose names to load.",
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_relation_labels"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get a source: its title, author, publisher and agency, and the repositories holding\nit with their call numbers.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "source_id": {
+          "description": "ID of a source of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "source_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_source"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Get a tree: its name, description, SOSA root and the person who represents the user.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_tree"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List citations: what a source says about a person, an event or a family, with its\npage and confidence (null when not assessed).",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "after": {
+          "description": "Cursor after which to continue, from `page_info.end_cursor`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "event_id": {
+          "description": "Only what is attached to this event.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "family_id": {
+          "description": "Only what is attached to this family.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first": {
+          "description": "Number of items to return (default 25, maximum 100).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "person_id": {
+          "description": "Only what is attached to this person.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_id": {
+          "description": "Only what is attached to this source.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id"
+      ],
+      "type": "object"
+    },
+    "name": "list_citations"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the distinct family names, occupations, places or sources of a tree, each with\nhow often it is used.",
+    "inputSchema": {
+      "$defs": {
+        "DictionaryKind": {
+          "description": "Which dictionary to read.",
+          "enum": [
+            "family_names",
+            "occupations",
+            "places",
+            "sources"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/DictionaryKind"
+        },
+        "prefix": {
+          "description": "`sources` only: keep the sources whose title starts with this.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "kind"
+      ],
+      "type": "object"
+    },
+    "name": "list_dictionary"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the witnesses of an event: each witness's person, relation and `id`, the ID\n`remove_event_witness` takes.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "event_id": {
+          "description": "ID of an event of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "event_id"
+      ],
+      "type": "object"
+    },
+    "name": "list_event_witnesses"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the events of a tree, optionally only those of one person, one family or one type.",
+    "inputSchema": {
+      "$defs": {
+        "EventType": {
+          "description": "Type of genealogical event.",
+          "oneOf": [
+            {
+              "enum": [
+                "birth",
+                "death",
+                "baptism",
+                "confirmation",
+                "first_communion",
+                "bar_bat_mitzvah",
+                "bas_mitzvah",
+                "military_service",
+                "burial",
+                "cremation",
+                "graduation",
+                "immigration",
+                "emigration",
+                "naturalization",
+                "census",
+                "occupation",
+                "residence",
+                "retirement",
+                "will",
+                "probate",
+                "marriage",
+                "divorce",
+                "annulment",
+                "engagement",
+                "marriage_bann",
+                "marriage_contract",
+                "marriage_license",
+                "marriage_settlement",
+                "other"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "adoption",
+              "description": "Adoption (GEDCOM `ADOP`) — an individual-level event, not a family\nevent: its adoptive family, a nested `FAMC`, is its `related_family_id`.",
+              "type": "string"
+            },
+            {
+              "const": "caste_name",
+              "description": "Caste name (GEDCOM `CAST`).",
+              "type": "string"
+            },
+            {
+              "const": "physical_description",
+              "description": "Physical description (GEDCOM `DSCR`).",
+              "type": "string"
+            },
+            {
+              "const": "education",
+              "description": "Education / scholastic achievement (GEDCOM `EDUC`).",
+              "type": "string"
+            },
+            {
+              "const": "national_id",
+              "description": "National ID number (GEDCOM `IDNO`).",
+              "type": "string"
+            },
+            {
+              "const": "national_origin",
+              "description": "National or tribal origin (GEDCOM `NATI`).",
+              "type": "string"
+            },
+            {
+              "const": "children_count",
+              "description": "Count of children (GEDCOM `NCHI`).",
+              "type": "string"
+            },
+            {
+              "const": "marriages_count",
+              "description": "Count of marriages (GEDCOM `NMR`).",
+              "type": "string"
+            },
+            {
+              "const": "property",
+              "description": "Possessions / property (GEDCOM `PROP`).",
+              "type": "string"
+            },
+            {
+              "const": "religion",
+              "description": "Religious affiliation (GEDCOM `RELI`).",
+              "type": "string"
+            },
+            {
+              "const": "social_security_number",
+              "description": "Social security number (GEDCOM `SSN`).",
+              "type": "string"
+            },
+            {
+              "const": "nobility_title",
+              "description": "Title of nobility (GEDCOM `TITL` as an individual attribute).",
+              "type": "string"
+            },
+            {
+              "const": "fact",
+              "description": "Generic fact (GEDCOM `FACT`).",
+              "type": "string"
+            },
+            {
+              "const": "civil_union",
+              "description": "Civil union / PACS / cohabitation — an unmarried partnership recorded\nvia GEDCOM's generic `EVEN` family tag (no dedicated tag exists).",
+              "type": "string"
+            },
+            {
+              "const": "separation",
+              "description": "Legal separation, not yet a divorce. No GEDCOM version has a tag for\nit: a generic `EVEN` typed `Separation`, though a `SEP` is read too.",
+              "type": "string"
+            },
+            {
+              "const": "divorce_filed",
+              "description": "Divorce petition filed but not finalized (GEDCOM `DIVF` tag).",
+              "type": "string"
+            },
+            {
+              "const": "blessing",
+              "description": "GEDCOM `Blessing`.",
+              "type": "string"
+            },
+            {
+              "const": "ordination",
+              "description": "GEDCOM `Ordination`.",
+              "type": "string"
+            },
+            {
+              "const": "christening",
+              "description": "GEDCOM `Christening`.",
+              "type": "string"
+            },
+            {
+              "const": "adult_christening",
+              "description": "GEDCOM `AdultChristening`.",
+              "type": "string"
+            },
+            {
+              "const": "accomplishment",
+              "description": "GeneWeb generic `EVEN` labelled `Accomplishment`.",
+              "type": "string"
+            },
+            {
+              "const": "acquisition",
+              "description": "GeneWeb generic `EVEN` labelled `Acquisition`.",
+              "type": "string"
+            },
+            {
+              "const": "membership",
+              "description": "GeneWeb generic `EVEN` labelled `Membership`.",
+              "type": "string"
+            },
+            {
+              "const": "change_name",
+              "description": "GeneWeb generic `EVEN` labelled `Change name`.",
+              "type": "string"
+            },
+            {
+              "const": "circumcision",
+              "description": "GeneWeb generic `EVEN` labelled `Circumcision`.",
+              "type": "string"
+            },
+            {
+              "const": "award",
+              "description": "GeneWeb generic `EVEN` labelled `Award`.",
+              "type": "string"
+            },
+            {
+              "const": "military_discharge",
+              "description": "GeneWeb generic `EVEN` labelled `Military discharge`.",
+              "type": "string"
+            },
+            {
+              "const": "degree",
+              "description": "GeneWeb generic `EVEN` labelled `Degree`.",
+              "type": "string"
+            },
+            {
+              "const": "distinction",
+              "description": "GeneWeb generic `EVEN` labelled `Distinction`.",
+              "type": "string"
+            },
+            {
+              "const": "election",
+              "description": "GeneWeb generic `EVEN` labelled `Election`.",
+              "type": "string"
+            },
+            {
+              "const": "excommunication",
+              "description": "GeneWeb generic `EVEN` labelled `Excommunication`.",
+              "type": "string"
+            },
+            {
+              "const": "funeral",
+              "description": "GeneWeb generic `EVEN` labelled `Funeral`.",
+              "type": "string"
+            },
+            {
+              "const": "hospitalization",
+              "description": "GeneWeb generic `EVEN` labelled `Hospitalization`.",
+              "type": "string"
+            },
+            {
+              "const": "illness",
+              "description": "GeneWeb generic `EVEN` labelled `Illness`.",
+              "type": "string"
+            },
+            {
+              "const": "passenger_list",
+              "description": "GeneWeb generic `EVEN` labelled `Passenger list`.",
+              "type": "string"
+            },
+            {
+              "const": "military_distinction",
+              "description": "GeneWeb generic `EVEN` labelled `Military distinction`.",
+              "type": "string"
+            },
+            {
+              "const": "military_promotion",
+              "description": "GeneWeb generic `EVEN` labelled `Military promotion`.",
+              "type": "string"
+            },
+            {
+              "const": "military_mobilization",
+              "description": "GeneWeb generic `EVEN` labelled `Military mobilization`.",
+              "type": "string"
+            },
+            {
+              "const": "property_sale",
+              "description": "GeneWeb generic `EVEN` labelled `Property sale`.",
+              "type": "string"
+            },
+            {
+              "const": "endowment",
+              "description": "GeneWeb generic `EVEN` labelled `ENDL`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_dotation",
+              "description": "GeneWeb generic `EVEN` labelled `DotationLDS`.",
+              "type": "string"
+            },
+            {
+              "const": "sealing_child",
+              "description": "GeneWeb generic `EVEN` labelled `SLGC`.",
+              "type": "string"
+            },
+            {
+              "const": "sealing_spouse",
+              "description": "GeneWeb generic `EVEN` labelled `SLGS`.",
+              "type": "string"
+            },
+            {
+              "const": "sealing_parent",
+              "description": "GeneWeb generic `EVEN` labelled `Scellent parent LDS`.",
+              "type": "string"
+            },
+            {
+              "const": "family_link_lds",
+              "description": "GeneWeb generic `EVEN` labelled `Family link LDS`.",
+              "type": "string"
+            },
+            {
+              "const": "no_marriage",
+              "description": "GeneWeb generic `EVEN` labelled `unmarried`.",
+              "type": "string"
+            },
+            {
+              "const": "no_mention",
+              "description": "GeneWeb generic `EVEN` labelled `nomen`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_baptism",
+              "description": "GeneWeb generic `EVEN` labelled `BAPL`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_confirmation",
+              "description": "GeneWeb generic `EVEN` labelled `CONL`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_initiatory",
+              "description": "GEDCOM 7.x `INIL` ordinance: the initiatory performed for the living\nor the dead.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "after": {
+          "description": "Cursor after which to continue, from `page_info.end_cursor`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "event_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Only events of this type."
+        },
+        "family_id": {
+          "description": "Only the events of this family.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first": {
+          "description": "Number of items to return (default 25, maximum 100).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "person_id": {
+          "description": "Only the events of this person.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id"
+      ],
+      "type": "object"
+    },
+    "name": "list_events"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List notes attached to a person, an event, a family or a source. Note bodies are\nsanitized HTML.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "after": {
+          "description": "Cursor after which to continue, from `page_info.end_cursor`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "event_id": {
+          "description": "Only what is attached to this event.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "family_id": {
+          "description": "Only what is attached to this family.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first": {
+          "description": "Number of items to return (default 25, maximum 100).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "person_id": {
+          "description": "Only what is attached to this person.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_id": {
+          "description": "Only what is attached to this source.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id"
+      ],
+      "type": "object"
+    },
+    "name": "list_notes"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List a tree's tags, the vocabulary records are labelled with: each tag's ID, label,\ncolour and the number of records of each kind carrying it.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id"
+      ],
+      "type": "object"
+    },
+    "name": "list_tags"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the genealogy trees. Their IDs are the `tree_id` every other tool requires.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "after": {
+          "description": "Cursor after which to continue, from `page_info.end_cursor`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "first": {
+          "description": "Number of items to return (default 25, maximum 100).",
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "name": "list_trees"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Remove a child from a family, by the child link's ID. The person stays in the tree.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "child_id": {
+          "description": "ID of the child link: the `id` of an entry of `get_family`'s `children`, not the\nperson's ID.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "family_id": {
+          "description": "ID of the family.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "family_id",
+        "child_id"
+      ],
+      "type": "object"
+    },
+    "name": "remove_child"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Remove a witness from an event. The person stays in the tree.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "event_id": {
+          "description": "ID of the event witnessed.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "witness_id": {
+          "description": "ID of the witness link, from `list_event_witnesses`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "event_id",
+        "witness_id"
+      ],
+      "type": "object"
+    },
+    "name": "remove_event_witness"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Remove a spouse from a family, by the spouse link's ID. The person stays in the tree.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "family_id": {
+          "description": "ID of the family.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "spouse_id": {
+          "description": "ID of the spouse link: the `id` of an entry of `get_family`'s `spouses`, not the\nperson's ID.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "family_id",
+        "spouse_id"
+      ],
+      "type": "object"
+    },
+    "name": "remove_spouse"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Search the persons of a tree by free text and structured filters (all combined with\nAND). Each result names the person's spouses, parents and number of children. Tags\nare named by ID, as `list_tags` returns them.",
+    "inputSchema": {
+      "$defs": {
+        "EventType": {
+          "description": "Type of genealogical event.",
+          "oneOf": [
+            {
+              "enum": [
+                "birth",
+                "death",
+                "baptism",
+                "confirmation",
+                "first_communion",
+                "bar_bat_mitzvah",
+                "bas_mitzvah",
+                "military_service",
+                "burial",
+                "cremation",
+                "graduation",
+                "immigration",
+                "emigration",
+                "naturalization",
+                "census",
+                "occupation",
+                "residence",
+                "retirement",
+                "will",
+                "probate",
+                "marriage",
+                "divorce",
+                "annulment",
+                "engagement",
+                "marriage_bann",
+                "marriage_contract",
+                "marriage_license",
+                "marriage_settlement",
+                "other"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "adoption",
+              "description": "Adoption (GEDCOM `ADOP`) — an individual-level event, not a family\nevent: its adoptive family, a nested `FAMC`, is its `related_family_id`.",
+              "type": "string"
+            },
+            {
+              "const": "caste_name",
+              "description": "Caste name (GEDCOM `CAST`).",
+              "type": "string"
+            },
+            {
+              "const": "physical_description",
+              "description": "Physical description (GEDCOM `DSCR`).",
+              "type": "string"
+            },
+            {
+              "const": "education",
+              "description": "Education / scholastic achievement (GEDCOM `EDUC`).",
+              "type": "string"
+            },
+            {
+              "const": "national_id",
+              "description": "National ID number (GEDCOM `IDNO`).",
+              "type": "string"
+            },
+            {
+              "const": "national_origin",
+              "description": "National or tribal origin (GEDCOM `NATI`).",
+              "type": "string"
+            },
+            {
+              "const": "children_count",
+              "description": "Count of children (GEDCOM `NCHI`).",
+              "type": "string"
+            },
+            {
+              "const": "marriages_count",
+              "description": "Count of marriages (GEDCOM `NMR`).",
+              "type": "string"
+            },
+            {
+              "const": "property",
+              "description": "Possessions / property (GEDCOM `PROP`).",
+              "type": "string"
+            },
+            {
+              "const": "religion",
+              "description": "Religious affiliation (GEDCOM `RELI`).",
+              "type": "string"
+            },
+            {
+              "const": "social_security_number",
+              "description": "Social security number (GEDCOM `SSN`).",
+              "type": "string"
+            },
+            {
+              "const": "nobility_title",
+              "description": "Title of nobility (GEDCOM `TITL` as an individual attribute).",
+              "type": "string"
+            },
+            {
+              "const": "fact",
+              "description": "Generic fact (GEDCOM `FACT`).",
+              "type": "string"
+            },
+            {
+              "const": "civil_union",
+              "description": "Civil union / PACS / cohabitation — an unmarried partnership recorded\nvia GEDCOM's generic `EVEN` family tag (no dedicated tag exists).",
+              "type": "string"
+            },
+            {
+              "const": "separation",
+              "description": "Legal separation, not yet a divorce. No GEDCOM version has a tag for\nit: a generic `EVEN` typed `Separation`, though a `SEP` is read too.",
+              "type": "string"
+            },
+            {
+              "const": "divorce_filed",
+              "description": "Divorce petition filed but not finalized (GEDCOM `DIVF` tag).",
+              "type": "string"
+            },
+            {
+              "const": "blessing",
+              "description": "GEDCOM `Blessing`.",
+              "type": "string"
+            },
+            {
+              "const": "ordination",
+              "description": "GEDCOM `Ordination`.",
+              "type": "string"
+            },
+            {
+              "const": "christening",
+              "description": "GEDCOM `Christening`.",
+              "type": "string"
+            },
+            {
+              "const": "adult_christening",
+              "description": "GEDCOM `AdultChristening`.",
+              "type": "string"
+            },
+            {
+              "const": "accomplishment",
+              "description": "GeneWeb generic `EVEN` labelled `Accomplishment`.",
+              "type": "string"
+            },
+            {
+              "const": "acquisition",
+              "description": "GeneWeb generic `EVEN` labelled `Acquisition`.",
+              "type": "string"
+            },
+            {
+              "const": "membership",
+              "description": "GeneWeb generic `EVEN` labelled `Membership`.",
+              "type": "string"
+            },
+            {
+              "const": "change_name",
+              "description": "GeneWeb generic `EVEN` labelled `Change name`.",
+              "type": "string"
+            },
+            {
+              "const": "circumcision",
+              "description": "GeneWeb generic `EVEN` labelled `Circumcision`.",
+              "type": "string"
+            },
+            {
+              "const": "award",
+              "description": "GeneWeb generic `EVEN` labelled `Award`.",
+              "type": "string"
+            },
+            {
+              "const": "military_discharge",
+              "description": "GeneWeb generic `EVEN` labelled `Military discharge`.",
+              "type": "string"
+            },
+            {
+              "const": "degree",
+              "description": "GeneWeb generic `EVEN` labelled `Degree`.",
+              "type": "string"
+            },
+            {
+              "const": "distinction",
+              "description": "GeneWeb generic `EVEN` labelled `Distinction`.",
+              "type": "string"
+            },
+            {
+              "const": "election",
+              "description": "GeneWeb generic `EVEN` labelled `Election`.",
+              "type": "string"
+            },
+            {
+              "const": "excommunication",
+              "description": "GeneWeb generic `EVEN` labelled `Excommunication`.",
+              "type": "string"
+            },
+            {
+              "const": "funeral",
+              "description": "GeneWeb generic `EVEN` labelled `Funeral`.",
+              "type": "string"
+            },
+            {
+              "const": "hospitalization",
+              "description": "GeneWeb generic `EVEN` labelled `Hospitalization`.",
+              "type": "string"
+            },
+            {
+              "const": "illness",
+              "description": "GeneWeb generic `EVEN` labelled `Illness`.",
+              "type": "string"
+            },
+            {
+              "const": "passenger_list",
+              "description": "GeneWeb generic `EVEN` labelled `Passenger list`.",
+              "type": "string"
+            },
+            {
+              "const": "military_distinction",
+              "description": "GeneWeb generic `EVEN` labelled `Military distinction`.",
+              "type": "string"
+            },
+            {
+              "const": "military_promotion",
+              "description": "GeneWeb generic `EVEN` labelled `Military promotion`.",
+              "type": "string"
+            },
+            {
+              "const": "military_mobilization",
+              "description": "GeneWeb generic `EVEN` labelled `Military mobilization`.",
+              "type": "string"
+            },
+            {
+              "const": "property_sale",
+              "description": "GeneWeb generic `EVEN` labelled `Property sale`.",
+              "type": "string"
+            },
+            {
+              "const": "endowment",
+              "description": "GeneWeb generic `EVEN` labelled `ENDL`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_dotation",
+              "description": "GeneWeb generic `EVEN` labelled `DotationLDS`.",
+              "type": "string"
+            },
+            {
+              "const": "sealing_child",
+              "description": "GeneWeb generic `EVEN` labelled `SLGC`.",
+              "type": "string"
+            },
+            {
+              "const": "sealing_spouse",
+              "description": "GeneWeb generic `EVEN` labelled `SLGS`.",
+              "type": "string"
+            },
+            {
+              "const": "sealing_parent",
+              "description": "GeneWeb generic `EVEN` labelled `Scellent parent LDS`.",
+              "type": "string"
+            },
+            {
+              "const": "family_link_lds",
+              "description": "GeneWeb generic `EVEN` labelled `Family link LDS`.",
+              "type": "string"
+            },
+            {
+              "const": "no_marriage",
+              "description": "GeneWeb generic `EVEN` labelled `unmarried`.",
+              "type": "string"
+            },
+            {
+              "const": "no_mention",
+              "description": "GeneWeb generic `EVEN` labelled `nomen`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_baptism",
+              "description": "GeneWeb generic `EVEN` labelled `BAPL`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_confirmation",
+              "description": "GeneWeb generic `EVEN` labelled `CONL`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_initiatory",
+              "description": "GEDCOM 7.x `INIL` ordinance: the initiatory performed for the living\nor the dead.",
+              "type": "string"
+            }
+          ]
+        },
+        "PersonSearchSort": {
+          "description": "The order a person search returns its matches in.",
+          "enum": [
+            "relevance",
+            "name_asc",
+            "name_desc",
+            "birth_asc",
+            "birth_desc"
+          ],
+          "type": "string"
+        },
+        "Sex": {
+          "description": "Biological sex of a person.",
+          "enum": [
+            "male",
+            "female",
+            "unknown"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "birth_from": {
+          "default": null,
+          "description": "Earliest birth year, inclusive; a birth may fall back to the baptism.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "birth_to": {
+          "default": null,
+          "description": "Latest birth year, inclusive.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "death_from": {
+          "default": null,
+          "description": "Earliest death year, inclusive; a death may fall back to the burial.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "death_to": {
+          "default": null,
+          "description": "Latest death year, inclusive.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "event_from": {
+          "default": null,
+          "description": "Earliest year of that event, inclusive.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "event_to": {
+          "default": null,
+          "description": "Latest year of that event, inclusive.",
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "event_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventType"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Only persons with an event of this type."
+        },
+        "father_given_names": {
+          "default": null,
+          "description": "Words beginning words of the father's given names.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "father_surname": {
+          "default": null,
+          "description": "Words beginning words of the father's surname.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "given_names": {
+          "default": null,
+          "description": "Words beginning words of the primary given names, case- and\naccent-insensitive.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "has_media": {
+          "default": false,
+          "description": "Only persons with at least one attached media.",
+          "type": "boolean"
+        },
+        "limit": {
+          "description": "Number of results (default 25, maximum 100).",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "mother_given_names": {
+          "default": null,
+          "description": "Words beginning words of the mother's given names.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "mother_surname": {
+          "default": null,
+          "description": "Words beginning words of the mother's surname.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "occupation": {
+          "default": null,
+          "description": "Substring of an occupation label.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "offset": {
+          "description": "Number of results to skip.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "place": {
+          "default": null,
+          "description": "Substring of the name of a place where the person has an event.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "q": {
+          "description": "Free text: every word must match the start of a name, place or year.\nEmpty or absent lists persons by name, narrowed by the filters.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sex": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sex"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "sort": {
+          "$ref": "#/$defs/PersonSearchSort",
+          "default": "relevance"
+        },
+        "spouse_given_names": {
+          "default": null,
+          "description": "Words beginning words of a spouse's given names.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "spouse_surname": {
+          "default": null,
+          "description": "Words beginning words of a spouse's surname.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "surname": {
+          "default": null,
+          "description": "Words beginning words of the primary surname, case- and\naccent-insensitive.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tags": {
+          "default": [],
+          "description": "Only persons carrying every one of these tags, by id.",
+          "items": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id"
+      ],
+      "type": "object"
+    },
+    "name": "search_persons"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Put a tag on a record of any kind. Doing it again changes nothing.",
+    "inputSchema": {
+      "$defs": {
+        "RecordKind": {
+          "description": "The kinds of record a tag can be put on.",
+          "enum": [
+            "person",
+            "family",
+            "event",
+            "place",
+            "source",
+            "citation",
+            "repository",
+            "media",
+            "note"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/RecordKind",
+          "description": "The kind of record `record_id` names."
+        },
+        "record_id": {
+          "description": "ID of the record of that kind.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tag_id": {
+          "description": "ID of the tag, from `list_tags` or `create_tag`.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "tag_id",
+        "kind",
+        "record_id"
+      ],
+      "type": "object"
+    },
+    "name": "tag_record"
+  },
+  {
+    "annotations": {
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Take a tag off a record. Doing it again, or on a record without the tag, changes\nnothing.",
+    "inputSchema": {
+      "$defs": {
+        "RecordKind": {
+          "description": "The kinds of record a tag can be put on.",
+          "enum": [
+            "person",
+            "family",
+            "event",
+            "place",
+            "source",
+            "citation",
+            "repository",
+            "media",
+            "note"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/RecordKind",
+          "description": "The kind of record `record_id` names."
+        },
+        "record_id": {
+          "description": "ID of the record of that kind.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tag_id": {
+          "description": "ID of the tag, from `list_tags` or `create_tag`.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "tag_id",
+        "kind",
+        "record_id"
+      ],
+      "type": "object"
+    },
+    "name": "untag_record"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Change a citation: an absent field is kept, a null one is cleared. What it is\nattached to never changes. Returns the citation.",
+    "inputSchema": {
+      "$defs": {
+        "Confidence": {
+          "description": "Confidence level for a citation.",
+          "enum": [
+            "very_low",
+            "low",
+            "medium",
+            "high",
+            "very_high"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "citation_id": {
+          "description": "ID of a citation of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "confidence": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Confidence"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`Some(None)` (JSON `null`) marks the evidence as not assessed."
+        },
+        "page": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_id": {
+          "description": "Repoints the citation at another source.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "citation_id"
+      ],
+      "type": "object"
+    },
+    "name": "update_citation"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Change an event: an absent field is kept, a null one is cleared. Its person or\nfamily never changes. Returns the event.",
+    "inputSchema": {
+      "$defs": {
+        "Calendar": {
+          "description": "Calendar system used to record a date (§8 of the person edit modal spec).",
+          "enum": [
+            "gregorian",
+            "julian",
+            "hebrew",
+            "french_republican"
+          ],
+          "type": "string"
+        },
+        "DateQualifier": {
+          "description": "Qualifier describing the precision/shape of a date entry (§5 of the\nperson edit modal spec). `Or` and `Between` use two date values; the\nrest use a single one.",
+          "oneOf": [
+            {
+              "enum": [
+                "exact",
+                "about",
+                "perhaps",
+                "before",
+                "after",
+                "or",
+                "between",
+                "from_age"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "calculated",
+              "description": "Worked out from other facts (GEDCOM `CAL`).",
+              "type": "string"
+            },
+            {
+              "const": "estimated",
+              "description": "Guessed from indirect evidence (GEDCOM `EST`).",
+              "type": "string"
+            }
+          ]
+        },
+        "EventType": {
+          "description": "Type of genealogical event.",
+          "oneOf": [
+            {
+              "enum": [
+                "birth",
+                "death",
+                "baptism",
+                "confirmation",
+                "first_communion",
+                "bar_bat_mitzvah",
+                "bas_mitzvah",
+                "military_service",
+                "burial",
+                "cremation",
+                "graduation",
+                "immigration",
+                "emigration",
+                "naturalization",
+                "census",
+                "occupation",
+                "residence",
+                "retirement",
+                "will",
+                "probate",
+                "marriage",
+                "divorce",
+                "annulment",
+                "engagement",
+                "marriage_bann",
+                "marriage_contract",
+                "marriage_license",
+                "marriage_settlement",
+                "other"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "adoption",
+              "description": "Adoption (GEDCOM `ADOP`) — an individual-level event, not a family\nevent: its adoptive family, a nested `FAMC`, is its `related_family_id`.",
+              "type": "string"
+            },
+            {
+              "const": "caste_name",
+              "description": "Caste name (GEDCOM `CAST`).",
+              "type": "string"
+            },
+            {
+              "const": "physical_description",
+              "description": "Physical description (GEDCOM `DSCR`).",
+              "type": "string"
+            },
+            {
+              "const": "education",
+              "description": "Education / scholastic achievement (GEDCOM `EDUC`).",
+              "type": "string"
+            },
+            {
+              "const": "national_id",
+              "description": "National ID number (GEDCOM `IDNO`).",
+              "type": "string"
+            },
+            {
+              "const": "national_origin",
+              "description": "National or tribal origin (GEDCOM `NATI`).",
+              "type": "string"
+            },
+            {
+              "const": "children_count",
+              "description": "Count of children (GEDCOM `NCHI`).",
+              "type": "string"
+            },
+            {
+              "const": "marriages_count",
+              "description": "Count of marriages (GEDCOM `NMR`).",
+              "type": "string"
+            },
+            {
+              "const": "property",
+              "description": "Possessions / property (GEDCOM `PROP`).",
+              "type": "string"
+            },
+            {
+              "const": "religion",
+              "description": "Religious affiliation (GEDCOM `RELI`).",
+              "type": "string"
+            },
+            {
+              "const": "social_security_number",
+              "description": "Social security number (GEDCOM `SSN`).",
+              "type": "string"
+            },
+            {
+              "const": "nobility_title",
+              "description": "Title of nobility (GEDCOM `TITL` as an individual attribute).",
+              "type": "string"
+            },
+            {
+              "const": "fact",
+              "description": "Generic fact (GEDCOM `FACT`).",
+              "type": "string"
+            },
+            {
+              "const": "civil_union",
+              "description": "Civil union / PACS / cohabitation — an unmarried partnership recorded\nvia GEDCOM's generic `EVEN` family tag (no dedicated tag exists).",
+              "type": "string"
+            },
+            {
+              "const": "separation",
+              "description": "Legal separation, not yet a divorce. No GEDCOM version has a tag for\nit: a generic `EVEN` typed `Separation`, though a `SEP` is read too.",
+              "type": "string"
+            },
+            {
+              "const": "divorce_filed",
+              "description": "Divorce petition filed but not finalized (GEDCOM `DIVF` tag).",
+              "type": "string"
+            },
+            {
+              "const": "blessing",
+              "description": "GEDCOM `Blessing`.",
+              "type": "string"
+            },
+            {
+              "const": "ordination",
+              "description": "GEDCOM `Ordination`.",
+              "type": "string"
+            },
+            {
+              "const": "christening",
+              "description": "GEDCOM `Christening`.",
+              "type": "string"
+            },
+            {
+              "const": "adult_christening",
+              "description": "GEDCOM `AdultChristening`.",
+              "type": "string"
+            },
+            {
+              "const": "accomplishment",
+              "description": "GeneWeb generic `EVEN` labelled `Accomplishment`.",
+              "type": "string"
+            },
+            {
+              "const": "acquisition",
+              "description": "GeneWeb generic `EVEN` labelled `Acquisition`.",
+              "type": "string"
+            },
+            {
+              "const": "membership",
+              "description": "GeneWeb generic `EVEN` labelled `Membership`.",
+              "type": "string"
+            },
+            {
+              "const": "change_name",
+              "description": "GeneWeb generic `EVEN` labelled `Change name`.",
+              "type": "string"
+            },
+            {
+              "const": "circumcision",
+              "description": "GeneWeb generic `EVEN` labelled `Circumcision`.",
+              "type": "string"
+            },
+            {
+              "const": "award",
+              "description": "GeneWeb generic `EVEN` labelled `Award`.",
+              "type": "string"
+            },
+            {
+              "const": "military_discharge",
+              "description": "GeneWeb generic `EVEN` labelled `Military discharge`.",
+              "type": "string"
+            },
+            {
+              "const": "degree",
+              "description": "GeneWeb generic `EVEN` labelled `Degree`.",
+              "type": "string"
+            },
+            {
+              "const": "distinction",
+              "description": "GeneWeb generic `EVEN` labelled `Distinction`.",
+              "type": "string"
+            },
+            {
+              "const": "election",
+              "description": "GeneWeb generic `EVEN` labelled `Election`.",
+              "type": "string"
+            },
+            {
+              "const": "excommunication",
+              "description": "GeneWeb generic `EVEN` labelled `Excommunication`.",
+              "type": "string"
+            },
+            {
+              "const": "funeral",
+              "description": "GeneWeb generic `EVEN` labelled `Funeral`.",
+              "type": "string"
+            },
+            {
+              "const": "hospitalization",
+              "description": "GeneWeb generic `EVEN` labelled `Hospitalization`.",
+              "type": "string"
+            },
+            {
+              "const": "illness",
+              "description": "GeneWeb generic `EVEN` labelled `Illness`.",
+              "type": "string"
+            },
+            {
+              "const": "passenger_list",
+              "description": "GeneWeb generic `EVEN` labelled `Passenger list`.",
+              "type": "string"
+            },
+            {
+              "const": "military_distinction",
+              "description": "GeneWeb generic `EVEN` labelled `Military distinction`.",
+              "type": "string"
+            },
+            {
+              "const": "military_promotion",
+              "description": "GeneWeb generic `EVEN` labelled `Military promotion`.",
+              "type": "string"
+            },
+            {
+              "const": "military_mobilization",
+              "description": "GeneWeb generic `EVEN` labelled `Military mobilization`.",
+              "type": "string"
+            },
+            {
+              "const": "property_sale",
+              "description": "GeneWeb generic `EVEN` labelled `Property sale`.",
+              "type": "string"
+            },
+            {
+              "const": "endowment",
+              "description": "GeneWeb generic `EVEN` labelled `ENDL`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_dotation",
+              "description": "GeneWeb generic `EVEN` labelled `DotationLDS`.",
+              "type": "string"
+            },
+            {
+              "const": "sealing_child",
+              "description": "GeneWeb generic `EVEN` labelled `SLGC`.",
+              "type": "string"
+            },
+            {
+              "const": "sealing_spouse",
+              "description": "GeneWeb generic `EVEN` labelled `SLGS`.",
+              "type": "string"
+            },
+            {
+              "const": "sealing_parent",
+              "description": "GeneWeb generic `EVEN` labelled `Scellent parent LDS`.",
+              "type": "string"
+            },
+            {
+              "const": "family_link_lds",
+              "description": "GeneWeb generic `EVEN` labelled `Family link LDS`.",
+              "type": "string"
+            },
+            {
+              "const": "no_marriage",
+              "description": "GeneWeb generic `EVEN` labelled `unmarried`.",
+              "type": "string"
+            },
+            {
+              "const": "no_mention",
+              "description": "GeneWeb generic `EVEN` labelled `nomen`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_baptism",
+              "description": "GeneWeb generic `EVEN` labelled `BAPL`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_confirmation",
+              "description": "GeneWeb generic `EVEN` labelled `CONL`.",
+              "type": "string"
+            },
+            {
+              "const": "lds_initiatory",
+              "description": "GEDCOM 7.x `INIL` ordinance: the initiatory performed for the living\nor the dead.",
+              "type": "string"
+            }
+          ]
+        },
+        "SpouseAge": {
+          "description": "The age a family event's record gives for one of the family's spouses.",
+          "properties": {
+            "age": {
+              "description": "Canonical GEDCOM age (`34y`, `< 1y 6m`, `CHILD`).",
+              "type": "string"
+            },
+            "person_id": {
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "person_id",
+            "age"
+          ],
+          "type": "object"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "age": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agency": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "calendar": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Calendar"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cause": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "classification": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "date_qualifier": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DateQualifier"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "date_value": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "date_value2": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "event_id": {
+          "description": "ID of an event of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "event_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/EventType"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "place_id": {
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "related_family_id": {
+          "description": "The family an individual event names without belonging to it.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "spouse_ages": {
+          "description": "Replaces a family event's spouse ages when given; an empty list\nclears them.",
+          "items": {
+            "$ref": "#/$defs/SpouseAge"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "event_id"
+      ],
+      "type": "object"
+    },
+    "name": "update_event"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Change a family's privacy; an absent field is kept. Returns the family.",
+    "inputSchema": {
+      "$defs": {
+        "Privacy": {
+          "description": "Per-person privacy override (§7 of the person edit modal spec).",
+          "oneOf": [
+            {
+              "const": "default",
+              "description": "Follows the tree-level privacy settings.",
+              "type": "string"
+            },
+            {
+              "const": "public",
+              "description": "Always visible regardless of tree settings.",
+              "type": "string"
+            },
+            {
+              "const": "private",
+              "description": "Always hidden regardless of tree settings.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "family_id": {
+          "description": "ID of a family of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "privacy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Privacy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "family_id"
+      ],
+      "type": "object"
+    },
+    "name": "update_family"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Replace a note's text. Returns the note.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "confidential": {
+          "description": "Changing it takes `privacy_edit`.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "note_id": {
+          "description": "ID of a note of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "note_id"
+      ],
+      "type": "object"
+    },
+    "name": "update_note"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Change a person's sex or privacy; an absent field is kept. Returns the person.",
+    "inputSchema": {
+      "$defs": {
+        "Privacy": {
+          "description": "Per-person privacy override (§7 of the person edit modal spec).",
+          "oneOf": [
+            {
+              "const": "default",
+              "description": "Follows the tree-level privacy settings.",
+              "type": "string"
+            },
+            {
+              "const": "public",
+              "description": "Always visible regardless of tree settings.",
+              "type": "string"
+            },
+            {
+              "const": "private",
+              "description": "Always hidden regardless of tree settings.",
+              "type": "string"
+            }
+          ]
+        },
+        "Sex": {
+          "description": "Biological sex of a person.",
+          "enum": [
+            "male",
+            "female",
+            "unknown"
+          ],
+          "type": "string"
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "person_id": {
+          "description": "ID of a person of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "privacy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Privacy"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sex": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sex"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "person_id"
+      ],
+      "type": "object"
+    },
+    "name": "update_person"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Change a person's name: an absent field is kept, a null one is cleared. Returns the\nname.",
+    "inputSchema": {
+      "$defs": {
+        "NameType": {
+          "description": "Type of a person's name.\n\n`Alias`, `Byname`, `Sobriquet` and `GivenName` are OxidGene-specific\nrefinements of \"also known as\": GEDCOM's `NAME.TYPE` enumeration has no\nequivalent, so all four export as `aka` (see `oxidgene-gedcom`). They exist\nbecause the UI lets the user pick between them, and collapsing them onto\n[`Self::AlsoKnownAs`] on save made the choice unrecoverable on reload.",
+          "oneOf": [
+            {
+              "enum": [
+                "birth",
+                "married",
+                "also_known_as",
+                "maiden",
+                "religious",
+                "other"
+              ],
+              "type": "string"
+            },
+            {
+              "const": "given_name",
+              "description": "An additional given name, recorded on its own rather than as part of\nthe birth name's `given_names` piece.",
+              "type": "string"
+            },
+            {
+              "const": "alias",
+              "description": "A formally adopted alternative name (stage name, pen name).",
+              "type": "string"
+            },
+            {
+              "const": "byname",
+              "description": "A byname the person was commonly known by.",
+              "type": "string"
+            },
+            {
+              "const": "sobriquet",
+              "description": "A familiar or ironic nickname, distinct from a plain byname.",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "given_names": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "is_primary": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "name_id": {
+          "description": "ID of the name, the `name_id` of a profile's names.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "name_type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/NameType"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "nickname": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "person_id": {
+          "description": "ID of the person bearing the name.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "prefix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sort_order": {
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "suffix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "surname": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "surname_prefix": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "person_id",
+        "name_id"
+      ],
+      "type": "object"
+    },
+    "name": "update_person_name"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Change a place's name or coordinates: an absent field is kept, a null coordinate\nis cleared. Every event at the place shows the change. Returns the place.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "latitude": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "longitude": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "place_id": {
+          "description": "ID of a place of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "place_id"
+      ],
+      "type": "object"
+    },
+    "name": "update_place"
+  },
+  {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": false
+    },
+    "description": "Change a source: an absent field is kept, a null one is cleared. Returns the source.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "abbreviation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "agency": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "publisher": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_id": {
+          "description": "ID of a source of that tree.",
+          "format": "uuid",
+          "type": "string"
+        },
+        "title": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id",
+        "source_id"
+      ],
+      "type": "object"
+    },
+    "name": "update_source"
+  }
+]

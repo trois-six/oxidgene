@@ -1775,3 +1775,35 @@ async fn an_editors_write_tools_naming_an_excluded_person_are_not_found() {
         )
         .await;
 }
+
+/// The committed snapshot of every tool's name, description, annotations
+/// and input schema, as a session that may write lists them.
+const TOOLS_SNAPSHOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/mcp-tools.json");
+
+/// The tool list equals docs/mcp-tools.json, so that a change of an input
+/// schema — a contract type's field, default or description — is reviewed
+/// as a diff of that file; `OXIDGENE_BLESS=1` (or `just mcp-schema`)
+/// rewrites the file instead.
+#[tokio::test]
+async fn the_tool_schemas_match_their_snapshot() {
+    let harness = setup_writes().await;
+    let mut tools: Vec<Value> = harness
+        .client
+        .list_all_tools()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|tool| serde_json::to_value(tool).unwrap())
+        .collect();
+    tools.sort_by(|a, b| a["name"].as_str().cmp(&b["name"].as_str()));
+    let current = format!("{}\n", serde_json::to_string_pretty(&tools).unwrap());
+    if std::env::var_os("OXIDGENE_BLESS").is_some() {
+        std::fs::write(TOOLS_SNAPSHOT, &current).expect("writes docs/mcp-tools.json");
+        return;
+    }
+    let committed = std::fs::read_to_string(TOOLS_SNAPSHOT).unwrap_or_default();
+    assert!(
+        committed == current,
+        "the MCP tool schemas changed: review them, then run `just mcp-schema` and commit docs/mcp-tools.json"
+    );
+}
