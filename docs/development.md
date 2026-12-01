@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-12-01T20:36:53Z }
+generated: { by: human:maintainer, at: 2026-12-01T20:37:01Z }
 ---
 
 # Development Environment and Workflows
@@ -774,7 +774,7 @@ failing).
 | SQL plans | 2 | `just sql-plans` | Functional tests | No statement scans a large table without an index; no page of one (a `LIMIT`) sorts what it read in a temporary B-tree, but the pages declared with their reason, whose order is computed; the person searches the search page sends read the search's words as a range of their key (`person_search_token`'s primary key) |
 | Dependencies | 2 | `just deps` | Dependencies | No dependency declared and unused (`cargo machete`); no advisory, licence, wildcard or source `deny.toml` refuses; no known vulnerability; duplicated crates within `scripts/budgets.json` |
 | Duplication | 2 | `just duplication` | Code duplication | The duplicated share of the Rust code stays within its budget |
-| Request budgets | 3 | `just e2e tests/request-budgets.spec.ts` | Nightly: E2E | Every page's API requests, waterfall depth, duplicates and bytes within `e2e/budgets/requests.json`; the pictures the browser fetches from their versioned addresses are counted by the picture cache check instead |
+| Request budgets | 3 | `just e2e tests/request-budgets.spec.ts` | Nightly: E2E | Every page's API requests, waterfall depth, duplicates and bytes within `e2e/budgets/requests.json`; the pictures the browser fetches from their versioned addresses are counted by the picture cache check instead. The depth does not depend on the machine's speed: the check holds back the client's requests and lets them go level by level, a level being what the page issues once it has the answers of the previous one, so a loaded client measures what an idle one does; `E2E_CPU_THROTTLE=<rate>` slows the page's main thread to prove it, and `E2E_SCENARIO=<regex>` measures only the scenarios whose name matches |
 | Trace continuity | 3 | `just e2e tests/trace-continuity.spec.ts` | Nightly: E2E | Every page display's API requests share one trace of their own |
 | Picture cache | 3 | `just e2e tests/asset-cache.spec.ts` | Nightly: E2E | A person page and a pedigree view visited again, after a reload, draw every picture from the browser's cache; `E2E_ASSET_REPORT=1` writes the requests, bytes and times of both visits to `e2e/test-results/asset-cache-report.json`, never a gate ([Architecture §4.3](architecture.md#43-versioned-assets)) |
 | Binary budgets | 4 | `just budgets` | Weekly: Binary budgets | The size of the desktop, server, worker and web bundle, and the crates each links, within `scripts/budgets.json`; the web bundle also file by file (WebAssembly, script, a language's locale file and year words, lexicon, fonts, stylesheet, pdf.js) |
@@ -797,9 +797,9 @@ commit that makes it, whose message says why:
 - request budgets: `E2E_BUDGET_UPDATE=1 just e2e tests/request-budgets.spec.ts`
   rewrites `e2e/budgets/requests.json`. Requests, depth and duplicates
   compare exactly, bytes within a quarter; the time to content, measured
-  under 50 ms of added latency, lands in `e2e/test-results/request-report.json`
-  and the nightly artifact (`request-report-chromium`), a trend to read,
-  never a gate;
+  under 50 ms of added latency and including the pauses between the
+  levels, lands in `e2e/test-results/request-report.json` and the nightly
+  artifact (`request-report-chromium`), a trend to read, never a gate;
 - binary budgets: `just budgets --update`, which builds what ships first
   (5 % on sizes and three crates of margin);
 - duplicated crates: `python3 scripts/budgets.py dependencies --update`,

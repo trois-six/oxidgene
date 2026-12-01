@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-12-01T20:36:53Z }
+generated: { by: human:maintainer, at: 2026-12-01T20:37:01Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -715,7 +715,7 @@ of the whole application called for, ticked once delivered:
 - [ ] Re-baseline the desktop, server and worker size budgets once (`just
   budgets --update`); the web bundle's are file by file since its locales
   and fonts became versioned files.
-- [ ] Make `e2e/tests/request-budgets.spec.ts` independent of the
+- [x] Make `e2e/tests/request-budgets.spec.ts` independent of the
   machine's load: it fails when a loaded client starts the second request
   of a page after the first has answered.
 

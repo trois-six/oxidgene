@@ -143,6 +143,11 @@ export interface Recorded {
 export class Recorder {
     private requests = new Map<string, Recorded>();
     private origin: number | null = null;
+    /// The requests the client has issued and `hold` keeps from the
+    /// network, by the id the Network domain records them under.
+    private held: { fetchId: string; networkId: string }[] = [];
+    /// The levels `drive` let go: the waterfall's depth.
+    private rounds = 0;
     private constructor(readonly cdp: CDPSession) {}
 
     static async attach(page: Page, latency: number): Promise<Recorder> {
@@ -179,6 +184,15 @@ export class Recorder {
                 traceparent: headers.traceparent ?? headers.Traceparent ?? null,
             });
         });
+        cdp.on("Fetch.requestPaused", (event) => {
+            // Pictures are the engine's and a preflight is the browser's:
+            // neither is a request of the client, let them through.
+            if (event.resourceType === "Image" || event.request.method === "OPTIONS") {
+                void cdp.send("Fetch.continueRequest", { requestId: event.requestId }).catch(() => {});
+            } else {
+                recorder.held.push({ fetchId: event.requestId, networkId: event.networkId ?? event.requestId });
+            }
+        });
         cdp.on("Network.requestWillBeSentExtraInfo", (event) => {
             const recorded = recorder.requests.get(event.requestId);
             const headers = event.headers as Record<string, string>;
@@ -210,32 +224,103 @@ export class Recorder {
     reset(): void {
         this.requests.clear();
         this.origin = null;
+        this.held = [];
+        this.rounds = 0;
+    }
+
+    /// Keep every API request the client issues from the network until
+    /// `drive` lets it go.
+    async hold(): Promise<void> {
+        await this.cdp.send("Fetch.enable", {
+            patterns: [
+                { urlPattern: `${apiUrl}/api/*`, requestStage: "Request" },
+                { urlPattern: `${apiUrl}/graphql*`, requestStage: "Request" },
+            ],
+        });
+    }
+
+    /// The levels of the waterfall `drive` let go, one after the other.
+    get depth(): number {
+        return this.rounds;
+    }
+
+    /// Lets the held requests go and waits until each has been answered.
+    private async release(page: Page): Promise<void> {
+        const batch = this.held.splice(0);
+        this.rounds++;
+        await Promise.all(batch.map((h) => this.cdp.send("Fetch.continueRequest", { requestId: h.fetchId }).catch(() => {})));
+        const deadline = Date.now() + 20_000;
+        // What the first answers set going is held again, for the next level.
+        while (Date.now() < deadline && this.inflight() > 0) await page.waitForTimeout(20);
+    }
+
+    /// A round trip through the page's main thread: two frames and a task
+    /// behind them, so that what an answer set going (the render it caused,
+    /// the effects of that render, the requests they issue) has run once
+    /// it returns, however slowly a loaded machine runs it.
+    private async idle(page: Page): Promise<boolean> {
+        try {
+            await page.evaluate(
+                () => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 0)))),
+            );
+            return true;
+        } catch {
+            // A navigation destroyed the context: not idle yet.
+            return false;
+        }
+    }
+
+    /// Plays the page's loading in causal levels, whatever the machine's
+    /// speed. Every API request the client issues is held (`hold`); once
+    /// the page has issued all it can without an answer, those requests go
+    /// out together, as one level of the waterfall, and the next level is
+    /// what the page issues because of their answers. A request is on a
+    /// level below another only if it was not issued before that one's
+    /// answer, never because a loaded client was slow to issue it.
+    ///
+    /// Returns the milliseconds until `shown` first held, or null if it
+    /// never did, once the requests have also stopped for `quietMs`.
+    async drive(page: Page, shown: () => Promise<boolean>, quietMs = 800, maxMs = 120_000): Promise<number | null> {
+        const start = Date.now();
+        // Idle round trips without a new request before a level goes out.
+        const steady = 3;
+        let calm = 0;
+        let contentMs: number | null = null;
+        let quietSince = Date.now();
+        while (Date.now() < start + maxMs) {
+            const before = this.requests.size;
+            const idle = await this.idle(page);
+            const moved = this.requests.size !== before;
+            calm = idle && !moved ? calm + 1 : 0;
+            if (moved) quietSince = Date.now();
+            if (this.held.length > 0 && calm >= steady) {
+                await this.release(page);
+                calm = 0;
+                quietSince = Date.now();
+                continue;
+            }
+            if (contentMs === null && (await shown().catch(() => false))) contentMs = Date.now() - start;
+            if (contentMs !== null && this.held.length === 0 && this.inflight() === 0 && Date.now() - quietSince >= quietMs) break;
+        }
+        if (contentMs === null) {
+            // The page never drew: say what it had issued.
+            console.error(
+                `DRIVE ${page.url()} content=${contentMs} rounds=${this.rounds} held=${this.held.length} inflight=${this.inflight()} ` +
+                    JSON.stringify(this.all().map((r) => [r.method, r.url.slice(0, 60), r.status, r.end === null ? "open" : "done"])),
+            );
+        }
+        return contentMs;
     }
 
     all(): Recorded[] {
         return [...this.requests.values()].sort((a, b) => a.start - b.start);
     }
 
+    /// The requests sent and not answered yet: those `hold` keeps back
+    /// have not been sent.
     inflight(): number {
-        return this.all().filter((r) => r.end === null).length;
-    }
-
-    /// Wait until no API request has been in flight for `quietMs`.
-    async settle(page: Page, quietMs = 800, maxMs = 20_000): Promise<void> {
-        const deadline = Date.now() + maxMs;
-        let quietSince: number | null = null;
-        let count = -1;
-        while (Date.now() < deadline) {
-            await page.waitForTimeout(100);
-            const now = this.all().length;
-            if (this.inflight() === 0 && now === count) {
-                quietSince ??= Date.now();
-                if (Date.now() - quietSince >= quietMs) return;
-            } else {
-                quietSince = null;
-            }
-            count = now;
-        }
+        const held = new Set(this.held.map((h) => h.networkId));
+        return [...this.requests.entries()].filter(([id, r]) => r.end === null && !held.has(id)).length;
     }
 }
 
@@ -248,9 +333,12 @@ export interface Metrics {
     bytes: number;
 }
 
-/// The metrics of `recorded`. The depth is the longest chain of requests
-/// each starting after the previous ended: the waterfall's levels.
-export function metrics(recorded: Recorded[]): Metrics {
+/// The metrics of `recorded`. The depth is the waterfall's levels: the
+/// `levels` a recorder that held the requests back counted, one per round of
+/// answers the page issued requests after, or else the longest chain of
+/// requests each starting after the previous ended, which a slow client
+/// lengthens.
+export function metrics(recorded: Recorded[], levels?: number): Metrics {
     const requests = recorded.filter((r) => r.method !== "OPTIONS");
     const level = new Map<Recorded, number>();
     for (const request of requests) {
@@ -270,7 +358,7 @@ export function metrics(recorded: Recorded[]): Metrics {
     }
     return {
         requests: requests.length,
-        depth: Math.max(0, ...level.values()),
+        depth: levels ?? Math.max(0, ...level.values()),
         duplicates: [...seen.values()].reduce((sum, n) => sum + n - 1, 0),
         bytes: requests.reduce((sum, r) => sum + r.bytes, 0),
     };

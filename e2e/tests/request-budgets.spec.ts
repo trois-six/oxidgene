@@ -15,9 +15,12 @@
 // would. The structural metrics — requests, critical-path depth, duplicates,
 // response bytes — are deterministic and blocking: requests, depth and
 // duplicates may not exceed their budget, bytes not by more than a margin.
-// The time to the page's content is reported in
-// test-results/request-report.json, never compared: a runner's timing is
-// noise.
+// The depth does not read the clock: the client's requests are held back
+// and let go level by level (Recorder.drive), a level being what the page
+// issues once it has the answers of the one before, so a client slowed by a
+// loaded machine measures what an idle one does. The time to the page's
+// content is reported in test-results/request-report.json, never compared:
+// a runner's timing is noise, and it includes the levels' pauses.
 //
 // After an intended change, rewrite the budget and commit it, saying why in
 // the commit: `E2E_BUDGET_UPDATE=1 just e2e tests/request-budgets.spec.ts`.
@@ -25,7 +28,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
-import type { Browser, Locator, Page } from "@playwright/test";
+import type { Browser, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
 import { type Metrics, type PicturedTree, Recorder, blockOutside, metrics, picturedTree, template } from "./requests";
@@ -37,6 +40,10 @@ test.skip(({ browserName }) => browserName !== "chromium", "measured through the
 const BUDGET_FILE = join(import.meta.dirname, "..", "budgets", "requests.json");
 const REPORT_FILE = join(import.meta.dirname, "..", "test-results", "request-report.json");
 const UPDATE = !!process.env.E2E_BUDGET_UPDATE;
+const CPU_THROTTLE = Number(process.env.E2E_CPU_THROTTLE ?? 1);
+/// Only the scenarios whose name matches, to look at a few pages:
+/// `E2E_SCENARIO='^(person|couple)$' just e2e tests/request-budgets.spec.ts`.
+const ONLY = process.env.E2E_SCENARIO ? new RegExp(process.env.E2E_SCENARIO) : null;
 /// Response bytes vary with what the fixture's pictures compress to.
 const BYTES_MARGIN = 0.25;
 /// Scenarios whose bytes are not compared: the home page draws every tree
@@ -134,14 +141,24 @@ async function openPage(browser: Browser, view?: string): Promise<{ page: Page; 
     const page = await context.newPage();
     await page.routeWebSocket(/\/_dioxus/, () => {});
     const recorder = await Recorder.attach(page, LATENCY_MS);
+    await recorder.hold();
     await blockOutside(recorder.cdp);
+    // Slows the client's main thread down, as a loaded machine does, to
+    // prove the measures do not depend on its speed:
+    // `E2E_CPU_THROTTLE=6 just e2e tests/request-budgets.spec.ts`.
+    if (CPU_THROTTLE > 1) await recorder.cdp.send("Emulation.setCPUThrottlingRate", { rate: CPU_THROTTLE });
     return { page, recorder, close: () => context.close() };
 }
 
-async function shown(locator: Locator): Promise<number> {
-    const start = Date.now();
-    await expect(locator.first()).toBeVisible({ timeout: 30_000 });
-    return Date.now() - start;
+/// Plays the page's requests level by level until `content` is drawn and
+/// the requests have stopped (`Recorder.drive`), and returns the
+/// milliseconds that took.
+async function drawn(page: Page, recorder: Recorder, content: string): Promise<number> {
+    const locator = page.locator(content).first();
+    const ms = await recorder.drive(page, () => locator.isVisible());
+    // Reached only when the page never drew it: fail as a test does.
+    if (ms === null) await expect(locator).toBeVisible({ timeout: 1_000 });
+    return ms ?? 0;
 }
 
 async function measure(browser: Browser, tree: PicturedTree, scenario: Scenario): Promise<Measured> {
@@ -149,32 +166,26 @@ async function measure(browser: Browser, tree: PicturedTree, scenario: Scenario)
     try {
         let contentMs: number;
         if (scenario.kind === "cold") {
-            const start = Date.now();
             await page.goto(scenario.target.url(tree), { waitUntil: "commit" });
-            await shown(page.locator(scenario.target.content));
-            contentMs = Date.now() - start;
+            contentMs = await drawn(page, recorder, scenario.target.content);
         } else {
             const first = scenario.kind === "warm" ? scenario.from : scenario.target;
             await page.goto(first.url(tree), { waitUntil: "commit" });
-            await shown(page.locator(first.content));
-            await recorder.settle(page);
+            await drawn(page, recorder, first.content);
             recorder.reset();
-            const start = Date.now();
             if (scenario.kind === "warm") {
                 await page.evaluate((url) => {
                     history.pushState({}, "", url);
                     window.dispatchEvent(new PopStateEvent("popstate", { state: {} }));
                 }, scenario.target.url(tree));
-                await shown(page.locator(scenario.target.content));
+                contentMs = await drawn(page, recorder, scenario.target.content);
             } else {
                 await page.locator(scenario.tab, { hasText: scenario.label }).first().click();
-                await shown(page.locator(scenario.content));
+                contentMs = await drawn(page, recorder, scenario.content);
             }
-            contentMs = Date.now() - start;
         }
-        await recorder.settle(page);
         const recorded = recorder.all();
-        return { ...metrics(recorded), contentMs, endpoints: recorded.map(template) };
+        return { ...metrics(recorded, recorder.depth), contentMs, endpoints: recorded.map(template) };
     } finally {
         await close();
     }
@@ -196,6 +207,7 @@ function overBudget(name: string, measured: Metrics, budget: Metrics | undefined
 // and a failing page does not hide the others: each is a soft assertion.
 test("every page keeps within its request budget", async ({ browser, playwright }, testInfo) => {
     test.setTimeout(30 * 60_000);
+    if (UPDATE && ONLY) throw new Error("E2E_BUDGET_UPDATE rewrites the whole budget file: run it without E2E_SCENARIO");
     const budgets: Record<string, Metrics> = UPDATE ? {} : JSON.parse(readFileSync(BUDGET_FILE, "utf8"));
     const request = await playwright.request.newContext();
     const tree = await picturedTree(request, `E2E request budgets ${Date.now()}`);
@@ -203,6 +215,7 @@ test("every page keeps within its request budget", async ({ browser, playwright 
 
     const report: Record<string, Measured> = {};
     for (const scenario of scenarios) {
+        if (ONLY && !ONLY.test(scenario.name)) continue;
         let measured = await measure(browser, tree, scenario);
         let problems = UPDATE ? [] : overBudget(scenario.name, measured, budgets[scenario.name]);
         if (problems.length > 0) {
@@ -215,7 +228,7 @@ test("every page keeps within its request budget", async ({ browser, playwright 
         report[scenario.name] = measured;
         expect.soft(problems, `${scenario.name}: ${measured.endpoints.join(", ")}`).toEqual([]);
     }
-    for (const name of Object.keys(budgets)) {
+    for (const name of ONLY ? [] : Object.keys(budgets)) {
         expect.soft(report[name], `${name} is in the budget file but no scenario measures it`).toBeDefined();
     }
 
