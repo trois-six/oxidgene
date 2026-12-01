@@ -1465,45 +1465,84 @@ enum GqlEmailPreference {
 }
 
 """
-A genealogical event.
+A genealogical event: the record's fields, and the records it leads
+to.
 """
 type GqlEvent {
 	id: ID!
 	treeId: ID!
 	eventType: GqlEventType!
+	"""
+	The date alone, without qualifier or calendar escape (e.g. "1842",
+	"23 FEB 1947"). The qualifier lives in `date_qualifier`, the calendar in
+	`calendar`, and a range's second date in `date_value2`; GEDCOM packs all
+	four into one line, which `oxidgene_gedcom::date` splits and rebuilds.
+	"""
 	dateValue: String
+	"""
+	Normalized date for sorting and filtering.
+	"""
 	dateSort: String
+	"""
+	Precision/shape of the date (exact, about, between, ...).
+	"""
 	dateQualifier: GqlDateQualifier!
+	"""
+	Second date value, used by the `Or` and `Between` qualifiers.
+	"""
 	dateValue2: String
+	"""
+	Calendar system the date was recorded in.
+	"""
 	calendar: GqlCalendar!
+	"""
+	Cause of death/burial/etc. Maps to GEDCOM `CAUS`.
+	"""
 	cause: String
 	"""
-	The age the record gives, in canonical GEDCOM form.
+	The age the record gives for the person at an individual event, in
+	the canonical GEDCOM form [`AgeAtEvent`](crate::types::AgeAtEvent)
+	writes (`34y`, `< 1y 6m`, `CHILD`). Maps to GEDCOM `AGE`; a family
+	event's spouses' ages are kept per spouse.
 	"""
 	age: String
 	"""
-	The authority responsible for the event's record.
+	The authority or institution responsible for the event's record
+	(a parish, a registry office). Maps to GEDCOM `AGNC`.
 	"""
 	agency: String
 	"""
-	What an attribute's value is, when the record says it apart from the
-	value (its `TYPE`).
-	"""
-	classification: String
-	"""
-	For an individual event, the family it names without belonging to it.
-	"""
-	relatedFamilyId: ID
-	"""
-	For a family event, the ages its record gives for the spouses.
+	For a family event, the ages its record gives for the spouses
+	(GEDCOM `HUSB.AGE` / `WIFE.AGE`); empty for an individual event.
 	"""
 	spouseAges: [GqlSpouseAge!]!
 	placeId: ID
+	"""
+	Set for individual events.
+	"""
 	personId: ID
+	"""
+	Set for family events.
+	"""
 	familyId: ID
+	"""
+	For an individual event, a family it names without belonging to it,
+	GEDCOM's `FAMC` beneath the event: the adoptive family of an adoption
+	(`ADOP.FAMC`), the family of a birth (`BIRT.FAMC`), the family a child
+	is sealed to (`SLGC.FAMC`). Never set with `family_id`, which makes an
+	event a family's own.
+	"""
+	relatedFamilyId: ID
 	description: String
 	"""
-	The tags the event carries, sorted by label.
+	What an attribute's value is, when the record says it apart from the
+	value: GEDCOM's `TYPE` beneath a `FACT`, an `IDNO`, an `OCCU` and the
+	other attributes ("Hobby" for `FACT Sample fact`). `None` for an event,
+	whose `TYPE` is its description.
+	"""
+	classification: String
+	"""
+	The tags the event carries, sorted by folded label (docs/data-model.md, RecordTag).
 	"""
 	tags: [GqlTagRef!]!
 	createdAt: DateTime!
@@ -3118,29 +3157,37 @@ type GqlPedigreeNode {
 }
 
 """
-A person in a genealogical tree.
+A person in a genealogical tree: the record's fields, and the
+records it leads to.
 """
 type GqlPerson {
-	"""
-	Why it is a placeholder rather than shown in full, if it is.
-	"""
-	placeholder: GqlPlaceholder
 	id: ID!
 	treeId: ID!
 	sex: GqlSex!
+	"""
+	Per-person privacy override (§7 of the person edit modal spec).
+	"""
 	privacy: GqlPrivacy!
 	"""
-	The whole media representing this person, if their portrait is one.
+	Which image represents this person. At most one of the two is ever set:
+	a whole media, or a region of one — a face in a group photograph, which
+	is the portrait most people in an old family archive actually have.
+	
+	Keeping it here rather than as a flag on the link makes "at most one
+	portrait" a property of a single row instead of an invariant spanning
+	two tables.
 	"""
 	portraitMediaId: ID
-	"""
-	The region of a larger image representing them, if it is a crop.
-	"""
 	portraitVignetteId: ID
 	"""
-	The tags the person carries, sorted by label.
+	The tags the person carries, sorted by folded label (docs/data-model.md, Tag).
 	"""
 	tags: [GqlTagRef!]!
+	"""
+	Why the record is a placeholder rather than the person in full: set
+	by a restricted viewer's redaction, never stored.
+	"""
+	placeholder: GqlPlaceholder
 	createdAt: DateTime!
 	updatedAt: DateTime!
 	"""
@@ -3222,7 +3269,13 @@ type GqlPersonEdge {
 }
 
 """
-A person name.
+A name for a person (a person can have multiple names).
+
+One row is one complete name the person bore, not one name *piece*: the
+pieces below only mean anything relative to each other, which is why a
+birth name and a married name are two rows rather than shared columns.
+Multiple given names ("Jean Baptiste Marie") stay in a single
+`given_names` string — they are one name, not three.
 """
 type GqlPersonName {
 	id: ID!
@@ -3230,17 +3283,24 @@ type GqlPersonName {
 	nameType: GqlNameType!
 	givenNames: String
 	"""
-	Surname root, particle excluded — see `surnamePrefix`.
+	The surname root, without its particle — "Cruz" in "de la Cruz".
 	"""
 	surname: String
 	"""
-	The surname particle, GEDCOM `SPFX` ("de la", "van der").
+	GEDCOM `SPFX`: the particle preceding the surname ("de la", "van der").
+	
+	Split out so surnames can be filed under their root; see
+	[`crate::types::split_surname_particle`].
 	"""
 	surnamePrefix: String
 	prefix: String
 	suffix: String
 	nickname: String
 	isPrimary: Boolean!
+	"""
+	Display order among a person's secondary names; the primary name always
+	comes first regardless.
+	"""
 	sortOrder: Int!
 	createdAt: DateTime!
 	updatedAt: DateTime!
@@ -4128,12 +4188,12 @@ type GqlSourceSnapshot {
 }
 
 """
-The age a family event's record gives for one spouse.
+The age a family event's record gives for one of the family's spouses.
 """
 type GqlSpouseAge {
 	personId: ID!
 	"""
-	Canonical GEDCOM age.
+	Canonical GEDCOM age (`34y`, `< 1y 6m`, `CHILD`).
 	"""
 	age: String!
 }
@@ -4241,13 +4301,14 @@ type GqlTagCounts {
 }
 
 """
-A tag of the tree's vocabulary, as a record carries it.
+A tag as a record carries it: its identity, its spelling and its colour
+slot. Reads of a taggable record return these, sorted by folded label.
 """
 type GqlTagRef {
 	id: ID!
 	label: String!
 	"""
-	Index of the tag's colour, 0 to 11.
+	Index of the tag's colour, `0..TAG_COLOR_SLOTS`.
 	"""
 	color: Int!
 }

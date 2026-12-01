@@ -9,6 +9,8 @@ pub mod calendar;
 pub mod collections;
 pub mod enums;
 pub mod error;
+#[cfg(feature = "graphql")]
+pub mod graphql;
 pub mod history;
 pub mod id;
 pub mod notification;

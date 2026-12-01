@@ -24,6 +24,7 @@ use oxidgene_contract::repository::{
 use oxidgene_contract::source::{NewSource, SourcePatch};
 use oxidgene_contract::tag::BulkTagAction;
 use oxidgene_core::history::RecordType;
+use oxidgene_core::types::PersonName;
 use uuid::Uuid;
 
 use super::history::GqlAuditEntry;
@@ -37,9 +38,9 @@ use super::scope::{boxed, job_tree, live_tree, opt_uuid, uuid, uuids, viewer_fro
 use super::types::{
     GqlBackgroundJobStarted, GqlCitation, GqlEvent, GqlEventWitness, GqlFamily, GqlFamilyChild,
     GqlFamilyNameParticleUpdate, GqlFamilyNameRename, GqlFamilySpouse, GqlMedia, GqlMediaLink,
-    GqlNote, GqlOccupationRename, GqlPerson, GqlPersonName, GqlPlace, GqlProfileRebuildResult,
-    GqlRepository, GqlSource, GqlSourceRepository, GqlTag, GqlTree, GqlVignette, db_from_ctx,
-    media_from_ctx, profiles_from_ctx, purge_from_ctx, reader_from_ctx,
+    GqlNote, GqlOccupationRename, GqlPerson, GqlPlace, GqlProfileRebuildResult, GqlRepository,
+    GqlSource, GqlSourceRepository, GqlTag, GqlTree, GqlVignette, db_from_ctx, media_from_ctx,
+    profiles_from_ctx, purge_from_ctx, reader_from_ctx,
 };
 use super::types::{GqlBulkTagCount, GqlExportJobStatus, GqlImportJobStatus};
 
@@ -317,7 +318,7 @@ impl TreeMutation {
         tree_id: ID,
         person_id: ID,
         input: NewPersonName,
-    ) -> Result<GqlPersonName> {
+    ) -> Result<PersonName> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let name = person_name::create_person_name(
@@ -329,7 +330,7 @@ impl TreeMutation {
                 input,
             )
             .await?;
-            Ok(name.into())
+            Ok(name)
         })
         .await
     }
@@ -342,7 +343,7 @@ impl TreeMutation {
         person_id: ID,
         id: ID,
         input: PersonNamePatch,
-    ) -> Result<GqlPersonName> {
+    ) -> Result<PersonName> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let name = person_name::update_person_name(
@@ -355,7 +356,7 @@ impl TreeMutation {
                 input,
             )
             .await?;
-            Ok(name.into())
+            Ok(name)
         })
         .await
     }

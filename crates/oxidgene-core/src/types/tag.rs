@@ -29,7 +29,16 @@ pub fn tag_key(label: &str) -> String {
 /// A tag as a record carries it: its identity, its spelling and its colour
 /// slot. Reads of a taggable record return these, sorted by folded label.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlTagRef")
+)]
 pub struct TagRef {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
     pub label: String,
     /// Index of the tag's colour, `0..TAG_COLOR_SLOTS`.

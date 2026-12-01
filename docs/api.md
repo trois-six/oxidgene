@@ -3,7 +3,7 @@ type: "API Specification"
 title: "API Contract"
 description: "REST and GraphQL contract for OxidGene, including endpoints, pagination, and payload conventions."
 tags: [oxidgene, specification, api, contract]
-generated: { by: human:maintainer, at: 2026-12-01T21:18:03Z }
+generated: { by: human:maintainer, at: 2026-12-01T22:19:39Z }
 ---
 
 
@@ -100,6 +100,30 @@ field the server defaults when it is left out is non-null with that
 default in the SDL (`dateQualifier: GqlDateQualifier! = EXACT`). The input
 objects of the operations not yet moved to the contract are declared in
 `crates/oxidgene-api/src/graphql/` and convert into the service's types.
+
+A GraphQL output object is the record itself, never a copy of its
+fields. The pattern, applied record by record:
+
+- The record derives `async_graphql::SimpleObject` behind core's (or the
+  contract's) `graphql` feature. One GraphQL shows as it is takes its SDL
+  name there (`PersonName` is `GqlPersonName`).
+- One with nested fields — the records it leads to, read through the
+  loaders — takes a name of its own, `…Fields`, which no field returns and
+  the schema drops, and the API declares the object around it:
+  `GqlPerson { #[graphql(flatten)] person: Person }`, whose
+  `#[ComplexObject]` block holds the nested resolvers and nothing else.
+  `From<Person> for GqlPerson` wraps; no field is listed twice.
+- A record keeps its own types. A `Uuid` shows as `ID` through a derived
+  field, `#[cfg_attr(feature = "graphql", graphql(skip, derived(name =
+  "id", into = "crate::id::Id", owned = true)))]`; an `Option<Uuid>` or a
+  `Vec<Uuid>` likewise through `oxidgene_core::graphql::option_id` or
+  `ids` (`with = …`), and any other value GraphQL spells differently (a
+  `NaiveDate` as text) through a function of that module. A field GraphQL
+  does not show is `graphql(skip)`.
+
+The output objects of the records not yet moved are declared in
+`crates/oxidgene-api/src/graphql/` and listed by the `single_declaration`
+guard, which refuses any other.
 
 Changing a contract type changes every surface that uses it at once: there
 is no copy left to drift, so the change is reviewed as one diff, with the

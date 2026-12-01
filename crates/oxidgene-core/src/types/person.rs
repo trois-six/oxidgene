@@ -7,8 +7,21 @@ use crate::types::TagRef;
 
 /// A person in a genealogical tree.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "PersonFields")
+)]
 pub struct Person {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "tree_id", into = "crate::id::Id", owned = true))
+    )]
     pub tree_id: Uuid,
     pub sex: Sex,
     /// Per-person privacy override (§7 of the person edit modal spec).
@@ -21,8 +34,32 @@ pub struct Person {
     /// portrait" a property of a single row instead of an invariant spanning
     /// two tables.
     #[serde(default)]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "portrait_media_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub portrait_media_id: Option<Uuid>,
     #[serde(default)]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "portrait_vignette_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub portrait_vignette_id: Option<Uuid>,
     /// The tags the person carries, sorted by folded label (docs/data-model.md, Tag).
     #[serde(default)]
@@ -43,8 +80,24 @@ pub struct Person {
 /// Multiple given names ("Jean Baptiste Marie") stay in a single
 /// `given_names` string — they are one name, not three.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPersonName")
+)]
 pub struct PersonName {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub person_id: Uuid,
     pub name_type: NameType,
     pub given_names: Option<String>,

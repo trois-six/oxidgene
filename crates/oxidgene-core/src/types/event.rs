@@ -8,8 +8,21 @@ use crate::types::TagRef;
 
 /// A genealogical event (birth, death, marriage, etc.).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "EventFields")
+)]
 pub struct Event {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "tree_id", into = "crate::id::Id", owned = true))
+    )]
     pub tree_id: Uuid,
     pub event_type: EventType,
     /// The date alone, without qualifier or calendar escape (e.g. "1842",
@@ -18,6 +31,18 @@ pub struct Event {
     /// four into one line, which `oxidgene_gedcom::date` splits and rebuilds.
     pub date_value: Option<String>,
     /// Normalized date for sorting and filtering.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "date_sort",
+                into = "Option<String>",
+                with = "crate::graphql::date_text",
+                owned = true
+            )
+        )
+    )]
     pub date_sort: Option<NaiveDate>,
     /// Precision/shape of the date (exact, about, between, ...).
     pub date_qualifier: DateQualifier,
@@ -41,10 +66,46 @@ pub struct Event {
     /// (GEDCOM `HUSB.AGE` / `WIFE.AGE`); empty for an individual event.
     #[serde(default)]
     pub spouse_ages: Vec<SpouseAge>,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "place_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub place_id: Option<Uuid>,
     /// Set for individual events.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "person_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub person_id: Option<Uuid>,
     /// Set for family events.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "family_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub family_id: Option<Uuid>,
     /// For an individual event, a family it names without belonging to it,
     /// GEDCOM's `FAMC` beneath the event: the adoptive family of an adoption
@@ -52,6 +113,18 @@ pub struct Event {
     /// is sealed to (`SLGC.FAMC`). Never set with `family_id`, which makes an
     /// event a family's own.
     #[serde(default)]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "related_family_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub related_family_id: Option<Uuid>,
     pub description: Option<String>,
     /// What an attribute's value is, when the record says it apart from the
@@ -72,8 +145,8 @@ pub struct Event {
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[cfg_attr(
     feature = "graphql",
-    derive(async_graphql::InputObject),
-    graphql(name = "SpouseAgeInput")
+    derive(async_graphql::SimpleObject, async_graphql::InputObject),
+    graphql(name = "GqlSpouseAge", input_name = "SpouseAgeInput")
 )]
 pub struct SpouseAge {
     pub person_id: Id,
@@ -224,9 +297,29 @@ pub fn range_end_year(
 /// `ASSO`/`RELA` association structure. `relation` is free text (e.g.
 /// "Godmother", "Witness").
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "EventWitnessFields")
+)]
 pub struct EventWitness {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "event_id", into = "crate::id::Id", owned = true))
+    )]
     pub event_id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub person_id: Uuid,
     pub relation: Option<String>,
     pub sort_order: i32,

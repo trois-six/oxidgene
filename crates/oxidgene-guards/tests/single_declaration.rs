@@ -221,6 +221,153 @@ fn no_graphql_input_converts_into_a_contract_type() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// The GraphQL output objects of core or contract records still declared
+/// field by field in oxidgene-api, awaiting the pattern of docs/api.md
+/// (Contract types). The list only shrinks.
+const PENDING_OUTPUTS: &[&str] = &[
+    "GqlAnomalyThresholds",
+    "GqlAuditAuthor",
+    "GqlAuditDetails",
+    "GqlAuditEntry",
+    "GqlChildLinkSnapshot",
+    "GqlCitation",
+    "GqlCitationSnapshot",
+    "GqlDescentBranch",
+    "GqlDescentLine",
+    "GqlDescentPerson",
+    "GqlEventSnapshot",
+    "GqlFamily",
+    "GqlFamilyChild",
+    "GqlFamilySpouse",
+    "GqlImageCrop",
+    "GqlImageSource",
+    "GqlKinship",
+    "GqlKinshipPath",
+    "GqlKinshipSegment",
+    "GqlMedia",
+    "GqlMediaLink",
+    "GqlNameSnapshot",
+    "GqlNote",
+    "GqlNoteSnapshot",
+    "GqlPageInfo",
+    "GqlPedigree",
+    "GqlPedigreeDelta",
+    "GqlPedigreeEdge",
+    "GqlPedigreeFamily",
+    "GqlPedigreeFamilyMember",
+    "GqlPedigreeMemberEvent",
+    "GqlPedigreeNode",
+    "GqlPersonProfile",
+    "GqlPersonSnapshot",
+    "GqlPlace",
+    "GqlPlaceSnapshot",
+    "GqlPortrait",
+    "GqlPortraitRef",
+    "GqlProfileChildLink",
+    "GqlProfileEvent",
+    "GqlProfileFamilyLink",
+    "GqlProfileMediaRef",
+    "GqlProfileName",
+    "GqlQualifiedYear",
+    "GqlRecordLabel",
+    "GqlRecordSnapshot",
+    "GqlRecordVersion",
+    "GqlRepository",
+    "GqlRepositorySnapshot",
+    "GqlSearchEntry",
+    "GqlSearchResult",
+    "GqlSkippedLink",
+    "GqlSource",
+    "GqlSourceRepository",
+    "GqlSourceRepositorySnapshot",
+    "GqlSourceSnapshot",
+    "GqlSpouseAgeSnapshot",
+    "GqlSpouseLinkSnapshot",
+    "GqlSurnameDescent",
+    "GqlTree",
+    "GqlTreeSnapshot",
+    "GqlUnionSnapshot",
+    "GqlVersionChange",
+    "GqlViewerAccess",
+    "GqlVignette",
+    "GqlWitnessSnapshot",
+];
+
+/// The fields of the struct `name` declares in `source`, each with whether
+/// it is `#[graphql(flatten)]`.
+fn struct_fields(source: &str, name: &str) -> Vec<(String, bool)> {
+    let header = format!("pub struct {name} {{");
+    let Some(start) = source.find(&header) else {
+        return Vec::new();
+    };
+    let body = &source[start + header.len()..];
+    let body = &body[..body.find("\n}").unwrap_or(body.len())];
+    let mut fields = Vec::new();
+    let mut flatten = false;
+    for line in body.lines().map(str::trim) {
+        if line.starts_with("#[graphql(") && line.contains("flatten") {
+            flatten = true;
+        } else if let Some(rest) = line.strip_prefix("pub ") {
+            let field: String = rest
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            fields.push((field, flatten));
+            flatten = false;
+        }
+    }
+    fields
+}
+
+/// An output object named after a core or contract record (`GqlPerson`
+/// for `Person`) flattens that record and declares no field of its own:
+/// its nested fields are resolvers. A copy of the record's fields would
+/// drift from it, as the GraphQL types did before (docs/api.md, Contract
+/// types).
+#[test]
+fn no_output_object_redeclares_a_record() {
+    let mut records = BTreeSet::new();
+    for dir in ["crates/oxidgene-core/src", "crates/oxidgene-contract/src"] {
+        records.extend(declared_in(dir));
+    }
+    let pending: BTreeSet<&str> = PENDING_OUTPUTS.iter().copied().collect();
+    let mut problems = Vec::new();
+    let mut seen = BTreeSet::new();
+    for path in files("crates/oxidgene-api/src/graphql", "rs") {
+        let source = std::fs::read_to_string(&path).unwrap();
+        let source = without_test_modules(&source);
+        for (line, name) in declarations(source) {
+            let Some(record) = name.strip_prefix("Gql") else {
+                continue;
+            };
+            if !records.contains(record) {
+                continue;
+            }
+            seen.insert(name.clone());
+            let fields = struct_fields(source, &name);
+            let copies = fields.iter().any(|(_, flatten)| !flatten);
+            if copies && !pending.contains(name.as_str()) {
+                problems.push(format!(
+                    "{}:{line}: {name} declares fields of {record}: flatten the record \
+                     (docs/api.md, Contract types)",
+                    relative(&path)
+                ));
+            }
+            if !copies && pending.contains(name.as_str()) {
+                problems.push(format!(
+                    "{name} flattens its record now: remove it from PENDING_OUTPUTS"
+                ));
+            }
+        }
+    }
+    for name in pending.iter().filter(|name| !seen.contains(**name)) {
+        problems.push(format!(
+            "{name} is no longer declared: remove it from PENDING_OUTPUTS"
+        ));
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
 #[test]
 fn the_scanner_sees_declarations() {
     let source = "pub struct A {}\npub(crate) enum B {}\n    struct C;\nlet structure = 1;\n";
