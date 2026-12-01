@@ -13,7 +13,8 @@ use uuid::Uuid;
 use super::error::ApiError;
 use super::state::AppState;
 use crate::service::tag::{self, TaggedRecord};
-use crate::service::tag_bulk::{self, BulkAction, TagTargetSpec, TargetCounts};
+use crate::service::tag_bulk::{self, TagTargetSpec, TargetCounts};
+use oxidgene_contract::tag::BulkTagAction;
 
 /// A tag of the vocabulary with its counts per record kind.
 #[derive(Debug, Serialize)]
@@ -263,7 +264,7 @@ pub async fn bulk_tag(
     Path((tree_id, tag_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<BulkTagRequest>,
 ) -> Result<Json<BulkTagCount>, ApiError> {
-    let action = body.action.parse::<BulkAction>()?;
+    let action = body.action.parse::<BulkTagAction>()?;
     let count = tag_bulk::bulk_tag(
         &viewer,
         &state.db,

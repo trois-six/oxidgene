@@ -375,7 +375,7 @@ async fn read_session_import_form(
 > {
     let mut gw = None;
     let mut session = None;
-    let mut media_fidelity = geneanet::MediaFidelity::default();
+    let mut media_fidelity = oxidgene_contract::geneanet::MediaFidelity::default();
     let mut intake = None;
     while let Some(field) = multipart.next_field().await.map_err(malformed_part)? {
         if intake.is_none() {

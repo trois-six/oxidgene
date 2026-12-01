@@ -25,7 +25,8 @@ use uuid::Uuid;
 
 use super::relay::Outgoing;
 use super::unsubscribe::UnsubscribeKeys;
-use crate::service::notification::{self as notice, EmailPreference, NotificationKind};
+use crate::service::notification::{self as notice, NotificationKind};
+use oxidgene_contract::notification::EmailPreference;
 
 /// The interface languages and their mail tables.
 const TABLES: [(&str, &str); 8] = [

@@ -4,6 +4,7 @@
 //! sorting, and pagination.
 //! Uses the shared tree sub-page layout and icon sidebar.
 
+use oxidgene_contract::suggestion::SuggestionField;
 use std::collections::HashMap;
 
 use dioxus::prelude::*;
@@ -14,8 +15,7 @@ use oxidgene_core::{EventType, Sex};
 use uuid::Uuid;
 
 use crate::api::{
-    ApiClient, ApiError, CroppedSource, PersonSearchParams, SearchTargetBody, SuggestionField,
-    TagSummary, TagTarget,
+    ApiClient, ApiError, CroppedSource, PersonSearchParams, SearchTargetBody, TagSummary, TagTarget,
 };
 use crate::components::empty_state::EmptyState;
 use crate::components::event_icon::EventIcon;

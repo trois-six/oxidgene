@@ -6,6 +6,11 @@ use serde::{Deserialize, Serialize};
 /// What a notification is about (docs/messaging.md §2.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlNotificationKind")
+)]
 pub enum NotificationKind {
     /// A membership was created for the reader.
     TreeShared,

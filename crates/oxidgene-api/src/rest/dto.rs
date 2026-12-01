@@ -85,7 +85,7 @@ pub struct PersonSearchQuery {
     /// Offset for pagination (default: 0).
     pub offset: Option<usize>,
     #[serde(default)]
-    pub sort: oxidgene_db::repo::PersonSearchSort,
+    pub sort: oxidgene_contract::search::PersonSearchSort,
 }
 
 /// Query parameters for GET /api/v1/trees/:tree_id/persons/recently-modified.
@@ -947,7 +947,7 @@ pub struct GeneanetPreviewRequest {
     /// Which bytes to keep per medium: `renditions` (the default) or
     /// `originals`. `renditions` ignores `deposit_sizes` and `archive_paths`.
     #[serde(default)]
-    pub media_fidelity: crate::service::geneanet::MediaFidelity,
+    pub media_fidelity: oxidgene_contract::geneanet::MediaFidelity,
 }
 
 /// The stat row and the three explanatory lines of the preview step.
@@ -1072,5 +1072,5 @@ pub struct GeneanetImportRequest {
     /// Which bytes to keep per medium: `renditions` (the default) or
     /// `originals`. `renditions` ignores `deposit_sizes` and `archive_paths`.
     #[serde(default)]
-    pub media_fidelity: crate::service::geneanet::MediaFidelity,
+    pub media_fidelity: oxidgene_contract::geneanet::MediaFidelity,
 }

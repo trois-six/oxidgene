@@ -21,6 +21,7 @@ use serde::Serialize;
 
 use super::loader::{ReferenceLang, starts_a_word};
 use crate::embedded;
+use oxidgene_contract::place::PlaceKind;
 use oxidgene_core::search::fold_words;
 
 static PLACES: &[u8] = include_bytes!(concat!(
@@ -32,33 +33,6 @@ static PLACES: &[u8] = include_bytes!(concat!(
 pub const DEFAULT_PLACE_SUGGESTIONS: usize = 10;
 /// The most suggestions one search returns.
 pub const MAX_PLACE_SUGGESTIONS: usize = 50;
-
-/// What a dictionary row is. The order is the order suggestions are
-/// ranked in when their names match equally well.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum PlaceKind {
-    Commune,
-    MunicipalArrondissement,
-    Settlement,
-    Parish,
-    FormerName,
-    FormerCommune,
-}
-
-impl PlaceKind {
-    fn parse(token: &str) -> Option<Self> {
-        Some(match token {
-            "commune" => Self::Commune,
-            "municipal_arrondissement" => Self::MunicipalArrondissement,
-            "settlement" => Self::Settlement,
-            "parish" => Self::Parish,
-            "former_name" => Self::FormerName,
-            "former_commune" => Self::FormerCommune,
-            _ => return None,
-        })
-    }
-}
 
 /// One suggested place, with the parts its label is made of.
 #[derive(Debug, Clone, PartialEq, Serialize)]

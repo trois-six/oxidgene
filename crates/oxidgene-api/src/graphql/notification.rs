@@ -5,16 +5,17 @@
 
 use std::time::Duration;
 
-use async_graphql::{Context, Enum, ID, InputObject, Object, Result, SimpleObject};
+use async_graphql::{Context, ID, InputObject, Object, Result, SimpleObject};
 use chrono::{DateTime, Utc};
+use oxidgene_contract::notification::EmailPreference;
 use oxidgene_db::repo::PaginationParams;
 
 use super::account::auth_from_ctx;
 use super::scope::{boxed, uuids, viewer_from_ctx};
 use super::types::{GqlPageInfo, db_from_ctx, reader_from_ctx};
 use crate::service::notification::{
-    self, EmailPreference, KindPreference, MarkRead, NotificationKind, NotificationPage,
-    NotificationPreferences, NotificationView, PreferencesPatch,
+    self, KindPreference, MarkRead, NotificationKind, NotificationPage, NotificationPreferences,
+    NotificationView, PreferencesPatch,
 };
 use crate::service::updates::{self, UpdateEvent, Updates};
 
@@ -22,79 +23,11 @@ fn id(uuid: uuid::Uuid) -> ID {
     ID(uuid.to_string())
 }
 
-/// What a notification is about: REST's `kind`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlNotificationKind {
-    TreeShared,
-    MembershipChanged,
-    MembershipEnded,
-    InvitationAccepted,
-    OwnershipTransferred,
-    MemberLeft,
-    JobFinished,
-}
-
-impl From<NotificationKind> for GqlNotificationKind {
-    fn from(kind: NotificationKind) -> Self {
-        match kind {
-            NotificationKind::TreeShared => Self::TreeShared,
-            NotificationKind::MembershipChanged => Self::MembershipChanged,
-            NotificationKind::MembershipEnded => Self::MembershipEnded,
-            NotificationKind::InvitationAccepted => Self::InvitationAccepted,
-            NotificationKind::OwnershipTransferred => Self::OwnershipTransferred,
-            NotificationKind::MemberLeft => Self::MemberLeft,
-            NotificationKind::JobFinished => Self::JobFinished,
-        }
-    }
-}
-
-impl From<GqlNotificationKind> for NotificationKind {
-    fn from(kind: GqlNotificationKind) -> Self {
-        match kind {
-            GqlNotificationKind::TreeShared => Self::TreeShared,
-            GqlNotificationKind::MembershipChanged => Self::MembershipChanged,
-            GqlNotificationKind::MembershipEnded => Self::MembershipEnded,
-            GqlNotificationKind::InvitationAccepted => Self::InvitationAccepted,
-            GqlNotificationKind::OwnershipTransferred => Self::OwnershipTransferred,
-            GqlNotificationKind::MemberLeft => Self::MemberLeft,
-            GqlNotificationKind::JobFinished => Self::JobFinished,
-        }
-    }
-}
-
-/// How a kind is mailed: REST's `email`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlEmailPreference {
-    Off,
-    Immediate,
-    Daily,
-}
-
-impl From<EmailPreference> for GqlEmailPreference {
-    fn from(preference: EmailPreference) -> Self {
-        match preference {
-            EmailPreference::Off => Self::Off,
-            EmailPreference::Immediate => Self::Immediate,
-            EmailPreference::Daily => Self::Daily,
-        }
-    }
-}
-
-impl From<GqlEmailPreference> for EmailPreference {
-    fn from(preference: GqlEmailPreference) -> Self {
-        match preference {
-            GqlEmailPreference::Off => Self::Off,
-            GqlEmailPreference::Immediate => Self::Immediate,
-            GqlEmailPreference::Daily => Self::Daily,
-        }
-    }
-}
-
 /// A notification: REST `GET /me/notifications`.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlNotification {
     pub id: ID,
-    pub kind: GqlNotificationKind,
+    pub kind: NotificationKind,
     pub tree_id: Option<ID>,
     pub tree_name: Option<String>,
     pub tree_unavailable: bool,
@@ -112,7 +45,7 @@ impl From<NotificationView> for GqlNotification {
     fn from(view: NotificationView) -> Self {
         Self {
             id: id(view.id),
-            kind: view.kind.into(),
+            kind: view.kind,
             tree_id: view.tree_id.map(id),
             tree_name: view.tree_name,
             tree_unavailable: view.tree_unavailable,
@@ -168,8 +101,8 @@ impl From<NotificationPage> for GqlNotificationConnection {
 /// One kind's email preference.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlKindPreference {
-    pub kind: GqlNotificationKind,
-    pub email: GqlEmailPreference,
+    pub kind: NotificationKind,
+    pub email: EmailPreference,
 }
 
 /// The preferences: REST `GET /me/notification-preferences`.
@@ -189,8 +122,8 @@ impl From<NotificationPreferences> for GqlNotificationPreferences {
                 .kinds
                 .into_iter()
                 .map(|preference| GqlKindPreference {
-                    kind: preference.kind.into(),
-                    email: preference.email.into(),
+                    kind: preference.kind,
+                    email: preference.email,
                 })
                 .collect(),
         }
@@ -200,8 +133,8 @@ impl From<NotificationPreferences> for GqlNotificationPreferences {
 /// One kind's preference to set.
 #[derive(Debug, InputObject)]
 pub struct KindPreferenceInput {
-    pub kind: GqlNotificationKind,
-    pub email: GqlEmailPreference,
+    pub kind: NotificationKind,
+    pub email: EmailPreference,
 }
 
 /// A change to the preferences: REST `PUT /me/notification-preferences`.
@@ -350,8 +283,8 @@ impl NotificationMutation {
                     .kinds
                     .into_iter()
                     .map(|preference| KindPreference {
-                        kind: preference.kind.into(),
-                        email: preference.email.into(),
+                        kind: preference.kind,
+                        email: preference.email,
                     })
                     .collect(),
             };

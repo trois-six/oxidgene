@@ -8,16 +8,17 @@ use crate::service::citation::{self, CitationPatch, NewCitation};
 use crate::service::history::{self};
 use crate::service::media::{NewUpload, UploadTarget};
 use crate::service::note::{self, NewNote, NotePatch};
-use crate::service::tag_bulk::{self, BulkAction};
 use crate::service::{
     duplicates, event, family, family_names, media, media_link, occupations, person, person_name,
-    place, repository, source, tag, tree, vignette,
+    place, repository, source, tag, tag_bulk, tree, vignette,
 };
 use async_graphql::{Context, ID, MaybeUndefined, Object, Result};
 use base64::Engine as _;
+use oxidgene_contract::tag::BulkTagAction;
+use oxidgene_core::history::RecordType;
 use uuid::Uuid;
 
-use super::history::{GqlAuditEntry, GqlRecordType};
+use super::history::GqlAuditEntry;
 use super::inputs::{
     AddChildInput, AddEventWitnessInput, AddSourceRepositoryInput, AddSpouseInput,
     CreateCitationInput, CreateEventInput, CreateMediaLinkInput, CreateNoteInput,
@@ -38,7 +39,7 @@ use super::types::{
     GqlRepository, GqlSource, GqlSourceRepository, GqlTag, GqlTree, GqlVignette, db_from_ctx,
     media_from_ctx, profiles_from_ctx, purge_from_ctx, reader_from_ctx,
 };
-use super::types::{GqlBulkTagAction, GqlBulkTagCount, GqlExportJobStatus, GqlImportJobStatus};
+use super::types::{GqlBulkTagCount, GqlExportJobStatus, GqlImportJobStatus};
 
 /// Maps a GraphQL nullable update field onto the repositories' patch shape.
 ///
@@ -68,12 +69,9 @@ pub(crate) fn patch_id(value: MaybeUndefined<String>) -> Result<Option<Option<Uu
 /// Maps a non-nullable update field (one that can be set or left alone, but
 /// never cleared) from `MaybeUndefined`. `Undefined` and `Null` both leave the
 /// column untouched; only a real value updates it.
-pub(crate) fn patch_scalar<T, U>(value: MaybeUndefined<T>) -> Option<U>
-where
-    U: From<T>,
-{
+pub(crate) fn patch_scalar<T>(value: MaybeUndefined<T>) -> Option<T> {
     match value {
-        MaybeUndefined::Value(v) => Some(v.into()),
+        MaybeUndefined::Value(v) => Some(v),
         _ => None,
     }
 }
@@ -1013,7 +1011,7 @@ impl TreeMutation {
                 event_id: opt_uuid(input.event_id)?,
                 family_id: opt_uuid(input.family_id)?,
                 page: input.page,
-                confidence: input.confidence.map(Into::into),
+                confidence: input.confidence,
                 text: input.text,
             };
             let citation = citation::create_citation(
@@ -1043,7 +1041,7 @@ impl TreeMutation {
             let patch = CitationPatch {
                 source_id: opt_uuid(input.source_id)?,
                 page: patch(input.page),
-                confidence: patch(input.confidence).map(|c| c.map(Into::into)),
+                confidence: patch(input.confidence),
                 text: patch(input.text),
             };
             let citation = citation::update_citation(
@@ -1613,17 +1611,13 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         tag_id: ID,
-        action: GqlBulkTagAction,
+        action: BulkTagAction,
         target: TagTargetInput,
     ) -> Result<GqlBulkTagCount> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let tag_id = uuid(&tag_id)?;
             let spec = tag_target_spec(target)?;
-            let action = match action {
-                GqlBulkTagAction::Add => BulkAction::Add,
-                GqlBulkTagAction::Remove => BulkAction::Remove,
-            };
             let count = tag_bulk::bulk_tag(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
@@ -1945,7 +1939,7 @@ impl TreeMutation {
                     gw,
                     file_name: input.file_name,
                     session,
-                    media_fidelity: input.media_fidelity.into(),
+                    media_fidelity: input.media_fidelity,
                 },
             )
             .await?;
@@ -1965,7 +1959,7 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        record_type: GqlRecordType,
+        record_type: RecordType,
         record_id: ID,
         version: i32,
     ) -> Result<GqlAuditEntry> {
@@ -1985,7 +1979,7 @@ impl TreeMutation {
                 reader_from_ctx(ctx),
                 &seen,
                 tid,
-                record_type.into(),
+                record_type,
                 rid,
             )
             .await?;
@@ -1994,7 +1988,7 @@ impl TreeMutation {
                 db,
                 profiles,
                 tid,
-                record_type.into(),
+                record_type,
                 rid,
                 version,
             )

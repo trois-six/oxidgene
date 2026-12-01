@@ -10,11 +10,11 @@
 //! See `docs/ui-common.md` §4.4.
 
 use dioxus::prelude::*;
+use oxidgene_contract::suggestion::SuggestionField;
 use uuid::Uuid;
 
 use crate::api::{
-    ApiClient, ApiError, CreatePlaceBody, NameScope, PlaceSuggestion, SuggestionField,
-    ValueSuggestion,
+    ApiClient, ApiError, CreatePlaceBody, NameScope, PlaceSuggestion, ValueSuggestion,
 };
 use crate::components::suggest_input::{DEBOUNCE_MS, SuggestInput, SuggestRow};
 use crate::i18n::{I18n, use_i18n};

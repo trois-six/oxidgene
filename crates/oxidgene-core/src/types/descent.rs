@@ -57,6 +57,11 @@ pub struct DescentBranch {
 /// What a line of a branch shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlDescentLineKind")
+)]
 pub enum DescentLineKind {
     /// A bearer, with their first union.
     Person,

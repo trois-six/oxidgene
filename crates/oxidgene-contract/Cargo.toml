@@ -11,7 +11,20 @@ publish.workspace = true
 [lints]
 workspace = true
 
+# Each surface's derives, so that a build pays only for the surfaces it
+# compiles (docs/architecture.md §9.2). The UI enables neither: it compiles
+# to WASM with serde alone.
+[features]
+default = []
+# JSON Schema derives for the MCP tools' input schemas.
+schema = ["dep:schemars", "oxidgene-core/schema"]
+# GraphQL derives for the schema of the standalone server.
+graphql = ["dep:async-graphql", "oxidgene-core/graphql"]
+
 [dependencies]
+oxidgene-core = { workspace = true }
+async-graphql = { workspace = true, optional = true }
+schemars = { workspace = true, optional = true }
 serde = { workspace = true }
 
 [dev-dependencies]

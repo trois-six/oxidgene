@@ -82,6 +82,11 @@ macro_rules! string_enum {
 
 string_enum! {
     /// Which part of a tree a write touched. The audit log filters on it.
+    #[cfg_attr(
+        feature = "graphql",
+        derive(async_graphql::Enum),
+        graphql(name = "GqlAuditCategory")
+    )]
     pub enum AuditCategory {
         /// Genealogical data: persons, families, events, places, sources.
         Data => "data",
@@ -104,6 +109,11 @@ string_enum! {
 
 string_enum! {
     /// What a write did.
+    #[cfg_attr(
+        feature = "graphql",
+        derive(async_graphql::Enum),
+        graphql(name = "GqlAuditAction")
+    )]
     pub enum AuditAction {
         Create => "create",
         Update => "update",
@@ -119,6 +129,11 @@ string_enum! {
 
 string_enum! {
     /// The kind of row a write changed.
+    #[cfg_attr(
+        feature = "graphql",
+        derive(async_graphql::Enum),
+        graphql(name = "GqlAuditEntity")
+    )]
     pub enum AuditEntity {
         Tree => "tree",
         Person => "person",
@@ -167,6 +182,11 @@ string_enum! {
 
 string_enum! {
     /// The kind of record a write is about, for linking an audit entry to it.
+    #[cfg_attr(
+        feature = "graphql",
+        derive(async_graphql::Enum),
+        graphql(name = "GqlAuditSubject")
+    )]
     pub enum AuditSubject {
         Tree => "tree",
         Person => "person",
@@ -180,6 +200,11 @@ string_enum! {
 
 string_enum! {
     /// The kinds of record whose successive states are kept.
+    #[cfg_attr(
+        feature = "graphql",
+        derive(async_graphql::Enum),
+        graphql(name = "GqlRecordType")
+    )]
     pub enum RecordType {
         /// A person with everything shown on their profile: names, events,
         /// notes, citations, parents, and unions.
@@ -797,6 +822,11 @@ pub struct KeptGedcomAttachment {
 
 string_enum! {
     /// What a restore could not link back, the record at its other end gone.
+    #[cfg_attr(
+        feature = "graphql",
+        derive(async_graphql::Enum),
+        graphql(name = "GqlSkippedLinkKind")
+    )]
     pub enum SkippedLinkKind {
         /// A tag deleted since.
         Tag => "tag",

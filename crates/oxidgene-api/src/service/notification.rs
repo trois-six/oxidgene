@@ -18,6 +18,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Duration, NaiveTime, Utc};
+use oxidgene_contract::notification::EmailPreference;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::types::{Connection, Edge};
@@ -48,31 +49,6 @@ pub const fn default_email(kind: NotificationKind) -> EmailPreference {
             EmailPreference::Immediate
         }
         _ => EmailPreference::Off,
-    }
-}
-
-/// How a user wants one kind of notification by email.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum EmailPreference {
-    Off,
-    Immediate,
-    Daily,
-}
-
-impl EmailPreference {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Off => "off",
-            Self::Immediate => "immediate",
-            Self::Daily => "daily",
-        }
-    }
-
-    pub fn parse(value: &str) -> Option<Self> {
-        [Self::Off, Self::Immediate, Self::Daily]
-            .into_iter()
-            .find(|preference| preference.as_str() == value)
     }
 }
 

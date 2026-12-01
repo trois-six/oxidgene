@@ -3,14 +3,16 @@
 //! access scope, calling the same services as REST with the request's
 //! viewer. Web build only, and absent from the `none` mode.
 
-use async_graphql::{Context, Enum, ID, InputObject, MaybeUndefined, Object, Result, SimpleObject};
+use async_graphql::{Context, ID, InputObject, MaybeUndefined, Object, Result, SimpleObject};
 use chrono::{DateTime, Utc};
+use oxidgene_contract::sharing::Delivery;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::TreeRole;
+use oxidgene_core::sharing::ScopeKind;
 use oxidgene_db::repo::PaginationParams;
 
 use super::account::auth_from_ctx;
-use super::inputs::{AccessScopeInput, GqlScopeKind, definition};
+use super::inputs::{AccessScopeInput, definition};
 use super::member::GqlTreeMember;
 use super::scope::{boxed, live_tree, uuid, viewer_from_ctx};
 use super::types::{db_from_ctx, profiles_from_ctx, reader_from_ctx};
@@ -18,9 +20,7 @@ use crate::service::access_scope::{self, ScopePreview, ScopePreviewRequest, Scop
 use crate::service::share_link::{
     self, CreatedShareLink, NewShareLinkRequest, ShareLinkPatch, ShareLinkView,
 };
-use crate::service::sharing::{
-    self, Delivery, InvitationView, MyInvitation, ShareCandidate, ShareRequest,
-};
+use crate::service::sharing::{self, InvitationView, MyInvitation, ShareCandidate, ShareRequest};
 
 fn id(uuid: uuid::Uuid) -> ID {
     ID(uuid.to_string())
@@ -50,7 +50,7 @@ pub(crate) fn shared_role(role: &str) -> Result<TreeRole> {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlAccessScope {
     pub id: ID,
-    pub kind: GqlScopeKind,
+    pub kind: ScopeKind,
     pub person_id: ID,
     pub depth: Option<i32>,
     pub include_self: bool,
@@ -64,7 +64,7 @@ impl From<ScopeView> for GqlAccessScope {
     fn from(view: ScopeView) -> Self {
         Self {
             id: id(view.id),
-            kind: view.definition.kind.into(),
+            kind: view.definition.kind,
             person_id: id(view.definition.person_id),
             depth: view
                 .definition
@@ -75,22 +75,6 @@ impl From<ScopeView> for GqlAccessScope {
             collateral: view.definition.collateral,
             person_name: view.person_name,
             person_deleted: view.person_deleted,
-        }
-    }
-}
-
-/// How an invitation reaches its address.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlDelivery {
-    Email,
-    Manual,
-}
-
-impl From<Delivery> for GqlDelivery {
-    fn from(delivery: Delivery) -> Self {
-        match delivery {
-            Delivery::Email => Self::Email,
-            Delivery::Manual => Self::Manual,
         }
     }
 }
@@ -107,7 +91,7 @@ pub struct GqlTreeInvitation {
     pub created_at: DateTime<Utc>,
     pub last_sent_at: Option<DateTime<Utc>>,
     pub link: String,
-    pub delivery: GqlDelivery,
+    pub delivery: Delivery,
 }
 
 impl From<InvitationView> for GqlTreeInvitation {
@@ -122,7 +106,7 @@ impl From<InvitationView> for GqlTreeInvitation {
             created_at: view.created_at,
             last_sent_at: view.last_sent_at,
             link: view.link,
-            delivery: view.delivery.into(),
+            delivery: view.delivery,
         }
     }
 }

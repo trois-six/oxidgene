@@ -5,12 +5,12 @@
 //! repository editor with the source forms.
 
 use dioxus::prelude::*;
+use oxidgene_contract::suggestion::SuggestionField;
 use oxidgene_core::types::Place;
 use uuid::Uuid;
 
 use crate::api::{
-    ApiClient, DictionaryEntry, MergePlaceBody, PlaceDictionaryEntry, SuggestionField,
-    UpdatePlaceBody,
+    ApiClient, DictionaryEntry, MergePlaceBody, PlaceDictionaryEntry, UpdatePlaceBody,
 };
 use crate::components::merge_fields::{
     MergeCandidate, MergeField, MergeOffer, MergePicks, merged_value, same_name, use_merge_offer,

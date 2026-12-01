@@ -13,7 +13,7 @@
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use crate::api::{ApiClient, NameScope, PersonSearchParams, PersonSearchSort, SuggestionField};
+use crate::api::{ApiClient, NameScope, PersonSearchParams};
 use crate::components::context_menu::ContextMenuSurface;
 use crate::components::search_person::{
     PersonSearchSummary, render_person_search_summary, summary_portraits,
@@ -25,6 +25,8 @@ use crate::components::text_field::TextInput;
 use crate::i18n::use_i18n;
 use crate::router::Route;
 use crate::ui_observability::use_ui_resource;
+use oxidgene_contract::search::PersonSearchSort;
+use oxidgene_contract::suggestion::SuggestionField;
 
 /// Suggestions shown at once. Enough to recognise the person, few enough that
 /// the panel stays a glance rather than a page; the footer leads to the rest.

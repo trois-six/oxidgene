@@ -5,7 +5,8 @@ use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::service::suggestions::{self, NameScope, SuggestionField, ValueSuggestion};
+use crate::service::suggestions::{self, NameScope, ValueSuggestion};
+use oxidgene_contract::suggestion::SuggestionField;
 
 use super::authorize::Viewer;
 use super::error::ApiError;

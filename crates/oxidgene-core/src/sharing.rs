@@ -33,6 +33,11 @@ pub const MAX_SCOPE_DEPTH: u32 = 30;
 /// Who a tree's visibility makes a Visitor (§6.4).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlTreeVisibility")
+)]
 pub enum TreeVisibility {
     /// Nobody but the holders of a share link.
     #[default]
@@ -86,6 +91,11 @@ impl std::fmt::Display for TreeVisibility {
 /// Which side of its root a scope reaches (§6.5).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlScopeKind")
+)]
 pub enum ScopeKind {
     /// The root and their ancestors.
     AncestorsOf,

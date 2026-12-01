@@ -17,6 +17,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+use oxidgene_contract::search::PersonSearchSort;
 use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::projection::{
@@ -27,8 +28,8 @@ use oxidgene_core::types::{Event, Person, RecordKind, TagRef};
 use oxidgene_db::repo::{
     AncestryRepo, CitationRepo, Connections, EncodedProfiles, EventRepo, FamilyChildRepo,
     FamilySpouseRepo, MediaLinkRepo, MediaRepo, NoteRepo, PersonDenormRepo, PersonDistinctRepo,
-    PersonNameRepo, PersonRepo, PersonSearchFilters, PersonSearchRepo, PersonSearchSort, PlaceRepo,
-    RecordTagRepo, SosaRepo, VignetteRepo, begin_tree_write, begin_write, db_err,
+    PersonNameRepo, PersonRepo, PersonSearchFilters, PersonSearchRepo, PlaceRepo, RecordTagRepo,
+    SosaRepo, VignetteRepo, begin_tree_write, begin_write, db_err,
 };
 use sea_orm::{
     AccessMode, ConnectionTrait, DatabaseConnection, DatabaseTransaction, DbBackend,

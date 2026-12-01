@@ -24,6 +24,7 @@
 mod sections;
 mod state;
 
+use oxidgene_contract::suggestion::SuggestionField;
 use std::collections::HashMap;
 
 use dioxus::prelude::*;
@@ -31,8 +32,8 @@ use uuid::Uuid;
 
 use crate::api::{
     AddChildBody, AddSpouseBody, ApiClient, ApiError, CreateCitationBody, CreateEventBody,
-    CreateNoteBody, CreatePersonBody, CreatePersonNameBody, CreateSourceBody, SuggestionField,
-    UpdateCitationBody, UpdateEventBody, UpdateNoteBody, UpdatePersonBody, UpdatePersonNameBody,
+    CreateNoteBody, CreatePersonBody, CreatePersonNameBody, CreateSourceBody, UpdateCitationBody,
+    UpdateEventBody, UpdateNoteBody, UpdatePersonBody, UpdatePersonNameBody,
 };
 use crate::components::date_input::{DateInput, DateParts, format_event_date};
 use crate::components::homonym_picker::{HomonymDecision, HomonymDialog};
@@ -50,8 +51,7 @@ use crate::utils::{
     parse_name_type, resolve_name,
 };
 use oxidgene_core::types::Event as CoreEvent;
-use oxidgene_core::types::SpouseAge;
-use oxidgene_core::types::{split_surname_at_head, split_surname_particle};
+use oxidgene_core::types::{SpouseAge, split_surname_at_head, split_surname_particle};
 use oxidgene_core::{ChildType, Confidence, EventType, NameType, Privacy, Sex, SpouseRole};
 
 use crate::components::text_field::{TextArea, TextInput};

@@ -32,11 +32,12 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use futures_util::future::BoxFuture;
+use oxidgene_contract::search::PersonSearchSort;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::enums::EventType;
 use oxidgene_db::repo::{
     CitationFilter, EventFilter, FamilyRepo, NoteFilter, PaginationParams, PersonSearchFilters,
-    PersonSearchSort, PlaceRepo, RepositoryRepo, SourceRepo, TreeRepo,
+    PlaceRepo, RepositoryRepo, SourceRepo, TreeRepo,
 };
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;

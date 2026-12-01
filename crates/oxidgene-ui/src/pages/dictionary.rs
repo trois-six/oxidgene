@@ -9,7 +9,6 @@ use dioxus::prelude::*;
 use oxidgene_core::types::{RecordKind, split_surname_at_head, split_surname_particle};
 use uuid::Uuid;
 
-use crate::api::SuggestionField;
 use crate::api::{
     ApiClient, ApiError, DictionaryEntry, PersonUsageEntry, PlaceDictionaryEntry,
     SourceDictionaryEntry, SourceGroupEntry,
@@ -42,6 +41,7 @@ use crate::ui_observability::{
     UiLoadTrace, UiPage, use_traced_resource, use_ui_load_trace, use_ui_trace,
 };
 use crate::writes::use_write_generations;
+use oxidgene_contract::suggestion::SuggestionField;
 
 /// Above this many filtered entries, selecting the "All" page size shows a
 /// perf warning instead of silently rendering everything.

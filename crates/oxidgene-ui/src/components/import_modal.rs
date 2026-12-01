@@ -59,7 +59,7 @@ use uuid::Uuid;
 use crate::api::{
     ApiClient, ApiError, ArchiveIndex, FileImportJobStatus, GeneanetImportResult,
     GeneanetIsolatedPerson, GeneanetPreview, GeneanetPreviewBody, GeneanetSessionBody,
-    GwInspection, ImportProgress, ImportResult, IndexedArchive, MediaFidelity, follow_job,
+    GwInspection, ImportProgress, ImportResult, IndexedArchive, follow_job,
 };
 use crate::components::cancel_job::{CancelJobButton, JobKind, can_cancel};
 use crate::components::clamp;
@@ -71,6 +71,7 @@ use crate::ui_observability::{
     UiAction, UiActionStep, UiActionTrace, trace_ui_action, trace_ui_action_step,
     use_ui_action_trace,
 };
+use oxidgene_contract::geneanet::MediaFidelity;
 
 /// Whether this build can open a Geneanet login window and read local
 /// archives by path.

@@ -10,12 +10,13 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use crate::api::{ApiClient, NameScope, SuggestionField, ValueSuggestion};
+use crate::api::{ApiClient, NameScope, ValueSuggestion};
 use crate::components::text_field::TextInput;
 use crate::i18n::{I18n, use_i18n};
 use crate::prefs::use_entry_options;
 use crate::ui_observability::use_ui_resource;
 use crate::utils::sleep_ms;
+use oxidgene_contract::suggestion::SuggestionField;
 
 /// Keystrokes settle for this long before the backend is asked.
 pub(crate) const DEBOUNCE_MS: u32 = 300;

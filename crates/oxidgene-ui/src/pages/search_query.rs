@@ -30,7 +30,7 @@ use std::fmt;
 use oxidgene_core::{EventType, Sex};
 use uuid::Uuid;
 
-use crate::api::PersonSearchSort;
+use oxidgene_contract::search::PersonSearchSort;
 
 /// Results per page in the list view.
 pub const RESULTS_PER_PAGE: usize = 25;

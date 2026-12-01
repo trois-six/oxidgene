@@ -25,6 +25,9 @@ serde_json = { workspace = true }
 
 [dependencies]
 oxidgene-core = { workspace = true }
+# The wire shapes it exchanges with the API, without their GraphQL or JSON
+# Schema derives.
+oxidgene-contract = { workspace = true }
 # The archive catalogue and the citation parser; never the native transport,
 # which the web build cannot link.
 oxidgene-archives = { workspace = true }

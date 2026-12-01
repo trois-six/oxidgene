@@ -10,6 +10,7 @@
 //! themselves (docs/architecture.md §5.1).
 
 use dioxus::prelude::*;
+use oxidgene_contract::suggestion::SuggestionField;
 use oxidgene_core::EventType;
 use oxidgene_core::types::{Event as CoreEvent, Note as CoreNote, PersonName, Place};
 use uuid::Uuid;
@@ -21,9 +22,7 @@ use super::{
     render_cause_age_fields, render_information_form, render_notes_source_fields,
     render_particle_row, resolve_particle, save_notes_source,
 };
-use crate::api::{
-    ApiClient, ApiError, CreateNoteBody, SuggestionField, UpdateNoteBody, UpdatePersonNameBody,
-};
+use crate::api::{ApiClient, ApiError, CreateNoteBody, UpdateNoteBody, UpdatePersonNameBody};
 use crate::components::date_input::{DateInput, DateParts, format_event_date};
 use crate::components::place_input::{render_place_input, resolve_place};
 use crate::components::resource_view::{ResourceView, SkeletonShape, retry_of};

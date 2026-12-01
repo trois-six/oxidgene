@@ -27,10 +27,13 @@ postgres = [
 ]
 telemetry-context = ["dep:oxidgene-observability"]
 # JSON Schema derives for the search filters an MCP tool accepts as input.
-schema = ["dep:schemars", "oxidgene-core/schema"]
+schema = ["dep:schemars", "oxidgene-core/schema", "oxidgene-contract/schema"]
 
 [dependencies]
 oxidgene-core = { workspace = true }
+# The parameters of the operations it executes, such as a person search's
+# sort order.
+oxidgene-contract = { workspace = true }
 oxidgene-observability = { workspace = true, optional = true }
 schemars = { workspace = true, optional = true }
 sea-orm = { workspace = true }

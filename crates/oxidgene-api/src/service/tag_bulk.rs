@@ -6,9 +6,9 @@
 //! changed, and one refresh of their projections. A person already carrying
 //! the tag, or lacking it on removal, is not changed and not counted.
 
+use oxidgene_contract::tag::BulkTagAction;
 use oxidgene_core::access::ViewerContext;
 use std::collections::HashSet;
-use std::str::FromStr;
 
 use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::error::OxidGeneError;
@@ -78,27 +78,6 @@ pub struct SearchTarget {
     pub filters: PersonSearchFilters,
 }
 
-/// What a bulk change does to the target's persons.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BulkAction {
-    Add,
-    Remove,
-}
-
-impl FromStr for BulkAction {
-    type Err = OxidGeneError;
-
-    fn from_str(value: &str) -> Result<Self, Self::Err> {
-        match value {
-            "add" => Ok(Self::Add),
-            "remove" => Ok(Self::Remove),
-            _ => Err(OxidGeneError::Validation(
-                "a bulk action is either add or remove".to_owned(),
-            )),
-        }
-    }
-}
-
 /// One tag carried by at least one person of a target, with how many carry it.
 #[derive(Debug, Clone, Serialize)]
 pub struct TagTargetCount {
@@ -121,7 +100,7 @@ pub async fn bulk_tag(
     profiles: &ProfileService,
     tree_id: Uuid,
     tag_id: Uuid,
-    action: BulkAction,
+    action: BulkTagAction,
     spec: &TagTargetSpec,
 ) -> Result<u64, OxidGeneError> {
     let redaction = crate::authz::redaction::redaction(db, profiles, viewer, tree_id).await?;
@@ -130,11 +109,11 @@ pub async fn bulk_tag(
     let tag = TagRepo::get(&txn, tree_id, tag_id).await?;
     let ids = resolve(&txn, &redaction, tree_id, spec, Some(MAX_TARGET_PERSONS)).await?;
     let (changed, audit_action) = match action {
-        BulkAction::Add => (
+        BulkTagAction::Add => (
             RecordTagRepo::add_persons(&txn, tree_id, tag.id, &ids).await?,
             AuditAction::Create,
         ),
-        BulkAction::Remove => (
+        BulkTagAction::Remove => (
             RecordTagRepo::remove_persons(&txn, tree_id, tag.id, &ids).await?,
             AuditAction::Delete,
         ),

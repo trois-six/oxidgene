@@ -11,4 +11,11 @@
 //! `schemars::JsonSchema` behind `schema` (the MCP tools' input schemas),
 //! the GraphQL derives behind `graphql` (the standalone server's schema).
 
+pub mod geneanet;
+pub mod notification;
 pub mod patch;
+pub mod place;
+pub mod search;
+pub mod sharing;
+pub mod suggestion;
+pub mod tag;

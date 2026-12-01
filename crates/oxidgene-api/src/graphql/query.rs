@@ -3,6 +3,12 @@
 //! Every resolver runs its body from the heap through [`boxed`], so the
 //! dispatch over every query stays small on the stack.
 
+use crate::service::{dictionary, repository, tag_bulk};
+use oxidgene_contract::search::PersonSearchSort;
+use oxidgene_contract::suggestion::SuggestionField;
+use oxidgene_core::enums::{EventType, Sex};
+use oxidgene_core::history::{AuditCategory, RecordType};
+use oxidgene_core::projection::PedigreeDirection;
 use std::collections::HashMap;
 
 use async_graphql::{Context, ID, Object, Result};
@@ -13,12 +19,9 @@ use oxidgene_core::types::RecordKind;
 use sea_orm::DatabaseConnection;
 use uuid::Uuid;
 
-use crate::service::dictionary;
 use crate::service::person::Lineage;
-use crate::service::repository;
 use crate::service::scope::{TreeResource, require_tree_resource};
 use crate::service::surname_descent::{self, DescentRequest};
-use crate::service::tag_bulk;
 
 use oxidgene_db::repo::{
     AuditFilter, CitationFilter, EventFilter, FamilyRepo, MediaLinkTarget, MediaRepo, NoteFilter,
@@ -27,8 +30,8 @@ use oxidgene_db::repo::{
 };
 
 use super::history::{
-    GqlAuditCategory, GqlAuditEntry, GqlAuditEntryConnection, GqlRecordType, GqlRecordVersion,
-    GqlRecordVersionConnection, GqlVersionChangeConnection,
+    GqlAuditEntry, GqlAuditEntryConnection, GqlRecordVersion, GqlRecordVersionConnection,
+    GqlVersionChangeConnection,
 };
 use super::inputs::{
     GeneanetPreviewInput, MediaListFilterInput, TagTargetInput, geneanet_deposit_sizes,
@@ -39,18 +42,17 @@ use super::scope::{
 };
 use super::types::{
     GqlCitationConnection, GqlDictionaryEntry, GqlDownloadableExport, GqlEvent, GqlEventConnection,
-    GqlEventType, GqlExportJobStatus, GqlFamily, GqlFamilyConnection, GqlGalleryBundle,
-    GqlGeneanetDepositSize, GqlGeneanetInspection, GqlGeneanetNeededMedia, GqlGeneanetPreview,
-    GqlGeneanetSessionContents, GqlGivenNameReference, GqlGivenNameReferenceMatch,
-    GqlImportJobStatus, GqlKinship, GqlMedia, GqlMediaConnection, GqlMediaDownload, GqlMediaFacets,
-    GqlMediaLink, GqlMediaWithLink, GqlNote, GqlNoteConnection, GqlOccupationReference,
-    GqlOccupationReferenceMatch, GqlPedigree, GqlPedigreeDelta, GqlPedigreeDirection,
-    GqlPedigreeEntry, GqlPerson, GqlPersonConnection, GqlPersonDetailBundle, GqlPersonProfile,
-    GqlPersonSearchSort, GqlPersonUsageEntry, GqlPersonWithDepth, GqlPlace, GqlPlaceConnection,
+    GqlExportJobStatus, GqlFamily, GqlFamilyConnection, GqlGalleryBundle, GqlGeneanetDepositSize,
+    GqlGeneanetInspection, GqlGeneanetNeededMedia, GqlGeneanetPreview, GqlGeneanetSessionContents,
+    GqlGivenNameReference, GqlGivenNameReferenceMatch, GqlImportJobStatus, GqlKinship, GqlMedia,
+    GqlMediaConnection, GqlMediaDownload, GqlMediaFacets, GqlMediaLink, GqlMediaWithLink, GqlNote,
+    GqlNoteConnection, GqlOccupationReference, GqlOccupationReferenceMatch, GqlPedigree,
+    GqlPedigreeDelta, GqlPedigreeEntry, GqlPerson, GqlPersonConnection, GqlPersonDetailBundle,
+    GqlPersonProfile, GqlPersonUsageEntry, GqlPersonWithDepth, GqlPlace, GqlPlaceConnection,
     GqlPlaceDictionaryEntry, GqlPlaceSuggestion, GqlPortrait, GqlPortraitImage, GqlRelationLabels,
     GqlRepository, GqlRepositoryConnection, GqlSearchEntry, GqlSearchResult, GqlSource,
     GqlSourceConnection, GqlSourceDictionaryDrill, GqlSourceDictionaryEntry,
-    GqlSourceDictionaryGroup, GqlSuggestionField, GqlSurnameDescent, GqlTag, GqlTagTargetCounts,
+    GqlSourceDictionaryGroup, GqlSurnameDescent, GqlTag, GqlTagTargetCounts,
     GqlTaggedRecordConnection, GqlTree, GqlTreeConnection, GqlTreeMediaLink, GqlValueSuggestion,
     GqlVignette, media_from_ctx, profiles_from_ctx, reader_from_ctx,
 };
@@ -167,7 +169,7 @@ fn join_inputs(input: GeneanetPreviewInput) -> Result<crate::service::geneanet::
         file_name: input.file_name,
         collection: input.collection,
         archive_paths: Vec::new(),
-        fidelity: input.media_fidelity.into(),
+        fidelity: input.media_fidelity,
     })
 }
 
@@ -289,14 +291,14 @@ impl TreeQuery {
         tree_id: ID,
         first: Option<u64>,
         after: Option<String>,
-        category: Option<GqlAuditCategory>,
+        category: Option<AuditCategory>,
         subject_id: Option<ID>,
     ) -> Result<GqlAuditEntryConnection> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
             let filter = AuditFilter {
-                category: category.map(Into::into),
+                category,
                 subject_id: opt_uuid(subject_id)?,
             };
             let params = PaginationParams {
@@ -367,7 +369,7 @@ impl TreeQuery {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        record_type: GqlRecordType,
+        record_type: RecordType,
         record_id: ID,
         first: Option<u64>,
         after: Option<String>,
@@ -385,7 +387,7 @@ impl TreeQuery {
                 db,
                 &seen,
                 tid,
-                record_type.into(),
+                record_type,
                 rid,
                 &params,
             )
@@ -401,7 +403,7 @@ impl TreeQuery {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        record_type: GqlRecordType,
+        record_type: RecordType,
         record_id: ID,
         version: i32,
     ) -> Result<GqlRecordVersion> {
@@ -414,7 +416,7 @@ impl TreeQuery {
                 db,
                 &seen,
                 tid,
-                record_type.into(),
+                record_type,
                 rid,
                 version,
             )
@@ -689,7 +691,7 @@ impl TreeQuery {
         tree_id: ID,
         first: Option<u64>,
         after: Option<String>,
-        event_type: Option<GqlEventType>,
+        event_type: Option<EventType>,
         person_id: Option<ID>,
         family_id: Option<ID>,
     ) -> Result<GqlEventConnection> {
@@ -697,7 +699,7 @@ impl TreeQuery {
             let db = reader_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
             let filter = EventFilter {
-                event_type: event_type.map(|et| et.into()),
+                event_type,
                 person_id: opt_uuid(person_id.as_ref())?,
                 family_id: opt_uuid(family_id.as_ref())?,
             };
@@ -1452,7 +1454,7 @@ impl TreeQuery {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        field: GqlSuggestionField,
+        field: SuggestionField,
         language: String,
         query: String,
         limit: Option<usize>,
@@ -1466,7 +1468,7 @@ impl TreeQuery {
                 reader_from_ctx(ctx),
                 &seen,
                 tree_id,
-                field.into(),
+                field,
                 &language,
                 &query,
                 limit,
@@ -2146,7 +2148,7 @@ impl TreeQuery {
         query: String,
         #[graphql(default_with = "crate::profile::service::SEARCH_DEFAULT_LIMIT")] limit: usize,
         #[graphql(default = 0)] offset: usize,
-        sex: Option<super::types::GqlSex>,
+        sex: Option<Sex>,
         surname: Option<String>,
         given_names: Option<String>,
         occupation: Option<String>,
@@ -2161,19 +2163,19 @@ impl TreeQuery {
         death_from: Option<i32>,
         death_to: Option<i32>,
         place: Option<String>,
-        event_type: Option<GqlEventType>,
+        event_type: Option<EventType>,
         event_from: Option<i32>,
         event_to: Option<i32>,
         #[graphql(default = false)] has_media: bool,
         #[graphql(default)] tags: Vec<ID>,
-        sort: Option<GqlPersonSearchSort>,
+        sort: Option<PersonSearchSort>,
     ) -> Result<GqlSearchResult> {
         boxed(async move {
             let profiles = profiles_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
             let filters = PersonSearchFilters {
                 tags: uuids(&tags)?,
-                sex: sex.map(Into::into),
+                sex,
                 surname,
                 given_names,
                 occupation,
@@ -2188,7 +2190,7 @@ impl TreeQuery {
                 death_from,
                 death_to,
                 place,
-                event_type: event_type.map(Into::into),
+                event_type,
                 event_from,
                 event_to,
                 has_media,
@@ -2201,7 +2203,7 @@ impl TreeQuery {
                     tid,
                     &query,
                     &filters,
-                    sort.map(Into::into).unwrap_or_default(),
+                    sort.unwrap_or_default(),
                     limit,
                     offset,
                 )
@@ -2402,7 +2404,7 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         root_person_id: ID,
-        direction: GqlPedigreeDirection,
+        direction: PedigreeDirection,
         from_depth: i32,
         to_depth: i32,
         #[graphql(default = 0)] other_depth: i32,
@@ -2422,7 +2424,7 @@ impl TreeQuery {
                 tid,
                 rid,
                 crate::service::pedigrees::Expansion {
-                    direction: direction.into(),
+                    direction,
                     from_depth: from_depth.into(),
                     to_depth: to_depth.into(),
                     other_depth: other_depth.into(),

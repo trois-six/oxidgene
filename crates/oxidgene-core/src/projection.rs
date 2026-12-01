@@ -79,6 +79,11 @@ fn is_default<T: Default + PartialEq>(value: &T) -> bool {
 /// language; a person shown in full carries none.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlPlaceholder")
+)]
 pub enum Placeholder {
     /// Hidden by the privacy rules: private, or contemporary (*Private*).
     Private,
@@ -557,6 +562,11 @@ pub struct PedigreeDelta {
 
 /// Direction for pedigree expansion.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlPedigreeDirection")
+)]
 pub enum PedigreeDirection {
     Ancestors,
     Descendants,

@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use oxidgene_contract::suggestion::SuggestionField;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::redaction::Redaction;
 use oxidgene_db::repo::{DictionaryRepo, PersonSearchRepo};
@@ -17,29 +18,13 @@ use oxidgene_core::search::fold_words;
 pub const DEFAULT_VALUE_SUGGESTIONS: usize = 10;
 pub const MAX_VALUE_SUGGESTIONS: usize = 50;
 
-/// The field a suggestion is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum SuggestionField {
-    FamilyNames,
-    /// One given name, not the whole field: the form completes the word
-    /// being typed.
-    GivenNames,
-    Occupations,
-    /// Source titles.
-    Sources,
-    /// The tree's place names, which a place field offers beside the
-    /// place dictionary's.
-    Places,
-}
-
-impl SuggestionField {
-    fn reference(self) -> Option<ReferenceKind> {
-        match self {
-            Self::GivenNames => Some(ReferenceKind::GivenNames),
-            Self::Occupations => Some(ReferenceKind::Occupations),
-            Self::FamilyNames | Self::Sources | Self::Places => None,
-        }
+/// The reference sheet whose terms `field` suggests besides the tree's
+/// values, if any.
+fn reference(field: SuggestionField) -> Option<ReferenceKind> {
+    match field {
+        SuggestionField::GivenNames => Some(ReferenceKind::GivenNames),
+        SuggestionField::Occupations => Some(ReferenceKind::Occupations),
+        SuggestionField::FamilyNames | SuggestionField::Sources | SuggestionField::Places => None,
     }
 }
 
@@ -115,10 +100,10 @@ pub async fn suggest(
         .map(|(_, surname, given)| (surname, given))
         .collect();
         let values = scoped_values(names, field);
-        return Ok(rank(values, field.reference(), false, lang, &key, limit));
+        return Ok(rank(values, reference(field), false, lang, &key, limit));
     }
     let values = tree_values(db, redaction, tree_id, field).await?;
-    Ok(rank(values, field.reference(), true, lang, &key, limit))
+    Ok(rank(values, reference(field), true, lang, &key, limit))
 }
 
 /// The language and the limit of a request, refusing an unknown language, a

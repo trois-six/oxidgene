@@ -3,6 +3,7 @@
 //! the media and person filters, and person merges.
 
 use chrono::Utc;
+use oxidgene_contract::search::PersonSearchSort;
 use oxidgene_core::search::fold_words;
 use oxidgene_core::types::RecordKind;
 use oxidgene_core::{Calendar, DateQualifier, EventType, OxidGeneError, Sex};
@@ -10,8 +11,8 @@ use oxidgene_db::entities::{record_tag, sea_enums, tag};
 use oxidgene_db::repo::{
     CitationRepo, EventDetails, EventRepo, LeaveOut, MediaFilter, MediaLibraryRepo, MediaRepo,
     PaginationParams, PersonMergeRepo, PersonRepo, PersonSearchEntry, PersonSearchFilters,
-    PersonSearchRepo, PersonSearchRow, PersonSearchSort, PlaceRepo, RecordTagRepo, RelativeNames,
-    SourceRepo, TagRepo, TreeRepo,
+    PersonSearchRepo, PersonSearchRow, PlaceRepo, RecordTagRepo, RelativeNames, SourceRepo,
+    TagRepo, TreeRepo,
 };
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, DatabaseConnection, EntityTrait, PaginatorTrait,

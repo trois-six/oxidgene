@@ -12,6 +12,14 @@ use async_graphql::{
 };
 use chrono::{DateTime, Utc};
 use oxidgene_archives::{ArchiveTarget, ArchiveView, Renumbering};
+use oxidgene_contract::place::PlaceKind;
+use oxidgene_core::enums::{
+    Calendar, ChildType, Confidence, DateQualifier, DocumentCategory, EventType, HiddenDisplay,
+    MediaFileKind, NameType, Privacy, Sex, SourceMediaType, SpouseRole, TreeDefaultPrivacy,
+};
+use oxidgene_core::projection::Placeholder;
+use oxidgene_core::sharing::TreeVisibility;
+use oxidgene_core::types::{DescentLineKind, RecordKind};
 use sea_orm::DatabaseConnection;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -23,278 +31,10 @@ use super::loaders::{
     SourceCitations, SourceRepositories, TreeFamilyCount, TreePersonCount,
 };
 use super::scope::{records, records_of, uuid};
-use oxidgene_core::types::RecordKind;
 
 use oxidgene_db::repo::{MediaLinkTarget, PortraitRow};
 
 // ── GraphQL Enums ────────────────────────────────────────────────────
-
-/// Biological sex.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlSex {
-    Male,
-    Female,
-    Unknown,
-}
-
-impl From<oxidgene_core::Sex> for GqlSex {
-    fn from(s: oxidgene_core::Sex) -> Self {
-        match s {
-            oxidgene_core::Sex::Male => Self::Male,
-            oxidgene_core::Sex::Female => Self::Female,
-            oxidgene_core::Sex::Unknown => Self::Unknown,
-        }
-    }
-}
-
-impl From<GqlSex> for oxidgene_core::Sex {
-    fn from(s: GqlSex) -> Self {
-        match s {
-            GqlSex::Male => Self::Male,
-            GqlSex::Female => Self::Female,
-            GqlSex::Unknown => Self::Unknown,
-        }
-    }
-}
-
-/// Why a person appears as a placeholder rather than in full
-/// (docs/privacy.md §5, docs/authorization.md §6.5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlPlaceholder {
-    /// Hidden by the privacy rules (*Private*).
-    Private,
-    /// Outside the viewer's access scope (*Not shared*).
-    NotShared,
-}
-
-impl From<oxidgene_core::projection::Placeholder> for GqlPlaceholder {
-    fn from(p: oxidgene_core::projection::Placeholder) -> Self {
-        match p {
-            oxidgene_core::projection::Placeholder::Private => Self::Private,
-            oxidgene_core::projection::Placeholder::NotShared => Self::NotShared,
-        }
-    }
-}
-
-/// Per-person privacy override.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlPrivacy {
-    Default,
-    Public,
-    Private,
-}
-
-impl From<oxidgene_core::Privacy> for GqlPrivacy {
-    fn from(p: oxidgene_core::Privacy) -> Self {
-        match p {
-            oxidgene_core::Privacy::Default => Self::Default,
-            oxidgene_core::Privacy::Public => Self::Public,
-            oxidgene_core::Privacy::Private => Self::Private,
-        }
-    }
-}
-
-impl From<GqlPrivacy> for oxidgene_core::Privacy {
-    fn from(p: GqlPrivacy) -> Self {
-        match p {
-            GqlPrivacy::Default => Self::Default,
-            GqlPrivacy::Public => Self::Public,
-            GqlPrivacy::Private => Self::Private,
-        }
-    }
-}
-
-/// Name type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlNameType {
-    Birth,
-    Married,
-    AlsoKnownAs,
-    Maiden,
-    Religious,
-    GivenName,
-    Alias,
-    Byname,
-    Sobriquet,
-    Other,
-}
-
-impl From<oxidgene_core::NameType> for GqlNameType {
-    fn from(n: oxidgene_core::NameType) -> Self {
-        match n {
-            oxidgene_core::NameType::Birth => Self::Birth,
-            oxidgene_core::NameType::Married => Self::Married,
-            oxidgene_core::NameType::AlsoKnownAs => Self::AlsoKnownAs,
-            oxidgene_core::NameType::Maiden => Self::Maiden,
-            oxidgene_core::NameType::Religious => Self::Religious,
-            oxidgene_core::NameType::GivenName => Self::GivenName,
-            oxidgene_core::NameType::Alias => Self::Alias,
-            oxidgene_core::NameType::Byname => Self::Byname,
-            oxidgene_core::NameType::Sobriquet => Self::Sobriquet,
-            oxidgene_core::NameType::Other => Self::Other,
-        }
-    }
-}
-
-impl From<GqlNameType> for oxidgene_core::NameType {
-    fn from(n: GqlNameType) -> Self {
-        match n {
-            GqlNameType::Birth => Self::Birth,
-            GqlNameType::Married => Self::Married,
-            GqlNameType::AlsoKnownAs => Self::AlsoKnownAs,
-            GqlNameType::Maiden => Self::Maiden,
-            GqlNameType::Religious => Self::Religious,
-            GqlNameType::GivenName => Self::GivenName,
-            GqlNameType::Alias => Self::Alias,
-            GqlNameType::Byname => Self::Byname,
-            GqlNameType::Sobriquet => Self::Sobriquet,
-            GqlNameType::Other => Self::Other,
-        }
-    }
-}
-
-/// Spouse role.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlSpouseRole {
-    Husband,
-    Wife,
-    Partner,
-}
-
-impl From<oxidgene_core::SpouseRole> for GqlSpouseRole {
-    fn from(r: oxidgene_core::SpouseRole) -> Self {
-        match r {
-            oxidgene_core::SpouseRole::Husband => Self::Husband,
-            oxidgene_core::SpouseRole::Wife => Self::Wife,
-            oxidgene_core::SpouseRole::Partner => Self::Partner,
-        }
-    }
-}
-
-impl From<GqlSpouseRole> for oxidgene_core::SpouseRole {
-    fn from(r: GqlSpouseRole) -> Self {
-        match r {
-            GqlSpouseRole::Husband => Self::Husband,
-            GqlSpouseRole::Wife => Self::Wife,
-            GqlSpouseRole::Partner => Self::Partner,
-        }
-    }
-}
-
-/// Child type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlChildType {
-    Biological,
-    Adopted,
-    Foster,
-    Step,
-    Unknown,
-}
-
-impl From<oxidgene_core::ChildType> for GqlChildType {
-    fn from(c: oxidgene_core::ChildType) -> Self {
-        match c {
-            oxidgene_core::ChildType::Biological => Self::Biological,
-            oxidgene_core::ChildType::Adopted => Self::Adopted,
-            oxidgene_core::ChildType::Foster => Self::Foster,
-            oxidgene_core::ChildType::Step => Self::Step,
-            oxidgene_core::ChildType::Unknown => Self::Unknown,
-        }
-    }
-}
-
-impl From<GqlChildType> for oxidgene_core::ChildType {
-    fn from(c: GqlChildType) -> Self {
-        match c {
-            GqlChildType::Biological => Self::Biological,
-            GqlChildType::Adopted => Self::Adopted,
-            GqlChildType::Foster => Self::Foster,
-            GqlChildType::Step => Self::Step,
-            GqlChildType::Unknown => Self::Unknown,
-        }
-    }
-}
-
-/// What `Default` privacy resolves to, for one tree.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlTreeDefaultPrivacy {
-    Public,
-    Private,
-}
-
-impl From<oxidgene_core::enums::TreeDefaultPrivacy> for GqlTreeDefaultPrivacy {
-    fn from(v: oxidgene_core::enums::TreeDefaultPrivacy) -> Self {
-        match v {
-            oxidgene_core::enums::TreeDefaultPrivacy::Public => Self::Public,
-            oxidgene_core::enums::TreeDefaultPrivacy::Private => Self::Private,
-        }
-    }
-}
-
-impl From<GqlTreeDefaultPrivacy> for oxidgene_core::enums::TreeDefaultPrivacy {
-    fn from(v: GqlTreeDefaultPrivacy) -> Self {
-        match v {
-            GqlTreeDefaultPrivacy::Public => Self::Public,
-            GqlTreeDefaultPrivacy::Private => Self::Private,
-        }
-    }
-}
-
-/// Who a tree's visibility makes a Visitor (`docs/authorization.md` §6.4).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlTreeVisibility {
-    Private,
-    Site,
-    Public,
-}
-
-impl From<oxidgene_core::sharing::TreeVisibility> for GqlTreeVisibility {
-    fn from(v: oxidgene_core::sharing::TreeVisibility) -> Self {
-        match v {
-            oxidgene_core::sharing::TreeVisibility::Private => Self::Private,
-            oxidgene_core::sharing::TreeVisibility::Site => Self::Site,
-            oxidgene_core::sharing::TreeVisibility::Public => Self::Public,
-        }
-    }
-}
-
-impl From<GqlTreeVisibility> for oxidgene_core::sharing::TreeVisibility {
-    fn from(v: GqlTreeVisibility) -> Self {
-        match v {
-            GqlTreeVisibility::Private => Self::Private,
-            GqlTreeVisibility::Site => Self::Site,
-            GqlTreeVisibility::Public => Self::Public,
-        }
-    }
-}
-
-/// How a person hidden from a viewer appears (`docs/privacy.md` §5).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlHiddenDisplay {
-    Stub,
-    Initials,
-    Hidden,
-}
-
-impl From<oxidgene_core::enums::HiddenDisplay> for GqlHiddenDisplay {
-    fn from(v: oxidgene_core::enums::HiddenDisplay) -> Self {
-        match v {
-            oxidgene_core::enums::HiddenDisplay::Stub => Self::Stub,
-            oxidgene_core::enums::HiddenDisplay::Initials => Self::Initials,
-            oxidgene_core::enums::HiddenDisplay::Hidden => Self::Hidden,
-        }
-    }
-}
-
-impl From<GqlHiddenDisplay> for oxidgene_core::enums::HiddenDisplay {
-    fn from(v: GqlHiddenDisplay) -> Self {
-        match v {
-            GqlHiddenDisplay::Stub => Self::Stub,
-            GqlHiddenDisplay::Initials => Self::Initials,
-            GqlHiddenDisplay::Hidden => Self::Hidden,
-        }
-    }
-}
 
 /// A tree's privacy settings (`docs/privacy.md` §9), flat on the tree as
 /// REST returns them.
@@ -305,7 +45,7 @@ pub struct GqlPrivacyFields {
     /// The contemporary rule's threshold, in years.
     pub contemporary_years: i32,
     /// How a hidden person appears.
-    pub hidden_display: GqlHiddenDisplay,
+    pub hidden_display: HiddenDisplay,
     /// Whether a hidden person's placeholder can be navigated through.
     pub hidden_navigation: bool,
     /// Whether visitors see the photographs of contemporary persons.
@@ -319,530 +59,10 @@ impl From<oxidgene_core::types::PrivacySettings> for GqlPrivacyFields {
         Self {
             contemporary_rule: p.contemporary_rule,
             contemporary_years: p.contemporary_years,
-            hidden_display: p.hidden_display.into(),
+            hidden_display: p.hidden_display,
             hidden_navigation: p.hidden_navigation,
             contemporary_photos: p.contemporary_photos,
             guests_may_export: p.guests_may_export,
-        }
-    }
-}
-
-/// What a medium physically is — GEDCOM's `SOURCE_MEDIA_TYPE`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlSourceMediaType {
-    Audio,
-    Book,
-    Card,
-    Electronic,
-    Fiche,
-    Film,
-    Magazine,
-    Manuscript,
-    Map,
-    Newspaper,
-    Photo,
-    Tombstone,
-    Video,
-    Other,
-}
-
-impl From<oxidgene_core::enums::SourceMediaType> for GqlSourceMediaType {
-    fn from(m: oxidgene_core::enums::SourceMediaType) -> Self {
-        use oxidgene_core::enums::SourceMediaType as S;
-        match m {
-            S::Audio => Self::Audio,
-            S::Book => Self::Book,
-            S::Card => Self::Card,
-            S::Electronic => Self::Electronic,
-            S::Fiche => Self::Fiche,
-            S::Film => Self::Film,
-            S::Magazine => Self::Magazine,
-            S::Manuscript => Self::Manuscript,
-            S::Map => Self::Map,
-            S::Newspaper => Self::Newspaper,
-            S::Photo => Self::Photo,
-            S::Tombstone => Self::Tombstone,
-            S::Video => Self::Video,
-            S::Other => Self::Other,
-        }
-    }
-}
-
-impl From<GqlSourceMediaType> for oxidgene_core::enums::SourceMediaType {
-    fn from(m: GqlSourceMediaType) -> Self {
-        match m {
-            GqlSourceMediaType::Audio => Self::Audio,
-            GqlSourceMediaType::Book => Self::Book,
-            GqlSourceMediaType::Card => Self::Card,
-            GqlSourceMediaType::Electronic => Self::Electronic,
-            GqlSourceMediaType::Fiche => Self::Fiche,
-            GqlSourceMediaType::Film => Self::Film,
-            GqlSourceMediaType::Magazine => Self::Magazine,
-            GqlSourceMediaType::Manuscript => Self::Manuscript,
-            GqlSourceMediaType::Map => Self::Map,
-            GqlSourceMediaType::Newspaper => Self::Newspaper,
-            GqlSourceMediaType::Photo => Self::Photo,
-            GqlSourceMediaType::Tombstone => Self::Tombstone,
-            GqlSourceMediaType::Video => Self::Video,
-            GqlSourceMediaType::Other => Self::Other,
-        }
-    }
-}
-
-/// What kind of record a medium is — the distinction GEDCOM cannot draw.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlDocumentCategory {
-    Portrait,
-    GroupPhoto,
-    FamilyDocument,
-    CivilRecord,
-    ParishRecord,
-    NotarialArchive,
-    MilitaryArchive,
-    Census,
-    CoatOfArms,
-    Grave,
-    Other,
-}
-
-impl From<oxidgene_core::enums::DocumentCategory> for GqlDocumentCategory {
-    fn from(c: oxidgene_core::enums::DocumentCategory) -> Self {
-        use oxidgene_core::enums::DocumentCategory as D;
-        match c {
-            D::Portrait => Self::Portrait,
-            D::GroupPhoto => Self::GroupPhoto,
-            D::FamilyDocument => Self::FamilyDocument,
-            D::CivilRecord => Self::CivilRecord,
-            D::ParishRecord => Self::ParishRecord,
-            D::NotarialArchive => Self::NotarialArchive,
-            D::MilitaryArchive => Self::MilitaryArchive,
-            D::Census => Self::Census,
-            D::CoatOfArms => Self::CoatOfArms,
-            D::Grave => Self::Grave,
-            D::Other => Self::Other,
-        }
-    }
-}
-
-impl From<GqlDocumentCategory> for oxidgene_core::enums::DocumentCategory {
-    fn from(c: GqlDocumentCategory) -> Self {
-        match c {
-            GqlDocumentCategory::Portrait => Self::Portrait,
-            GqlDocumentCategory::GroupPhoto => Self::GroupPhoto,
-            GqlDocumentCategory::FamilyDocument => Self::FamilyDocument,
-            GqlDocumentCategory::CivilRecord => Self::CivilRecord,
-            GqlDocumentCategory::ParishRecord => Self::ParishRecord,
-            GqlDocumentCategory::NotarialArchive => Self::NotarialArchive,
-            GqlDocumentCategory::MilitaryArchive => Self::MilitaryArchive,
-            GqlDocumentCategory::Census => Self::Census,
-            GqlDocumentCategory::CoatOfArms => Self::CoatOfArms,
-            GqlDocumentCategory::Grave => Self::Grave,
-            GqlDocumentCategory::Other => Self::Other,
-        }
-    }
-}
-
-/// The format of a media's file, read from its MIME type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlMediaFileKind {
-    Image,
-    Pdf,
-    Video,
-    Audio,
-    Other,
-}
-
-impl From<oxidgene_core::enums::MediaFileKind> for GqlMediaFileKind {
-    fn from(kind: oxidgene_core::enums::MediaFileKind) -> Self {
-        use oxidgene_core::enums::MediaFileKind as K;
-        match kind {
-            K::Image => Self::Image,
-            K::Pdf => Self::Pdf,
-            K::Video => Self::Video,
-            K::Audio => Self::Audio,
-            K::Other => Self::Other,
-        }
-    }
-}
-
-impl From<GqlMediaFileKind> for oxidgene_core::enums::MediaFileKind {
-    fn from(kind: GqlMediaFileKind) -> Self {
-        match kind {
-            GqlMediaFileKind::Image => Self::Image,
-            GqlMediaFileKind::Pdf => Self::Pdf,
-            GqlMediaFileKind::Video => Self::Video,
-            GqlMediaFileKind::Audio => Self::Audio,
-            GqlMediaFileKind::Other => Self::Other,
-        }
-    }
-}
-
-/// Date qualifier.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlDateQualifier {
-    Exact,
-    About,
-    Calculated,
-    Estimated,
-    Perhaps,
-    Before,
-    After,
-    Or,
-    Between,
-    FromAge,
-}
-
-impl From<oxidgene_core::DateQualifier> for GqlDateQualifier {
-    fn from(d: oxidgene_core::DateQualifier) -> Self {
-        match d {
-            oxidgene_core::DateQualifier::Exact => Self::Exact,
-            oxidgene_core::DateQualifier::About => Self::About,
-            oxidgene_core::DateQualifier::Calculated => Self::Calculated,
-            oxidgene_core::DateQualifier::Estimated => Self::Estimated,
-            oxidgene_core::DateQualifier::Perhaps => Self::Perhaps,
-            oxidgene_core::DateQualifier::Before => Self::Before,
-            oxidgene_core::DateQualifier::After => Self::After,
-            oxidgene_core::DateQualifier::Or => Self::Or,
-            oxidgene_core::DateQualifier::Between => Self::Between,
-            oxidgene_core::DateQualifier::FromAge => Self::FromAge,
-        }
-    }
-}
-
-impl From<GqlDateQualifier> for oxidgene_core::DateQualifier {
-    fn from(d: GqlDateQualifier) -> Self {
-        match d {
-            GqlDateQualifier::Exact => Self::Exact,
-            GqlDateQualifier::About => Self::About,
-            GqlDateQualifier::Calculated => Self::Calculated,
-            GqlDateQualifier::Estimated => Self::Estimated,
-            GqlDateQualifier::Perhaps => Self::Perhaps,
-            GqlDateQualifier::Before => Self::Before,
-            GqlDateQualifier::After => Self::After,
-            GqlDateQualifier::Or => Self::Or,
-            GqlDateQualifier::Between => Self::Between,
-            GqlDateQualifier::FromAge => Self::FromAge,
-        }
-    }
-}
-
-/// Calendar system.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlCalendar {
-    Gregorian,
-    Julian,
-    Hebrew,
-    FrenchRepublican,
-}
-
-impl From<oxidgene_core::Calendar> for GqlCalendar {
-    fn from(c: oxidgene_core::Calendar) -> Self {
-        match c {
-            oxidgene_core::Calendar::Gregorian => Self::Gregorian,
-            oxidgene_core::Calendar::Julian => Self::Julian,
-            oxidgene_core::Calendar::Hebrew => Self::Hebrew,
-            oxidgene_core::Calendar::FrenchRepublican => Self::FrenchRepublican,
-        }
-    }
-}
-
-impl From<GqlCalendar> for oxidgene_core::Calendar {
-    fn from(c: GqlCalendar) -> Self {
-        match c {
-            GqlCalendar::Gregorian => Self::Gregorian,
-            GqlCalendar::Julian => Self::Julian,
-            GqlCalendar::Hebrew => Self::Hebrew,
-            GqlCalendar::FrenchRepublican => Self::FrenchRepublican,
-        }
-    }
-}
-
-/// Event type.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlEventType {
-    Birth,
-    Death,
-    Baptism,
-    Confirmation,
-    FirstCommunion,
-    BarBatMitzvah,
-    BasMitzvah,
-    MilitaryService,
-    Burial,
-    Cremation,
-    Graduation,
-    Immigration,
-    Emigration,
-    Naturalization,
-    Census,
-    Occupation,
-    Residence,
-    Retirement,
-    Will,
-    Probate,
-    Adoption,
-    CasteName,
-    PhysicalDescription,
-    Education,
-    NationalId,
-    NationalOrigin,
-    ChildrenCount,
-    MarriagesCount,
-    Property,
-    Religion,
-    SocialSecurityNumber,
-    NobilityTitle,
-    Fact,
-    LdsBaptism,
-    LdsConfirmation,
-    LdsInitiatory,
-    Blessing,
-    Ordination,
-    Christening,
-    AdultChristening,
-    Accomplishment,
-    Acquisition,
-    Membership,
-    ChangeName,
-    Circumcision,
-    Award,
-    MilitaryDischarge,
-    Degree,
-    Distinction,
-    Election,
-    Excommunication,
-    Funeral,
-    Hospitalization,
-    Illness,
-    PassengerList,
-    MilitaryDistinction,
-    MilitaryPromotion,
-    MilitaryMobilization,
-    PropertySale,
-    Endowment,
-    LdsDotation,
-    SealingChild,
-    SealingSpouse,
-    SealingParent,
-    FamilyLinkLds,
-    NoMarriage,
-    NoMention,
-    Marriage,
-    Divorce,
-    Annulment,
-    Engagement,
-    MarriageBann,
-    MarriageContract,
-    MarriageLicense,
-    MarriageSettlement,
-    CivilUnion,
-    Separation,
-    DivorceFiled,
-    Other,
-}
-
-impl From<oxidgene_core::EventType> for GqlEventType {
-    fn from(e: oxidgene_core::EventType) -> Self {
-        match e {
-            oxidgene_core::EventType::Birth => Self::Birth,
-            oxidgene_core::EventType::Death => Self::Death,
-            oxidgene_core::EventType::Baptism => Self::Baptism,
-            oxidgene_core::EventType::Confirmation => Self::Confirmation,
-            oxidgene_core::EventType::FirstCommunion => Self::FirstCommunion,
-            oxidgene_core::EventType::BarBatMitzvah => Self::BarBatMitzvah,
-            oxidgene_core::EventType::BasMitzvah => Self::BasMitzvah,
-            oxidgene_core::EventType::MilitaryService => Self::MilitaryService,
-            oxidgene_core::EventType::Burial => Self::Burial,
-            oxidgene_core::EventType::Cremation => Self::Cremation,
-            oxidgene_core::EventType::Graduation => Self::Graduation,
-            oxidgene_core::EventType::Immigration => Self::Immigration,
-            oxidgene_core::EventType::Emigration => Self::Emigration,
-            oxidgene_core::EventType::Naturalization => Self::Naturalization,
-            oxidgene_core::EventType::Census => Self::Census,
-            oxidgene_core::EventType::Occupation => Self::Occupation,
-            oxidgene_core::EventType::Residence => Self::Residence,
-            oxidgene_core::EventType::Retirement => Self::Retirement,
-            oxidgene_core::EventType::Will => Self::Will,
-            oxidgene_core::EventType::Probate => Self::Probate,
-            oxidgene_core::EventType::Adoption => Self::Adoption,
-            oxidgene_core::EventType::CasteName => Self::CasteName,
-            oxidgene_core::EventType::PhysicalDescription => Self::PhysicalDescription,
-            oxidgene_core::EventType::Education => Self::Education,
-            oxidgene_core::EventType::NationalId => Self::NationalId,
-            oxidgene_core::EventType::NationalOrigin => Self::NationalOrigin,
-            oxidgene_core::EventType::ChildrenCount => Self::ChildrenCount,
-            oxidgene_core::EventType::MarriagesCount => Self::MarriagesCount,
-            oxidgene_core::EventType::Property => Self::Property,
-            oxidgene_core::EventType::Religion => Self::Religion,
-            oxidgene_core::EventType::SocialSecurityNumber => Self::SocialSecurityNumber,
-            oxidgene_core::EventType::NobilityTitle => Self::NobilityTitle,
-            oxidgene_core::EventType::Fact => Self::Fact,
-            oxidgene_core::EventType::LdsBaptism => Self::LdsBaptism,
-            oxidgene_core::EventType::LdsConfirmation => Self::LdsConfirmation,
-            oxidgene_core::EventType::LdsInitiatory => Self::LdsInitiatory,
-            oxidgene_core::EventType::Blessing => Self::Blessing,
-            oxidgene_core::EventType::Ordination => Self::Ordination,
-            oxidgene_core::EventType::Christening => Self::Christening,
-            oxidgene_core::EventType::AdultChristening => Self::AdultChristening,
-            oxidgene_core::EventType::Accomplishment => Self::Accomplishment,
-            oxidgene_core::EventType::Acquisition => Self::Acquisition,
-            oxidgene_core::EventType::Membership => Self::Membership,
-            oxidgene_core::EventType::ChangeName => Self::ChangeName,
-            oxidgene_core::EventType::Circumcision => Self::Circumcision,
-            oxidgene_core::EventType::Award => Self::Award,
-            oxidgene_core::EventType::MilitaryDischarge => Self::MilitaryDischarge,
-            oxidgene_core::EventType::Degree => Self::Degree,
-            oxidgene_core::EventType::Distinction => Self::Distinction,
-            oxidgene_core::EventType::Election => Self::Election,
-            oxidgene_core::EventType::Excommunication => Self::Excommunication,
-            oxidgene_core::EventType::Funeral => Self::Funeral,
-            oxidgene_core::EventType::Hospitalization => Self::Hospitalization,
-            oxidgene_core::EventType::Illness => Self::Illness,
-            oxidgene_core::EventType::PassengerList => Self::PassengerList,
-            oxidgene_core::EventType::MilitaryDistinction => Self::MilitaryDistinction,
-            oxidgene_core::EventType::MilitaryPromotion => Self::MilitaryPromotion,
-            oxidgene_core::EventType::MilitaryMobilization => Self::MilitaryMobilization,
-            oxidgene_core::EventType::PropertySale => Self::PropertySale,
-            oxidgene_core::EventType::Endowment => Self::Endowment,
-            oxidgene_core::EventType::LdsDotation => Self::LdsDotation,
-            oxidgene_core::EventType::SealingChild => Self::SealingChild,
-            oxidgene_core::EventType::SealingSpouse => Self::SealingSpouse,
-            oxidgene_core::EventType::SealingParent => Self::SealingParent,
-            oxidgene_core::EventType::FamilyLinkLds => Self::FamilyLinkLds,
-            oxidgene_core::EventType::NoMarriage => Self::NoMarriage,
-            oxidgene_core::EventType::NoMention => Self::NoMention,
-            oxidgene_core::EventType::Marriage => Self::Marriage,
-            oxidgene_core::EventType::Divorce => Self::Divorce,
-            oxidgene_core::EventType::Annulment => Self::Annulment,
-            oxidgene_core::EventType::Engagement => Self::Engagement,
-            oxidgene_core::EventType::MarriageBann => Self::MarriageBann,
-            oxidgene_core::EventType::MarriageContract => Self::MarriageContract,
-            oxidgene_core::EventType::MarriageLicense => Self::MarriageLicense,
-            oxidgene_core::EventType::MarriageSettlement => Self::MarriageSettlement,
-            oxidgene_core::EventType::CivilUnion => Self::CivilUnion,
-            oxidgene_core::EventType::Separation => Self::Separation,
-            oxidgene_core::EventType::DivorceFiled => Self::DivorceFiled,
-            oxidgene_core::EventType::Other => Self::Other,
-        }
-    }
-}
-
-impl From<GqlEventType> for oxidgene_core::EventType {
-    fn from(e: GqlEventType) -> Self {
-        match e {
-            GqlEventType::Birth => Self::Birth,
-            GqlEventType::Death => Self::Death,
-            GqlEventType::Baptism => Self::Baptism,
-            GqlEventType::Confirmation => Self::Confirmation,
-            GqlEventType::FirstCommunion => Self::FirstCommunion,
-            GqlEventType::BarBatMitzvah => Self::BarBatMitzvah,
-            GqlEventType::BasMitzvah => Self::BasMitzvah,
-            GqlEventType::MilitaryService => Self::MilitaryService,
-            GqlEventType::Burial => Self::Burial,
-            GqlEventType::Cremation => Self::Cremation,
-            GqlEventType::Graduation => Self::Graduation,
-            GqlEventType::Immigration => Self::Immigration,
-            GqlEventType::Emigration => Self::Emigration,
-            GqlEventType::Naturalization => Self::Naturalization,
-            GqlEventType::Census => Self::Census,
-            GqlEventType::Occupation => Self::Occupation,
-            GqlEventType::Residence => Self::Residence,
-            GqlEventType::Retirement => Self::Retirement,
-            GqlEventType::Will => Self::Will,
-            GqlEventType::Probate => Self::Probate,
-            GqlEventType::Adoption => Self::Adoption,
-            GqlEventType::CasteName => Self::CasteName,
-            GqlEventType::PhysicalDescription => Self::PhysicalDescription,
-            GqlEventType::Education => Self::Education,
-            GqlEventType::NationalId => Self::NationalId,
-            GqlEventType::NationalOrigin => Self::NationalOrigin,
-            GqlEventType::ChildrenCount => Self::ChildrenCount,
-            GqlEventType::MarriagesCount => Self::MarriagesCount,
-            GqlEventType::Property => Self::Property,
-            GqlEventType::Religion => Self::Religion,
-            GqlEventType::SocialSecurityNumber => Self::SocialSecurityNumber,
-            GqlEventType::NobilityTitle => Self::NobilityTitle,
-            GqlEventType::Fact => Self::Fact,
-            GqlEventType::LdsBaptism => Self::LdsBaptism,
-            GqlEventType::LdsConfirmation => Self::LdsConfirmation,
-            GqlEventType::LdsInitiatory => Self::LdsInitiatory,
-            GqlEventType::Blessing => Self::Blessing,
-            GqlEventType::Ordination => Self::Ordination,
-            GqlEventType::Christening => Self::Christening,
-            GqlEventType::AdultChristening => Self::AdultChristening,
-            GqlEventType::Accomplishment => Self::Accomplishment,
-            GqlEventType::Acquisition => Self::Acquisition,
-            GqlEventType::Membership => Self::Membership,
-            GqlEventType::ChangeName => Self::ChangeName,
-            GqlEventType::Circumcision => Self::Circumcision,
-            GqlEventType::Award => Self::Award,
-            GqlEventType::MilitaryDischarge => Self::MilitaryDischarge,
-            GqlEventType::Degree => Self::Degree,
-            GqlEventType::Distinction => Self::Distinction,
-            GqlEventType::Election => Self::Election,
-            GqlEventType::Excommunication => Self::Excommunication,
-            GqlEventType::Funeral => Self::Funeral,
-            GqlEventType::Hospitalization => Self::Hospitalization,
-            GqlEventType::Illness => Self::Illness,
-            GqlEventType::PassengerList => Self::PassengerList,
-            GqlEventType::MilitaryDistinction => Self::MilitaryDistinction,
-            GqlEventType::MilitaryPromotion => Self::MilitaryPromotion,
-            GqlEventType::MilitaryMobilization => Self::MilitaryMobilization,
-            GqlEventType::PropertySale => Self::PropertySale,
-            GqlEventType::Endowment => Self::Endowment,
-            GqlEventType::LdsDotation => Self::LdsDotation,
-            GqlEventType::SealingChild => Self::SealingChild,
-            GqlEventType::SealingSpouse => Self::SealingSpouse,
-            GqlEventType::SealingParent => Self::SealingParent,
-            GqlEventType::FamilyLinkLds => Self::FamilyLinkLds,
-            GqlEventType::NoMarriage => Self::NoMarriage,
-            GqlEventType::NoMention => Self::NoMention,
-            GqlEventType::Marriage => Self::Marriage,
-            GqlEventType::Divorce => Self::Divorce,
-            GqlEventType::Annulment => Self::Annulment,
-            GqlEventType::Engagement => Self::Engagement,
-            GqlEventType::MarriageBann => Self::MarriageBann,
-            GqlEventType::MarriageContract => Self::MarriageContract,
-            GqlEventType::MarriageLicense => Self::MarriageLicense,
-            GqlEventType::MarriageSettlement => Self::MarriageSettlement,
-            GqlEventType::CivilUnion => Self::CivilUnion,
-            GqlEventType::Separation => Self::Separation,
-            GqlEventType::DivorceFiled => Self::DivorceFiled,
-            GqlEventType::Other => Self::Other,
-        }
-    }
-}
-
-/// Confidence level.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlConfidence {
-    VeryLow,
-    Low,
-    Medium,
-    High,
-    VeryHigh,
-}
-
-impl From<oxidgene_core::Confidence> for GqlConfidence {
-    fn from(c: oxidgene_core::Confidence) -> Self {
-        match c {
-            oxidgene_core::Confidence::VeryLow => Self::VeryLow,
-            oxidgene_core::Confidence::Low => Self::Low,
-            oxidgene_core::Confidence::Medium => Self::Medium,
-            oxidgene_core::Confidence::High => Self::High,
-            oxidgene_core::Confidence::VeryHigh => Self::VeryHigh,
-        }
-    }
-}
-
-impl From<GqlConfidence> for oxidgene_core::Confidence {
-    fn from(c: GqlConfidence) -> Self {
-        match c {
-            GqlConfidence::VeryLow => Self::VeryLow,
-            GqlConfidence::Low => Self::Low,
-            GqlConfidence::Medium => Self::Medium,
-            GqlConfidence::High => Self::High,
-            GqlConfidence::VeryHigh => Self::VeryHigh,
         }
     }
 }
@@ -958,12 +178,12 @@ pub struct GqlTree {
     pub sosa_root_person_id: Option<ID>,
     pub self_person_id: Option<ID>,
     /// What `Default` privacy resolves to for everything in this tree.
-    pub default_privacy: GqlTreeDefaultPrivacy,
+    pub default_privacy: TreeDefaultPrivacy,
     /// The privacy settings (`docs/privacy.md` §9).
     #[graphql(flatten)]
     pub privacy: GqlPrivacyFields,
     /// Who is a Visitor (`docs/authorization.md` §6.4). Web build only.
-    pub visibility: GqlTreeVisibility,
+    pub visibility: TreeVisibility,
     /// The access scope Visitors are limited to; none for the whole tree.
     pub visitor_scope_id: Option<ID>,
     /// Who the tree's GEDCOM exports say they are from.
@@ -1104,9 +324,9 @@ impl From<oxidgene_core::types::Tree> for GqlTree {
             description: t.description,
             sosa_root_person_id: t.sosa_root_person_id.map(|id| ID(id.to_string())),
             self_person_id: t.self_person_id.map(|id| ID(id.to_string())),
-            default_privacy: t.default_privacy.into(),
+            default_privacy: t.default_privacy,
             privacy: t.privacy.into(),
-            visibility: t.visibility.into(),
+            visibility: t.visibility,
             visitor_scope_id: t.visitor_scope_id.map(|id| ID(id.to_string())),
             submitter_name: t.submitter_name,
             submitter_email: t.submitter_email,
@@ -1153,11 +373,11 @@ connection!(
 #[graphql(complex)]
 pub struct GqlPerson {
     /// Why it is a placeholder rather than shown in full, if it is.
-    pub placeholder: Option<GqlPlaceholder>,
+    pub placeholder: Option<Placeholder>,
     pub id: ID,
     pub tree_id: ID,
-    pub sex: GqlSex,
-    pub privacy: GqlPrivacy,
+    pub sex: Sex,
+    pub privacy: Privacy,
     /// The whole media representing this person, if their portrait is one.
     pub portrait_media_id: Option<ID>,
     /// The region of a larger image representing them, if it is a crop.
@@ -1235,11 +455,11 @@ impl GqlPerson {
 impl From<oxidgene_core::types::Person> for GqlPerson {
     fn from(p: oxidgene_core::types::Person) -> Self {
         Self {
-            placeholder: p.placeholder.map(Into::into),
+            placeholder: p.placeholder,
             id: ID(p.id.to_string()),
             tree_id: ID(p.tree_id.to_string()),
-            sex: p.sex.into(),
-            privacy: p.privacy.into(),
+            sex: p.sex,
+            privacy: p.privacy,
             portrait_media_id: p.portrait_media_id.map(|id| ID(id.to_string())),
             portrait_vignette_id: p.portrait_vignette_id.map(|id| ID(id.to_string())),
             tags: p.tags.into_iter().map(Into::into).collect(),
@@ -1274,7 +494,7 @@ pub struct GqlPersonWithDepth {
 pub struct GqlPersonName {
     pub id: ID,
     pub person_id: ID,
-    pub name_type: GqlNameType,
+    pub name_type: NameType,
     pub given_names: Option<String>,
     /// Surname root, particle excluded — see `surnamePrefix`.
     pub surname: Option<String>,
@@ -1294,7 +514,7 @@ impl From<oxidgene_core::types::PersonName> for GqlPersonName {
         Self {
             id: ID(n.id.to_string()),
             person_id: ID(n.person_id.to_string()),
-            name_type: n.name_type.into(),
+            name_type: n.name_type,
             given_names: n.given_names,
             surname: n.surname,
             surname_prefix: n.surname_prefix,
@@ -1341,7 +561,7 @@ impl GqlFamily {
                 Some(GqlFamilySpouseDetail {
                     id: ID(s.id.to_string()),
                     person: persons.remove(&PersonById(s.person_id))?.into(),
-                    role: s.role.into(),
+                    role: s.role,
                     sort_order: s.sort_order,
                 })
             })
@@ -1364,7 +584,7 @@ impl GqlFamily {
                 Some(GqlFamilyChildDetail {
                     id: ID(c.id.to_string()),
                     person: persons.remove(&PersonById(c.person_id))?.into(),
-                    child_type: c.child_type.into(),
+                    child_type: c.child_type,
                     sort_order: c.sort_order,
                 })
             })
@@ -1421,7 +641,7 @@ connection!(
 pub struct GqlFamilySpouseDetail {
     pub id: ID,
     pub person: GqlPerson,
-    pub role: GqlSpouseRole,
+    pub role: SpouseRole,
     pub sort_order: i32,
 }
 
@@ -1432,7 +652,7 @@ pub struct GqlFamilySpouseDetail {
 pub struct GqlFamilyChildDetail {
     pub id: ID,
     pub person: GqlPerson,
-    pub child_type: GqlChildType,
+    pub child_type: ChildType,
     pub sort_order: i32,
 }
 
@@ -1461,12 +681,12 @@ impl From<oxidgene_core::types::SpouseAge> for GqlSpouseAge {
 pub struct GqlEvent {
     pub id: ID,
     pub tree_id: ID,
-    pub event_type: GqlEventType,
+    pub event_type: EventType,
     pub date_value: Option<String>,
     pub date_sort: Option<String>,
-    pub date_qualifier: GqlDateQualifier,
+    pub date_qualifier: DateQualifier,
     pub date_value2: Option<String>,
-    pub calendar: GqlCalendar,
+    pub calendar: Calendar,
     pub cause: Option<String>,
     /// The age the record gives, in canonical GEDCOM form.
     pub age: Option<String>,
@@ -1555,12 +775,12 @@ impl From<oxidgene_core::types::Event> for GqlEvent {
         Self {
             id: ID(e.id.to_string()),
             tree_id: ID(e.tree_id.to_string()),
-            event_type: e.event_type.into(),
+            event_type: e.event_type,
             date_value: e.date_value,
             date_sort: e.date_sort.map(|d| d.to_string()),
-            date_qualifier: e.date_qualifier.into(),
+            date_qualifier: e.date_qualifier,
             date_value2: e.date_value2,
-            calendar: e.calendar.into(),
+            calendar: e.calendar,
             cause: e.cause,
             age: e.age,
             agency: e.agency,
@@ -1966,7 +1186,7 @@ pub struct GqlSourceRepository {
     pub repository_id: ID,
     pub call_number: Option<String>,
     /// The medium the source is kept on there.
-    pub media_type: Option<GqlSourceMediaType>,
+    pub media_type: Option<SourceMediaType>,
     pub sort_order: i32,
 }
 
@@ -2000,7 +1220,7 @@ impl From<oxidgene_core::types::SourceRepository> for GqlSourceRepository {
             source_id: ID(l.source_id.to_string()),
             repository_id: ID(l.repository_id.to_string()),
             call_number: l.call_number,
-            media_type: l.media_type.map(Into::into),
+            media_type: l.media_type,
             sort_order: l.sort_order,
         }
     }
@@ -2044,7 +1264,7 @@ pub struct GqlCitation {
     pub family_id: Option<ID>,
     pub page: Option<String>,
     /// Null when the evidence is not assessed.
-    pub confidence: Option<GqlConfidence>,
+    pub confidence: Option<Confidence>,
     pub text: Option<String>,
     /// The tags the citation carries, sorted by label.
     pub tags: Vec<GqlTagRef>,
@@ -2061,7 +1281,7 @@ impl From<oxidgene_core::types::Citation> for GqlCitation {
             event_id: c.event_id.map(|id| ID(id.to_string())),
             family_id: c.family_id.map(|id| ID(id.to_string())),
             page: c.page,
-            confidence: c.confidence.map(Into::into),
+            confidence: c.confidence,
             text: c.text,
             tags: c.tags.into_iter().map(Into::into).collect(),
             created_at: c.created_at,
@@ -2134,11 +1354,11 @@ pub struct GqlMedia {
     pub date_value: Option<String>,
     pub date_sort: Option<String>,
     /// Whether this is shown when the tree is published.
-    pub privacy: GqlPrivacy,
+    pub privacy: Privacy,
     /// What the medium physically is, in GEDCOM's own vocabulary.
-    pub source_media_type: GqlSourceMediaType,
+    pub source_media_type: SourceMediaType,
     /// What kind of record it is; null when unclassified.
-    pub document_category: Option<GqlDocumentCategory>,
+    pub document_category: Option<DocumentCategory>,
     /// Free-form labels for this media or document.
     pub tags: Vec<GqlTagRef>,
     pub place_id: Option<ID>,
@@ -2169,9 +1389,9 @@ impl From<oxidgene_core::types::Media> for GqlMedia {
             description: m.description,
             date_value: m.date_value,
             date_sort: m.date_sort.map(|d| d.to_string()),
-            privacy: m.privacy.into(),
-            source_media_type: m.source_media_type.into(),
-            document_category: m.document_category.map(Into::into),
+            privacy: m.privacy,
+            source_media_type: m.source_media_type,
+            document_category: m.document_category,
             tags: m.tags.into_iter().map(Into::into).collect(),
             place_id: m.place_id.map(|id| ID(id.to_string())),
             created_at: m.created_at,
@@ -2331,14 +1551,14 @@ pub struct GqlMediaTagFacet {
 /// A file kind and how many documents hold a page of it.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlMediaKindFacet {
-    pub kind: GqlMediaFileKind,
+    pub kind: MediaFileKind,
     pub count: i64,
 }
 
 /// A document category and how many documents are filed under it.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlMediaCategoryFacet {
-    pub category: GqlDocumentCategory,
+    pub category: DocumentCategory,
     pub count: i64,
 }
 
@@ -2370,7 +1590,7 @@ impl From<crate::service::media_library::MediaFacets> for GqlMediaFacets {
                 .kinds
                 .into_iter()
                 .map(|kind| GqlMediaKindFacet {
-                    kind: kind.kind.into(),
+                    kind: kind.kind,
                     count: kind.count,
                 })
                 .collect(),
@@ -2378,7 +1598,7 @@ impl From<crate::service::media_library::MediaFacets> for GqlMediaFacets {
                 .categories
                 .into_iter()
                 .map(|category| GqlMediaCategoryFacet {
-                    category: category.category.into(),
+                    category: category.category,
                     count: category.count,
                 })
                 .collect(),
@@ -2422,7 +1642,7 @@ pub struct GqlFamilySpouse {
     pub id: ID,
     pub family_id: ID,
     pub person_id: ID,
-    pub role: GqlSpouseRole,
+    pub role: SpouseRole,
     pub sort_order: i32,
 }
 
@@ -2432,7 +1652,7 @@ impl From<oxidgene_core::types::FamilySpouse> for GqlFamilySpouse {
             id: ID(s.id.to_string()),
             family_id: ID(s.family_id.to_string()),
             person_id: ID(s.person_id.to_string()),
-            role: s.role.into(),
+            role: s.role,
             sort_order: s.sort_order,
         }
     }
@@ -2446,7 +1666,7 @@ pub struct GqlFamilyChild {
     pub id: ID,
     pub family_id: ID,
     pub person_id: ID,
-    pub child_type: GqlChildType,
+    pub child_type: ChildType,
     pub sort_order: i32,
 }
 
@@ -2456,7 +1676,7 @@ impl From<oxidgene_core::types::FamilyChild> for GqlFamilyChild {
             id: ID(c.id.to_string()),
             family_id: ID(c.family_id.to_string()),
             person_id: ID(c.person_id.to_string()),
-            child_type: c.child_type.into(),
+            child_type: c.child_type,
             sort_order: c.sort_order,
         }
     }
@@ -2737,27 +1957,6 @@ pub struct GqlGeneanetPreview {
     pub mismatch: bool,
 }
 
-/// Which bytes a Geneanet import keeps for each medium.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Enum)]
-pub enum GqlGeneanetMediaFidelity {
-    /// Geneanet's own `normal` rendition of every page: recompressed and
-    /// resized, and needing nothing from the user but their login.
-    #[default]
-    Renditions,
-    /// The uploaded files, taken from the user's data archives where they can
-    /// be identified there and downloaded otherwise.
-    Originals,
-}
-
-impl From<GqlGeneanetMediaFidelity> for crate::service::geneanet::MediaFidelity {
-    fn from(fidelity: GqlGeneanetMediaFidelity) -> Self {
-        match fidelity {
-            GqlGeneanetMediaFidelity::Renditions => Self::Renditions,
-            GqlGeneanetMediaFidelity::Originals => Self::Originals,
-        }
-    }
-}
-
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlGeneanetNeededMedia {
     pub deposit_id: i64,
@@ -2907,10 +2106,10 @@ connection!(
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlPersonProfile {
     /// Why it is a placeholder rather than shown in full, if it is.
-    pub placeholder: Option<GqlPlaceholder>,
+    pub placeholder: Option<Placeholder>,
     pub person_id: ID,
     pub tree_id: ID,
-    pub sex: GqlSex,
+    pub sex: Sex,
     pub primary_name: Option<GqlProfileName>,
     pub other_names: Vec<GqlProfileName>,
     pub birth: Option<GqlProfileEvent>,
@@ -2934,7 +2133,7 @@ pub struct GqlPersonProfile {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlProfileName {
     pub name_id: ID,
-    pub name_type: GqlNameType,
+    pub name_type: NameType,
     pub display_name: String,
     pub given_names: Option<String>,
     pub surname: Option<String>,
@@ -2945,17 +2144,17 @@ pub struct GqlProfileName {
 pub struct GqlProfileEvent {
     pub tags: Vec<GqlTagRef>,
     pub event_id: ID,
-    pub event_type: GqlEventType,
+    pub event_type: EventType,
     pub date_value: Option<String>,
     /// The normalized Gregorian date the event sorts by, `YYYY-MM-DD`.
     pub date_sort: Option<String>,
     /// How precise `date_value` is — without it a client cannot tell
     /// "1849" from "about 1849".
-    pub date_qualifier: GqlDateQualifier,
+    pub date_qualifier: DateQualifier,
     /// The far end of an `Or`/`Between` range.
     pub date_value2: Option<String>,
     /// The calendar the date was recorded in.
-    pub calendar: GqlCalendar,
+    pub calendar: Calendar,
     pub place_name: Option<String>,
     pub place_id: Option<ID>,
     pub description: Option<String>,
@@ -2967,14 +2166,14 @@ pub struct GqlProfileEvent {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlProfileFamilyLink {
     /// Why it is a placeholder rather than shown in full, if it is.
-    pub spouse_placeholder: Option<GqlPlaceholder>,
+    pub spouse_placeholder: Option<Placeholder>,
     pub family_id: ID,
-    pub role: GqlSpouseRole,
+    pub role: SpouseRole,
     pub spouse_id: Option<ID>,
     pub spouse_display_name: Option<String>,
     pub spouse_surname: Option<String>,
     pub spouse_given_names: Option<String>,
-    pub spouse_sex: Option<GqlSex>,
+    pub spouse_sex: Option<Sex>,
     /// Every event of the union: marriage, divorce, annulment and the rest.
     pub events: Vec<GqlProfileEvent>,
     /// The union's children, in birth order.
@@ -2985,11 +2184,11 @@ pub struct GqlProfileFamilyLink {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlProfileChildLink {
     /// Why it is a placeholder rather than shown in full, if it is.
-    pub father_placeholder: Option<GqlPlaceholder>,
+    pub father_placeholder: Option<Placeholder>,
     /// Why it is a placeholder rather than shown in full, if it is.
-    pub mother_placeholder: Option<GqlPlaceholder>,
+    pub mother_placeholder: Option<Placeholder>,
     pub family_id: ID,
-    pub child_type: GqlChildType,
+    pub child_type: ChildType,
     pub father_id: Option<ID>,
     pub father_display_name: Option<String>,
     pub father_surname: Option<String>,
@@ -3015,17 +2214,17 @@ pub struct GqlProfileMediaRef {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlSearchEntry {
     /// Why it is a placeholder rather than shown in full, if it is.
-    pub placeholder: Option<GqlPlaceholder>,
+    pub placeholder: Option<Placeholder>,
     pub person_id: ID,
-    pub sex: GqlSex,
+    pub sex: Sex,
     pub display_name: String,
     pub surname: String,
     pub given_names: String,
     pub birth_year: Option<String>,
-    pub birth_qualifier: GqlDateQualifier,
+    pub birth_qualifier: DateQualifier,
     pub birth_place: Option<String>,
     pub death_year: Option<String>,
-    pub death_qualifier: GqlDateQualifier,
+    pub death_qualifier: DateQualifier,
     /// Display names of every spouse, in family order.
     pub spouse_names: Vec<String>,
     pub father_name: Option<String>,
@@ -3160,28 +2359,6 @@ pub struct GqlKinshipSegment {
     pub union_family_id: Option<ID>,
 }
 
-/// Server-side ordering for person search results.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlPersonSearchSort {
-    Relevance,
-    NameAsc,
-    NameDesc,
-    BirthAsc,
-    BirthDesc,
-}
-
-impl From<GqlPersonSearchSort> for oxidgene_db::repo::PersonSearchSort {
-    fn from(value: GqlPersonSearchSort) -> Self {
-        match value {
-            GqlPersonSearchSort::Relevance => Self::Relevance,
-            GqlPersonSearchSort::NameAsc => Self::NameAsc,
-            GqlPersonSearchSort::NameDesc => Self::NameDesc,
-            GqlPersonSearchSort::BirthAsc => Self::BirthAsc,
-            GqlPersonSearchSort::BirthDesc => Self::BirthDesc,
-        }
-    }
-}
-
 /// A distinct dictionary value with the number of people who use it.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlDictionaryEntry {
@@ -3200,31 +2377,6 @@ impl From<oxidgene_db::repo::DictionaryValueEntry> for GqlDictionaryEntry {
             sort_key: entry.sort_key,
             count: entry.count,
             primary_count: entry.primary_count,
-        }
-    }
-}
-
-/// The entry-form field a value suggestion is for.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlSuggestionField {
-    FamilyNames,
-    /// One given name: the form completes the word being typed.
-    GivenNames,
-    Occupations,
-    /// Source titles.
-    Sources,
-    /// The tree's place names.
-    Places,
-}
-
-impl From<GqlSuggestionField> for crate::service::suggestions::SuggestionField {
-    fn from(field: GqlSuggestionField) -> Self {
-        match field {
-            GqlSuggestionField::FamilyNames => Self::FamilyNames,
-            GqlSuggestionField::GivenNames => Self::GivenNames,
-            GqlSuggestionField::Occupations => Self::Occupations,
-            GqlSuggestionField::Sources => Self::Sources,
-            GqlSuggestionField::Places => Self::Places,
         }
     }
 }
@@ -3257,9 +2409,9 @@ pub struct GqlPersonUsageEntry {
     pub given_names: Option<String>,
     pub surname: Option<String>,
     pub birth_year: Option<i32>,
-    pub birth_qualifier: GqlDateQualifier,
+    pub birth_qualifier: DateQualifier,
     pub death_year: Option<i32>,
-    pub death_qualifier: GqlDateQualifier,
+    pub death_qualifier: DateQualifier,
 }
 
 impl From<oxidgene_db::repo::PersonUsageEntry> for GqlPersonUsageEntry {
@@ -3269,9 +2421,9 @@ impl From<oxidgene_db::repo::PersonUsageEntry> for GqlPersonUsageEntry {
             given_names: entry.given_names,
             surname: entry.surname,
             birth_year: entry.birth_year,
-            birth_qualifier: entry.birth_qualifier.into(),
+            birth_qualifier: entry.birth_qualifier,
             death_year: entry.death_year,
-            death_qualifier: entry.death_qualifier.into(),
+            death_qualifier: entry.death_qualifier,
         }
     }
 }
@@ -3281,7 +2433,7 @@ impl From<oxidgene_db::repo::PersonUsageEntry> for GqlPersonUsageEntry {
 #[derive(Debug, Clone, Copy, SimpleObject)]
 pub struct GqlQualifiedYear {
     pub year: i32,
-    pub qualifier: GqlDateQualifier,
+    pub qualifier: DateQualifier,
     /// The far end of a `BETWEEN`/`OR` range, when known.
     pub year2: Option<i32>,
 }
@@ -3290,7 +2442,7 @@ impl From<oxidgene_core::types::QualifiedYear> for GqlQualifiedYear {
     fn from(year: oxidgene_core::types::QualifiedYear) -> Self {
         Self {
             year: year.year,
-            qualifier: year.qualifier.into(),
+            qualifier: year.qualifier,
             year2: year.year2,
         }
     }
@@ -3327,38 +2479,10 @@ pub struct GqlDescentBranch {
     pub lines: Vec<GqlDescentLine>,
 }
 
-/// What a descent line shows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlDescentLineKind {
-    /// A bearer, with their first union.
-    Person,
-    /// A bearer's next union, the bearer shown again.
-    Union,
-    /// The children of the union above who do not bear the name.
-    Others,
-    /// A bearer shown in full in another place.
-    Reference,
-    /// The folded descent of the bearer above.
-    More,
-}
-
-impl From<oxidgene_core::types::DescentLineKind> for GqlDescentLineKind {
-    fn from(kind: oxidgene_core::types::DescentLineKind) -> Self {
-        use oxidgene_core::types::DescentLineKind as Kind;
-        match kind {
-            Kind::Person => Self::Person,
-            Kind::Union => Self::Union,
-            Kind::Others => Self::Others,
-            Kind::Reference => Self::Reference,
-            Kind::More => Self::More,
-        }
-    }
-}
-
 /// One line of a descent branch.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlDescentLine {
-    pub kind: GqlDescentLineKind,
+    pub kind: DescentLineKind,
     /// Its indentation: the root's generation is 0.
     pub depth: i32,
     pub person: Option<GqlDescentPerson>,
@@ -3376,7 +2500,7 @@ pub struct GqlDescentLine {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlDescentPerson {
     pub person_id: ID,
-    pub sex: GqlSex,
+    pub sex: Sex,
     pub given_names: Option<String>,
     pub surname: Option<String>,
     /// The birth's year, else the baptism's.
@@ -3420,7 +2544,7 @@ impl From<oxidgene_core::types::DescentBranch> for GqlDescentBranch {
 impl From<oxidgene_core::types::DescentLine> for GqlDescentLine {
     fn from(line: oxidgene_core::types::DescentLine) -> Self {
         Self {
-            kind: line.kind.into(),
+            kind: line.kind,
             depth: gql_int(line.depth),
             person: line.person.map(Into::into),
             marriage: line.marriage.map(Into::into),
@@ -3436,7 +2560,7 @@ impl From<oxidgene_core::types::DescentPerson> for GqlDescentPerson {
     fn from(person: oxidgene_core::types::DescentPerson) -> Self {
         Self {
             person_id: ID(person.person_id.to_string()),
-            sex: person.sex.into(),
+            sex: person.sex,
             given_names: person.given_names,
             surname: person.surname,
             birth: person.birth.map(Into::into),
@@ -3550,31 +2674,6 @@ impl From<crate::reference::GivenNameMatch> for GqlGivenNameReferenceMatch {
     }
 }
 
-/// What a place dictionary entry is.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlPlaceKind {
-    Commune,
-    MunicipalArrondissement,
-    Settlement,
-    Parish,
-    FormerName,
-    FormerCommune,
-}
-
-impl From<crate::reference::PlaceKind> for GqlPlaceKind {
-    fn from(kind: crate::reference::PlaceKind) -> Self {
-        use crate::reference::PlaceKind;
-        match kind {
-            PlaceKind::Commune => Self::Commune,
-            PlaceKind::MunicipalArrondissement => Self::MunicipalArrondissement,
-            PlaceKind::Settlement => Self::Settlement,
-            PlaceKind::Parish => Self::Parish,
-            PlaceKind::FormerName => Self::FormerName,
-            PlaceKind::FormerCommune => Self::FormerCommune,
-        }
-    }
-}
-
 /// A place suggested from the place dictionary.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlPlaceSuggestion {
@@ -3586,7 +2685,7 @@ pub struct GqlPlaceSuggestion {
     pub subdivision: String,
     pub region: String,
     pub country: String,
-    pub kind: GqlPlaceKind,
+    pub kind: PlaceKind,
     pub valid_from: Option<String>,
     pub valid_until: Option<String>,
     /// INSEE code of the commune holding a former commune's territory today.
@@ -3606,7 +2705,7 @@ impl From<crate::reference::PlaceSuggestion> for GqlPlaceSuggestion {
             subdivision: place.subdivision,
             region: place.region,
             country: place.country,
-            kind: place.kind.into(),
+            kind: place.kind,
             valid_from: place.valid_from,
             valid_until: place.valid_until,
             successor: place.successor,
@@ -3947,7 +3046,7 @@ pub struct GqlMediaViewerBundle {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlMediaViewerPerson {
     pub person_id: ID,
-    pub sex: GqlSex,
+    pub sex: Sex,
     /// Where their portrait is drawn from, when they have one.
     pub portrait: Option<GqlPortraitRef>,
 }
@@ -3969,7 +3068,7 @@ impl From<crate::service::media_viewer::MediaViewerBundle> for GqlMediaViewerBun
                 .into_iter()
                 .map(|person| GqlMediaViewerPerson {
                     person_id: ID(person.person_id.to_string()),
-                    sex: person.sex.into(),
+                    sex: person.sex,
                     portrait: person.portrait.map(Into::into),
                 })
                 .collect(),
@@ -4200,10 +3299,10 @@ impl From<oxidgene_db::repo::OccupationRename> for GqlOccupationRename {
 impl From<oxidgene_core::projection::PersonProfile> for GqlPersonProfile {
     fn from(p: oxidgene_core::projection::PersonProfile) -> Self {
         Self {
-            placeholder: p.placeholder.map(Into::into),
+            placeholder: p.placeholder,
             person_id: ID(p.person_id.to_string()),
             tree_id: ID(p.tree_id.to_string()),
-            sex: p.sex.into(),
+            sex: p.sex,
             primary_name: p.primary_name.map(Into::into),
             other_names: p.other_names.into_iter().map(Into::into).collect(),
             birth: p.birth.map(Into::into),
@@ -4228,7 +3327,7 @@ impl From<oxidgene_core::projection::ProfileName> for GqlProfileName {
     fn from(n: oxidgene_core::projection::ProfileName) -> Self {
         Self {
             name_id: ID(n.name_id.to_string()),
-            name_type: n.name_type.into(),
+            name_type: n.name_type,
             display_name: n.display_name,
             given_names: n.given_names,
             surname: n.surname,
@@ -4240,12 +3339,12 @@ impl From<oxidgene_core::projection::ProfileEvent> for GqlProfileEvent {
     fn from(e: oxidgene_core::projection::ProfileEvent) -> Self {
         Self {
             event_id: ID(e.event_id.to_string()),
-            event_type: e.event_type.into(),
+            event_type: e.event_type,
             date_value: e.date_value,
             date_sort: e.date_sort.map(|d| d.to_string()),
-            date_qualifier: e.date_qualifier.into(),
+            date_qualifier: e.date_qualifier,
             date_value2: e.date_value2,
-            calendar: e.calendar.into(),
+            calendar: e.calendar,
             place_name: e.place_name,
             place_id: e.place_id.map(|id| ID(id.to_string())),
             description: e.description,
@@ -4258,14 +3357,14 @@ impl From<oxidgene_core::projection::ProfileEvent> for GqlProfileEvent {
 impl From<oxidgene_core::projection::ProfileFamilyLink> for GqlProfileFamilyLink {
     fn from(f: oxidgene_core::projection::ProfileFamilyLink) -> Self {
         Self {
-            spouse_placeholder: f.spouse_placeholder.map(Into::into),
+            spouse_placeholder: f.spouse_placeholder,
             family_id: ID(f.family_id.to_string()),
-            role: f.role.into(),
+            role: f.role,
             spouse_id: f.spouse_id.map(|id| ID(id.to_string())),
             spouse_display_name: f.spouse_display_name,
             spouse_surname: f.spouse_surname,
             spouse_given_names: f.spouse_given_names,
-            spouse_sex: f.spouse_sex.map(Into::into),
+            spouse_sex: f.spouse_sex,
             events: f.events.into_iter().map(Into::into).collect(),
             children_ids: f
                 .children_ids
@@ -4279,10 +3378,10 @@ impl From<oxidgene_core::projection::ProfileFamilyLink> for GqlProfileFamilyLink
 impl From<oxidgene_core::projection::ProfileChildLink> for GqlProfileChildLink {
     fn from(c: oxidgene_core::projection::ProfileChildLink) -> Self {
         Self {
-            father_placeholder: c.father_placeholder.map(Into::into),
-            mother_placeholder: c.mother_placeholder.map(Into::into),
+            father_placeholder: c.father_placeholder,
+            mother_placeholder: c.mother_placeholder,
             family_id: ID(c.family_id.to_string()),
-            child_type: c.child_type.into(),
+            child_type: c.child_type,
             father_id: c.father_id.map(|id| ID(id.to_string())),
             father_display_name: c.father_display_name,
             father_surname: c.father_surname,
@@ -4310,17 +3409,17 @@ impl From<oxidgene_core::projection::ProfileMediaRef> for GqlProfileMediaRef {
 impl From<oxidgene_core::projection::SearchEntry> for GqlSearchEntry {
     fn from(e: oxidgene_core::projection::SearchEntry) -> Self {
         Self {
-            placeholder: e.placeholder.map(Into::into),
+            placeholder: e.placeholder,
             person_id: ID(e.person_id.to_string()),
-            sex: e.sex.into(),
+            sex: e.sex,
             display_name: e.display_name,
             surname: e.surname,
             given_names: e.given_names,
             birth_year: e.birth_year,
-            birth_qualifier: e.birth_qualifier.into(),
+            birth_qualifier: e.birth_qualifier,
             birth_place: e.birth_place,
             death_year: e.death_year,
-            death_qualifier: e.death_qualifier.into(),
+            death_qualifier: e.death_qualifier,
             spouse_names: e.spouse_names,
             father_name: e.father_name,
             mother_name: e.mother_name,
@@ -4374,29 +3473,13 @@ impl From<oxidgene_core::projection::SearchResult> for GqlSearchResult {
 
 // ── Pedigree GraphQL types ────────────────────────────────────────────
 
-/// Direction for pedigree expansion.
-#[derive(async_graphql::Enum, Copy, Clone, Eq, PartialEq, Debug)]
-pub enum GqlPedigreeDirection {
-    Ancestors,
-    Descendants,
-}
-
-impl From<GqlPedigreeDirection> for oxidgene_core::projection::PedigreeDirection {
-    fn from(d: GqlPedigreeDirection) -> Self {
-        match d {
-            GqlPedigreeDirection::Ancestors => Self::Ancestors,
-            GqlPedigreeDirection::Descendants => Self::Descendants,
-        }
-    }
-}
-
 /// A single node in the pedigree tree (minimal data for card display).
 #[derive(SimpleObject, Debug, Clone)]
 pub struct GqlPedigreeNode {
     /// Why it is a placeholder rather than shown in full, if it is.
-    pub placeholder: Option<GqlPlaceholder>,
+    pub placeholder: Option<Placeholder>,
     pub person_id: ID,
-    pub sex: GqlSex,
+    pub sex: Sex,
     pub display_name: String,
     /// The whole birth event — its date, precision, second date, calendar and
     /// place — rather than a year and a place name pulled out of it. Falls
@@ -4424,7 +3507,7 @@ pub struct GqlPedigreeEdge {
     pub parent_id: ID,
     pub child_id: ID,
     pub family_id: ID,
-    pub edge_type: GqlChildType,
+    pub edge_type: ChildType,
 }
 
 /// A family of the pedigree, with whom it holds: childless couples, which
@@ -4445,9 +3528,9 @@ pub struct GqlPedigreeFamily {
 #[derive(SimpleObject, Debug, Clone)]
 pub struct GqlPedigreeFamilyMember {
     /// Why it is a placeholder rather than shown in full, if it is.
-    pub placeholder: Option<GqlPlaceholder>,
+    pub placeholder: Option<Placeholder>,
     pub person_id: ID,
-    pub sex: GqlSex,
+    pub sex: Sex,
     pub given_names: Option<String>,
     pub surname: Option<String>,
     /// The birth, else the baptism.
@@ -4459,13 +3542,13 @@ pub struct GqlPedigreeFamilyMember {
 /// A family member's birth or death, as the events panel lists it.
 #[derive(SimpleObject, Debug, Clone)]
 pub struct GqlPedigreeMemberEvent {
-    pub event_type: GqlEventType,
+    pub event_type: EventType,
     pub date_value: Option<String>,
     /// The normalized Gregorian date, `YYYY-MM-DD`.
     pub date_sort: Option<String>,
-    pub date_qualifier: GqlDateQualifier,
+    pub date_qualifier: DateQualifier,
     pub date_value2: Option<String>,
-    pub calendar: GqlCalendar,
+    pub calendar: Calendar,
     /// The line under the event: its description, else its place's name.
     pub place: Option<String>,
     pub tags: Vec<GqlTagRef>,
@@ -4493,9 +3576,9 @@ impl From<oxidgene_core::projection::PedigreeFamily> for GqlPedigreeFamily {
 impl From<oxidgene_core::projection::PedigreeFamilyMember> for GqlPedigreeFamilyMember {
     fn from(m: oxidgene_core::projection::PedigreeFamilyMember) -> Self {
         Self {
-            placeholder: m.placeholder.map(Into::into),
+            placeholder: m.placeholder,
             person_id: ID(m.person_id.to_string()),
-            sex: m.sex.into(),
+            sex: m.sex,
             given_names: m.given_names,
             surname: m.surname,
             birth: m.birth.map(Into::into),
@@ -4507,12 +3590,12 @@ impl From<oxidgene_core::projection::PedigreeFamilyMember> for GqlPedigreeFamily
 impl From<oxidgene_core::projection::PedigreeMemberEvent> for GqlPedigreeMemberEvent {
     fn from(e: oxidgene_core::projection::PedigreeMemberEvent) -> Self {
         Self {
-            event_type: e.event_type.into(),
+            event_type: e.event_type,
             date_value: e.date_value,
             date_sort: e.date_sort.map(|d| d.to_string()),
-            date_qualifier: e.date_qualifier.into(),
+            date_qualifier: e.date_qualifier,
             date_value2: e.date_value2,
-            calendar: e.calendar.into(),
+            calendar: e.calendar,
             place: e.place,
             tags: e.tags.into_iter().map(Into::into).collect(),
         }
@@ -4569,9 +3652,9 @@ pub struct GqlPedigreeDelta {
 impl From<oxidgene_core::projection::PedigreeNode> for GqlPedigreeNode {
     fn from(n: oxidgene_core::projection::PedigreeNode) -> Self {
         Self {
-            placeholder: n.placeholder.map(Into::into),
+            placeholder: n.placeholder,
             person_id: ID(n.person_id.to_string()),
-            sex: n.sex.into(),
+            sex: n.sex,
             display_name: n.display_name,
             birth: n.birth.map(Into::into),
             death: n.death.map(Into::into),
@@ -4592,7 +3675,7 @@ impl From<oxidgene_core::projection::PedigreeEdge> for GqlPedigreeEdge {
             parent_id: ID(e.parent_id.to_string()),
             child_id: ID(e.child_id.to_string()),
             family_id: ID(e.family_id.to_string()),
-            edge_type: e.edge_type.into(),
+            edge_type: e.edge_type,
         }
     }
 }
@@ -4633,37 +3716,6 @@ impl From<oxidgene_core::projection::PedigreeDelta> for GqlPedigreeDelta {
 }
 
 // ── Tags ─────────────────────────────────────────────────────────────
-
-/// The kinds of record a tag can be put on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlRecordKind {
-    Person,
-    Family,
-    Event,
-    Place,
-    Source,
-    Citation,
-    Repository,
-    Media,
-    Note,
-}
-
-impl From<oxidgene_core::types::RecordKind> for GqlRecordKind {
-    fn from(kind: oxidgene_core::types::RecordKind) -> Self {
-        use oxidgene_core::types::RecordKind as K;
-        match kind {
-            K::Person => Self::Person,
-            K::Family => Self::Family,
-            K::Event => Self::Event,
-            K::Place => Self::Place,
-            K::Source => Self::Source,
-            K::Citation => Self::Citation,
-            K::Repository => Self::Repository,
-            K::Media => Self::Media,
-            K::Note => Self::Note,
-        }
-    }
-}
 
 /// The live records of each kind carrying a tag.
 #[derive(Debug, Clone, SimpleObject)]
@@ -4716,7 +3768,7 @@ impl From<oxidgene_db::repo::TagUsage> for GqlTag {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlTaggedRecord {
     pub id: ID,
-    pub kind: GqlRecordKind,
+    pub kind: RecordKind,
     pub label: String,
     /// For an event, citation or note: the person it belongs to.
     pub person_id: Option<ID>,
@@ -4738,7 +3790,7 @@ impl From<crate::service::tag::TaggedRecord> for GqlTaggedRecord {
     fn from(record: crate::service::tag::TaggedRecord) -> Self {
         Self {
             id: ID(record.id.to_string()),
-            kind: record.kind.into(),
+            kind: record.kind,
             label: record.label,
             person_id: record.person_id.map(|id| ID(id.to_string())),
             family_id: record.family_id.map(|id| ID(id.to_string())),
@@ -4772,11 +3824,11 @@ impl From<crate::service::tag::TaggedCitation> for GqlTaggedCitation {
 /// event says about it, without its sources.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlTaggedEvent {
-    pub event_type: GqlEventType,
+    pub event_type: EventType,
     pub date_value: Option<String>,
-    pub date_qualifier: GqlDateQualifier,
+    pub date_qualifier: DateQualifier,
     pub date_value2: Option<String>,
-    pub calendar: GqlCalendar,
+    pub calendar: Calendar,
     pub place_name: Option<String>,
     pub description: Option<String>,
 }
@@ -4784,11 +3836,11 @@ pub struct GqlTaggedEvent {
 impl From<crate::service::tag::TaggedEvent> for GqlTaggedEvent {
     fn from(event: crate::service::tag::TaggedEvent) -> Self {
         Self {
-            event_type: event.event_type.into(),
+            event_type: event.event_type,
             date_value: event.date_value,
-            date_qualifier: event.date_qualifier.into(),
+            date_qualifier: event.date_qualifier,
             date_value2: event.date_value2,
-            calendar: event.calendar.into(),
+            calendar: event.calendar,
             place_name: event.place_name,
             description: event.description,
         }
@@ -4801,13 +3853,6 @@ connection!(
     GqlTaggedRecord,
     crate::service::tag::TaggedRecord
 );
-
-/// What a bulk tag change does to the target's persons.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlBulkTagAction {
-    Add,
-    Remove,
-}
 
 /// The persons a bulk tag change changed.
 #[derive(Debug, Clone, SimpleObject)]

@@ -18,10 +18,9 @@ use serde::{Deserialize, Serialize};
 use tracing::Instrument as _;
 use uuid::Uuid;
 
-use super::job_queue;
 use super::job_watch::{self, JobWait, Versioned};
 use super::tag_bulk::{self, TagTargetSpec};
-use super::{gedcom, geneanet, history};
+use super::{gedcom, geneanet, history, job_queue};
 use crate::error_contract::error_kind;
 use crate::limits::IntakeLimits;
 use crate::media::MediaStore;
@@ -1958,7 +1957,7 @@ struct GeneanetJobPayload {
     deposit_sizes: HashMap<i64, u64>,
     archives: Vec<GeneanetArchiveInput>,
     fetched: Vec<GeneanetFetchedInput>,
-    media_fidelity: geneanet::MediaFidelity,
+    media_fidelity: oxidgene_contract::geneanet::MediaFidelity,
 }
 
 #[derive(Debug, Deserialize, Serialize)]
@@ -2040,7 +2039,7 @@ pub async fn stage_geneanet_import(
     deposit_sizes: HashMap<i64, u64>,
     archive_paths: &[String],
     fetched_paths: &HashMap<String, String>,
-    media_fidelity: geneanet::MediaFidelity,
+    media_fidelity: oxidgene_contract::geneanet::MediaFidelity,
 ) -> Result<Uuid, OxidGeneError> {
     TreeRepo::get(db, tree_id).await?;
     let job_id = Uuid::now_v7();
@@ -2134,7 +2133,7 @@ pub struct GeneanetSessionImport {
     pub file_name: String,
     /// The saved session: a ZIP with its media, or a bare JSON collection.
     pub session: std::fs::File,
-    pub media_fidelity: geneanet::MediaFidelity,
+    pub media_fidelity: oxidgene_contract::geneanet::MediaFidelity,
 }
 
 /// Queue the Geneanet import of `import`, its session's media extracted and
@@ -2876,8 +2875,8 @@ mod tests {
         });
         assert!(serde_json::from_value::<GeneanetJobPayload>(payload.clone()).is_err());
         for fidelity in [
-            geneanet::MediaFidelity::Originals,
-            geneanet::MediaFidelity::Renditions,
+            oxidgene_contract::geneanet::MediaFidelity::Originals,
+            oxidgene_contract::geneanet::MediaFidelity::Renditions,
         ] {
             payload["media_fidelity"] = serde_json::to_value(fidelity).unwrap();
             let decoded: GeneanetJobPayload = serde_json::from_value(payload.clone()).unwrap();
@@ -3689,7 +3688,7 @@ mod tests {
             HashMap::new(),
             &[],
             &fetched,
-            geneanet::MediaFidelity::Renditions,
+            oxidgene_contract::geneanet::MediaFidelity::Renditions,
         )
         .await
         .expect("queues the import");

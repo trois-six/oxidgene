@@ -15,8 +15,12 @@ workspace = true
 default = []
 # JSON Schema derives for the enums an MCP tool accepts as input.
 schema = ["dep:schemars"]
+# GraphQL derives for the enums of the standalone server's schema, which is
+# their single declaration (docs/api.md, Contract types).
+graphql = ["dep:async-graphql"]
 
 [dependencies]
+async-graphql = { workspace = true, optional = true }
 schemars = { workspace = true, optional = true }
 serde = { workspace = true }
 uuid = { workspace = true }

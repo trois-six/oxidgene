@@ -1,7 +1,7 @@
 //! GraphQL twins of the exclusions from sharing (docs/privacy.md §6), in the
 //! web build only: they call the exclusion service as REST does.
 
-use async_graphql::{Context, Enum, ID, InputObject, Object, Result, SimpleObject};
+use async_graphql::{Context, ID, InputObject, Object, Result, SimpleObject};
 use chrono::{DateTime, Utc};
 use oxidgene_core::enums::ExclusionKind;
 
@@ -9,40 +9,12 @@ use super::scope::{boxed, live_tree, uuid, viewer_from_ctx};
 use super::types::db_from_ctx;
 use crate::service::exclusion::{self, ExclusionView, NewExclusion};
 
-/// What an exclusion covers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlExclusionKind {
-    Person,
-    Ancestors,
-    Descendants,
-}
-
-impl From<ExclusionKind> for GqlExclusionKind {
-    fn from(kind: ExclusionKind) -> Self {
-        match kind {
-            ExclusionKind::Person => Self::Person,
-            ExclusionKind::Ancestors => Self::Ancestors,
-            ExclusionKind::Descendants => Self::Descendants,
-        }
-    }
-}
-
-impl From<GqlExclusionKind> for ExclusionKind {
-    fn from(kind: GqlExclusionKind) -> Self {
-        match kind {
-            GqlExclusionKind::Person => Self::Person,
-            GqlExclusionKind::Ancestors => Self::Ancestors,
-            GqlExclusionKind::Descendants => Self::Descendants,
-        }
-    }
-}
-
 /// An exclusion from sharing, with its root and the persons it covers:
 /// REST `GET /trees/{tree_id}/exclusions`.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlExclusion {
     pub id: ID,
-    pub kind: GqlExclusionKind,
+    pub kind: ExclusionKind,
     pub person_id: ID,
     pub depth: Option<i32>,
     pub include_root: bool,
@@ -58,7 +30,7 @@ impl From<ExclusionView> for GqlExclusion {
     fn from(view: ExclusionView) -> Self {
         Self {
             id: ID(view.id.to_string()),
-            kind: view.kind.into(),
+            kind: view.kind,
             person_id: ID(view.person_id.to_string()),
             depth: view.depth,
             include_root: view.include_root,
@@ -75,7 +47,7 @@ impl From<ExclusionView> for GqlExclusion {
 /// An exclusion to create: REST `POST /trees/{tree_id}/exclusions`.
 #[derive(Debug, InputObject)]
 pub struct CreateExclusionInput {
-    pub kind: GqlExclusionKind,
+    pub kind: ExclusionKind,
     pub person_id: ID,
     pub depth: Option<i32>,
     pub include_root: Option<bool>,
@@ -115,7 +87,7 @@ impl ExclusionMutation {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let new = NewExclusion {
-                kind: input.kind.into(),
+                kind: input.kind,
                 person_id: uuid(&input.person_id)?,
                 depth: input.depth,
                 include_root: input.include_root,

@@ -22,6 +22,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
+use oxidgene_contract::sharing::Delivery;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::{Identity, Permission, Principal, TreeRole, ViewerContext};
 use oxidgene_core::history::{AuditAction, AuditEntity};
@@ -143,16 +144,6 @@ impl SharingEnv {
             Delivery::Manual
         }
     }
-}
-
-/// How an invitation reaches its address.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Delivery {
-    /// OxidGene mails it.
-    Email,
-    /// The owner copies the link and sends it themselves.
-    Manual,
 }
 
 // ── Views ───────────────────────────────────────────────────────────────

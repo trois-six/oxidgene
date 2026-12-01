@@ -12,8 +12,10 @@
 //! - Pedigrees keep their placeholders, as the display of hidden persons
 //!   says, and lose their absent persons and the links through them.
 
+use super::{ProfileService, builder};
 use std::collections::HashMap;
 
+use oxidgene_contract::search::PersonSearchSort;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::projection::{
     Pedigree, PedigreeDelta, PersonProfile, SearchEntry, SearchResult,
@@ -21,13 +23,8 @@ use oxidgene_core::projection::{
 use oxidgene_core::redaction::Redaction;
 use oxidgene_core::search::begins_words;
 use oxidgene_core::types::Connection;
-use oxidgene_db::repo::{
-    PaginationParams, PersonDenormRepo, PersonSearchFilters, PersonSearchSort,
-};
+use oxidgene_db::repo::{PaginationParams, PersonDenormRepo, PersonSearchFilters};
 use uuid::Uuid;
-
-use super::ProfileService;
-use super::builder;
 
 /// The most matches a restricted viewer's search filtered on a relative
 /// reads before filtering them on what the viewer sees of that relative.

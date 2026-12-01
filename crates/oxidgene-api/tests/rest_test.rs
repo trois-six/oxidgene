@@ -3364,7 +3364,7 @@ async fn an_interrupted_geneanet_import_runs_again_whole() {
         std::collections::HashMap::new(),
         &[],
         &std::collections::HashMap::new(),
-        oxidgene_api::service::geneanet::MediaFidelity::default(),
+        oxidgene_contract::geneanet::MediaFidelity::default(),
     )
     .await
     .expect("stage Geneanet import");

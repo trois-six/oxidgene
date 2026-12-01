@@ -20,6 +20,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{Datelike as _, NaiveDate};
+use oxidgene_contract::search::PersonSearchSort;
 use oxidgene_core::enums::{EventType, Sex};
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::search::fold_words;
@@ -181,19 +182,6 @@ pub struct PersonSearchFilters {
     #[serde(skip)]
     #[cfg_attr(feature = "schema", schemars(skip))]
     pub unseen: oxidgene_core::redaction::HidingRules,
-}
-
-/// Stable server-side ordering for person search.
-#[derive(Debug, Clone, Copy, Default, Deserialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(rename_all = "snake_case")]
-pub enum PersonSearchSort {
-    #[default]
-    Relevance,
-    NameAsc,
-    NameDesc,
-    BirthAsc,
-    BirthDesc,
 }
 
 /// Rows per `INSERT` of search rows: 250 × 19 bound values, well under

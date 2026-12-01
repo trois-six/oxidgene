@@ -8,6 +8,11 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlSex")
+)]
 pub enum Sex {
     Male,
     Female,
@@ -34,6 +39,11 @@ impl std::fmt::Display for Sex {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlNameType")
+)]
 pub enum NameType {
     Birth,
     Married,
@@ -73,6 +83,11 @@ impl std::fmt::Display for NameType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlSpouseRole")
+)]
 pub enum SpouseRole {
     Husband,
     Wife,
@@ -95,6 +110,11 @@ impl std::fmt::Display for SpouseRole {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlChildType")
+)]
 pub enum ChildType {
     #[default]
     Biological,
@@ -120,6 +140,11 @@ impl std::fmt::Display for ChildType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlPrivacy")
+)]
 pub enum Privacy {
     /// Follows the tree-level privacy settings.
     #[default]
@@ -146,6 +171,11 @@ impl std::fmt::Display for Privacy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlDateQualifier")
+)]
 pub enum DateQualifier {
     #[default]
     Exact,
@@ -218,6 +248,11 @@ impl DateQualifier {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlCalendar")
+)]
 pub enum Calendar {
     #[default]
     Gregorian,
@@ -250,6 +285,11 @@ impl std::fmt::Display for Calendar {
 /// published explicitly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlTreeDefaultPrivacy")
+)]
 pub enum TreeDefaultPrivacy {
     #[default]
     Public,
@@ -298,6 +338,11 @@ impl TreeDefaultPrivacy {
 /// What an exclusion from sharing covers (`docs/privacy.md` §6.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlExclusionKind")
+)]
 pub enum ExclusionKind {
     /// One person.
     Person,
@@ -341,6 +386,11 @@ impl std::fmt::Display for ExclusionKind {
 /// an export leaving them out writes them (§8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlHiddenDisplay")
+)]
 pub enum HiddenDisplay {
     /// A placeholder keeping the tree's shape: sex and family links.
     #[default]
@@ -462,6 +512,11 @@ impl DateInputFormat {
 /// kinds of record is a genealogical fact GEDCOM has no field for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlSourceMediaType")
+)]
 pub enum SourceMediaType {
     Audio,
     Book,
@@ -591,6 +646,11 @@ impl SourceMediaType {
 /// bare `SourceMediaType` still answers the one GEDCOM asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlDocumentCategory")
+)]
 pub enum DocumentCategory {
     /// A portrait of one person.
     Portrait,
@@ -721,6 +781,11 @@ impl DocumentCategory {
 /// was: a photographed register page is a `manuscript` held as an `image`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlMediaFileKind")
+)]
 pub enum MediaFileKind {
     Image,
     Pdf,
@@ -768,6 +833,11 @@ impl MediaFileKind {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlEventType")
+)]
 pub enum EventType {
     // Individual events
     Birth,
@@ -1023,6 +1093,11 @@ impl std::fmt::Display for EventType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlConfidence")
+)]
 pub enum Confidence {
     VeryLow,
     Low,

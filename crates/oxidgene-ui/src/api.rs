@@ -15,6 +15,10 @@ pub mod sharing;
 use opentelemetry::global;
 #[cfg(feature = "telemetry-client")]
 use opentelemetry::propagation::Injector;
+use oxidgene_contract::geneanet::MediaFidelity;
+use oxidgene_contract::search::PersonSearchSort;
+use oxidgene_contract::suggestion::SuggestionField;
+use oxidgene_contract::tag::BulkTagAction;
 use oxidgene_core::projection::{Pedigree, PersonProfile, SearchEntry, SearchResult};
 use oxidgene_core::types::{
     AnomalyThresholds, Citation, Connection, DOCUMENT_MIME, Event, EventWitness, Family,
@@ -72,28 +76,6 @@ fn owner_filters<const N: usize>(
         .into_iter()
         .filter_map(|(name, id)| id.map(|id| (name, id.to_string())))
         .collect()
-}
-
-#[derive(Debug, Clone, Copy, Default)]
-pub enum PersonSearchSort {
-    #[default]
-    Relevance,
-    NameAsc,
-    NameDesc,
-    BirthAsc,
-    BirthDesc,
-}
-
-impl PersonSearchSort {
-    fn as_str(self) -> &'static str {
-        match self {
-            Self::Relevance => "relevance",
-            Self::NameAsc => "name_asc",
-            Self::NameDesc => "name_desc",
-            Self::BirthAsc => "birth_asc",
-            Self::BirthDesc => "birth_desc",
-        }
-    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -192,32 +174,6 @@ pub struct PlaceDictionaryEntry {
 pub struct NameScope {
     pub surname: String,
     pub given_names: String,
-}
-
-/// The entry-form field a [`ValueSuggestion`] is for (`docs/api.md`, value
-/// suggestions).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SuggestionField {
-    FamilyNames,
-    /// One given name: the field completes the word being typed.
-    GivenNames,
-    Occupations,
-    /// Source titles.
-    Sources,
-    /// The tree's place names.
-    Places,
-}
-
-impl SuggestionField {
-    fn path(self) -> &'static str {
-        match self {
-            Self::FamilyNames => "family-names",
-            Self::GivenNames => "given-names",
-            Self::Occupations => "occupations",
-            Self::Sources => "sources",
-            Self::Places => "places",
-        }
-    }
 }
 
 /// A value a field suggests: one the tree holds, or a term a reference sheet
@@ -1590,15 +1546,6 @@ pub struct BulkTagCount {
     pub count: i64,
 }
 
-/// Whether a bulk tagging puts the tag on its persons or takes it off
-/// (docs/api.md, Tags).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum BulkTagAction {
-    Add,
-    Remove,
-}
-
 /// The persons a bulk tagging or a target read names (docs/api.md, Tags).
 /// Serialized untagged: the server reads the one key that is present.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -2154,29 +2101,6 @@ pub struct IndexedArchive {
 pub struct ArchiveIndex {
     pub archives: Vec<IndexedArchive>,
     pub file_count: usize,
-}
-
-/// Which bytes a Geneanet import keeps for each medium.
-///
-/// `Renditions` is the default and needs nothing from the user but their
-/// login: every page is stored as Geneanet's own `normal` variant, recompressed
-/// and resized. `Originals` keeps the uploaded files, which means the data
-/// archives — a separate Geneanet request and several gigabytes of ZIP — plus a
-/// byte-length pass to match them on.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum MediaFidelity {
-    #[default]
-    Renditions,
-    Originals,
-}
-
-impl MediaFidelity {
-    /// Whether this import consults the user's data archives at all.
-    #[must_use]
-    pub const fn uses_archives(self) -> bool {
-        matches!(self, Self::Originals)
-    }
 }
 
 #[derive(Debug, Serialize)]

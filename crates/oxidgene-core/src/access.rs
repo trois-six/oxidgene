@@ -507,6 +507,11 @@ impl Principal {
 /// Who an audit entry names as its author (§9.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlAuthorKind")
+)]
 pub enum AuthorKind {
     User,
     ApiClient,

@@ -9,55 +9,26 @@
 //! `double_option` deserializer on the REST side, so both surfaces behave
 //! identically.
 
-use async_graphql::{Enum, Error, ID, InputObject, MaybeUndefined, Result};
+use async_graphql::{Error, ID, InputObject, MaybeUndefined, Result};
+use oxidgene_contract::geneanet::MediaFidelity;
 use oxidgene_core::OxidGeneError;
+use oxidgene_core::enums::{
+    Calendar, ChildType, Confidence, DateQualifier, DocumentCategory, EventType, HiddenDisplay,
+    MediaFileKind, NameType, Privacy, Sex, SourceMediaType, SpouseRole, TreeDefaultPrivacy,
+};
+use oxidgene_core::sharing::{ScopeKind, TreeVisibility};
 use std::collections::HashMap;
 
 use super::mutation::{patch, patch_id, patch_scalar};
 use super::scope::{opt_uuid, uuid, uuids};
-use super::types::{
-    AnomalyThresholdsInput, GqlCalendar, GqlChildType, GqlConfidence, GqlDateQualifier,
-    GqlDocumentCategory, GqlEventType, GqlGeneanetMediaFidelity, GqlHiddenDisplay,
-    GqlMediaFileKind, GqlNameType, GqlPrivacy, GqlSex, GqlSourceMediaType, GqlSpouseRole,
-    GqlTreeDefaultPrivacy,
-};
+use super::types::AnomalyThresholdsInput;
 
 // ── Access scopes ────────────────────────────────────────────────────
-
-/// Which side of its root a scope reaches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-pub enum GqlScopeKind {
-    AncestorsOf,
-    DescendantsOf,
-    AncestorsAndDescendantsOf,
-}
-
-impl From<oxidgene_core::sharing::ScopeKind> for GqlScopeKind {
-    fn from(kind: oxidgene_core::sharing::ScopeKind) -> Self {
-        match kind {
-            oxidgene_core::sharing::ScopeKind::AncestorsOf => Self::AncestorsOf,
-            oxidgene_core::sharing::ScopeKind::DescendantsOf => Self::DescendantsOf,
-            oxidgene_core::sharing::ScopeKind::AncestorsAndDescendantsOf => {
-                Self::AncestorsAndDescendantsOf
-            }
-        }
-    }
-}
-
-impl From<GqlScopeKind> for oxidgene_core::sharing::ScopeKind {
-    fn from(kind: GqlScopeKind) -> Self {
-        match kind {
-            GqlScopeKind::AncestorsOf => Self::AncestorsOf,
-            GqlScopeKind::DescendantsOf => Self::DescendantsOf,
-            GqlScopeKind::AncestorsAndDescendantsOf => Self::AncestorsAndDescendantsOf,
-        }
-    }
-}
 
 /// An access scope to store: REST's `scope` object.
 #[derive(Debug, Clone, InputObject)]
 pub struct AccessScopeInput {
-    pub kind: GqlScopeKind,
+    pub kind: ScopeKind,
     pub person_id: ID,
     /// Generations walked, 1 to 30; all of them when absent.
     pub depth: Option<i32>,
@@ -82,7 +53,7 @@ impl AccessScopeInput {
             })
             .transpose()?;
         Ok(oxidgene_core::sharing::ScopeDefinition {
-            kind: self.kind.into(),
+            kind: self.kind,
             person_id: uuid::Uuid::parse_str(self.person_id.as_str()).map_err(|_| {
                 oxidgene_core::OxidGeneError::Validation("malformed identifier".to_string())
             })?,
@@ -114,13 +85,13 @@ pub struct CreateTreeInput {
 #[derive(Debug, InputObject)]
 pub struct UpdateTreeInput {
     /// What `Default` privacy resolves to for everything in this tree.
-    pub default_privacy: Option<GqlTreeDefaultPrivacy>,
+    pub default_privacy: Option<TreeDefaultPrivacy>,
     /// Whether contemporary persons are hidden (`docs/privacy.md` §9).
     pub contemporary_rule: Option<bool>,
     /// The contemporary rule's threshold, 50 to 150 years.
     pub contemporary_years: Option<i32>,
     /// How a hidden person appears.
-    pub hidden_display: Option<GqlHiddenDisplay>,
+    pub hidden_display: Option<HiddenDisplay>,
     /// Whether a hidden person's placeholder can be navigated through.
     pub hidden_navigation: Option<bool>,
     /// Whether visitors see the photographs of contemporary persons.
@@ -128,7 +99,7 @@ pub struct UpdateTreeInput {
     /// Whether guests may export the tree.
     pub guests_may_export: Option<bool>,
     /// Who is a Visitor (`docs/authorization.md` §6.4). Web build only.
-    pub visibility: Option<super::types::GqlTreeVisibility>,
+    pub visibility: Option<TreeVisibility>,
     /// The scope Visitors are limited to; `null` for the whole tree. Web
     /// build only.
     pub visitor_scope: MaybeUndefined<AccessScopeInput>,
@@ -165,15 +136,15 @@ impl TryFrom<UpdateTreeInput> for crate::service::tree::TreePatch {
             description: patch(input.description),
             sosa_root_person_id: patch_id(input.sosa_root_person_id)?,
             self_person_id: patch_id(input.self_person_id)?,
-            default_privacy: input.default_privacy.map(Into::into),
+            default_privacy: input.default_privacy,
             contemporary_rule: input.contemporary_rule,
             contemporary_years: input.contemporary_years,
-            hidden_display: input.hidden_display.map(Into::into),
+            hidden_display: input.hidden_display,
             hidden_navigation: input.hidden_navigation,
             contemporary_photos: input.contemporary_photos,
             guests_may_export: input.guests_may_export,
             #[cfg(feature = "auth")]
-            visibility: input.visibility.map(Into::into),
+            visibility: input.visibility,
             #[cfg(feature = "auth")]
             visitor_scope: match input.visitor_scope {
                 MaybeUndefined::Undefined => None,
@@ -241,7 +212,7 @@ pub struct GeneanetPreviewInput {
     /// Which bytes to keep per medium. `RENDITIONS`, the default, ignores
     /// `depositSizes`.
     #[graphql(default)]
-    pub media_fidelity: GqlGeneanetMediaFidelity,
+    pub media_fidelity: MediaFidelity,
 }
 
 /// A `.gw` and a saved session to import together, as the multipart parts
@@ -253,7 +224,7 @@ pub struct GeneanetSessionImportInput {
     /// The saved session: a ZIP with its media, or a bare JSON collection.
     pub session_base64: String,
     #[graphql(default)]
-    pub media_fidelity: GqlGeneanetMediaFidelity,
+    pub media_fidelity: MediaFidelity,
 }
 
 pub(crate) fn geneanet_deposit_sizes(
@@ -278,29 +249,27 @@ pub(crate) fn geneanet_deposit_sizes(
 /// Input for creating a new person.
 #[derive(Debug, InputObject)]
 pub struct CreatePersonInput {
-    pub sex: GqlSex,
+    pub sex: Sex,
 }
 
 /// Input for updating a person.
 #[derive(Debug, InputObject)]
 pub struct UpdatePersonInput {
-    pub sex: Option<GqlSex>,
-    pub privacy: Option<GqlPrivacy>,
+    pub sex: Option<Sex>,
+    pub privacy: Option<Privacy>,
 }
 
 impl From<CreatePersonInput> for crate::service::person::NewPerson {
     fn from(input: CreatePersonInput) -> Self {
-        Self {
-            sex: input.sex.into(),
-        }
+        Self { sex: input.sex }
     }
 }
 
 impl From<UpdatePersonInput> for crate::service::person::PersonPatch {
     fn from(input: UpdatePersonInput) -> Self {
         Self {
-            sex: input.sex.map(Into::into),
-            privacy: input.privacy.map(Into::into),
+            sex: input.sex,
+            privacy: input.privacy,
         }
     }
 }
@@ -310,7 +279,7 @@ impl From<UpdatePersonInput> for crate::service::person::PersonPatch {
 /// Input for adding or updating a person name.
 #[derive(Debug, InputObject)]
 pub struct PersonNameInput {
-    pub name_type: GqlNameType,
+    pub name_type: NameType,
     pub given_names: Option<String>,
     /// The surname root, particle excluded.
     ///
@@ -330,7 +299,7 @@ pub struct PersonNameInput {
 /// Input for updating a person name (all fields optional except id).
 #[derive(Debug, InputObject)]
 pub struct UpdatePersonNameInput {
-    pub name_type: Option<GqlNameType>,
+    pub name_type: Option<NameType>,
     pub given_names: MaybeUndefined<String>,
     pub surname: MaybeUndefined<String>,
     pub surname_prefix: MaybeUndefined<String>,
@@ -344,7 +313,7 @@ pub struct UpdatePersonNameInput {
 impl From<PersonNameInput> for crate::service::person_name::NewPersonName {
     fn from(input: PersonNameInput) -> Self {
         Self {
-            name_type: input.name_type.into(),
+            name_type: input.name_type,
             given_names: input.given_names,
             surname: input.surname,
             surname_prefix: input.surname_prefix,
@@ -360,7 +329,7 @@ impl From<PersonNameInput> for crate::service::person_name::NewPersonName {
 impl From<UpdatePersonNameInput> for crate::service::person_name::PersonNamePatch {
     fn from(input: UpdatePersonNameInput) -> Self {
         Self {
-            name_type: input.name_type.map(Into::into),
+            name_type: input.name_type,
             given_names: patch(input.given_names),
             surname: patch(input.surname),
             surname_prefix: patch(input.surname_prefix),
@@ -380,7 +349,7 @@ impl From<UpdatePersonNameInput> for crate::service::person_name::PersonNamePatc
 /// Input for updating a family.
 #[derive(Debug, InputObject)]
 pub struct UpdateFamilyInput {
-    pub privacy: Option<GqlPrivacy>,
+    pub privacy: Option<Privacy>,
 }
 
 // ── FamilySpouse / FamilyChild Inputs ────────────────────────────────
@@ -389,7 +358,7 @@ pub struct UpdateFamilyInput {
 #[derive(Debug, InputObject)]
 pub struct AddSpouseInput {
     pub person_id: String,
-    pub role: GqlSpouseRole,
+    pub role: SpouseRole,
     #[graphql(default)]
     pub sort_order: i32,
 }
@@ -398,7 +367,7 @@ pub struct AddSpouseInput {
 #[derive(Debug, InputObject)]
 pub struct AddChildInput {
     pub person_id: String,
-    pub child_type: GqlChildType,
+    pub child_type: ChildType,
     #[graphql(default)]
     pub sort_order: i32,
 }
@@ -406,7 +375,7 @@ pub struct AddChildInput {
 impl From<UpdateFamilyInput> for crate::service::family::FamilyPatch {
     fn from(input: UpdateFamilyInput) -> Self {
         Self {
-            privacy: input.privacy.map(Into::into),
+            privacy: input.privacy,
         }
     }
 }
@@ -417,7 +386,7 @@ impl TryFrom<AddSpouseInput> for crate::service::family::NewSpouse {
     fn try_from(input: AddSpouseInput) -> Result<Self> {
         Ok(Self {
             person_id: uuid(&input.person_id)?,
-            role: input.role.into(),
+            role: input.role,
             sort_order: input.sort_order,
         })
     }
@@ -429,7 +398,7 @@ impl TryFrom<AddChildInput> for crate::service::family::NewChild {
     fn try_from(input: AddChildInput) -> Result<Self> {
         Ok(Self {
             person_id: uuid(&input.person_id)?,
-            child_type: input.child_type.into(),
+            child_type: input.child_type,
             sort_order: input.sort_order,
         })
     }
@@ -440,11 +409,11 @@ impl TryFrom<AddChildInput> for crate::service::family::NewChild {
 /// Input for creating an event.
 #[derive(Debug, InputObject)]
 pub struct CreateEventInput {
-    pub event_type: GqlEventType,
+    pub event_type: EventType,
     pub date_value: Option<String>,
-    pub date_qualifier: Option<GqlDateQualifier>,
+    pub date_qualifier: Option<DateQualifier>,
     pub date_value2: Option<String>,
-    pub calendar: Option<GqlCalendar>,
+    pub calendar: Option<Calendar>,
     pub cause: Option<String>,
     /// The age the record gives, for an individual event: a GEDCOM age
     /// (`34y`, `< 1y 6m`, `CHILD`), returned in canonical form.
@@ -468,11 +437,11 @@ pub struct CreateEventInput {
 /// Input for updating an event.
 #[derive(Debug, InputObject)]
 pub struct UpdateEventInput {
-    pub event_type: Option<GqlEventType>,
+    pub event_type: Option<EventType>,
     pub date_value: MaybeUndefined<String>,
-    pub date_qualifier: MaybeUndefined<GqlDateQualifier>,
+    pub date_qualifier: MaybeUndefined<DateQualifier>,
     pub date_value2: MaybeUndefined<String>,
-    pub calendar: MaybeUndefined<GqlCalendar>,
+    pub calendar: MaybeUndefined<Calendar>,
     pub cause: MaybeUndefined<String>,
     pub age: MaybeUndefined<String>,
     pub agency: MaybeUndefined<String>,
@@ -521,11 +490,11 @@ impl TryFrom<CreateEventInput> for crate::service::event::NewEvent {
 
     fn try_from(input: CreateEventInput) -> Result<Self> {
         Ok(Self {
-            event_type: input.event_type.into(),
+            event_type: input.event_type,
             date_value: input.date_value,
-            date_qualifier: input.date_qualifier.map(Into::into).unwrap_or_default(),
+            date_qualifier: input.date_qualifier.unwrap_or_default(),
             date_value2: input.date_value2,
-            calendar: input.calendar.map(Into::into).unwrap_or_default(),
+            calendar: input.calendar.unwrap_or_default(),
             cause: input.cause,
             age: input.age,
             agency: input.agency,
@@ -545,7 +514,7 @@ impl TryFrom<UpdateEventInput> for crate::service::event::EventPatch {
 
     fn try_from(input: UpdateEventInput) -> Result<Self> {
         Ok(Self {
-            event_type: input.event_type.map(Into::into),
+            event_type: input.event_type,
             date_value: patch(input.date_value),
             date_qualifier: patch_scalar(input.date_qualifier),
             date_value2: patch(input.date_value2),
@@ -760,7 +729,7 @@ impl From<UpdateRepositoryInput> for crate::service::repository::RepositoryPatch
 pub struct AddSourceRepositoryInput {
     pub repository_id: ID,
     pub call_number: Option<String>,
-    pub media_type: Option<GqlSourceMediaType>,
+    pub media_type: Option<SourceMediaType>,
     /// Where it goes among the source's links; after them when omitted.
     pub sort_order: Option<i32>,
 }
@@ -771,7 +740,7 @@ pub struct UpdateSourceRepositoryInput {
     /// Points the link at another repository.
     pub repository_id: Option<ID>,
     pub call_number: MaybeUndefined<String>,
-    pub media_type: MaybeUndefined<GqlSourceMediaType>,
+    pub media_type: MaybeUndefined<SourceMediaType>,
     pub sort_order: Option<i32>,
 }
 
@@ -782,7 +751,7 @@ impl TryFrom<AddSourceRepositoryInput> for crate::service::repository::NewSource
         Ok(Self {
             repository_id: uuid(&input.repository_id)?,
             call_number: input.call_number,
-            media_type: input.media_type.map(Into::into),
+            media_type: input.media_type,
             sort_order: input.sort_order,
         })
     }
@@ -795,7 +764,7 @@ impl TryFrom<UpdateSourceRepositoryInput> for crate::service::repository::Source
         Ok(Self {
             repository_id: opt_uuid(input.repository_id)?,
             call_number: patch(input.call_number),
-            media_type: patch(input.media_type).map(|m| m.map(Into::into)),
+            media_type: patch(input.media_type),
             sort_order: input.sort_order,
         })
     }
@@ -812,7 +781,7 @@ pub struct CreateCitationInput {
     pub family_id: Option<String>,
     pub page: Option<String>,
     /// Omitted or null when the evidence is not assessed.
-    pub confidence: Option<GqlConfidence>,
+    pub confidence: Option<Confidence>,
     pub text: Option<String>,
 }
 
@@ -823,7 +792,7 @@ pub struct UpdateCitationInput {
     pub source_id: Option<ID>,
     pub page: MaybeUndefined<String>,
     /// Null marks the evidence as not assessed.
-    pub confidence: MaybeUndefined<GqlConfidence>,
+    pub confidence: MaybeUndefined<Confidence>,
     pub text: MaybeUndefined<String>,
 }
 
@@ -910,8 +879,8 @@ pub struct UpdateMediaInput {
     pub description: MaybeUndefined<String>,
     pub date_value: MaybeUndefined<String>,
     pub date_value2: MaybeUndefined<String>,
-    pub date_qualifier: Option<GqlDateQualifier>,
-    pub calendar: Option<GqlCalendar>,
+    pub date_qualifier: Option<DateQualifier>,
+    pub calendar: Option<Calendar>,
     pub place_id: MaybeUndefined<String>,
     /// The URL of a remote media. Refused for a media whose bytes we hold.
     pub file_path: Option<String>,
@@ -925,13 +894,13 @@ pub struct UpdateMediaInput {
     /// Repointing the page without one clears it too.
     pub thumbnail_url: MaybeUndefined<String>,
     /// Whether this is shown when the tree is published.
-    pub privacy: Option<GqlPrivacy>,
+    pub privacy: Option<Privacy>,
     /// What the medium physically is, in GEDCOM's own vocabulary.
-    pub source_media_type: Option<GqlSourceMediaType>,
+    pub source_media_type: Option<SourceMediaType>,
     /// What kind of record it is. Setting it without a `sourceMediaType` also
     /// sets the medium it implies, so a census return does not export as
     /// `OTHER`.
-    pub document_category: MaybeUndefined<GqlDocumentCategory>,
+    pub document_category: MaybeUndefined<DocumentCategory>,
 }
 
 impl TryFrom<UpdateMediaInput> for crate::service::media::MediaUpdate {
@@ -943,20 +912,20 @@ impl TryFrom<UpdateMediaInput> for crate::service::media::MediaUpdate {
             description: patch(input.description),
             date_value: patch(input.date_value),
             date_value2: patch(input.date_value2),
-            date_qualifier: input.date_qualifier.map(Into::into),
-            calendar: input.calendar.map(Into::into),
+            date_qualifier: input.date_qualifier,
+            calendar: input.calendar,
             place_id: patch_id(input.place_id)?,
             file_path: input.file_path,
             mime_type: input.mime_type,
             width: input.width,
             height: input.height,
             thumbnail_url: patch(input.thumbnail_url),
-            privacy: input.privacy.map(Into::into),
-            source_media_type: input.source_media_type.map(Into::into),
+            privacy: input.privacy,
+            source_media_type: input.source_media_type,
             document_category: match input.document_category {
                 MaybeUndefined::Undefined => None,
                 MaybeUndefined::Null => Some(None),
-                MaybeUndefined::Value(category) => Some(Some(category.into())),
+                MaybeUndefined::Value(category) => Some(Some(category)),
             },
         })
     }
@@ -1165,8 +1134,8 @@ pub struct MediaListFilterInput {
     #[graphql(default)]
     pub tags: Vec<ID>,
     /// Documents with at least one page of this file kind.
-    pub kind: Option<GqlMediaFileKind>,
-    pub category: Option<GqlDocumentCategory>,
+    pub kind: Option<MediaFileKind>,
+    pub category: Option<DocumentCategory>,
     /// Substring of the title or a file name, case- and accent-insensitive.
     pub name: Option<String>,
     /// Substring of a connected person's name, case- and accent-insensitive.
@@ -1187,8 +1156,8 @@ impl TryFrom<MediaListFilterInput> for crate::service::media_library::MediaListF
     fn try_from(input: MediaListFilterInput) -> Result<Self> {
         Ok(Self {
             tags: input.tags.iter().map(uuid).collect::<Result<Vec<_>>>()?,
-            kind: input.kind.map(Into::into),
-            category: input.category.map(Into::into),
+            kind: input.kind,
+            category: input.category,
             name: input.name,
             linked_name: input.linked_name,
             event_from: input.event_from,
@@ -1231,7 +1200,7 @@ pub struct TagTargetInput {
 #[derive(Debug, InputObject)]
 pub struct TagSearchTargetInput {
     pub q: Option<String>,
-    pub sex: Option<GqlSex>,
+    pub sex: Option<Sex>,
     pub surname: Option<String>,
     pub given_names: Option<String>,
     pub occupation: Option<String>,
@@ -1246,7 +1215,7 @@ pub struct TagSearchTargetInput {
     pub death_from: Option<i32>,
     pub death_to: Option<i32>,
     pub place: Option<String>,
-    pub event_type: Option<GqlEventType>,
+    pub event_type: Option<EventType>,
     pub event_from: Option<i32>,
     pub event_to: Option<i32>,
     pub has_media: Option<bool>,
@@ -1265,7 +1234,7 @@ pub(crate) fn tag_target_spec(
         Some(search) => Some(SearchTarget {
             q: search.q.unwrap_or_default(),
             filters: PersonSearchFilters {
-                sex: search.sex.map(Into::into),
+                sex: search.sex,
                 surname: search.surname,
                 given_names: search.given_names,
                 occupation: search.occupation,
@@ -1280,7 +1249,7 @@ pub(crate) fn tag_target_spec(
                 death_from: search.death_from,
                 death_to: search.death_to,
                 place: search.place,
-                event_type: search.event_type.map(Into::into),
+                event_type: search.event_type,
                 event_from: search.event_from,
                 event_to: search.event_to,
                 has_media: search.has_media.unwrap_or(false),

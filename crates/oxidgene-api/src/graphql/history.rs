@@ -1,9 +1,13 @@
 //! GraphQL types of the audit log and the record versions, mirroring the
 //! REST payloads of `rest::history` field for field.
 
-use async_graphql::{Enum, ID, SimpleObject};
+use async_graphql::{ID, SimpleObject};
 use chrono::{DateTime, NaiveDate, Utc};
 use oxidgene_core::access::AuthorKind;
+use oxidgene_core::enums::{
+    Calendar, ChildType, Confidence, DateQualifier, EventType, NameType, Privacy, Sex,
+    SourceMediaType, SpouseRole, TreeDefaultPrivacy,
+};
 use oxidgene_core::history::{
     AuditAction, AuditAuthor, AuditCategory, AuditDetails, AuditEntity, AuditEntry, AuditSubject,
     ChildLinkSnapshot, CitationSnapshot, EventSnapshot, NameSnapshot, NoteSnapshot, PersonSnapshot,
@@ -12,71 +16,6 @@ use oxidgene_core::history::{
     SpouseLinkSnapshot, TreeSnapshot, UnionSnapshot, VersionChange, WitnessSnapshot,
 };
 
-use super::types::{
-    GqlCalendar, GqlChildType, GqlConfidence, GqlDateQualifier, GqlEventType, GqlNameType,
-    GqlPrivacy, GqlSex, GqlSourceMediaType, GqlSpouseRole, GqlTreeDefaultPrivacy,
-};
-
-/// Declares a GraphQL enum mirroring a history enum, with conversions both
-/// ways.
-macro_rules! mirror_enum {
-    ($(#[$meta:meta])* $gql:ident => $core:ident { $($variant:ident),+ $(,)? }) => {
-        $(#[$meta])*
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]
-        pub enum $gql {
-            $($variant,)+
-        }
-
-        impl From<$core> for $gql {
-            fn from(value: $core) -> Self {
-                match value {
-                    $($core::$variant => Self::$variant,)+
-                }
-            }
-        }
-
-        impl From<$gql> for $core {
-            fn from(value: $gql) -> Self {
-                match value {
-                    $($gql::$variant => Self::$variant,)+
-                }
-            }
-        }
-    };
-}
-
-mirror_enum!(
-    /// Which part of a tree a write touched.
-    GqlAuditCategory => AuditCategory { Data, Settings, Media, Import, Export, History, Access }
-);
-mirror_enum!(
-    /// What a write did.
-    GqlAuditAction => AuditAction { Create, Update, Delete, Merge, Import, Export, Revert }
-);
-mirror_enum!(
-    /// The kind of row a write changed.
-    GqlAuditEntity => AuditEntity {
-        Tree, Person, PersonName, PersonDistinct, Family, FamilySpouse, FamilyChild, Event,
-        EventWitness, Place, Source, SourceRepository, Repository, Citation, Note, FamilyName,
-        Occupation,
-        Media, MediaPage, MediaLink, Vignette, Portrait, Tag, RecordTag, PrivacyExclusion,
-        Membership, TreeInvitation, ShareLink, Visibility,
-    }
-);
-mirror_enum!(
-    /// The kind of record a write is about.
-    GqlAuditSubject => AuditSubject { Tree, Person, Family, Place, Source, Repository, Media }
-);
-mirror_enum!(
-    /// The kinds of record whose versions are kept.
-    GqlRecordType => RecordType { Person, Place, Source, Repository, Tree }
-);
-
-mirror_enum!(
-    /// What a restore could not link back, the record at its other end gone.
-    GqlSkippedLinkKind => SkippedLinkKind { Tag, Media, Identification, DistinctPerson }
-);
-
 fn id(uuid: uuid::Uuid) -> ID {
     ID(uuid.to_string())
 }
@@ -84,7 +23,7 @@ fn id(uuid: uuid::Uuid) -> ID {
 /// One link a restore skipped.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlSkippedLink {
-    pub kind: GqlSkippedLinkKind,
+    pub kind: SkippedLinkKind,
     /// The tag, the medium, the box or the person at its other end.
     pub id: ID,
 }
@@ -92,7 +31,7 @@ pub struct GqlSkippedLink {
 impl From<SkippedLink> for GqlSkippedLink {
     fn from(link: SkippedLink) -> Self {
         Self {
-            kind: link.kind.into(),
+            kind: link.kind,
             id: id(link.id),
         }
     }
@@ -104,7 +43,7 @@ pub struct GqlAuditDetails {
     pub format: Option<String>,
     pub file_name: Option<String>,
     pub count: Option<u64>,
-    pub event_type: Option<GqlEventType>,
+    pub event_type: Option<EventType>,
     pub version: Option<i32>,
     pub other_label: Option<String>,
     pub new_label: Option<String>,
@@ -122,7 +61,7 @@ impl From<AuditDetails> for GqlAuditDetails {
             format: d.format,
             file_name: d.file_name,
             count: d.count,
-            event_type: d.event_type.map(Into::into),
+            event_type: d.event_type,
             version: d.version,
             other_label: d.other_label,
             new_label: d.new_label,
@@ -138,11 +77,11 @@ pub struct GqlAuditEntry {
     pub id: ID,
     pub tree_id: ID,
     pub occurred_at: DateTime<Utc>,
-    pub category: GqlAuditCategory,
-    pub action: GqlAuditAction,
-    pub entity: GqlAuditEntity,
+    pub category: AuditCategory,
+    pub action: AuditAction,
+    pub entity: AuditEntity,
     pub entity_id: Option<ID>,
-    pub subject: Option<GqlAuditSubject>,
+    pub subject: Option<AuditSubject>,
     pub subject_id: Option<ID>,
     pub label: Option<String>,
     pub details: GqlAuditDetails,
@@ -151,16 +90,10 @@ pub struct GqlAuditEntry {
     pub author: GqlAuditAuthor,
 }
 
-mirror_enum!(
-    /// Who an audit entry names as its author: a user, an API client, or
-    /// the local owner of the desktop and of the `none` mode.
-    GqlAuthorKind => AuthorKind { User, ApiClient, Local }
-);
-
 /// The author of a write (docs/authorization.md §9.1).
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlAuditAuthor {
-    pub kind: GqlAuthorKind,
+    pub kind: AuthorKind,
     pub user_id: Option<ID>,
     /// The user's name as the log is read; `null` for an erased user.
     pub display_name: Option<String>,
@@ -172,7 +105,7 @@ pub struct GqlAuditAuthor {
 impl From<AuditAuthor> for GqlAuditAuthor {
     fn from(a: AuditAuthor) -> Self {
         Self {
-            kind: a.kind.into(),
+            kind: a.kind,
             user_id: a.user_id.map(id),
             display_name: a.display_name,
             client_id: a.client_id,
@@ -187,11 +120,11 @@ impl From<AuditEntry> for GqlAuditEntry {
             id: id(e.id),
             tree_id: id(e.tree_id),
             occurred_at: e.occurred_at,
-            category: e.category.into(),
-            action: e.action.into(),
-            entity: e.entity.into(),
+            category: e.category,
+            action: e.action,
+            entity: e.entity,
             entity_id: e.entity_id.map(id),
-            subject: e.subject.map(Into::into),
+            subject: e.subject,
             subject_id: e.subject_id.map(id),
             label: e.label,
             details: e.details.into(),
@@ -219,7 +152,7 @@ impl From<RecordLabel> for GqlRecordLabel {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlNameSnapshot {
     pub id: ID,
-    pub name_type: GqlNameType,
+    pub name_type: NameType,
     pub given_names: Option<String>,
     pub surname: Option<String>,
     pub surname_prefix: Option<String>,
@@ -234,7 +167,7 @@ impl From<NameSnapshot> for GqlNameSnapshot {
     fn from(n: NameSnapshot) -> Self {
         Self {
             id: id(n.id),
-            name_type: n.name_type.into(),
+            name_type: n.name_type,
             given_names: n.given_names,
             surname: n.surname,
             surname_prefix: n.surname_prefix,
@@ -271,7 +204,7 @@ pub struct GqlCitationSnapshot {
     pub id: ID,
     pub source_id: ID,
     pub page: Option<String>,
-    pub confidence: Option<GqlConfidence>,
+    pub confidence: Option<Confidence>,
     pub text: Option<String>,
 }
 
@@ -281,7 +214,7 @@ impl From<CitationSnapshot> for GqlCitationSnapshot {
             id: id(c.id),
             source_id: id(c.source_id),
             page: c.page,
-            confidence: c.confidence.map(Into::into),
+            confidence: c.confidence,
             text: c.text,
         }
     }
@@ -309,12 +242,12 @@ impl From<WitnessSnapshot> for GqlWitnessSnapshot {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlEventSnapshot {
     pub id: ID,
-    pub event_type: GqlEventType,
+    pub event_type: EventType,
     pub date_value: Option<String>,
     pub date_sort: Option<NaiveDate>,
-    pub date_qualifier: GqlDateQualifier,
+    pub date_qualifier: DateQualifier,
     pub date_value2: Option<String>,
-    pub calendar: GqlCalendar,
+    pub calendar: Calendar,
     pub cause: Option<String>,
     pub age: Option<String>,
     pub agency: Option<String>,
@@ -351,12 +284,12 @@ impl From<EventSnapshot> for GqlEventSnapshot {
     fn from(e: EventSnapshot) -> Self {
         Self {
             id: id(e.id),
-            event_type: e.event_type.into(),
+            event_type: e.event_type,
             date_value: e.date_value,
             date_sort: e.date_sort,
-            date_qualifier: e.date_qualifier.into(),
+            date_qualifier: e.date_qualifier,
             date_value2: e.date_value2,
-            calendar: e.calendar.into(),
+            calendar: e.calendar,
             cause: e.cause,
             age: e.age,
             agency: e.agency,
@@ -377,7 +310,7 @@ pub struct GqlChildLinkSnapshot {
     pub id: ID,
     pub family_id: ID,
     pub person_id: ID,
-    pub child_type: GqlChildType,
+    pub child_type: ChildType,
     pub sort_order: i32,
 }
 
@@ -387,7 +320,7 @@ impl From<ChildLinkSnapshot> for GqlChildLinkSnapshot {
             id: id(c.id),
             family_id: id(c.family_id),
             person_id: id(c.person_id),
-            child_type: c.child_type.into(),
+            child_type: c.child_type,
             sort_order: c.sort_order,
         }
     }
@@ -397,7 +330,7 @@ impl From<ChildLinkSnapshot> for GqlChildLinkSnapshot {
 pub struct GqlSpouseLinkSnapshot {
     pub id: ID,
     pub person_id: ID,
-    pub role: GqlSpouseRole,
+    pub role: SpouseRole,
     pub sort_order: i32,
 }
 
@@ -406,7 +339,7 @@ impl From<SpouseLinkSnapshot> for GqlSpouseLinkSnapshot {
         Self {
             id: id(s.id),
             person_id: id(s.person_id),
-            role: s.role.into(),
+            role: s.role,
             sort_order: s.sort_order,
         }
     }
@@ -415,7 +348,7 @@ impl From<SpouseLinkSnapshot> for GqlSpouseLinkSnapshot {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlUnionSnapshot {
     pub family_id: ID,
-    pub privacy: GqlPrivacy,
+    pub privacy: Privacy,
     pub spouses: Vec<GqlSpouseLinkSnapshot>,
     pub children: Vec<GqlChildLinkSnapshot>,
     pub events: Vec<GqlEventSnapshot>,
@@ -427,7 +360,7 @@ impl From<UnionSnapshot> for GqlUnionSnapshot {
     fn from(u: UnionSnapshot) -> Self {
         Self {
             family_id: id(u.family_id),
-            privacy: u.privacy.into(),
+            privacy: u.privacy,
             spouses: convert(u.spouses),
             children: convert(u.children),
             events: convert(u.events),
@@ -439,8 +372,8 @@ impl From<UnionSnapshot> for GqlUnionSnapshot {
 
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlPersonSnapshot {
-    pub sex: GqlSex,
-    pub privacy: GqlPrivacy,
+    pub sex: Sex,
+    pub privacy: Privacy,
     pub names: Vec<GqlNameSnapshot>,
     pub events: Vec<GqlEventSnapshot>,
     pub notes: Vec<GqlNoteSnapshot>,
@@ -452,8 +385,8 @@ pub struct GqlPersonSnapshot {
 impl From<PersonSnapshot> for GqlPersonSnapshot {
     fn from(p: PersonSnapshot) -> Self {
         Self {
-            sex: p.sex.into(),
-            privacy: p.privacy.into(),
+            sex: p.sex,
+            privacy: p.privacy,
             names: convert(p.names),
             events: convert(p.events),
             notes: convert(p.notes),
@@ -511,7 +444,7 @@ pub struct GqlSourceRepositorySnapshot {
     pub id: ID,
     pub repository_id: ID,
     pub call_number: Option<String>,
-    pub media_type: Option<GqlSourceMediaType>,
+    pub media_type: Option<SourceMediaType>,
     pub sort_order: i32,
 }
 
@@ -521,7 +454,7 @@ impl From<SourceRepositorySnapshot> for GqlSourceRepositorySnapshot {
             id: id(l.id),
             repository_id: id(l.repository_id),
             call_number: l.call_number,
-            media_type: l.media_type.map(Into::into),
+            media_type: l.media_type,
             sort_order: l.sort_order,
         }
     }
@@ -554,7 +487,7 @@ impl From<RepositorySnapshot> for GqlRepositorySnapshot {
 pub struct GqlTreeSnapshot {
     pub name: String,
     pub description: Option<String>,
-    pub default_privacy: GqlTreeDefaultPrivacy,
+    pub default_privacy: TreeDefaultPrivacy,
     #[graphql(flatten)]
     pub privacy: super::types::GqlPrivacyFields,
     pub sosa_root_person_id: Option<ID>,
@@ -571,7 +504,7 @@ impl From<TreeSnapshot> for GqlTreeSnapshot {
         Self {
             name: t.name,
             description: t.description,
-            default_privacy: t.default_privacy.into(),
+            default_privacy: t.default_privacy,
             privacy: t.privacy.into(),
             sosa_root_person_id: t.sosa_root_person_id.map(id),
             self_person_id: t.self_person_id.map(id),
@@ -587,7 +520,7 @@ impl From<TreeSnapshot> for GqlTreeSnapshot {
 /// A record's state: exactly one field is set, the one `recordType` names.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlRecordSnapshot {
-    pub record_type: GqlRecordType,
+    pub record_type: RecordType,
     pub person: Option<GqlPersonSnapshot>,
     pub place: Option<GqlPlaceSnapshot>,
     pub source: Option<GqlSourceSnapshot>,
@@ -598,7 +531,7 @@ pub struct GqlRecordSnapshot {
 impl From<RecordSnapshot> for GqlRecordSnapshot {
     fn from(s: RecordSnapshot) -> Self {
         let mut snapshot = Self {
-            record_type: s.record_type().into(),
+            record_type: s.record_type(),
             person: None,
             place: None,
             source: None,
@@ -622,7 +555,7 @@ impl From<RecordSnapshot> for GqlRecordSnapshot {
 pub struct GqlRecordVersion {
     pub id: ID,
     pub tree_id: ID,
-    pub record_type: GqlRecordType,
+    pub record_type: RecordType,
     pub record_id: ID,
     pub version: i32,
     pub current: bool,
@@ -637,7 +570,7 @@ impl From<RecordVersion> for GqlRecordVersion {
         Self {
             id: id(v.id),
             tree_id: id(v.tree_id),
-            record_type: v.record_type.into(),
+            record_type: v.record_type,
             record_id: id(v.record_id),
             version: v.version,
             current: v.current,

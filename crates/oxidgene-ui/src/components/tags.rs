@@ -10,7 +10,7 @@ use oxidgene_core::search::fold_words;
 use oxidgene_core::types::{RecordKind, TAG_COLOR_SLOTS, TagRef};
 use uuid::Uuid;
 
-use crate::api::{ApiClient, ApiError, BulkTagAction, TagSummary, TagTarget};
+use crate::api::{ApiClient, ApiError, TagSummary, TagTarget};
 use crate::browser::page;
 use crate::components::context_menu::{
     ContextMenuSurface, LONG_PRESS_MS, MenuButton, focus_trigger, trigger_point,
@@ -23,6 +23,7 @@ use crate::permissions::{Permission, use_tree_permissions};
 use crate::router::Route;
 use crate::ui_observability::use_ui_resource;
 use crate::writes::use_write_generations;
+use oxidgene_contract::tag::BulkTagAction;
 
 /// Badges a list row shows before the `+n` that counts the rest.
 pub(crate) const ROW_BADGE_BUDGET: usize = 3;
