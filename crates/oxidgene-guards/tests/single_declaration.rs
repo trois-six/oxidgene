@@ -1,0 +1,204 @@
+//! One declaration per wire type: a shape the API exchanges is declared
+//! once, and every surface uses it (docs/api.md, Contract types).
+//!
+//! Drift it prevents: a second declaration of a contract type — a REST DTO,
+//! a GraphQL mirror, a UI client body — which then drifts from the first
+//! field by field (the UI's event body once lacked two fields the server
+//! took). Concretely:
+//!
+//! - no crate that speaks the API (`oxidgene-api`, `oxidgene-ui`,
+//!   `oxidgene-db`) declares a type under the name of one of
+//!   `oxidgene-contract`'s;
+//! - neither `oxidgene-api` nor `oxidgene-ui` declares a type under the
+//!   name of an enum `oxidgene-core` derives the GraphQL enum on;
+//! - no GraphQL enum is derived in `oxidgene-api/src/graphql/` but the
+//!   GraphQL-only ones below: every other is the derive of the one
+//!   declaration (`graphql(name = "Gql…")`), not a mirror converted both
+//!   ways.
+//!
+//! Fixing a failure: delete the copy and use the contract's type (adding a
+//! derive behind the surface's feature if it lacks one), or, for a shape of
+//! one surface only, give it a name of its own.
+
+use std::collections::BTreeSet;
+
+use oxidgene_guards::{files, line_of, relative, without_test_modules};
+
+/// GraphQL enums with no REST twin: each names which field of a union REST
+/// writes as a tagged object, which GraphQL flattens into one type.
+const GRAPHQL_ONLY_ENUMS: &[(&str, &str)] = &[
+    (
+        "GqlArchiveTargetKind",
+        "the tag of REST's `ArchiveTarget` union",
+    ),
+    (
+        "GqlImageSourceKind",
+        "the tag of REST's `ImageSource` union",
+    ),
+];
+
+/// The `(line, name)` of every struct or enum `source` declares.
+fn declarations(source: &str) -> Vec<(usize, String)> {
+    let mut found = Vec::new();
+    for keyword in ["struct ", "enum "] {
+        for (at, _) in source.match_indices(keyword) {
+            let line_start = source[..at].rfind('\n').map_or(0, |i| i + 1);
+            let prefix = source[line_start..at].trim();
+            if !(prefix.is_empty() || prefix == "pub" || prefix.starts_with("pub(")) {
+                continue;
+            }
+            let name: String = source[at + keyword.len()..]
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            if !name.is_empty() {
+                found.push((line_of(source, at), name));
+            }
+        }
+    }
+    found
+}
+
+/// The names `dir`'s sources declare, test modules left out.
+fn declared_in(dir: &str) -> BTreeSet<String> {
+    files(dir, "rs")
+        .iter()
+        .flat_map(|path| {
+            let source = std::fs::read_to_string(path).unwrap();
+            declarations(without_test_modules(&source))
+                .into_iter()
+                .map(|(_, name)| name)
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
+/// The enums of `oxidgene-core` that carry the GraphQL derive.
+fn core_graphql_enums() -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    for path in files("crates/oxidgene-core/src", "rs") {
+        let source = std::fs::read_to_string(&path).unwrap();
+        for (at, _) in source.match_indices("derive(async_graphql::Enum)") {
+            let after = &source[at..];
+            let declared = after
+                .find("pub enum ")
+                .map(|i| &after[i + "pub enum ".len()..]);
+            if let Some(rest) = declared {
+                names.insert(
+                    rest.chars()
+                        .take_while(|c| c.is_alphanumeric() || *c == '_')
+                        .collect(),
+                );
+            }
+        }
+    }
+    names
+}
+
+/// Every declaration of a name of `names` under `dir`, as `path:line: name`.
+fn redeclared(dir: &str, names: &BTreeSet<String>, why: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    for path in files(dir, "rs") {
+        let source = std::fs::read_to_string(&path).unwrap();
+        for (line, name) in declarations(without_test_modules(&source)) {
+            if names.contains(&name) {
+                problems.push(format!("{}:{line}: {name} {why}", relative(&path)));
+            }
+        }
+    }
+    problems
+}
+
+#[test]
+fn no_crate_declares_a_contract_type_again() {
+    let contract = declared_in("crates/oxidgene-contract/src");
+    assert!(
+        contract.contains("NewEvent") && contract.contains("PersonSearchSort"),
+        "the guard no longer reads the contract's declarations"
+    );
+    let mut problems = Vec::new();
+    for dir in [
+        "crates/oxidgene-api/src",
+        "crates/oxidgene-ui/src",
+        "crates/oxidgene-db/src",
+    ] {
+        problems.extend(redeclared(
+            dir,
+            &contract,
+            "is declared by oxidgene-contract: use that type",
+        ));
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn no_surface_declares_a_core_enum_again() {
+    let enums = core_graphql_enums();
+    assert!(
+        enums.contains("EventType") && enums.contains("AuditAction"),
+        "the guard no longer finds oxidgene-core's GraphQL enums"
+    );
+    let mut problems = Vec::new();
+    for dir in ["crates/oxidgene-api/src", "crates/oxidgene-ui/src"] {
+        problems.extend(redeclared(
+            dir,
+            &enums,
+            "is an enum of oxidgene-core: use that type",
+        ));
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn graphql_derives_no_mirror_enum() {
+    let allowed: BTreeSet<&str> = GRAPHQL_ONLY_ENUMS.iter().map(|(name, _)| *name).collect();
+    let mut problems = Vec::new();
+    let mut seen = BTreeSet::new();
+    for path in files("crates/oxidgene-api/src/graphql", "rs") {
+        let source = std::fs::read_to_string(&path).unwrap();
+        let source = without_test_modules(&source);
+        for (at, _) in source.match_indices("#[derive(") {
+            let attribute = &source[at..source[at..].find(")]").map_or(source.len(), |i| at + i)];
+            let derives_enum = attribute
+                .trim_start_matches("#[derive(")
+                .split(',')
+                .any(|derive| matches!(derive.trim(), "Enum" | "async_graphql::Enum"));
+            if !derives_enum {
+                continue;
+            }
+            let after = &source[at..];
+            let name: String = after
+                .find("enum ")
+                .map(|i| &after[i + "enum ".len()..])
+                .unwrap_or_default()
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            seen.insert(name.clone());
+            if !allowed.contains(name.as_str()) {
+                problems.push(format!(
+                    "{}:{}: {name} mirrors an enum: derive async_graphql::Enum on its \
+                     declaration in oxidgene-core or oxidgene-contract instead",
+                    relative(&path),
+                    line_of(source, at)
+                ));
+            }
+        }
+    }
+    for name in allowed {
+        if !seen.contains(name) {
+            problems.push(format!(
+                "{name} is declared GraphQL-only but no longer exists: remove it from \
+                 GRAPHQL_ONLY_ENUMS"
+            ));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+#[test]
+fn the_scanner_sees_declarations() {
+    let source = "pub struct A {}\npub(crate) enum B {}\n    struct C;\nlet structure = 1;\n";
+    let names: Vec<String> = declarations(source).into_iter().map(|(_, n)| n).collect();
+    assert_eq!(names, ["A", "C", "B"]);
+}

@@ -4,6 +4,9 @@ use super::authorize::Viewer;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use oxidgene_contract::repository::{
+    NewRepository, NewSourceRepository, RepositoryMerge, RepositoryPatch, SourceRepositoryPatch,
+};
 use oxidgene_core::types::{Connection, Repository, SourceRepository};
 use oxidgene_db::repo::PaginationParams;
 use uuid::Uuid;
@@ -11,10 +14,7 @@ use uuid::Uuid;
 use super::dto::{DeleteRepositoryQuery, HeldSource, PaginationQuery};
 use super::error::ApiError;
 use super::state::AppState;
-use crate::service::repository::{
-    self, NewRepository, NewSourceRepository, RepositoryMerge, RepositoryPatch,
-    SourceRepositoryPatch,
-};
+use crate::service::repository;
 
 /// GET /api/v1/trees/:tree_id/repositories
 pub async fn list_repositories(

@@ -4,6 +4,7 @@ use super::authorize::Viewer;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
 use oxidgene_core::types::{Connection, Event, EventWitness};
 use oxidgene_db::repo::{EventFilter, PaginationParams};
 use uuid::Uuid;
@@ -11,7 +12,7 @@ use uuid::Uuid;
 use super::dto::EventListQuery;
 use super::error::ApiError;
 use super::state::AppState;
-use crate::service::event::{self, EventPatch, NewEvent, NewWitness};
+use crate::service::event;
 
 /// GET /api/v1/trees/:tree_id/events
 pub async fn list_events(

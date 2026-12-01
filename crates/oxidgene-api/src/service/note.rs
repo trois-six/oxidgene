@@ -4,52 +4,19 @@
 //! the projection of the person the note is about, and records the change, in
 //! one transaction.
 
+use oxidgene_contract::note::{NewNote, NotePatch};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::{Permission, ViewerContext};
 use oxidgene_core::history::AuditAction;
 use oxidgene_core::types::{Connection, Note, RecordKind};
 use oxidgene_db::repo::{NoteFilter, NoteRepo, PaginationParams};
 use oxidgene_db::sea_orm::DatabaseConnection;
-use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::authz::records::Records;
 use crate::profile::ProfileService;
 use crate::service::history::{self, NoteTarget};
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
-
-/// A note to create: its text and what it is about.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct NewNote {
-    pub text: String,
-    pub person_id: Option<Uuid>,
-    pub event_id: Option<Uuid>,
-    pub family_id: Option<Uuid>,
-    pub source_id: Option<Uuid>,
-    /// The media this note is about — distinct from the media's own
-    /// description, which is the caption shown under its tile.
-    pub media_id: Option<Uuid>,
-    /// The repository this note is about.
-    #[serde(default)]
-    pub repository_id: Option<Uuid>,
-    /// Withhold the note from viewers without `read_confidential`
-    /// (docs/privacy.md §3.2). Defaults to `false`; setting it takes
-    /// `privacy_edit`.
-    #[serde(default)]
-    pub confidential: bool,
-}
-
-/// What a note update changes: `None` keeps the text, and the
-/// confidentiality.
-#[derive(Debug, Default, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct NotePatch {
-    pub text: Option<String>,
-    /// Changing it takes `privacy_edit`.
-    #[serde(default)]
-    pub confidential: Option<bool>,
-}
 
 /// Note `id` of `tree_id`, unless the viewer of `records` may not see it:
 /// confidential to a viewer without `read_confidential`, or about a record

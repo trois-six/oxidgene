@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use super::sections::VitalDraft;
 use super::{
-    NewPerson, NotesSource, PersonFormCreateContext, Written, load_notes_source,
+    NotesSource, PersonDraft, PersonFormCreateContext, Written, load_notes_source,
     override_for_stored, without_notes,
 };
 use crate::api::{ApiClient, ApiError, PersonDetail};
@@ -115,7 +115,7 @@ impl HeldFields {
     }
 
     /// What the form holds now.
-    pub(super) fn held(&self) -> NewPerson {
+    pub(super) fn held(&self) -> PersonDraft {
         let vital = |draft: VitalDraft| {
             (
                 (draft.parts)(),
@@ -124,7 +124,7 @@ impl HeldFields {
                 (draft.source)(),
             )
         };
-        NewPerson {
+        PersonDraft {
             sex: (self.sex)(),
             privacy: (self.privacy)(),
             given: (self.given)().trim().to_string(),

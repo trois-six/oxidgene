@@ -10,12 +10,11 @@
 //! See `docs/ui-common.md` §4.4.
 
 use dioxus::prelude::*;
+use oxidgene_contract::place::NewPlace;
 use oxidgene_contract::suggestion::SuggestionField;
 use uuid::Uuid;
 
-use crate::api::{
-    ApiClient, ApiError, CreatePlaceBody, NameScope, PlaceSuggestion, ValueSuggestion,
-};
+use crate::api::{ApiClient, ApiError, NameScope, PlaceSuggestion, ValueSuggestion};
 use crate::components::suggest_input::{DEBOUNCE_MS, SuggestInput, SuggestRow};
 use crate::i18n::{I18n, use_i18n};
 use crate::prefs::use_entry_options;
@@ -252,7 +251,7 @@ pub(crate) async fn resolve_place(
         .unwrap_or_default()
         .into_iter()
         .find(|s| s.label == value);
-    let body = CreatePlaceBody {
+    let body = NewPlace {
         name: value.to_string(),
         latitude: known.as_ref().and_then(|s| s.latitude),
         longitude: known.as_ref().and_then(|s| s.longitude),

@@ -8,14 +8,16 @@
 //! for Save.
 
 use dioxus::prelude::*;
+use oxidgene_contract::note::{NewNote, NotePatch};
+use oxidgene_contract::repository::{
+    NewRepository, NewSourceRepository, RepositoryMerge, RepositoryPatch,
+};
+use oxidgene_contract::source::SourcePatch;
 use oxidgene_core::SourceMediaType;
 use oxidgene_core::types::{Repository, Source, SourceRepository};
 use uuid::Uuid;
 
-use crate::api::{
-    AddSourceRepositoryBody, ApiClient, ApiError, CreateNoteBody, CreateRepositoryBody,
-    MergeRepositoryBody, UpdateNoteBody, UpdateRepositoryBody, UpdateSourceBody,
-};
+use crate::api::{ApiClient, ApiError};
 use crate::components::merge_fields::{
     MergeCandidate, MergeField, MergeOffer, MergePicks, merged_value, same_name, use_merge_offer,
 };
@@ -129,7 +131,7 @@ pub fn SourceEditor(
 
     let save = move |_| {
         let api = api.clone();
-        let body = UpdateSourceBody {
+        let body = SourcePatch {
             title: Some(title().trim().to_string()),
             author: Some(field(&author())),
             publisher: Some(field(&publisher())),
@@ -421,7 +423,7 @@ async fn add_link(
         Err(_) => {
             api.create_repository(
                 tree_id,
-                &CreateRepositoryBody {
+                &NewRepository {
                     name: name.to_string(),
                     ..Default::default()
                 },
@@ -433,10 +435,11 @@ async fn add_link(
     api.add_source_repository(
         tree_id,
         source_id,
-        &AddSourceRepositoryBody {
+        &NewSourceRepository {
             repository_id,
             call_number,
             media_type,
+            sort_order: None,
         },
     )
     .await
@@ -496,12 +499,12 @@ async fn save_repository(
             api.update_repository(
                 tree_id,
                 repository.id,
-                &UpdateRepositoryBody {
-                    name: fields.name,
-                    address: fields.address,
-                    phone: fields.phone,
-                    email: fields.email,
-                    website: fields.website,
+                &RepositoryPatch {
+                    name: Some(fields.name),
+                    address: Some(fields.address),
+                    phone: Some(fields.phone),
+                    email: Some(fields.email),
+                    website: Some(fields.website),
                 },
             )
             .await?
@@ -509,7 +512,7 @@ async fn save_repository(
         None => {
             api.create_repository(
                 tree_id,
-                &CreateRepositoryBody {
+                &NewRepository {
                     name: fields.name,
                     address: fields.address,
                     phone: fields.phone,
@@ -531,7 +534,7 @@ async fn save_or_merge(
     tree_id: Uuid,
     state: &RepositoryState,
     fields: RepositoryFields,
-    merge: Option<MergeRepositoryBody>,
+    merge: Option<RepositoryMerge>,
 ) -> Result<(), ApiError> {
     match (merge, &state.repository) {
         (Some(body), Some(this)) => {
@@ -559,9 +562,9 @@ async fn save_note(
             api.update_note(
                 tree_id,
                 id,
-                &UpdateNoteBody {
+                &NotePatch {
                     text: Some(note.to_string()),
-                    ..UpdateNoteBody::default()
+                    ..NotePatch::default()
                 },
             )
             .await?;
@@ -569,7 +572,7 @@ async fn save_note(
         (None, false) => {
             api.create_note(
                 tree_id,
-                &CreateNoteBody {
+                &NewNote {
                     text: note.to_string(),
                     person_id: None,
                     event_id: None,
@@ -652,7 +655,7 @@ fn repository_merge(
     target: &Repository,
     fields: &[MergeField],
     picks: &MergePicks,
-) -> MergeRepositoryBody {
+) -> RepositoryMerge {
     let value = |key: &str| {
         fields
             .iter()
@@ -660,15 +663,13 @@ fn repository_merge(
             .map(|field| merged_value(field, picks))
             .filter(|value| !value.is_empty())
     };
-    MergeRepositoryBody {
+    RepositoryMerge {
         into: target.id,
-        fields: UpdateRepositoryBody {
-            name: value("name").unwrap_or_else(|| target.name.clone()),
-            address: value("address"),
-            phone: value("phone"),
-            email: value("email"),
-            website: value("website"),
-        },
+        name: value("name").unwrap_or_else(|| target.name.clone()),
+        address: value("address"),
+        phone: value("phone"),
+        email: value("email"),
+        website: value("website"),
     }
 }
 

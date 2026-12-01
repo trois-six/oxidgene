@@ -3,6 +3,7 @@
 //! A source is known by its title, so it may never be blank. Each write
 //! records the change in the transaction that makes it.
 
+use oxidgene_contract::source::{NewSource, SourcePatch};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::collections::sorted_unique;
@@ -13,42 +14,12 @@ use oxidgene_db::repo::{
     CitationRepo, DictionaryRepo, EventRepo, SourceRepo, SourceRepositoryRepo,
 };
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::profile::ProfileService;
 use crate::service::history::Change;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
-use oxidgene_contract::patch::double_option;
-
-/// A source to create.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct NewSource {
-    pub title: String,
-    pub author: Option<String>,
-    pub publisher: Option<String>,
-    pub abbreviation: Option<String>,
-    /// The organisation responsible for the source's data.
-    #[serde(default)]
-    pub agency: Option<String>,
-}
-
-/// The fields a source update changes: `None` keeps a field, and `Some(None)`
-/// clears an optional one.
-#[derive(Debug, Default, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct SourcePatch {
-    pub title: Option<String>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub author: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub publisher: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub abbreviation: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub agency: Option<Option<String>>,
-}
 
 /// Create a source in `tree_id`. A blank title is refused.
 pub async fn create_source(

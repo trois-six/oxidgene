@@ -5,12 +5,14 @@
 //! flows for AddSpouse/AddParents/AddChild), and union editing.
 
 use dioxus::prelude::*;
+use oxidgene_contract::family::{NewChild, NewSpouse};
+use oxidgene_contract::person::NewPerson;
 use oxidgene_core::projection::Pedigree;
 use oxidgene_core::types::{RecordKind, Tree};
 use oxidgene_core::{ChildType, SpouseRole};
 use uuid::Uuid;
 
-use crate::api::{AddChildBody, AddSpouseBody, ApiClient, ApiError, CreatePersonBody};
+use crate::api::{ApiClient, ApiError};
 use crate::components::breadcrumb::TreeBreadcrumb;
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::context_menu::{ContextMenu, PersonAction};
@@ -64,7 +66,7 @@ impl Membership {
     async fn join(self, api: &ApiClient, tid: Uuid, fid: Uuid, person_id: Uuid) {
         let _ = match self {
             Membership::Spouse(sort_order) => {
-                let body = AddSpouseBody {
+                let body = NewSpouse {
                     person_id,
                     role: SpouseRole::Partner,
                     sort_order,
@@ -72,7 +74,7 @@ impl Membership {
                 api.add_spouse(tid, fid, &body).await.map(drop)
             }
             Membership::Child(sort_order) => {
-                let body = AddChildBody {
+                let body = NewChild {
                     person_id,
                     child_type: ChildType::Biological,
                     sort_order,
@@ -186,7 +188,7 @@ impl Relation {
 async fn new_person(api: &ApiClient, tid: Uuid) -> Option<Uuid> {
     api.create_person(
         tid,
-        &CreatePersonBody {
+        &NewPerson {
             sex: oxidgene_core::Sex::Unknown,
         },
     )

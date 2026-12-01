@@ -5,13 +5,12 @@
 //! repository editor with the source forms.
 
 use dioxus::prelude::*;
+use oxidgene_contract::place::{PlaceMerge, PlacePatch};
 use oxidgene_contract::suggestion::SuggestionField;
 use oxidgene_core::types::Place;
 use uuid::Uuid;
 
-use crate::api::{
-    ApiClient, DictionaryEntry, MergePlaceBody, PlaceDictionaryEntry, UpdatePlaceBody,
-};
+use crate::api::{ApiClient, DictionaryEntry, PlaceDictionaryEntry};
 use crate::components::merge_fields::{
     MergeCandidate, MergeField, MergeOffer, MergePicks, merged_value, same_name, use_merge_offer,
 };
@@ -207,10 +206,10 @@ fn place_merge(
     fields: &[MergeField],
     picks: &MergePicks,
     edited: (Option<f64>, Option<f64>),
-) -> MergePlaceBody {
+) -> PlaceMerge {
     let from_edited = picks.get("coordinates").copied().unwrap_or(1) == 0;
     let (latitude, longitude) = merged_coordinates(edited, target, from_edited);
-    MergePlaceBody {
+    PlaceMerge {
         into: target.id,
         name: merged_value(&fields[0], picks),
         latitude,
@@ -279,7 +278,7 @@ pub fn PlaceEditor(
             let merge = target
                 .as_ref()
                 .map(|target| place_merge(&target.place, &fields, &offer.picks.read(), (lat, lon)));
-            let update = UpdatePlaceBody {
+            let update = PlacePatch {
                 name: Some(name().trim().to_string()),
                 latitude: Some(lat),
                 longitude: Some(lon),

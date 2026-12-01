@@ -11,11 +11,43 @@
 //! `schemars::JsonSchema` behind `schema` (the MCP tools' input schemas),
 //! the GraphQL derives behind `graphql` (the standalone server's schema).
 
+pub mod citation;
+pub mod event;
+pub mod family;
 pub mod geneanet;
+pub mod note;
 pub mod notification;
 pub mod patch;
+pub mod person;
 pub mod place;
+pub mod repository;
 pub mod search;
 pub mod sharing;
+pub mod source;
 pub mod suggestion;
 pub mod tag;
+
+#[cfg(test)]
+mod tests {
+    use serde::Serialize;
+
+    /// An empty patch changes nothing, so the client sends no field: a field
+    /// sent as `null` would clear it.
+    fn sends_nothing(patch: impl Serialize) {
+        assert_eq!(serde_json::to_string(&patch).unwrap(), "{}");
+    }
+
+    #[test]
+    fn an_empty_patch_serializes_to_an_empty_object() {
+        sends_nothing(crate::person::PersonPatch::default());
+        sends_nothing(crate::person::PersonNamePatch::default());
+        sends_nothing(crate::family::FamilyPatch::default());
+        sends_nothing(crate::event::EventPatch::default());
+        sends_nothing(crate::place::PlacePatch::default());
+        sends_nothing(crate::source::SourcePatch::default());
+        sends_nothing(crate::repository::RepositoryPatch::default());
+        sends_nothing(crate::repository::SourceRepositoryPatch::default());
+        sends_nothing(crate::citation::CitationPatch::default());
+        sends_nothing(crate::note::NotePatch::default());
+    }
+}

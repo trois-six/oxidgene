@@ -6,65 +6,18 @@
 //! relatives' — and records the change against the name's owner, in one
 //! transaction.
 
+use oxidgene_contract::person::{NewPersonName, PersonNamePatch};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
-use oxidgene_core::enums::NameType;
 use oxidgene_core::history::AuditEntity;
 use oxidgene_core::types::PersonName;
 use oxidgene_db::repo::{PersonNamePieces, PersonNamePiecesPatch, PersonNameRepo};
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection};
-use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::profile::{ProfileService, invalidation};
 use crate::service::history::Change;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
-use oxidgene_contract::patch::double_option;
-
-/// A name to give a person.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct NewPersonName {
-    pub name_type: NameType,
-    pub given_names: Option<String>,
-    /// The surname root, particle excluded.
-    ///
-    /// Stored verbatim: the server does not detect a particle hiding in it.
-    /// Callers holding a full surname split it with
-    /// `oxidgene_core::types::split_surname_particle` first, as the UI does.
-    pub surname: Option<String>,
-    /// The surname particle, GEDCOM `SPFX` ("de la", "van der").
-    #[serde(default)]
-    pub surname_prefix: Option<String>,
-    pub prefix: Option<String>,
-    pub suffix: Option<String>,
-    pub nickname: Option<String>,
-    pub is_primary: bool,
-    #[serde(default)]
-    pub sort_order: i32,
-}
-
-/// The fields a name update changes: `None` keeps a field, and `Some(None)`
-/// clears an optional one.
-#[derive(Debug, Default, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct PersonNamePatch {
-    pub name_type: Option<NameType>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub given_names: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub surname: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub surname_prefix: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub prefix: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub suffix: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub nickname: Option<Option<String>>,
-    pub is_primary: Option<bool>,
-    pub sort_order: Option<i32>,
-}
 
 /// The names of person `person_id` of `tree_id` as `redaction`'s viewer
 /// sees them: `not_found` unless they reach the person by that identifier,

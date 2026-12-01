@@ -5,17 +5,16 @@
 //! on, and records the change, in one transaction. A witness is addressed
 //! through its event and must belong to it.
 
+use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::history::AuditEntity;
 use oxidgene_core::types::{Connection, Event, EventWitness, RecordKind, SpouseAge};
-use oxidgene_core::{Calendar, DateQualifier, EventType};
 use oxidgene_db::repo::{
     EventDetails, EventDetailsPatch, EventFilter, EventRepo, EventSpouseAgeRepo, EventWitnessRepo,
     PaginationParams,
 };
 use oxidgene_db::sea_orm::DatabaseConnection;
-use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::authz::records::Records;
@@ -23,89 +22,6 @@ use crate::profile::{ProfileService, invalidation};
 use crate::service::event_date;
 use crate::service::history::Change;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
-use oxidgene_contract::patch::double_option;
-
-/// An event to create: what happened, when, where, and to whom — a person or
-/// a family.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct NewEvent {
-    pub event_type: EventType,
-    pub date_value: Option<String>,
-    #[serde(default)]
-    pub date_qualifier: DateQualifier,
-    #[serde(default)]
-    pub date_value2: Option<String>,
-    #[serde(default)]
-    pub calendar: Calendar,
-    #[serde(default)]
-    pub cause: Option<String>,
-    /// The age the record gives, for an individual event: a GEDCOM age
-    /// (`34y`, `< 1y 6m`, `CHILD`), stored in canonical form.
-    #[serde(default)]
-    pub age: Option<String>,
-    /// The authority responsible for the event's record.
-    #[serde(default)]
-    pub agency: Option<String>,
-    /// What an attribute's value is, when the record says it apart from the
-    /// value (its `TYPE`); blank for none.
-    #[serde(default)]
-    pub classification: Option<String>,
-    /// For an individual event, a family it names without belonging to it
-    /// (an adoptive family, the family a child is sealed to).
-    #[serde(default)]
-    pub related_family_id: Option<Uuid>,
-    /// For a family event, the age its record gives for each spouse named.
-    #[serde(default)]
-    pub spouse_ages: Vec<SpouseAge>,
-    pub place_id: Option<Uuid>,
-    pub person_id: Option<Uuid>,
-    pub family_id: Option<Uuid>,
-    pub description: Option<String>,
-}
-
-/// The fields an event update changes: `None` keeps a field, and `Some(None)`
-/// clears an optional one. The owner of an event never changes.
-#[derive(Debug, Default, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct EventPatch {
-    pub event_type: Option<EventType>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub date_value: Option<Option<String>>,
-    pub date_qualifier: Option<DateQualifier>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub date_value2: Option<Option<String>>,
-    pub calendar: Option<Calendar>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub cause: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub age: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub agency: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub classification: Option<Option<String>>,
-    /// The family an individual event names without belonging to it.
-    #[serde(default, deserialize_with = "double_option")]
-    pub related_family_id: Option<Option<Uuid>>,
-    /// Replaces a family event's spouse ages when given; an empty list
-    /// clears them.
-    #[serde(default)]
-    pub spouse_ages: Option<Vec<SpouseAge>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub place_id: Option<Option<Uuid>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub description: Option<Option<String>>,
-}
-
-/// A witness to add to an event.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct NewWitness {
-    pub person_id: Uuid,
-    pub relation: Option<String>,
-    #[serde(default)]
-    pub sort_order: i32,
-}
 
 /// The events of `tree_id` the viewer of `records` sees, narrowed by
 /// `filter`, a page at a time. A person or family filter naming a record of

@@ -1,6 +1,9 @@
 //! Places and the place dictionary (docs/api.md, Places).
 
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::patch::double_option;
 
 /// What a row of the place dictionary is. The order is the order
 /// suggestions are ranked in when their names match equally well.
@@ -35,4 +38,47 @@ impl PlaceKind {
             _ => return None,
         })
     }
+}
+
+/// A place to create.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct NewPlace {
+    pub name: String,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+}
+
+/// The fields a place update changes: `None` keeps a field, and `Some(None)`
+/// clears a coordinate.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PlacePatch {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub latitude: Option<Option<f64>>,
+    #[serde(
+        default,
+        deserialize_with = "double_option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub longitude: Option<Option<f64>>,
+}
+
+/// Place `id` folded into place `into`, which takes the fields given: the
+/// ones the merge chose, field by field, from either place.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PlaceMerge {
+    pub into: Uuid,
+    pub name: String,
+    #[serde(default)]
+    pub latitude: Option<f64>,
+    #[serde(default)]
+    pub longitude: Option<f64>,
 }

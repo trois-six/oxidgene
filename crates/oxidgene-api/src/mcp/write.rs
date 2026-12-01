@@ -12,6 +12,14 @@
 //! that delete a record or remove a link are annotated `destructiveHint:
 //! true`, so a client asks before running them, and come last.
 
+use crate::service::{citation, event, family, note, person, person_name, place, source, tag};
+use oxidgene_contract::citation::{CitationPatch, NewCitation};
+use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
+use oxidgene_contract::family::{FamilyPatch, NewChild, NewSpouse};
+use oxidgene_contract::note::{NewNote, NotePatch};
+use oxidgene_contract::person::{NewPerson, NewPersonName, PersonNamePatch, PersonPatch};
+use oxidgene_contract::place::{NewPlace, PlacePatch};
+use oxidgene_contract::source::{NewSource, SourcePatch};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::types::RecordKind;
 use rmcp::handler::server::wrapper::Parameters;
@@ -25,15 +33,6 @@ use uuid::Uuid;
 use super::{OxidGeneMcp, TreeParams, respond};
 use crate::rest::dto::DeleteSourceQuery;
 use crate::rest::tag::{CreateTagRequest, TagView};
-use crate::service::citation::{self, CitationPatch, NewCitation};
-use crate::service::event::{self, EventPatch, NewEvent, NewWitness};
-use crate::service::family::{self, FamilyPatch, NewChild, NewSpouse};
-use crate::service::note::{self, NewNote, NotePatch};
-use crate::service::person::{self, NewPerson, PersonPatch};
-use crate::service::person_name::{self, NewPersonName, PersonNamePatch};
-use crate::service::place::{self, NewPlace, PlacePatch};
-use crate::service::source::{self, NewSource, SourcePatch};
-use crate::service::tag;
 
 // ── Parameters ───────────────────────────────────────────────────────────────
 

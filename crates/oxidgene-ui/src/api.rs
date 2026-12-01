@@ -15,20 +15,30 @@ pub mod sharing;
 use opentelemetry::global;
 #[cfg(feature = "telemetry-client")]
 use opentelemetry::propagation::Injector;
+use oxidgene_contract::citation::{CitationPatch, NewCitation};
+use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
+use oxidgene_contract::family::{NewChild, NewSpouse};
 use oxidgene_contract::geneanet::MediaFidelity;
+use oxidgene_contract::note::{NewNote, NotePatch};
+use oxidgene_contract::person::{NewPerson, NewPersonName, PersonNamePatch, PersonPatch};
+use oxidgene_contract::place::{NewPlace, PlaceMerge, PlacePatch};
+use oxidgene_contract::repository::{
+    NewRepository, NewSourceRepository, RepositoryMerge, RepositoryPatch,
+};
 use oxidgene_contract::search::PersonSearchSort;
+use oxidgene_contract::source::{NewSource, SourcePatch};
 use oxidgene_contract::suggestion::SuggestionField;
 use oxidgene_contract::tag::BulkTagAction;
 use oxidgene_core::projection::{Pedigree, PersonProfile, SearchEntry, SearchResult};
 use oxidgene_core::types::{
     AnomalyThresholds, Citation, Connection, DOCUMENT_MIME, Event, EventWitness, Family,
     FamilyChild, FamilySpouse, ImageCrop, ImageSource, Kinship, Media, Note, Person, PersonName,
-    Place, QualifiedYear, RecordKind, Repository, Source, SourceRepository, SpouseAge,
-    SurnameDescent, TagRef, Tree, Vignette,
+    Place, QualifiedYear, RecordKind, Repository, Source, SourceRepository, SurnameDescent, TagRef,
+    Tree, Vignette,
 };
 use oxidgene_core::{
-    Calendar, ChildType, Confidence, DateQualifier, DocumentCategory, EventType, NameType, Privacy,
-    Sex, SourceMediaType, SpouseRole, TreeDefaultPrivacy,
+    Calendar, DateQualifier, DocumentCategory, EventType, Privacy, Sex, SourceMediaType,
+    TreeDefaultPrivacy,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -832,19 +842,6 @@ pub struct DuplicateTreeBody {
 
 // ── Person request bodies ───────────────────────────────────────────
 
-#[derive(Debug, Serialize)]
-pub struct CreatePersonBody {
-    pub sex: Sex,
-}
-
-#[derive(Debug, Serialize)]
-pub struct UpdatePersonBody {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sex: Option<Sex>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub privacy: Option<Privacy>,
-}
-
 /// Request body for recording that a person differs from their homonyms.
 #[derive(Debug, Serialize)]
 pub struct MarkPersonsDistinctBody {
@@ -871,213 +868,7 @@ pub struct MergeChoices {
     pub sex_from_duplicate: bool,
 }
 
-// ── PersonName request bodies ───────────────────────────────────────
-
-#[derive(Debug, Serialize)]
-pub struct CreatePersonNameBody {
-    pub name_type: NameType,
-    pub given_names: Option<String>,
-    /// Surname root only — split the particle off with
-    /// `oxidgene_core::types::split_surname_particle` before sending.
-    pub surname: Option<String>,
-    pub surname_prefix: Option<String>,
-    pub prefix: Option<String>,
-    pub suffix: Option<String>,
-    pub nickname: Option<String>,
-    pub is_primary: bool,
-    #[serde(skip_serializing_if = "is_zero")]
-    pub sort_order: i32,
-}
-
-fn is_zero(v: &i32) -> bool {
-    *v == 0
-}
-
-#[derive(Debug, Serialize)]
-pub struct UpdatePersonNameBody {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name_type: Option<NameType>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub given_names: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub surname: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub surname_prefix: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub prefix: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub suffix: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub nickname: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub is_primary: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sort_order: Option<i32>,
-}
-
-// ── Family member request bodies ────────────────────────────────────
-
-#[derive(Debug, Serialize)]
-pub struct AddSpouseBody {
-    pub person_id: Uuid,
-    pub role: SpouseRole,
-    #[serde(default)]
-    pub sort_order: i32,
-}
-
-#[derive(Debug, Serialize)]
-pub struct AddChildBody {
-    pub person_id: Uuid,
-    pub child_type: ChildType,
-    #[serde(default)]
-    pub sort_order: i32,
-}
-
-// ── Event request bodies ────────────────────────────────────────────
-
-#[derive(Debug, Serialize)]
-pub struct CreateEventBody {
-    pub event_type: EventType,
-    pub date_value: Option<String>,
-    pub date_qualifier: DateQualifier,
-    pub date_value2: Option<String>,
-    pub calendar: Calendar,
-    pub cause: Option<String>,
-    pub age: Option<String>,
-    pub agency: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub spouse_ages: Vec<SpouseAge>,
-    pub place_id: Option<Uuid>,
-    pub person_id: Option<Uuid>,
-    pub family_id: Option<Uuid>,
-    pub description: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct UpdateEventBody {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub event_type: Option<EventType>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_value: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_qualifier: Option<DateQualifier>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub date_value2: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub calendar: Option<Calendar>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub cause: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub age: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub agency: Option<Option<String>>,
-    /// Replaces a family event's spouse ages.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub spouse_ages: Option<Vec<SpouseAge>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub place_id: Option<Option<Uuid>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub description: Option<Option<String>>,
-}
-
-/// Request body for adding a witness to an event.
-#[derive(Debug, Serialize)]
-pub struct AddEventWitnessBody {
-    pub person_id: Uuid,
-    pub relation: Option<String>,
-    #[serde(default)]
-    pub sort_order: i32,
-}
-
-// ── Place request bodies ────────────────────────────────────────────
-
-#[derive(Debug, Serialize)]
-pub struct CreatePlaceBody {
-    pub name: String,
-    pub latitude: Option<f64>,
-    pub longitude: Option<f64>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct UpdatePlaceBody {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub name: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub latitude: Option<Option<f64>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub longitude: Option<Option<f64>>,
-}
-
-/// A place folded into `into`, which takes these fields.
-#[derive(Debug, Serialize)]
-pub struct MergePlaceBody {
-    pub into: Uuid,
-    pub name: String,
-    pub latitude: Option<f64>,
-    pub longitude: Option<f64>,
-}
-
-// ── Source request bodies ───────────────────────────────────────────
-
-#[derive(Debug, Serialize)]
-pub struct CreateSourceBody {
-    pub title: String,
-    pub author: Option<String>,
-    pub publisher: Option<String>,
-    pub abbreviation: Option<String>,
-    pub agency: Option<String>,
-}
-
-/// A source update: `None` leaves a field alone, `Some(None)` clears it.
-#[derive(Debug, Default, Serialize)]
-pub struct UpdateSourceBody {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub title: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub author: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub publisher: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub abbreviation: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub agency: Option<Option<String>>,
-}
-
-// ── Repository request bodies ───────────────────────────────────────
-
-#[derive(Debug, Default, Serialize)]
-pub struct CreateRepositoryBody {
-    pub name: String,
-    pub address: Option<String>,
-    pub phone: Option<String>,
-    pub email: Option<String>,
-    pub website: Option<String>,
-}
-
-/// A repository update: every field written, a `None` one cleared.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct UpdateRepositoryBody {
-    pub name: String,
-    pub address: Option<String>,
-    pub phone: Option<String>,
-    pub email: Option<String>,
-    pub website: Option<String>,
-}
-
-/// A repository folded into `into`, which takes these fields.
-#[derive(Debug, Clone, Serialize)]
-pub struct MergeRepositoryBody {
-    pub into: Uuid,
-    #[serde(flatten)]
-    pub fields: UpdateRepositoryBody,
-}
-
-#[derive(Debug, Serialize)]
-pub struct AddSourceRepositoryBody {
-    pub repository_id: Uuid,
-    pub call_number: Option<String>,
-    pub media_type: Option<SourceMediaType>,
-}
+// ── Repository reads ────────────────────────────────────────────────
 
 /// A source held by a repository, with the link saying under which call
 /// number.
@@ -1086,59 +877,6 @@ pub struct HeldSource {
     #[serde(flatten)]
     pub link: SourceRepository,
     pub source: Source,
-}
-
-// ── Citation request bodies ─────────────────────────────────────────
-
-#[derive(Debug, Serialize)]
-pub struct CreateCitationBody {
-    pub source_id: Uuid,
-    pub person_id: Option<Uuid>,
-    pub event_id: Option<Uuid>,
-    pub family_id: Option<Uuid>,
-    pub page: Option<String>,
-    /// `None` when the evidence is not assessed.
-    pub confidence: Option<Confidence>,
-    pub text: Option<String>,
-}
-
-#[derive(Debug, Default, Serialize)]
-pub struct UpdateCitationBody {
-    /// Repoints the citation at another source.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source_id: Option<Uuid>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub page: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub confidence: Option<Option<Confidence>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub text: Option<Option<String>>,
-}
-
-// ── Note request bodies ─────────────────────────────────────────────
-
-#[derive(Debug, Serialize)]
-pub struct CreateNoteBody {
-    pub text: String,
-    pub person_id: Option<Uuid>,
-    pub event_id: Option<Uuid>,
-    pub family_id: Option<Uuid>,
-    pub source_id: Option<Uuid>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub media_id: Option<uuid::Uuid>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub repository_id: Option<Uuid>,
-    /// Withheld from viewers without `read_confidential`.
-    #[serde(skip_serializing_if = "std::ops::Not::not")]
-    pub confidential: bool,
-}
-
-#[derive(Debug, Default, Serialize)]
-pub struct UpdateNoteBody {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub confidential: Option<bool>,
 }
 
 // ── MediaLink DTOs ───────────────────────────────────────────────────
@@ -3883,11 +3621,7 @@ impl ApiClient {
             .await
     }
 
-    pub async fn create_person(
-        &self,
-        tree_id: Uuid,
-        body: &CreatePersonBody,
-    ) -> Result<Person, ApiError> {
+    pub async fn create_person(&self, tree_id: Uuid, body: &NewPerson) -> Result<Person, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/persons"), body)
             .await
     }
@@ -3896,7 +3630,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         id: Uuid,
-        body: &UpdatePersonBody,
+        body: &PersonPatch,
     ) -> Result<Person, ApiError> {
         self.put(&format!("/api/v1/trees/{tree_id}/persons/{id}"), body)
             .await
@@ -4057,7 +3791,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         person_id: Uuid,
-        body: &CreatePersonNameBody,
+        body: &NewPersonName,
     ) -> Result<PersonName, ApiError> {
         self.post(
             &format!("/api/v1/trees/{tree_id}/persons/{person_id}/names"),
@@ -4071,7 +3805,7 @@ impl ApiClient {
         tree_id: Uuid,
         person_id: Uuid,
         name_id: Uuid,
-        body: &UpdatePersonNameBody,
+        body: &PersonNamePatch,
     ) -> Result<PersonName, ApiError> {
         self.put(
             &format!("/api/v1/trees/{tree_id}/persons/{person_id}/names/{name_id}"),
@@ -4143,7 +3877,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         family_id: Uuid,
-        body: &AddSpouseBody,
+        body: &NewSpouse,
     ) -> Result<serde_json::Value, ApiError> {
         self.post(
             &format!("/api/v1/trees/{tree_id}/families/{family_id}/spouses"),
@@ -4169,7 +3903,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         family_id: Uuid,
-        body: &AddChildBody,
+        body: &NewChild,
     ) -> Result<serde_json::Value, ApiError> {
         self.post(
             &format!("/api/v1/trees/{tree_id}/families/{family_id}/children"),
@@ -4208,11 +3942,7 @@ impl ApiClient {
             .await
     }
 
-    pub async fn create_event(
-        &self,
-        tree_id: Uuid,
-        body: &CreateEventBody,
-    ) -> Result<Event, ApiError> {
+    pub async fn create_event(&self, tree_id: Uuid, body: &NewEvent) -> Result<Event, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/events"), body)
             .await
     }
@@ -4221,7 +3951,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         id: Uuid,
-        body: &UpdateEventBody,
+        body: &EventPatch,
     ) -> Result<Event, ApiError> {
         self.put(&format!("/api/v1/trees/{tree_id}/events/{id}"), body)
             .await
@@ -4249,7 +3979,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         event_id: Uuid,
-        body: &AddEventWitnessBody,
+        body: &NewWitness,
     ) -> Result<EventWitness, ApiError> {
         self.post(
             &format!("/api/v1/trees/{tree_id}/events/{event_id}/witnesses"),
@@ -4304,11 +4034,7 @@ impl ApiClient {
         Ok(places)
     }
 
-    pub async fn create_place(
-        &self,
-        tree_id: Uuid,
-        body: &CreatePlaceBody,
-    ) -> Result<Place, ApiError> {
+    pub async fn create_place(&self, tree_id: Uuid, body: &NewPlace) -> Result<Place, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/places"), body)
             .await
     }
@@ -4317,7 +4043,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         id: Uuid,
-        body: &UpdatePlaceBody,
+        body: &PlacePatch,
     ) -> Result<Place, ApiError> {
         self.put(&format!("/api/v1/trees/{tree_id}/places/{id}"), body)
             .await
@@ -4328,7 +4054,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         id: Uuid,
-        body: &MergePlaceBody,
+        body: &PlaceMerge,
     ) -> Result<Place, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/places/{id}/merge"), body)
             .await
@@ -4373,11 +4099,7 @@ impl ApiClient {
             .await
     }
 
-    pub async fn create_source(
-        &self,
-        tree_id: Uuid,
-        body: &CreateSourceBody,
-    ) -> Result<Source, ApiError> {
+    pub async fn create_source(&self, tree_id: Uuid, body: &NewSource) -> Result<Source, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/sources"), body)
             .await
     }
@@ -4386,7 +4108,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         id: Uuid,
-        body: &UpdateSourceBody,
+        body: &SourcePatch,
     ) -> Result<Source, ApiError> {
         self.put(&format!("/api/v1/trees/{tree_id}/sources/{id}"), body)
             .await
@@ -4429,7 +4151,7 @@ impl ApiClient {
     pub async fn create_repository(
         &self,
         tree_id: Uuid,
-        body: &CreateRepositoryBody,
+        body: &NewRepository,
     ) -> Result<Repository, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/repositories"), body)
             .await
@@ -4439,7 +4161,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         id: Uuid,
-        body: &UpdateRepositoryBody,
+        body: &RepositoryPatch,
     ) -> Result<Repository, ApiError> {
         self.put(&format!("/api/v1/trees/{tree_id}/repositories/{id}"), body)
             .await
@@ -4450,7 +4172,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         id: Uuid,
-        body: &MergeRepositoryBody,
+        body: &RepositoryMerge,
     ) -> Result<Repository, ApiError> {
         self.post(
             &format!("/api/v1/trees/{tree_id}/repositories/{id}/merge"),
@@ -4503,7 +4225,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         source_id: Uuid,
-        body: &AddSourceRepositoryBody,
+        body: &NewSourceRepository,
     ) -> Result<SourceRepository, ApiError> {
         self.post(
             &format!("/api/v1/trees/{tree_id}/sources/{source_id}/repositories"),
@@ -4730,7 +4452,7 @@ impl ApiClient {
     pub async fn create_citation(
         &self,
         tree_id: Uuid,
-        body: &CreateCitationBody,
+        body: &NewCitation,
     ) -> Result<Citation, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/citations"), body)
             .await
@@ -4740,7 +4462,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         citation_id: Uuid,
-        body: &UpdateCitationBody,
+        body: &CitationPatch,
     ) -> Result<Citation, ApiError> {
         self.put(
             &format!("/api/v1/trees/{tree_id}/citations/{citation_id}"),
@@ -4794,11 +4516,7 @@ impl ApiClient {
             .await
     }
 
-    pub async fn create_note(
-        &self,
-        tree_id: Uuid,
-        body: &CreateNoteBody,
-    ) -> Result<Note, ApiError> {
+    pub async fn create_note(&self, tree_id: Uuid, body: &NewNote) -> Result<Note, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/notes"), body)
             .await
     }
@@ -4807,7 +4525,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         note_id: Uuid,
-        body: &UpdateNoteBody,
+        body: &NotePatch,
     ) -> Result<Note, ApiError> {
         self.put(&format!("/api/v1/trees/{tree_id}/notes/{note_id}"), body)
             .await

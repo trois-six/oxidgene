@@ -28,6 +28,7 @@
 //!   viewer, its facts column, the relation list, the attachment picker and
 //!   the downloads.
 
+use crate::utils::{parse_privacy, use_synced};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
@@ -38,9 +39,8 @@ use oxidgene_core::types::{PersonName, RecordKind, Vignette};
 use uuid::Uuid;
 
 use crate::api::{
-    ApiClient, ApiError, CreateMediaLinkBody, CreateNoteBody, CroppedSource, GalleryPdfPage,
-    MediaKind, MediaSource, MediaWithLink, SetPortraitBody, UpdateMediaBody, UpdateNoteBody,
-    UpdateVignetteBody,
+    ApiClient, ApiError, CreateMediaLinkBody, CroppedSource, GalleryPdfPage, MediaKind,
+    MediaSource, MediaWithLink, SetPortraitBody, UpdateMediaBody, UpdateVignetteBody,
 };
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::context_menu::{
@@ -69,8 +69,6 @@ use crate::i18n::{I18n, use_i18n};
 use crate::permissions::{IfCan, Permission, use_can, use_tree_permissions};
 use crate::router::Route;
 use crate::ui_observability::{UiCommand, measure_ui, trace_ui_action, use_ui_resource};
-use crate::utils::parse_privacy;
-use crate::utils::use_synced;
 use crate::writes::use_write_generations;
 
 mod attachment;

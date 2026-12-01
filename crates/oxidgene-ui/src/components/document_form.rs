@@ -24,12 +24,13 @@
 //! pages, notes and links with it, so one call undoes all of it.
 
 use dioxus::prelude::*;
+use oxidgene_contract::note::NewNote;
 use oxidgene_core::enums::{DocumentCategory, Privacy, SourceMediaType};
 use uuid::Uuid;
 
 use crate::api::{
-    ApiClient, ApiError, CreateMediaBody, CreateMediaLinkBody, CreateNoteBody, MediaKind,
-    MediaUpload, UpdateMediaBody,
+    ApiClient, ApiError, CreateMediaBody, CreateMediaLinkBody, MediaKind, MediaUpload,
+    UpdateMediaBody,
 };
 use crate::archive_viewer::{ArchiveRegister, ViewPage};
 use crate::components::context_menu::{MenuButton, MenuClose};
@@ -937,7 +938,7 @@ async fn write_document(
     if !note.is_empty() {
         api.create_note(
             tree_id,
-            &CreateNoteBody {
+            &NewNote {
                 text: note,
                 person_id: None,
                 event_id: None,

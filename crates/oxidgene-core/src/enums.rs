@@ -511,6 +511,7 @@ impl DateInputFormat {
 /// and a notarial deed are both `Manuscript` here; that they are different
 /// kinds of record is a genealogical fact GEDCOM has no field for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "snake_case")]
 #[cfg_attr(
     feature = "graphql",

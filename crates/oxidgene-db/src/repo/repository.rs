@@ -5,6 +5,7 @@
 use std::collections::HashMap;
 
 use chrono::Utc;
+use oxidgene_contract::repository::{RepositoryPatch, SourceRepositoryPatch};
 use oxidgene_core::enums::SourceMediaType;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::types::{Connection, KeptEntityKind, RecordKind, Repository, SourceRepository};
@@ -32,33 +33,12 @@ pub struct RepositoryFields {
     pub website: Option<String>,
 }
 
-/// The fields a repository update changes: `None` keeps a field and
-/// `Some(None)` clears an optional one.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct RepositoryPatch {
-    pub name: Option<String>,
-    pub address: Option<Option<String>>,
-    pub phone: Option<Option<String>>,
-    pub email: Option<Option<String>>,
-    pub website: Option<Option<String>>,
-}
-
 /// What a source's link to a repository says, as a create writes it.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SourceRepositoryFields {
     pub call_number: Option<String>,
     pub media_type: Option<SourceMediaType>,
     pub sort_order: i32,
-}
-
-/// The fields a link update changes: `None` keeps a field and `Some(None)`
-/// clears an optional one.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct SourceRepositoryPatch {
-    pub repository_id: Option<Uuid>,
-    pub call_number: Option<Option<String>>,
-    pub media_type: Option<Option<SourceMediaType>>,
-    pub sort_order: Option<i32>,
 }
 
 /// Repository for repository CRUD operations.

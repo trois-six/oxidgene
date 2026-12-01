@@ -6,48 +6,19 @@
 //! Each write rewrites the projections of the persons whose family the link
 //! changes, and records the change against that family, in one transaction.
 
+use oxidgene_contract::family::{FamilyPatch, NewChild, NewSpouse};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
-use oxidgene_core::enums::{ChildType, Privacy, SpouseRole};
 use oxidgene_core::history::AuditEntity;
 use oxidgene_core::types::{Family, FamilyChild, FamilySpouse};
 use oxidgene_db::repo::{EventRepo, FamilyChildRepo, FamilyRepo, FamilySpouseRepo};
 use oxidgene_db::sea_orm::DatabaseConnection;
-use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::authz::records::Records;
 use crate::profile::{ProfileService, invalidation};
 use crate::service::history::Change;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
-
-/// The fields a family update changes; `None` keeps a field. An update
-/// touches `updated_at` whatever it carries.
-#[derive(Debug, Default, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct FamilyPatch {
-    pub privacy: Option<Privacy>,
-}
-
-/// A spouse to add to a family.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct NewSpouse {
-    pub person_id: Uuid,
-    pub role: SpouseRole,
-    #[serde(default)]
-    pub sort_order: i32,
-}
-
-/// A child to add to a family.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct NewChild {
-    pub person_id: Uuid,
-    pub child_type: ChildType,
-    #[serde(default)]
-    pub sort_order: i32,
-}
 
 /// Create an empty family in `tree_id`. Nobody's projection shows it yet.
 pub async fn create_family(

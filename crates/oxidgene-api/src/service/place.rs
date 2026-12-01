@@ -4,6 +4,7 @@
 //! Each write rewrites the projections of the persons whose events it changes
 //! and records the change, in one transaction.
 
+use oxidgene_contract::place::{NewPlace, PlaceMerge, PlacePatch};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::collections::sorted_unique;
@@ -11,46 +12,11 @@ use oxidgene_core::history::{AuditAction, AuditDetails, AuditEntity};
 use oxidgene_core::types::Place;
 use oxidgene_db::repo::PlaceRepo;
 use oxidgene_db::sea_orm::DatabaseConnection;
-use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::profile::{ProfileService, invalidation};
 use crate::service::history::Change;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
-use oxidgene_contract::patch::double_option;
-
-/// A place to create.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct NewPlace {
-    pub name: String,
-    pub latitude: Option<f64>,
-    pub longitude: Option<f64>,
-}
-
-/// The fields a place update changes: `None` keeps a field, and `Some(None)`
-/// clears a coordinate.
-#[derive(Debug, Default, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct PlacePatch {
-    pub name: Option<String>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub latitude: Option<Option<f64>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub longitude: Option<Option<f64>>,
-}
-
-/// Place `id` folded into place `into`, which takes the fields given: the
-/// ones the merge chose, field by field, from either place.
-#[derive(Debug, Deserialize)]
-pub struct PlaceMerge {
-    pub into: Uuid,
-    pub name: String,
-    #[serde(default)]
-    pub latitude: Option<f64>,
-    #[serde(default)]
-    pub longitude: Option<f64>,
-}
 
 /// Create a place in `tree_id`. A blank name is refused.
 pub async fn create_place(

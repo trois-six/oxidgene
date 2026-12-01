@@ -4,13 +4,14 @@ use super::authorize::Viewer;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use oxidgene_contract::person::{NewPersonName, PersonNamePatch};
 use oxidgene_core::types::PersonName;
 use uuid::Uuid;
 
 use super::dto::RelationLabelsRequest;
 use super::error::ApiError;
 use super::state::AppState;
-use crate::service::person_name::{self, NewPersonName, PersonNamePatch};
+use crate::service::person_name;
 use crate::service::relation_labels::{RelationLabels, load_relation_labels};
 
 /// GET /api/v1/trees/:tree_id/persons/:person_id/names

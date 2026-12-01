@@ -3,6 +3,7 @@
 use dioxus::document::Eval;
 use dioxus::prelude::*;
 use futures_util::StreamExt;
+use oxidgene_contract::citation::CitationPatch;
 use uuid::Uuid;
 
 use oxidgene_archives::ArchiveTarget;
@@ -14,7 +15,7 @@ use super::{
     ArchiveViewerBridge, ArchiveViewerMessages, ArchiveViewerRequest, AttachSender, Landing,
     LandingBanner, ViewPage, offers_attach,
 };
-use crate::api::{ApiClient, ApiError, UpdateCitationBody};
+use crate::api::{ApiClient, ApiError};
 use crate::i18n::{I18n, use_i18n};
 use crate::theme::{Theme, ThemeState, active_theme};
 
@@ -325,9 +326,9 @@ async fn keep_parts(
         Some(page) if !page.is_empty() => format!("{page}, {written}"),
         _ => written,
     };
-    let body = UpdateCitationBody {
+    let body = CitationPatch {
         page: Some(Some(page)),
-        ..UpdateCitationBody::default()
+        ..CitationPatch::default()
     };
     if api
         .update_citation(tree_id, citation_id, &body)

@@ -4,6 +4,7 @@ use super::authorize::Viewer;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use oxidgene_contract::note::{NewNote, NotePatch};
 use oxidgene_core::types::{Connection, Note};
 use oxidgene_db::repo::{NoteFilter, PaginationParams};
 use uuid::Uuid;
@@ -11,7 +12,7 @@ use uuid::Uuid;
 use super::dto::NoteListQuery;
 use super::error::ApiError;
 use super::state::AppState;
-use crate::service::note::{self, NewNote, NotePatch};
+use crate::service::note;
 
 /// GET /api/v1/trees/:tree_id/notes
 pub async fn list_notes(

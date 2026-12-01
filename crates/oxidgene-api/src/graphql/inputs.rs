@@ -259,13 +259,13 @@ pub struct UpdatePersonInput {
     pub privacy: Option<Privacy>,
 }
 
-impl From<CreatePersonInput> for crate::service::person::NewPerson {
+impl From<CreatePersonInput> for oxidgene_contract::person::NewPerson {
     fn from(input: CreatePersonInput) -> Self {
         Self { sex: input.sex }
     }
 }
 
-impl From<UpdatePersonInput> for crate::service::person::PersonPatch {
+impl From<UpdatePersonInput> for oxidgene_contract::person::PersonPatch {
     fn from(input: UpdatePersonInput) -> Self {
         Self {
             sex: input.sex,
@@ -310,7 +310,7 @@ pub struct UpdatePersonNameInput {
     pub sort_order: Option<i32>,
 }
 
-impl From<PersonNameInput> for crate::service::person_name::NewPersonName {
+impl From<PersonNameInput> for oxidgene_contract::person::NewPersonName {
     fn from(input: PersonNameInput) -> Self {
         Self {
             name_type: input.name_type,
@@ -326,7 +326,7 @@ impl From<PersonNameInput> for crate::service::person_name::NewPersonName {
     }
 }
 
-impl From<UpdatePersonNameInput> for crate::service::person_name::PersonNamePatch {
+impl From<UpdatePersonNameInput> for oxidgene_contract::person::PersonNamePatch {
     fn from(input: UpdatePersonNameInput) -> Self {
         Self {
             name_type: input.name_type,
@@ -372,7 +372,7 @@ pub struct AddChildInput {
     pub sort_order: i32,
 }
 
-impl From<UpdateFamilyInput> for crate::service::family::FamilyPatch {
+impl From<UpdateFamilyInput> for oxidgene_contract::family::FamilyPatch {
     fn from(input: UpdateFamilyInput) -> Self {
         Self {
             privacy: input.privacy,
@@ -380,7 +380,7 @@ impl From<UpdateFamilyInput> for crate::service::family::FamilyPatch {
     }
 }
 
-impl TryFrom<AddSpouseInput> for crate::service::family::NewSpouse {
+impl TryFrom<AddSpouseInput> for oxidgene_contract::family::NewSpouse {
     type Error = Error;
 
     fn try_from(input: AddSpouseInput) -> Result<Self> {
@@ -392,7 +392,7 @@ impl TryFrom<AddSpouseInput> for crate::service::family::NewSpouse {
     }
 }
 
-impl TryFrom<AddChildInput> for crate::service::family::NewChild {
+impl TryFrom<AddChildInput> for oxidgene_contract::family::NewChild {
     type Error = Error;
 
     fn try_from(input: AddChildInput) -> Result<Self> {
@@ -485,7 +485,7 @@ pub struct AddEventWitnessInput {
     pub sort_order: i32,
 }
 
-impl TryFrom<CreateEventInput> for crate::service::event::NewEvent {
+impl TryFrom<CreateEventInput> for oxidgene_contract::event::NewEvent {
     type Error = Error;
 
     fn try_from(input: CreateEventInput) -> Result<Self> {
@@ -509,7 +509,7 @@ impl TryFrom<CreateEventInput> for crate::service::event::NewEvent {
     }
 }
 
-impl TryFrom<UpdateEventInput> for crate::service::event::EventPatch {
+impl TryFrom<UpdateEventInput> for oxidgene_contract::event::EventPatch {
     type Error = Error;
 
     fn try_from(input: UpdateEventInput) -> Result<Self> {
@@ -531,7 +531,7 @@ impl TryFrom<UpdateEventInput> for crate::service::event::EventPatch {
     }
 }
 
-impl TryFrom<AddEventWitnessInput> for crate::service::event::NewWitness {
+impl TryFrom<AddEventWitnessInput> for oxidgene_contract::event::NewWitness {
     type Error = Error;
 
     fn try_from(input: AddEventWitnessInput) -> Result<Self> {
@@ -571,7 +571,7 @@ pub struct MergePlaceInput {
     pub longitude: Option<f64>,
 }
 
-impl TryFrom<MergePlaceInput> for crate::service::place::PlaceMerge {
+impl TryFrom<MergePlaceInput> for oxidgene_contract::place::PlaceMerge {
     type Error = async_graphql::Error;
 
     fn try_from(input: MergePlaceInput) -> Result<Self, Self::Error> {
@@ -584,7 +584,7 @@ impl TryFrom<MergePlaceInput> for crate::service::place::PlaceMerge {
     }
 }
 
-impl From<CreatePlaceInput> for crate::service::place::NewPlace {
+impl From<CreatePlaceInput> for oxidgene_contract::place::NewPlace {
     fn from(input: CreatePlaceInput) -> Self {
         Self {
             name: input.name,
@@ -594,7 +594,7 @@ impl From<CreatePlaceInput> for crate::service::place::NewPlace {
     }
 }
 
-impl From<UpdatePlaceInput> for crate::service::place::PlacePatch {
+impl From<UpdatePlaceInput> for oxidgene_contract::place::PlacePatch {
     fn from(input: UpdatePlaceInput) -> Self {
         Self {
             name: input.name,
@@ -627,7 +627,7 @@ pub struct UpdateSourceInput {
     pub agency: MaybeUndefined<String>,
 }
 
-impl From<CreateSourceInput> for crate::service::source::NewSource {
+impl From<CreateSourceInput> for oxidgene_contract::source::NewSource {
     fn from(input: CreateSourceInput) -> Self {
         Self {
             title: input.title,
@@ -639,7 +639,7 @@ impl From<CreateSourceInput> for crate::service::source::NewSource {
     }
 }
 
-impl From<UpdateSourceInput> for crate::service::source::SourcePatch {
+impl From<UpdateSourceInput> for oxidgene_contract::source::SourcePatch {
     fn from(input: UpdateSourceInput) -> Self {
         Self {
             title: input.title,
@@ -685,7 +685,7 @@ pub struct MergeRepositoryInput {
     pub website: Option<String>,
 }
 
-impl TryFrom<MergeRepositoryInput> for crate::service::repository::RepositoryMerge {
+impl TryFrom<MergeRepositoryInput> for oxidgene_contract::repository::RepositoryMerge {
     type Error = async_graphql::Error;
 
     fn try_from(input: MergeRepositoryInput) -> Result<Self, Self::Error> {
@@ -700,7 +700,7 @@ impl TryFrom<MergeRepositoryInput> for crate::service::repository::RepositoryMer
     }
 }
 
-impl From<CreateRepositoryInput> for crate::service::repository::NewRepository {
+impl From<CreateRepositoryInput> for oxidgene_contract::repository::NewRepository {
     fn from(input: CreateRepositoryInput) -> Self {
         Self {
             name: input.name,
@@ -712,7 +712,7 @@ impl From<CreateRepositoryInput> for crate::service::repository::NewRepository {
     }
 }
 
-impl From<UpdateRepositoryInput> for crate::service::repository::RepositoryPatch {
+impl From<UpdateRepositoryInput> for oxidgene_contract::repository::RepositoryPatch {
     fn from(input: UpdateRepositoryInput) -> Self {
         Self {
             name: input.name,
@@ -744,7 +744,7 @@ pub struct UpdateSourceRepositoryInput {
     pub sort_order: Option<i32>,
 }
 
-impl TryFrom<AddSourceRepositoryInput> for crate::service::repository::NewSourceRepository {
+impl TryFrom<AddSourceRepositoryInput> for oxidgene_contract::repository::NewSourceRepository {
     type Error = Error;
 
     fn try_from(input: AddSourceRepositoryInput) -> Result<Self> {
@@ -757,7 +757,7 @@ impl TryFrom<AddSourceRepositoryInput> for crate::service::repository::NewSource
     }
 }
 
-impl TryFrom<UpdateSourceRepositoryInput> for crate::service::repository::SourceRepositoryPatch {
+impl TryFrom<UpdateSourceRepositoryInput> for oxidgene_contract::repository::SourceRepositoryPatch {
     type Error = Error;
 
     fn try_from(input: UpdateSourceRepositoryInput) -> Result<Self> {

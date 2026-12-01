@@ -4,12 +4,13 @@ use super::authorize::Viewer;
 use axum::Json;
 use axum::extract::{Path, State};
 use axum::http::StatusCode;
+use oxidgene_contract::family::{NewChild, NewSpouse};
 use oxidgene_core::types::{FamilyChild, FamilySpouse};
 use uuid::Uuid;
 
 use super::error::ApiError;
 use super::state::AppState;
-use crate::service::family::{self, NewChild, NewSpouse};
+use crate::service::family;
 
 // ── Spouses ──────────────────────────────────────────────────────────
 

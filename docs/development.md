@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-12-01T18:40:00Z }
+generated: { by: human:maintainer, at: 2026-12-01T20:23:12Z }
 ---
 
 # Development Environment and Workflows
@@ -737,6 +737,7 @@ failing).
 | Check | Tier | Command | CI job | What it guards |
 |---|---|---|---|---|
 | Layering | 1 | `just test` (`oxidgene-guards`) | Repository guards | `service/` and `profile/` import no surface; REST handlers and GraphQL mutations call no repository write and open no transaction |
+| One declaration per wire type | 1 | `just test` (`oxidgene-guards`) | Repository guards | No crate speaking the API declares a type under the name of one of `oxidgene-contract`'s, nor the API or the UI under the name of an enum `oxidgene-core` derives GraphQL on; no GraphQL enum is derived in `oxidgene-api/src/graphql/` but the GraphQL-only ones the guard lists ([API Contract, Contract types](api.md#contract-types)) |
 | Migration policy | 1 | `just test` (`oxidgene-guards`) | Repository guards | The initial migration is the only one until a release (`RELEASED` lifts it) |
 | Web-only features | 1 | `just test` (`oxidgene-guards`) | Repository guards | The desktop's resolved dependency graph enables neither `oxidgene-api`'s `auth` nor its `graphql` feature, and links neither `jsonwebtoken` nor `redis` ([Authentication §7](authentication.md#7-web-build-only-the-desktop-is-unchanged)) |
 | Lint discipline | 1 | `just test` (`oxidgene-guards`), `just clippy` | Repository guards, Clippy | Every crate takes the workspace lints; no `#[allow]` (Clippy's `allow_attributes`), no crate-wide allow or cap; every `#[ignore]` names an existing `just` recipe |

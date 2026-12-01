@@ -116,8 +116,7 @@ pub use person_visibility::{Membership, MembershipsOf, PersonVisibilityRepo};
 pub use place::{PlaceFilter, PlaceRepo};
 pub use record_tag::RecordTagRepo;
 pub use repository::{
-    RepositoryFields, RepositoryPatch, RepositoryRepo, SourceRepositoryFields,
-    SourceRepositoryPatch, SourceRepositoryRepo,
+    RepositoryFields, RepositoryRepo, SourceRepositoryFields, SourceRepositoryRepo,
 };
 pub use safety::{
     DanglingReference, IntegrityReport, MAX_LISTED_DANGLING, MigrationError, SchemaState,

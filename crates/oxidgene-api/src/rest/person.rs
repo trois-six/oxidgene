@@ -2,14 +2,13 @@
 
 use super::authorize::Viewer;
 use crate::profile::service::SEARCH_DEFAULT_LIMIT;
-use crate::service::duplicates;
-use crate::service::history;
-use crate::service::kinship;
-use crate::service::person::{self, Lineage, NewPerson, PersonPatch};
+use crate::service::person::{self, Lineage};
 use crate::service::portrait::{self, PortraitChoice, PortraitImage};
+use crate::service::{duplicates, history, kinship};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use oxidgene_contract::person::{NewPerson, PersonPatch};
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::projection::{SearchEntry, SearchResult};
 use oxidgene_core::types::{AncestryLink, Connection, Kinship, Person};

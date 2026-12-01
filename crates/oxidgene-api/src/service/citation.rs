@@ -4,52 +4,19 @@
 //! the projection of the person the citation is attached to, and records the
 //! change, in one transaction.
 
+use oxidgene_contract::citation::{CitationPatch, NewCitation};
+use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::history::AuditEntity;
 use oxidgene_core::types::{Citation, Connection, RecordKind};
-use oxidgene_core::{Confidence, OxidGeneError};
 use oxidgene_db::repo::{CitationFilter, CitationRepo, PaginationParams};
 use oxidgene_db::sea_orm::DatabaseConnection;
-use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::authz::records::Records;
 use crate::profile::ProfileService;
 use crate::service::history::Change;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
-use oxidgene_contract::patch::double_option;
-
-/// A citation to create: the source it cites, what it is attached to, and
-/// what it says.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct NewCitation {
-    pub source_id: Uuid,
-    pub person_id: Option<Uuid>,
-    pub event_id: Option<Uuid>,
-    pub family_id: Option<Uuid>,
-    pub page: Option<String>,
-    /// `None` (or omitted) when the evidence is not assessed.
-    #[serde(default)]
-    pub confidence: Option<Confidence>,
-    pub text: Option<String>,
-}
-
-/// The fields a citation update changes: `None` keeps a field, and
-/// `Some(None)` clears an optional one.
-#[derive(Debug, Default, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct CitationPatch {
-    /// Repoints the citation at another source.
-    pub source_id: Option<Uuid>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub page: Option<Option<String>>,
-    /// `Some(None)` (JSON `null`) marks the evidence as not assessed.
-    #[serde(default, deserialize_with = "double_option")]
-    pub confidence: Option<Option<Confidence>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub text: Option<Option<String>>,
-}
 
 /// The citations of `tree_id` the viewer of `records` sees, narrowed by
 /// `filter`, a page at a time. A filter naming a record of another tree is

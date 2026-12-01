@@ -24,17 +24,19 @@
 mod sections;
 mod state;
 
+use oxidgene_contract::citation::{CitationPatch, NewCitation};
+use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
+use oxidgene_contract::family::{NewChild, NewSpouse};
+use oxidgene_contract::note::{NewNote, NotePatch};
+use oxidgene_contract::person::{NewPerson, NewPersonName, PersonNamePatch, PersonPatch};
+use oxidgene_contract::source::NewSource;
 use oxidgene_contract::suggestion::SuggestionField;
 use std::collections::HashMap;
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use crate::api::{
-    AddChildBody, AddSpouseBody, ApiClient, ApiError, CreateCitationBody, CreateEventBody,
-    CreateNoteBody, CreatePersonBody, CreatePersonNameBody, CreateSourceBody, UpdateCitationBody,
-    UpdateEventBody, UpdateNoteBody, UpdatePersonBody, UpdatePersonNameBody,
-};
+use crate::api::{ApiClient, ApiError};
 use crate::components::date_input::{DateInput, DateParts, format_event_date};
 use crate::components::homonym_picker::{HomonymDecision, HomonymDialog};
 use crate::components::media_gallery::{MediaGallery, MediaOwner};
@@ -121,7 +123,7 @@ impl ParentLink {
                 let Ok(family) = api.create_family(tid).await else {
                     return Err(i18n.t("person_form.create_failed"));
                 };
-                let child_body = AddChildBody {
+                let child_body = NewChild {
                     person_id: self.child_id,
                     child_type: ChildType::Biological,
                     sort_order: 0,
@@ -135,7 +137,7 @@ impl ParentLink {
                 (family.id, true)
             }
         };
-        let spouse_body = AddSpouseBody {
+        let spouse_body = NewSpouse {
             person_id,
             role: if self.is_father {
                 SpouseRole::Husband
@@ -1344,12 +1346,12 @@ pub(crate) fn create_event_body(
     owner: EventOwner,
     description: Option<String>,
     extras: EventExtras,
-) -> CreateEventBody {
+) -> NewEvent {
     let (person_id, family_id) = match owner {
         EventOwner::Person(pid) => (Some(pid), None),
         EventOwner::Family(fid) => (None, Some(fid)),
     };
-    CreateEventBody {
+    NewEvent {
         event_type,
         date_value: parts.date_value(),
         date_qualifier: parts.stored_qualifier(),
@@ -1358,6 +1360,8 @@ pub(crate) fn create_event_body(
         cause: extras.cause,
         age: extras.age,
         agency: extras.agency,
+        classification: None,
+        related_family_id: None,
         spouse_ages: extras.spouse_ages,
         place_id,
         person_id,
@@ -1375,8 +1379,8 @@ pub(crate) fn update_event_body(
     place_id: Option<Uuid>,
     description: Option<Option<String>>,
     extras: EventExtrasPatch,
-) -> UpdateEventBody {
-    UpdateEventBody {
+) -> EventPatch {
+    EventPatch {
         event_type,
         date_value: Some(parts.date_value()),
         date_qualifier: Some(parts.stored_qualifier()),
@@ -1385,6 +1389,8 @@ pub(crate) fn update_event_body(
         cause: extras.cause,
         age: extras.age,
         agency: extras.agency,
+        classification: None,
+        related_family_id: None,
         spouse_ages: extras.spouse_ages,
         place_id: Some(place_id),
         description,
@@ -1394,7 +1400,7 @@ pub(crate) fn update_event_body(
 /// What the create form holds for the person it creates. Each event is
 /// its date, place, notes and source.
 #[derive(Clone)]
-struct NewPerson {
+struct PersonDraft {
     sex: Sex,
     privacy: Privacy,
     given: String,
@@ -1405,7 +1411,7 @@ struct NewPerson {
     source: String,
 }
 
-impl NewPerson {
+impl PersonDraft {
     /// The translation key of what keeps the person from being created: the
     /// birth name and given names are required, and the dates must be valid.
     fn invalid(&self) -> Option<&'static str> {
@@ -1458,13 +1464,13 @@ async fn create_person(
     tree_id: Uuid,
     i18n: &crate::i18n::I18n,
     context: &PersonFormCreateContext,
-    new: &NewPerson,
+    new: &PersonDraft,
     written: &mut Written,
 ) -> Result<Uuid, String> {
     let failed = |e: ApiError| e.message(i18n);
     let person_id = match written.person_id {
         Some(person_id) => {
-            let body = UpdatePersonBody {
+            let body = PersonPatch {
                 sex: Some(new.sex),
                 privacy: Some(new.privacy),
             };
@@ -1475,13 +1481,13 @@ async fn create_person(
         }
         None => {
             let person = api
-                .create_person(tree_id, &CreatePersonBody { sex: new.sex })
+                .create_person(tree_id, &NewPerson { sex: new.sex })
                 .await
                 .map_err(|_| i18n.t("person_form.create_failed"))?;
             written.person_id = Some(person.id);
             // The privacy chosen: a person is created with the tree's.
             if new.privacy != Privacy::Default {
-                let body = UpdatePersonBody {
+                let body = PersonPatch {
                     sex: None,
                     privacy: Some(new.privacy),
                 };
@@ -1510,10 +1516,10 @@ async fn save_person_edits(
     tid: Uuid,
     pid: Uuid,
     i18n: &crate::i18n::I18n,
-    held: &NewPerson,
+    held: &PersonDraft,
     written: &mut Written,
 ) -> Result<(), String> {
-    let person_body = UpdatePersonBody {
+    let person_body = PersonPatch {
         sex: Some(held.sex),
         privacy: Some(held.privacy),
     };
@@ -1531,7 +1537,7 @@ async fn save_held_records(
     tid: Uuid,
     pid: Uuid,
     i18n: &crate::i18n::I18n,
-    held: &NewPerson,
+    held: &PersonDraft,
     written: &mut Written,
 ) -> Result<(), String> {
     let failed = |e: ApiError| e.message(i18n);
@@ -1539,7 +1545,7 @@ async fn save_held_records(
     // 1. Birth name (surname + given names).
     let split = resolve_particle(&held.surname, held.particle_override.as_deref());
     if let Some(name_id) = written.birth_name_id {
-        let name_body = UpdatePersonNameBody {
+        let name_body = PersonNamePatch {
             name_type: None,
             given_names: Some(opt_str(&held.given)),
             surname: Some(opt_str(&split.root)),
@@ -1554,7 +1560,7 @@ async fn save_held_records(
             .await
             .map_err(failed)?;
     } else {
-        let name_body = CreatePersonNameBody {
+        let name_body = NewPersonName {
             name_type: NameType::Birth,
             given_names: Some(held.given.clone()),
             surname: Some(split.root),
@@ -1838,7 +1844,7 @@ fn EventWitnesses(tree_id: Uuid, event_id: Option<Uuid>) -> Element {
                             let api = api.clone();
                             let relation = opt_str(&relation_input());
                             spawn(async move {
-                                let body = crate::api::AddEventWitnessBody {
+                                let body = NewWitness {
                                     person_id,
                                     relation,
                                     sort_order: 0,
@@ -1916,7 +1922,7 @@ async fn resolve_source(
     let created = api
         .create_source(
             tree_id,
-            &CreateSourceBody {
+            &NewSource {
                 title: title.to_string(),
                 author: None,
                 publisher: None,
@@ -2012,9 +2018,9 @@ pub(crate) async fn save_notes_source(
                 api.update_note(
                     tree_id,
                     nid,
-                    &UpdateNoteBody {
+                    &NotePatch {
                         text: Some(notes.to_string()),
-                        ..UpdateNoteBody::default()
+                        ..NotePatch::default()
                     },
                 )
                 .await?;
@@ -2024,7 +2030,7 @@ pub(crate) async fn save_notes_source(
         (None, false) => Some(
             api.create_note(
                 tree_id,
-                &CreateNoteBody {
+                &NewNote {
                     media_id: None,
                     repository_id: None,
                     text: notes.to_string(),
@@ -2067,7 +2073,7 @@ pub(crate) async fn save_notes_source(
             api.update_citation(
                 tree_id,
                 cid,
-                &UpdateCitationBody {
+                &CitationPatch {
                     source_id: Some(sid),
                     page: None,
                     confidence: None,
@@ -2085,7 +2091,7 @@ pub(crate) async fn save_notes_source(
             saved.citation_id = Some(
                 api.create_citation(
                     tree_id,
-                    &CreateCitationBody {
+                    &NewCitation {
                         source_id: sid,
                         person_id: owner,
                         event_id,
@@ -2477,7 +2483,7 @@ async fn save_reliability(
         api.update_citation(
             tree_id,
             citation_id,
-            &UpdateCitationBody {
+            &CitationPatch {
                 source_id: None,
                 page: None,
                 confidence: Some(confidence),
@@ -2737,7 +2743,7 @@ fn build_information_body(
     birth_surname: &str,
     particle_override: Option<&str>,
     birth_particle_override: Option<&str>,
-) -> CreatePersonNameBody {
+) -> NewPersonName {
     let piece = info_piece(info_type);
 
     // Whichever string ends up in the surname slot gets split — with the
@@ -2750,7 +2756,7 @@ fn build_information_body(
     let split = resolve_particle(raw_surname, override_particle);
     let (surname_prefix, surname_root) = (split.particle, split.root);
 
-    CreatePersonNameBody {
+    NewPersonName {
         name_type: parse_name_type(info_type),
         given_names: (piece == InfoPiece::Given)
             .then(|| opt_str(value))
@@ -2931,8 +2937,8 @@ mod information_form_tests {
         .to_string()
     }
 
-    fn new_person(birth: DateParts, birth_notes: &str) -> NewPerson {
-        NewPerson {
+    fn new_person(birth: DateParts, birth_notes: &str) -> PersonDraft {
+        PersonDraft {
             sex: Sex::Female,
             privacy: Privacy::Private,
             given: "Alice".into(),

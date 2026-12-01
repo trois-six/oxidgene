@@ -1,6 +1,7 @@
 //! The inline panel under the grid that edits one media.
 
 use super::*;
+use oxidgene_contract::note::{NewNote, NotePatch};
 
 async fn save_media_note(
     api: &ApiClient,
@@ -14,7 +15,7 @@ async fn save_media_note(
         (None, false) => api
             .create_note(
                 tree_id,
-                &CreateNoteBody {
+                &NewNote {
                     text,
                     person_id: None,
                     event_id: None,
@@ -35,9 +36,9 @@ async fn save_media_note(
             .update_note(
                 tree_id,
                 id,
-                &UpdateNoteBody {
+                &NotePatch {
                     text: Some(text),
-                    ..UpdateNoteBody::default()
+                    ..NotePatch::default()
                 },
             )
             .await

@@ -5,14 +5,15 @@
 //! asks the server for its data when it is opened and never for another's.
 
 use dioxus::prelude::*;
+use oxidgene_contract::place::PlacePatch;
 use oxidgene_core::calendar::to_jdn;
-use oxidgene_core::enums::{Calendar, DateQualifier};
+use oxidgene_core::enums::{Calendar, DateQualifier, EventType};
 use oxidgene_core::types::AnomalyThresholds;
 use uuid::Uuid;
 
 use crate::api::{
     AncestorFacts, AncestryGeneration, Anomaly, AnomalyPlace, AnomalyRule, ApiClient,
-    DuplicatePair, StatPersonRef, StatPlace, UpdatePlaceBody,
+    DuplicatePair, StatPersonRef, StatPlace,
 };
 use crate::components::copy_field::CopyField;
 use crate::components::date_input::{DateInput, DateParts};
@@ -36,7 +37,6 @@ use crate::ui_observability::{
     UiCommand, UiPage, trace_ui_action, use_ui_load_trace, use_ui_resource,
 };
 use crate::writes::use_write_generations;
-use oxidgene_core::enums::EventType;
 
 /// How a tool shows the load of what it lists.
 const TOOL: ResourceView = ResourceView::section(SkeletonShape::Rows);
@@ -637,7 +637,7 @@ fn UnlocatedPlaces(tree_id: Uuid, tree_route: String) -> Element {
             } else {
                 None
             };
-            let body = UpdatePlaceBody {
+            let body = PlacePatch {
                 name: Some(name),
                 latitude: known.as_ref().map(|s| s.latitude),
                 longitude: known.as_ref().map(|s| s.longitude),

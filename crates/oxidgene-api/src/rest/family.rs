@@ -4,6 +4,7 @@ use super::authorize::Viewer;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use oxidgene_contract::family::FamilyPatch;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::types::{Connection, Family};
 use oxidgene_db::repo::{FamilyRepo, PaginationParams};
@@ -12,7 +13,7 @@ use uuid::Uuid;
 use super::dto::PaginationQuery;
 use super::error::ApiError;
 use super::state::AppState;
-use crate::service::family::{self, FamilyPatch};
+use crate::service::family;
 use crate::service::scope::{TreeResource, require_tree_resource};
 
 /// GET /api/v1/trees/:tree_id/families

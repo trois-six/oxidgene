@@ -10,6 +10,8 @@
 //! themselves (docs/architecture.md §5.1).
 
 use dioxus::prelude::*;
+use oxidgene_contract::note::{NewNote, NotePatch};
+use oxidgene_contract::person::PersonNamePatch;
 use oxidgene_contract::suggestion::SuggestionField;
 use oxidgene_core::EventType;
 use oxidgene_core::types::{Event as CoreEvent, Note as CoreNote, PersonName, Place};
@@ -22,7 +24,7 @@ use super::{
     render_cause_age_fields, render_information_form, render_notes_source_fields,
     render_particle_row, resolve_particle, save_notes_source,
 };
-use crate::api::{ApiClient, ApiError, CreateNoteBody, UpdateNoteBody, UpdatePersonNameBody};
+use crate::api::{ApiClient, ApiError};
 use crate::components::date_input::{DateInput, DateParts, format_event_date};
 use crate::components::place_input::{render_place_input, resolve_place};
 use crate::components::resource_view::{ResourceView, SkeletonShape, retry_of};
@@ -503,7 +505,7 @@ impl NameEdit {
             // The surname is entered whole, particle included — detected
             // here, and overridable, exactly as the main name is.
             let split = resolve_particle(&surname, particle_override.as_deref());
-            let body = UpdatePersonNameBody {
+            let body = PersonNamePatch {
                 name_type: Some(name_type),
                 given_names: Some(opt_str(&given)),
                 surname: Some(opt_str(&split.root)),
@@ -876,7 +878,7 @@ pub(super) fn PersonNotesBlock(
                                                 move |_| {
                                                     let api = api.clone();
                                                     let text = edit_text().trim().to_string();
-                                                    let body = UpdateNoteBody {
+                                                    let body = NotePatch {
                                                         text: Some(text.clone()),
                                                         confidential: sharing.then_some(edit_confidential()),
                                                     };
@@ -991,7 +993,7 @@ fn NewPersonNote(scope: FormScope, show: Signal<bool>) -> Element {
             }
             busy.set(true);
             spawn(async move {
-                let body = CreateNoteBody {
+                let body = NewNote {
                     media_id: None,
                     repository_id: None,
                     text,

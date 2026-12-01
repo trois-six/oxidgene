@@ -4,6 +4,7 @@ use super::authorize::Viewer;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use oxidgene_contract::place::{NewPlace, PlaceMerge, PlacePatch};
 use oxidgene_core::types::{Connection, Place};
 use oxidgene_db::repo::{PaginationParams, PlaceFilter, PlaceRepo};
 use uuid::Uuid;
@@ -11,7 +12,7 @@ use uuid::Uuid;
 use super::dto::PlaceListQuery;
 use super::error::ApiError;
 use super::state::AppState;
-use crate::service::place::{self, NewPlace, PlaceMerge, PlacePatch};
+use crate::service::place;
 use crate::service::scope::{TreeResource, require_tree_resource};
 
 /// GET /api/v1/trees/:tree_id/places

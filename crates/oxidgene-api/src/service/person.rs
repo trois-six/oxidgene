@@ -4,9 +4,10 @@
 //! Each write checks that the person belongs to the tree, rewrites the
 //! projections it touches, and records the change, in one transaction.
 
+use oxidgene_contract::person::{NewPerson, PersonPatch};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
-use oxidgene_core::enums::{ChildType, Privacy, Sex, SpouseRole};
+use oxidgene_core::enums::{ChildType, SpouseRole};
 use oxidgene_core::history::AuditEntity;
 use oxidgene_core::types::{AncestryLink, Person};
 use oxidgene_db::repo::{
@@ -14,7 +15,6 @@ use oxidgene_db::repo::{
     PersonRepo, TreeRepo,
 };
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection};
-use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::profile::{ProfileService, invalidation};
@@ -24,21 +24,6 @@ use crate::service::scope::{begin_tree_write, commit_tx};
 /// The deepest an ancestor or descendant walk goes, in generations: the
 /// traversal's own ceiling, so a corrupt cycle cannot recurse forever.
 pub const MAX_ANCESTRY_DEPTH: i32 = MAX_GENERATIONS;
-
-/// A person to create.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct NewPerson {
-    pub sex: Sex,
-}
-
-/// The fields a person update changes; `None` keeps a field.
-#[derive(Debug, Default, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct PersonPatch {
-    pub sex: Option<Sex>,
-    pub privacy: Option<Privacy>,
-}
 
 /// Which way an ancestry walk goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

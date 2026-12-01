@@ -6,12 +6,13 @@
 //! Delete couple (removes the union only — persons remain in the tree)
 //! plus Cancel / Save.
 
+use oxidgene_contract::family::NewChild;
 use std::collections::{HashMap, HashSet};
 
 use dioxus::prelude::*;
 use uuid::Uuid;
 
-use crate::api::{AddChildBody, ApiClient, ApiError};
+use crate::api::{ApiClient, ApiError};
 use crate::components::date_input::{DateInput, DateParts, format_event_date};
 use crate::components::empty_state::EmptyState;
 use crate::components::media_gallery::{MediaGallery, MediaOwner};
@@ -34,8 +35,9 @@ use crate::utils::{
     resolve_name,
 };
 use crate::writes::use_write_generations;
-use oxidgene_core::types::SpouseAge;
-use oxidgene_core::types::{Event as StoredEvent, Family, FamilyChild, FamilySpouse, PersonName};
+use oxidgene_core::types::{
+    Event as StoredEvent, Family, FamilyChild, FamilySpouse, PersonName, SpouseAge,
+};
 use oxidgene_core::{ChildType, EventType, Privacy};
 
 // ── Props ────────────────────────────────────────────────────────────────
@@ -535,7 +537,7 @@ impl FormScope {
         move |person_id: Uuid| {
             let scope = scope.clone();
             spawn(async move {
-                let body = AddChildBody {
+                let body = NewChild {
                     person_id,
                     child_type: ChildType::Biological,
                     sort_order: 0,

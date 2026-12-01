@@ -4,16 +4,16 @@
 //! from the heap through [`boxed`] so the dispatch over every mutation stays
 //! small on the stack.
 
-use crate::service::citation::{self, CitationPatch, NewCitation};
 use crate::service::history::{self};
 use crate::service::media::{NewUpload, UploadTarget};
-use crate::service::note::{self, NewNote, NotePatch};
 use crate::service::{
-    duplicates, event, family, family_names, media, media_link, occupations, person, person_name,
-    place, repository, source, tag, tag_bulk, tree, vignette,
+    citation, duplicates, event, family, family_names, media, media_link, note, occupations,
+    person, person_name, place, repository, source, tag, tag_bulk, tree, vignette,
 };
 use async_graphql::{Context, ID, MaybeUndefined, Object, Result};
 use base64::Engine as _;
+use oxidgene_contract::citation::{CitationPatch, NewCitation};
+use oxidgene_contract::note::{NewNote, NotePatch};
 use oxidgene_contract::tag::BulkTagAction;
 use oxidgene_core::history::RecordType;
 use uuid::Uuid;

@@ -5,98 +5,27 @@
 //! records the change in the transaction that makes it: a repository is a
 //! versioned record of its own, and a link is part of its source's state.
 
+use oxidgene_contract::repository::{
+    NewRepository, NewSourceRepository, RepositoryMerge, RepositoryPatch, SourceRepositoryPatch,
+};
 use oxidgene_core::access::ViewerContext;
-use oxidgene_core::enums::SourceMediaType;
 use oxidgene_core::history::{AuditAction, AuditDetails, AuditEntity};
-use oxidgene_core::types::KeptEntityKind;
 use std::collections::HashMap;
 
 use oxidgene_core::OxidGeneError;
-use oxidgene_core::types::{Connection, RecordKind, Repository, Source, SourceRepository};
+use oxidgene_core::types::{
+    Connection, KeptEntityKind, RecordKind, Repository, Source, SourceRepository,
+};
 use oxidgene_db::repo::{
-    GedcomKeptRepo, PaginationParams, RepositoryFields, RepositoryPatch as RepoPatch,
-    RepositoryRepo, SourceRepo, SourceRepositoryFields, SourceRepositoryPatch as LinkRepoPatch,
-    SourceRepositoryRepo,
+    GedcomKeptRepo, PaginationParams, RepositoryFields, RepositoryRepo, SourceRepo,
+    SourceRepositoryFields, SourceRepositoryRepo,
 };
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection};
-use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::authz::records::Records;
 use crate::service::history::Change;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
-use oxidgene_contract::patch::double_option;
-
-/// A repository to create.
-#[derive(Debug, Deserialize)]
-pub struct NewRepository {
-    pub name: String,
-    #[serde(default)]
-    pub address: Option<String>,
-    #[serde(default)]
-    pub phone: Option<String>,
-    #[serde(default)]
-    pub email: Option<String>,
-    #[serde(default)]
-    pub website: Option<String>,
-}
-
-/// The fields a repository update changes: `None` keeps a field, and
-/// `Some(None)` clears an optional one.
-#[derive(Debug, Default, Deserialize)]
-pub struct RepositoryPatch {
-    pub name: Option<String>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub address: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub phone: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub email: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub website: Option<Option<String>>,
-}
-
-/// Repository `id` folded into repository `into`, which takes the fields
-/// given: the ones the merge chose, field by field, from either repository.
-#[derive(Debug, Deserialize)]
-pub struct RepositoryMerge {
-    pub into: Uuid,
-    pub name: String,
-    #[serde(default)]
-    pub address: Option<String>,
-    #[serde(default)]
-    pub phone: Option<String>,
-    #[serde(default)]
-    pub email: Option<String>,
-    #[serde(default)]
-    pub website: Option<String>,
-}
-
-/// A source's link to a repository holding it, to create.
-#[derive(Debug, Deserialize)]
-pub struct NewSourceRepository {
-    pub repository_id: Uuid,
-    #[serde(default)]
-    pub call_number: Option<String>,
-    #[serde(default)]
-    pub media_type: Option<SourceMediaType>,
-    /// Where it goes among the source's links; after them when omitted.
-    #[serde(default)]
-    pub sort_order: Option<i32>,
-}
-
-/// The fields a link update changes: `None` keeps a field, and `Some(None)`
-/// clears an optional one.
-#[derive(Debug, Default, Deserialize)]
-pub struct SourceRepositoryPatch {
-    /// Points the link at another repository.
-    pub repository_id: Option<Uuid>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub call_number: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub media_type: Option<Option<SourceMediaType>>,
-    pub sort_order: Option<i32>,
-}
 
 /// The repositories of `tree_id` the viewer of `records` sees, a page at a
 /// time.
@@ -172,7 +101,7 @@ pub async fn update_repository(
     let repository = RepositoryRepo::update(
         &txn,
         id,
-        RepoPatch {
+        RepositoryPatch {
             name,
             address: patch.address.map(blank_to_none),
             phone: patch.phone.map(blank_to_none),
@@ -266,7 +195,7 @@ pub async fn merge_repository(
     let repository = RepositoryRepo::update(
         &txn,
         merge.into,
-        RepoPatch {
+        RepositoryPatch {
             name: Some(name),
             address: Some(blank_to_none(merge.address)),
             phone: Some(blank_to_none(merge.phone)),
@@ -387,7 +316,7 @@ pub async fn update_source_repository(
     let link = SourceRepositoryRepo::update(
         &txn,
         id,
-        LinkRepoPatch {
+        SourceRepositoryPatch {
             repository_id: patch.repository_id,
             call_number: patch.call_number.map(blank_to_none),
             media_type: patch.media_type,

@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-12-01T17:40:00Z }
+generated: { by: human:maintainer, at: 2026-12-01T19:18:43Z }
 ---
 
 
@@ -1862,7 +1862,9 @@ tool input schemas; `async_graphql::Enum` and the input derives behind
 `graphql`, which the `graphql` feature of `oxidgene-api` enables. The UI and
 the desktop build neither `graphql` derive, which the web-only guard checks
 on the resolved graph. `oxidgene-db` takes the parameters it executes, such
-as a person search's sort order, from the contract too.
+as a person search's sort order or a repository's patch, from the contract
+too. A guard keeps one declaration per name
+([Development §2.8](development.md#28-guards)).
 
 **`oxidgene-ui` stays platform-free.** It is compiled for wasm as well as for
 the desktop, so it depends on neither `dioxus-desktop` nor `oxidgene-geneanet`.
