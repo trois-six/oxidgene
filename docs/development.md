@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-12-01T21:27:03Z }
+generated: { by: human:maintainer, at: 2026-12-01T21:45:53Z }
 ---
 
 # Development Environment and Workflows
@@ -761,7 +761,7 @@ failing).
 | i18n keys | 1 | `just test-unit` | Unit tests | The eight tables carry the same keys and placeholders; every literal key exists; every key is used |
 | Projection shape | 1 | `just test` | Functional tests | `PersonProfile`'s JSON shape changes only with `PROJECTION_SCHEMA_VERSION` |
 | REST/GraphQL parity | 1 | `just test` (`guards` of `oxidgene-api`) | Functional tests | Every route is mapped to its GraphQL twin in a declared table, every root field to a route |
-| api.md and schema | 1 | `just test` (`guards` of `oxidgene-api`), `just graphql-schema` | Functional tests | docs/api.md's tables list exactly the router's routes; `docs/schema.graphql` is the schema's SDL |
+| api.md and schema | 1 | `just test` (`guards` of `oxidgene-api`), `just graphql-schema` | Functional tests | docs/api.md's tables list exactly the router's routes; `docs/schema.graphql` is the schema's SDL; every property of a body the OpenAPI document describes has a type |
 | MCP tool schemas | 1 | `just test` (`mcp_test` of `oxidgene-api`), `just mcp-schema` | Functional tests | `docs/mcp-tools.json` is the tool list a session that may write receives, input schemas included |
 | Clippy matrix | 1 | `just clippy` (`just clippy-workspace`, `just clippy-archives`, `just clippy-api`, `just clippy-desktop-minimal`), `just wasm` | Clippy (5 variants) | Every build variant compiles without a warning: native, WebAssembly, desktop without telemetry, API without GraphQL, archive portals with the native transport and the live checks |
 | Cyclomatic complexity | 1 | `just cyclomatic` | Cyclomatic complexity | No function above 15 paths |

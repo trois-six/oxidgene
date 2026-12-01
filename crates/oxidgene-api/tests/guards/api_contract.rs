@@ -1204,6 +1204,31 @@ async fn operations_of(app: &axum::Router) -> BTreeSet<(String, String)> {
     operations
 }
 
+/// Every property of a request body the OpenAPI document describes has a
+/// schema: the build script reads the types from the sources, and a type it
+/// does not know (a new wrapper of the contract, such as `Patch` or `Id`
+/// were) would otherwise leave the property open (`{}`) without a word.
+#[tokio::test]
+async fn the_openapi_document_types_every_body_property() {
+    let state = oxidgene_api::AppState::new(setup_db().await, crate::common::test_media_root())
+        .with_local_file_access();
+    let app = oxidgene_api::build_router(crate::common::offline(state));
+    let spec = ok(&app, Method::GET, "/api/v1/openapi.json", None).await;
+    let mut open = Vec::new();
+    for (name, schema) in spec["components"]["schemas"].as_object().expect("schemas") {
+        let properties = schema["properties"].as_object().into_iter().flatten();
+        for (property, schema) in properties {
+            if schema.as_object().is_some_and(serde_json::Map::is_empty) {
+                open.push(format!("{name}.{property}"));
+            }
+        }
+    }
+    assert!(
+        open.is_empty(),
+        "untyped properties, teach crates/oxidgene-api/build.rs their type: {open:?}"
+    );
+}
+
 fn declared_operations() -> BTreeSet<(String, String)> {
     parity()
         .map(|(method, path, _)| (method.to_string(), path.to_string()))

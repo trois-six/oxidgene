@@ -675,7 +675,9 @@ impl TypeIndex {
             _ => Vec::new(),
         };
         match (name.as_str(), args.as_slice()) {
-            ("Option" | "Box" | "Arc", [inner]) => self.schema(inner, schemas),
+            // A `Patch` field is an optional value, as an `Option` is
+            // (docs/api.md, Update semantics).
+            ("Option" | "Box" | "Arc" | "Patch", [inner]) => self.schema(inner, schemas),
             ("Vec" | "HashSet" | "BTreeSet", [inner]) => {
                 json!({ "type": "array", "items": self.schema(inner, schemas) })
             }
@@ -683,7 +685,8 @@ impl TypeIndex {
                 json!({ "type": "object", "additionalProperties": self.schema(value, schemas) })
             }
             ("String" | "str" | "char", _) => json!({ "type": "string" }),
-            ("Uuid", _) => json!({ "type": "string", "format": "uuid" }),
+            // `Id` is the API's UUID (`oxidgene_core::id`).
+            ("Uuid" | "Id", _) => json!({ "type": "string", "format": "uuid" }),
             ("bool", _) => json!({ "type": "boolean" }),
             ("i8" | "i16" | "i32" | "u8" | "u16", _) => {
                 json!({ "type": "integer", "format": "int32" })
