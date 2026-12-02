@@ -13,10 +13,12 @@ use std::collections::HashMap;
 use chrono::NaiveDate;
 use oxidgene_core::projection::{PersonProfile, ProfileEvent};
 use oxidgene_core::{EventType, OxidGeneError};
-use serde::Serialize;
 use uuid::Uuid;
 
-use crate::service::statistics::{PersonRef, RecordDate, person_ref, possibly_alive, record_date};
+use crate::service::statistics::{person_ref, possibly_alive, record_date};
+pub use oxidgene_contract::ancestry::{
+    AncestorFacts, AncestryCompleteness, AncestryEntry, AncestryGeneration,
+};
 
 /// Generations shown when the request names none: the root and seven
 /// generations of ancestors.
@@ -24,76 +26,6 @@ pub const DEFAULT_GENERATIONS: u32 = 8;
 /// The most generations one request may ask for: 16,384 ancestors at the
 /// last one, enough for any tree and bounded for the server.
 pub const MAX_GENERATIONS: u32 = 15;
-
-/// A tree's ancestry completeness.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct AncestryCompleteness {
-    /// The SOSA root, `None` when the tree has none.
-    pub root: Option<PersonRef>,
-    /// One per generation, the root's first, up to the generations asked
-    /// for; empty without a root.
-    pub generations: Vec<AncestryGeneration>,
-}
-
-/// One generation of ancestors.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct AncestryGeneration {
-    /// 1 for the root, 2 for the parents…
-    pub generation: i32,
-    /// The ancestors a complete tree has there: 2^(generation − 1).
-    pub expected: i64,
-    /// Those known. An ancestor reached through two lines (pedigree
-    /// collapse) counts at each of their SOSA numbers.
-    pub found: i64,
-    /// Found ancestors with a birth or a baptism, with a death or a burial,
-    /// and with a union to the other parent of their child (§4).
-    pub with_birth: i64,
-    pub with_death: i64,
-    pub with_union: i64,
-    /// Found ancestors with no death recorded who may be alive.
-    pub living: i64,
-    /// Ancestors missing because their child is missing too: implied, not
-    /// listed in `entries`.
-    pub implied_missing: i64,
-    /// The found ancestors, and the missing parents of the previous
-    /// generation's found ones, by SOSA number.
-    pub entries: Vec<AncestryEntry>,
-}
-
-/// One SOSA number of a generation.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct AncestryEntry {
-    pub sosa: i64,
-    /// `None` for a missing ancestor.
-    pub person: Option<AncestorFacts>,
-}
-
-/// A found ancestor and which key facts are recorded.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct AncestorFacts {
-    pub person_id: String,
-    pub name: String,
-    /// `Sex` in its snake_case form.
-    pub sex: String,
-    /// The birth, or the baptism, when it carries a date.
-    pub birth: Option<RecordDate>,
-    /// The death, or the burial, when it carries a date.
-    pub death: Option<RecordDate>,
-    pub has_birth: bool,
-    pub has_death: bool,
-    /// The union of the line, or for an unmarried couple their relation, is
-    /// recorded.
-    pub has_union: bool,
-    /// The couple of the line is recorded as not married (a `no_marriage`
-    /// event and nothing attesting a union): what `has_union` records is a
-    /// relation, not a union.
-    pub unmarried: bool,
-    pub living: bool,
-}
 
 /// Validates a requested depth: `None` for the default, else between 1 and
 /// [`MAX_GENERATIONS`].
@@ -250,9 +182,9 @@ fn facts(person: &PersonProfile, family: Option<Uuid>, today: NaiveDate) -> Ance
     let has_union = events().any(|event| attests(event.event_type) && recorded(Some(event)));
     let has_death = recorded(person.death.as_ref()) || recorded(person.burial.as_ref());
     AncestorFacts {
-        person_id: person.person_id.to_string(),
+        person_id: person.person_id,
         name: person_ref(person).name,
-        sex: person.sex.to_string(),
+        sex: person.sex,
         birth: dated(person.birth_or_baptism()),
         death: dated(person.death_or_burial()),
         has_birth: recorded(person.birth.as_ref()) || recorded(person.baptism.as_ref()),

@@ -18,46 +18,10 @@
 use std::collections::BTreeMap;
 
 use chrono::{DateTime, NaiveDate, Utc};
+pub use oxidgene_contract::statistics::{GrowthDay, GrowthImport, TreeGrowth};
 use oxidgene_core::history::AuditDetails;
 use oxidgene_db::repo::{HistoryRepo, PersonRepo, TreeRepo};
-use serde::Serialize;
 use uuid::Uuid;
-
-/// How the number of persons in a tree changed, day by day.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct TreeGrowth {
-    /// Each day (UTC) the number of persons changed, oldest first. Their
-    /// running total of `added - removed` is the number of persons at the end
-    /// of each day, and the last one the tree's persons now.
-    pub days: Vec<GrowthDay>,
-    /// The tree's recorded imports, oldest first.
-    pub imports: Vec<GrowthImport>,
-}
-
-/// One day's changes to the number of persons.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct GrowthDay {
-    pub date: NaiveDate,
-    /// Persons created, imported or restored that day.
-    pub added: i64,
-    /// Persons deleted or merged into another that day.
-    pub removed: i64,
-}
-
-/// A completed import, to mark on the chart.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct GrowthImport {
-    pub occurred_at: DateTime<Utc>,
-    /// `gedcom`, `gedzip`, `geneweb`, `geneanet`, or `duplicate`.
-    pub format: Option<String>,
-    /// The imported file's name, or the source tree's for a duplication.
-    pub file_name: Option<String>,
-    /// Persons the import brought.
-    pub persons: i64,
-}
 
 /// Loads a tree's growth: 404 for an unknown tree.
 ///

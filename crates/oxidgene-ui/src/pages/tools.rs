@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::api::{
     AncestorFacts, AncestryGeneration, Anomaly, AnomalyPlace, AnomalyRule, ApiClient,
-    DuplicatePair, StatPersonRef, StatPlace,
+    DuplicatePair, PersonRef, PlaceUsage,
 };
 use crate::components::copy_field::CopyField;
 use crate::components::date_input::{DateInput, DateParts};
@@ -279,7 +279,7 @@ fn anomaly_place(tree_route: &str, place: &AnomalyPlace) -> Element {
 
 /// A person of an anomaly: their name linked to their profile, and a link
 /// centring the pedigree on them.
-fn anomaly_person(i18n: &I18n, tree_route: &str, person: &StatPersonRef) -> Element {
+fn anomaly_person(i18n: &I18n, tree_route: &str, person: &PersonRef) -> Element {
     let name = if person.name.trim().is_empty() {
         i18n.t("tools.anomalies.unnamed")
     } else {
@@ -617,7 +617,7 @@ fn UnlocatedPlaces(tree_id: Uuid, tree_route: String) -> Element {
         }
     });
 
-    let save = move |place: StatPlace| {
+    let save = move |place: PlaceUsage| {
         let api = api.clone();
         let name = edited().trim().to_string();
         spawn(async move {

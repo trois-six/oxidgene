@@ -21,11 +21,14 @@ use oxidgene_core::calendar::{DAYS_PER_MONTH, DAYS_PER_YEAR};
 use oxidgene_core::projection::{PersonProfile, ProfileEvent};
 use oxidgene_core::types::Place;
 use oxidgene_core::{DateQualifier, EventType, Sex, SpouseRole};
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::reference::{LabelReading, PlaceLocation, ReferenceLang};
 use crate::tree_cache::TreeCache;
+pub use oxidgene_contract::statistics::{
+    CountEntry, FamilyRecord, ParentAgeSeries, PersonRecord, PersonRef, PlaceUsage, PyramidBand,
+    RecordDate, SexSeries, SexSummary, Summary, TreeStatistics, UnionRecord, YearCounts, YearSum,
+};
 
 pub use records::StatRecord;
 
@@ -46,248 +49,6 @@ pub(crate) fn possibly_alive(profile: &PersonProfile, today: NaiveDate) -> bool 
             .is_some_and(|born| born.year() > today.year() - POSSIBLY_ALIVE_YEARS && born <= today)
 }
 const PYRAMID_BAND: i64 = 5;
-
-/// Everything the Statistics page draws.
-#[derive(Debug, Clone, Serialize)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct TreeStatistics {
-    pub persons: i64,
-    pub men: i64,
-    pub women: i64,
-    pub unknown_sex: i64,
-    pub unions: i64,
-    /// Places named by at least one event or media.
-    pub places: i64,
-    pub sources: i64,
-    /// The first and the last year of the tree's dated events.
-    pub first_year: Option<i32>,
-    pub last_year: Option<i32>,
-    /// Persons with a dated birth (or baptism), and with a dated death (or
-    /// burial).
-    pub dated_births: i64,
-    pub dated_deaths: i64,
-    /// Persons without a known parent, who are no one's parent, and who
-    /// are no one's spouse.
-    pub without_parents: i64,
-    pub without_children: i64,
-    pub without_union: i64,
-    /// Distinct family names and first given names.
-    pub surnames: i64,
-    pub given_names: i64,
-    /// Age at death, in years.
-    pub lifespan: SexSummary,
-    /// Age at the first union, in years.
-    pub first_union_age: SexSummary,
-    /// Parents' age at the birth of each of their children, in years.
-    pub generation_interval: Summary,
-    /// Children per union.
-    pub family_size: Summary,
-    pub top_surnames: Vec<CountEntry>,
-    pub top_given_names_men: Vec<CountEntry>,
-    pub top_given_names_women: Vec<CountEntry>,
-    pub top_occupations: Vec<CountEntry>,
-    /// Every event type with how many events it has, most used first; the
-    /// label is the `EventType` in its snake_case form.
-    pub event_types: Vec<CountEntry>,
-    /// How many unions have 0, 1, 2… children, by that number.
-    pub children_histogram: Vec<i64>,
-    /// Per year, the births, baptisms, unions, deaths and burials dated in
-    /// it, however their dates are qualified.
-    pub events_by_year: Vec<YearCounts>,
-    /// Per year, the births (or baptisms) of men and of women.
-    pub births_by_sex: Vec<YearCounts>,
-    /// Per year of birth, the births, and the deaths before one and before
-    /// five years of age among them.
-    pub mortality: Vec<YearCounts>,
-    /// Age at death by year of death.
-    pub age_at_death: SexSeries,
-    /// Age at death by year of birth.
-    pub life_expectancy: SexSeries,
-    /// Per year, the births in each month.
-    pub births_by_month: Vec<YearCounts>,
-    pub parents_age: ParentAgeSeries,
-    pub age_at_first_union: SexSeries,
-    /// Per year, the unions on each weekday, Monday first.
-    pub unions_by_weekday: Vec<YearCounts>,
-    /// Per year, the unions in each month.
-    pub unions_by_month: Vec<YearCounts>,
-    /// Union durations, in years.
-    pub union_duration: Vec<YearSum>,
-    pub children_per_union: Vec<YearSum>,
-    /// Time between two births in a family, in months.
-    pub birth_spacing: Vec<YearSum>,
-    /// Gap between a family's first and last child, in months.
-    pub first_last_child_gap: Vec<YearSum>,
-    /// Age difference between spouses, in months.
-    pub spouse_age_gap: Vec<YearSum>,
-    pub pyramid: Vec<PyramidBand>,
-    pub records: Vec<StatRecord>,
-    pub recent_births: Vec<PersonRecord>,
-    pub recent_deaths: Vec<PersonRecord>,
-    pub recent_unions: Vec<UnionRecord>,
-    pub oldest_possibly_alive: Vec<PersonRecord>,
-    pub longest_lives: Vec<PersonRecord>,
-    /// The unions with the most children, most first.
-    pub largest_families: Vec<FamilyRecord>,
-    /// The used places that could be located, for the heat map.
-    pub located_places: Vec<PlaceUsage>,
-    /// The ten most used places, located or not.
-    pub top_places: Vec<PlaceUsage>,
-    /// Used places that could not be located.
-    pub unlocated_places: i64,
-    /// Distinct countries, regions and subdivisions of the used places.
-    pub countries: i64,
-    pub regions: i64,
-    pub subdivisions: i64,
-    /// Births (or baptisms) by the country, region and subdivision of their
-    /// place, named in the requested language.
-    pub births_by_country: Vec<CountEntry>,
-    pub births_by_region: Vec<CountEntry>,
-    pub births_by_subdivision: Vec<CountEntry>,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct CountEntry {
-    pub label: String,
-    pub count: i64,
-}
-
-/// The values one year adds to an average: their sum and how many they
-/// are, so a period's average is its years' sums over their counts.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct YearSum {
-    pub year: i32,
-    pub sum: f64,
-    pub count: i64,
-}
-
-/// One year's counts per category (a month, a weekday, a kind of event).
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct YearCounts {
-    pub year: i32,
-    pub counts: Vec<i64>,
-}
-
-/// An average for men and for women, by year.
-#[derive(Debug, Clone, Serialize, Default)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct SexSeries {
-    pub men: Vec<YearSum>,
-    pub women: Vec<YearSum>,
-}
-
-#[derive(Debug, Clone, Serialize, Default)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct ParentAgeSeries {
-    pub father_first_child: Vec<YearSum>,
-    pub mother_first_child: Vec<YearSum>,
-    pub father_last_child: Vec<YearSum>,
-    pub mother_last_child: Vec<YearSum>,
-    /// At the birth of each child, by year of that birth.
-    pub father_every_child: Vec<YearSum>,
-    pub mother_every_child: Vec<YearSum>,
-}
-
-/// A set of values in brief, to a tenth; every figure is absent when there
-/// is no value.
-#[derive(Debug, Clone, Serialize, Default, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct Summary {
-    pub count: i64,
-    pub mean: Option<f64>,
-    pub median: Option<f64>,
-    /// Population standard deviation.
-    pub std_dev: Option<f64>,
-    pub min: Option<f64>,
-    pub max: Option<f64>,
-}
-
-/// A summary over everyone, over men and over women.
-#[derive(Debug, Clone, Serialize, Default, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct SexSummary {
-    pub all: Summary,
-    pub men: Summary,
-    pub women: Summary,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct PyramidBand {
-    /// First age of the band, which spans five years.
-    pub from: i64,
-    pub men: i64,
-    pub women: i64,
-}
-
-/// A date as recorded, for the client to format in its language.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct RecordDate {
-    pub value: Option<String>,
-    pub value2: Option<String>,
-    /// `DateQualifier` in its snake_case form.
-    pub qualifier: String,
-    /// `Calendar` in its snake_case form.
-    pub calendar: String,
-    pub sort: Option<NaiveDate>,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct PersonRecord {
-    pub person_id: String,
-    pub name: String,
-    /// `Sex` in its snake_case form.
-    pub sex: String,
-    /// The event the list is about (a birth, a death).
-    pub date: Option<RecordDate>,
-    pub place: Option<String>,
-    pub birth: Option<RecordDate>,
-    pub death: Option<RecordDate>,
-    /// Age in whole years, at death or today.
-    pub age: Option<i64>,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct UnionRecord {
-    pub family_id: String,
-    pub spouses: Vec<PersonRef>,
-    pub date: RecordDate,
-    pub place: Option<String>,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct FamilyRecord {
-    pub family_id: String,
-    pub spouses: Vec<PersonRef>,
-    pub children: i64,
-    /// The union's date, when it has one.
-    pub date: Option<RecordDate>,
-}
-
-/// A person named in a list or a record.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct PersonRef {
-    pub person_id: String,
-    pub name: String,
-}
-
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct PlaceUsage {
-    pub place_id: String,
-    pub name: String,
-    pub count: i64,
-    pub latitude: Option<f64>,
-    pub longitude: Option<f64>,
-}
 
 /// How precise a date is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -458,8 +219,8 @@ pub(crate) fn record_date(event: &ProfileEvent) -> RecordDate {
     RecordDate {
         value: event.date_value.clone(),
         value2: event.date_value2.clone(),
-        qualifier: event.date_qualifier.to_string(),
-        calendar: event.calendar.to_string(),
+        qualifier: event.date_qualifier,
+        calendar: event.calendar,
         sort: event.date_sort,
     }
 }
@@ -474,7 +235,7 @@ fn display_name(profile: &PersonProfile) -> String {
 
 pub(crate) fn person_ref(profile: &PersonProfile) -> PersonRef {
     PersonRef {
-        person_id: profile.person_id.to_string(),
+        person_id: profile.person_id,
         name: display_name(profile),
     }
 }
@@ -708,7 +469,7 @@ pub(crate) fn locate_used(
         .map(|((place, count), found)| {
             let coordinates = place.latitude.zip(place.longitude).or(found.spot);
             PlaceUsage {
-                place_id: place.id.to_string(),
+                place_id: place.id,
                 name: place.name.clone(),
                 count: *count,
                 latitude: coordinates.map(|c| c.0),
@@ -1323,9 +1084,9 @@ pub fn compute(
     // Lists.
     let person_record =
         |p: &PersonProfile, event: Option<&ProfileEvent>, age: Option<i64>| PersonRecord {
-            person_id: p.person_id.to_string(),
+            person_id: p.person_id,
             name: display_name(p),
-            sex: p.sex.to_string(),
+            sex: p.sex,
             date: event.map(record_date),
             place: event.and_then(|e| e.place_name.clone()),
             birth: p.birth_or_baptism().map(record_date),
@@ -1403,7 +1164,7 @@ pub fn compute(
         .filter_map(|u| {
             let date = u.date?;
             Some(UnionRecord {
-                family_id: u.family_id.to_string(),
+                family_id: u.family_id,
                 spouses: tree.spouses(u),
                 date: record_date(date),
                 place: date.place_name.clone(),
@@ -1417,7 +1178,7 @@ pub fn compute(
         .into_iter()
         .take(LIST)
         .map(|u| FamilyRecord {
-            family_id: u.family_id.to_string(),
+            family_id: u.family_id,
             spouses: tree.spouses(u),
             children: u.children.len() as i64,
             date: u.date.map(record_date),
@@ -1955,14 +1716,8 @@ mod tests {
     #[test]
     fn dates_travel_in_their_serialized_forms() {
         let date = record_date(&event(EventType::Birth, "1 JAN 1900"));
-        assert_eq!(
-            date.qualifier,
-            serde_json::to_value(DateQualifier::Exact).unwrap()
-        );
-        assert_eq!(
-            date.calendar,
-            serde_json::to_value(Calendar::Gregorian).unwrap()
-        );
+        assert_eq!(date.qualifier, DateQualifier::Exact);
+        assert_eq!(date.calendar, Calendar::Gregorian);
     }
 
     #[test]

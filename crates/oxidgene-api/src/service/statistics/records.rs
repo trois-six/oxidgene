@@ -11,34 +11,10 @@ use std::collections::{HashMap, HashSet};
 use chrono::{Datelike, NaiveDate};
 use oxidgene_core::Sex;
 use oxidgene_core::projection::{PersonProfile, ProfileEvent};
-use serde::Serialize;
 use uuid::Uuid;
 
-use super::{PersonRef, RecordDate, Tree, person_ref, record_date};
-
-/// One record.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct StatRecord {
-    /// What the record is, in snake_case: `longest_life_man`,
-    /// `longest_life_woman`, `earliest_birth`, `latest_birth`,
-    /// `youngest_at_union`, `oldest_at_union`, `longest_union`,
-    /// `most_unions`, `first_union`, `last_union`, `most_children`,
-    /// `oldest_first_child`, `youngest_first_child`, `youngest_death`,
-    /// `largest_spouse_gap`, `most_places`, `longest_widowhood`,
-    /// `largest_sibling_gap` or `most_generations`.
-    pub kind: String,
-    /// Who holds it: one person, a couple, a survivor and the spouse they
-    /// outlived, or the eldest and the youngest sibling.
-    pub persons: Vec<PersonRef>,
-    /// Days for an age or a duration, a number for a count; absent for a
-    /// record that is a date only.
-    pub value: Option<f64>,
-    /// The spouses the parent with the most children had them with.
-    pub value2: Option<i64>,
-    /// The event the record is about, when it is one.
-    pub date: Option<RecordDate>,
-}
+use super::{PersonRef, Tree, person_ref, record_date};
+pub use oxidgene_contract::statistics::StatRecord;
 
 fn days(from: NaiveDate, to: NaiveDate) -> f64 {
     (to - from).num_days() as f64

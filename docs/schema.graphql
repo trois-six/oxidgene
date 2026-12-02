@@ -72,12 +72,9 @@ input AddSpouseInput {
 A found ancestor and which key facts are recorded.
 """
 type AncestorFacts {
-	personId: String!
+	personId: ID!
 	name: String!
-	"""
-	`Sex` in its snake_case form.
-	"""
-	sex: String!
+	sex: GqlSex!
 	"""
 	The birth, or the baptism, when it carries a date.
 	"""
@@ -177,7 +174,7 @@ type Anomaly {
 	"""
 	The union concerned, for the rules about one.
 	"""
-	familyId: String
+	familyId: ID
 	"""
 	The places concerned, for the rules about places.
 	"""
@@ -207,7 +204,7 @@ type Anomaly {
 A place an anomaly names.
 """
 type AnomalyPlace {
-	placeId: String!
+	placeId: ID!
 	name: String!
 }
 
@@ -226,8 +223,7 @@ type AnomalyRule {
 	"""
 	severity: String!
 	"""
-	Everything found, of which `items` lists at most
-	[`MAX_ITEMS_PER_RULE`].
+	Everything found, of which `items` lists the most a rule lists.
 	"""
 	count: Int!
 	items: [Anomaly!]!
@@ -610,7 +606,7 @@ type ExportDestination {
 }
 
 type FamilyRecord {
-	familyId: String!
+	familyId: ID!
 	spouses: [PersonRef!]!
 	children: Int!
 	"""
@@ -1650,17 +1646,24 @@ Two records of a tree that may be one person.
 """
 type GqlDuplicatePair {
 	"""
-	From 0 to 100, how alike the two records are.
+	From 0 to 100, how alike the two records are (`docs/ui-tools.md` §6).
 	"""
 	score: Int!
 	"""
-	What they share, strongest first.
+	What they share, strongest first: `same_name`, `similar_name`,
+	`same_birth_date`, `same_birth_year`, `close_birth`,
+	`same_birth_place`, `same_death_year`, `same_parents`, `same_father`,
+	`same_mother`, `same_spouse`.
 	"""
 	reasons: [String!]!
+	"""
+	Both records as the search rows show them.
+	"""
 	first: GqlSearchEntry!
 	second: GqlSearchEntry!
 	"""
-	Both records' full birth and death dates.
+	Their full birth and death dates, which the search rows reduce to a
+	year: a comparison needs the day.
 	"""
 	firstDates: LifeDates!
 	secondDates: LifeDates!
@@ -3987,9 +3990,12 @@ type GqlPortraitRef {
 }
 
 """
-A tree's potential duplicates: every pair found, and the best listed.
+A tree's potential duplicates.
 """
 type GqlPotentialDuplicates {
+	"""
+	Every pair found, of which `pairs` lists the most a tree lists.
+	"""
 	count: Int!
 	pairs: [GqlDuplicatePair!]!
 }
@@ -6210,12 +6216,9 @@ input PersonNameInput {
 }
 
 type PersonRecord {
-	personId: String!
+	personId: ID!
 	name: String!
-	"""
-	`Sex` in its snake_case form.
-	"""
-	sex: String!
+	sex: GqlSex!
 	"""
 	The event the list is about (a birth, a death).
 	"""
@@ -6233,12 +6236,12 @@ type PersonRecord {
 A person named in a list or a record.
 """
 type PersonRef {
-	personId: String!
+	personId: ID!
 	name: String!
 }
 
 type PlaceUsage {
-	placeId: String!
+	placeId: ID!
 	name: String!
 	count: Int!
 	latitude: Float
@@ -6839,14 +6842,8 @@ A date as recorded, for the client to format in its language.
 type RecordDate {
 	value: String
 	value2: String
-	"""
-	`DateQualifier` in its snake_case form.
-	"""
-	qualifier: String!
-	"""
-	`Calendar` in its snake_case form.
-	"""
-	calendar: String!
+	qualifier: GqlDateQualifier!
+	calendar: GqlCalendar!
 	sort: NaiveDate
 }
 
@@ -7142,7 +7139,7 @@ input TagTargetInput {
 }
 
 """
-A tree's anomalies, by rule (`TreeAnomalies` of the service).
+A tree's anomalies.
 """
 type TreeAnomalies {
 	"""
@@ -7333,7 +7330,7 @@ type TreeStatistics {
 }
 
 type UnionRecord {
-	familyId: String!
+	familyId: ID!
 	spouses: [PersonRef!]!
 	date: RecordDate!
 	place: String

@@ -12,8 +12,8 @@ use oxidgene_core::calendar::{DAYS_PER_MONTH, DAYS_PER_YEAR};
 use uuid::Uuid;
 
 use crate::api::{
-    ApiClient, ApiError, GrowthDay, StatCount, StatDate, StatPerson, StatPersonRef, StatRecord,
-    StatSummary, StatYearCounts, StatYearSum, TreeGrowth, TreeStatistics,
+    ApiClient, ApiError, CountEntry, GrowthDay, PersonRecord, PersonRef, RecordDate, StatRecord,
+    Summary, TreeGrowth, TreeStatistics, YearCounts, YearSum,
 };
 use crate::components::charts::{
     BarChart, ChartCard, ChartMarker, ChartSeries, DonutChart, HeatMap, LineChart, MapCity,
@@ -357,7 +357,7 @@ fn duration(i18n: &I18n, days: f64) -> String {
     }
 }
 
-pub(crate) fn date_text(i18n: &I18n, date: Option<&StatDate>) -> String {
+pub(crate) fn date_text(i18n: &I18n, date: Option<&RecordDate>) -> String {
     date.map(|d| {
         format_date(
             i18n,
@@ -400,7 +400,7 @@ fn tile(key: &str, value: String, label: String, details: Vec<String>) -> Elemen
 fn summary_tile(
     i18n: &I18n,
     key: &str,
-    summary: &StatSummary,
+    summary: &Summary,
     unit: &str,
     mut details: Vec<String>,
 ) -> Element {
@@ -428,8 +428,8 @@ fn summary_tile(
 }
 
 /// Men's and women's means, when either is known.
-fn by_sex(i18n: &I18n, men: &StatSummary, women: &StatSummary) -> Vec<String> {
-    let mean = |s: &StatSummary| s.mean.map(tenth).unwrap_or_else(|| "–".to_string());
+fn by_sex(i18n: &I18n, men: &Summary, women: &Summary) -> Vec<String> {
+    let mean = |s: &Summary| s.mean.map(tenth).unwrap_or_else(|| "–".to_string());
     if men.mean.is_none() && women.mean.is_none() {
         return Vec::new();
     }
@@ -521,7 +521,7 @@ pub(crate) fn event_type_label(i18n: &I18n, label: &str) -> String {
 
 // ── Places ──────────────────────────────────────────────────────────────
 
-fn counts(entries: &[StatCount]) -> Vec<(String, i64)> {
+fn counts(entries: &[CountEntry]) -> Vec<(String, i64)> {
     entries.iter().map(|e| (e.label.clone(), e.count)).collect()
 }
 
@@ -560,7 +560,7 @@ fn render_places(
 ) -> Element {
     let i18n = *i18n;
     let focused = focus().map(|(id, _, _)| id);
-    let area = |key: &str, entries: &[StatCount], total: i64, noun: &str| {
+    let area = |key: &str, entries: &[CountEntry], total: i64, noun: &str| {
         donut_card_noted(
             &i18n,
             key,
@@ -683,7 +683,7 @@ impl Periods {
 
     /// Each period's average; `None` where it has fewer than
     /// [`MIN_VALUES`] values.
-    fn averages(&self, years: &[StatYearSum]) -> Vec<Option<f64>> {
+    fn averages(&self, years: &[YearSum]) -> Vec<Option<f64>> {
         let mut totals = vec![(0.0, 0_i64); self.len()];
         for year in years {
             if let Some(slot) = self.index(year.year).and_then(|i| totals.get_mut(i)) {
@@ -699,7 +699,7 @@ impl Periods {
 
     /// Each period's counts per category; `None` where the period has no
     /// year at all.
-    fn totals(&self, years: &[StatYearCounts], categories: usize) -> Vec<Option<Vec<i64>>> {
+    fn totals(&self, years: &[YearCounts], categories: usize) -> Vec<Option<Vec<i64>>> {
         let mut totals: Vec<Option<Vec<i64>>> = vec![None; self.len()];
         for year in years {
             if let Some(slot) = self.index(year.year).and_then(|i| totals.get_mut(i)) {
@@ -713,7 +713,7 @@ impl Periods {
     }
 
     /// Per category, each period's count.
-    fn sums(&self, years: &[StatYearCounts], categories: usize) -> Vec<Vec<Option<f64>>> {
+    fn sums(&self, years: &[YearCounts], categories: usize) -> Vec<Vec<Option<f64>>> {
         let totals = self.totals(years, categories);
         (0..categories)
             .map(|k| {
@@ -727,7 +727,7 @@ impl Periods {
 
     /// Per category, each period's share of the counts, in percent; `None`
     /// where the period has fewer than [`MIN_VALUES`] counts.
-    fn shares(&self, years: &[StatYearCounts], categories: usize) -> Vec<Vec<Option<f64>>> {
+    fn shares(&self, years: &[YearCounts], categories: usize) -> Vec<Vec<Option<f64>>> {
         let totals = self.totals(years, categories);
         (0..categories)
             .map(|k| {
@@ -747,7 +747,7 @@ impl Periods {
     /// `None` where `of` counts fewer than [`MIN_VALUES`].
     fn ratio(
         &self,
-        years: &[StatYearCounts],
+        years: &[YearCounts],
         categories: usize,
         part: usize,
         of: usize,
@@ -809,10 +809,10 @@ fn year_bounds(stats: &TreeStatistics) -> Option<(i32, i32)> {
 /// Where the first view of the period charts starts: the first year
 /// opening a [`DENSE_SPAN`] that holds at least [`DENSE_SHARE`] of the
 /// dated events, else the first year with any.
-fn dense_start(events: &[StatYearCounts]) -> Option<i32> {
+fn dense_start(events: &[YearCounts]) -> Option<i32> {
     let total: i64 = events.iter().flat_map(|y| &y.counts).sum();
     let needed = (total as f64 * DENSE_SHARE).max(1.0);
-    let count = |y: &StatYearCounts| y.counts.iter().sum::<i64>();
+    let count = |y: &YearCounts| y.counts.iter().sum::<i64>();
     let mut end = 0;
     let mut window = 0;
     for (start, year) in events.iter().enumerate() {
@@ -839,8 +839,8 @@ fn series(label: String, color: &'static str, values: Vec<Option<f64>>) -> Chart
 fn sex_series(
     i18n: &I18n,
     periods: &Periods,
-    men: &[StatYearSum],
-    women: &[StatYearSum],
+    men: &[YearSum],
+    women: &[YearSum],
 ) -> Vec<ChartSeries> {
     vec![
         series(
@@ -866,7 +866,7 @@ fn category_series(values: Vec<Vec<Option<f64>>>, labels: &[String]) -> Vec<Char
         .collect()
 }
 
-fn single(label: String, periods: &Periods, years: &[StatYearSum]) -> Vec<ChartSeries> {
+fn single(label: String, periods: &Periods, years: &[YearSum]) -> Vec<ChartSeries> {
     vec![series(label, PALETTE[0], periods.averages(years))]
 }
 
@@ -1081,7 +1081,7 @@ fn render_population(stats: &TreeStatistics, periods: &Periods, i18n: &I18n) -> 
 
 fn render_families(stats: &TreeStatistics, periods: &Periods, i18n: &I18n) -> Element {
     let p = &periods.labels();
-    let single = |key: &str, years: &[StatYearSum]| {
+    let single = |key: &str, years: &[YearSum]| {
         single(i18n.t(&format!("stats.chart.{key}")), periods, years)
     };
     let parents = &stats.parents_age;
@@ -1425,7 +1425,7 @@ fn record_value(i18n: &I18n, record: &StatRecord) -> Option<String> {
     })
 }
 
-pub(crate) fn person_links(tree_id: &str, persons: &[StatPersonRef], separator: &str) -> Element {
+pub(crate) fn person_links(tree_id: &str, persons: &[PersonRef], separator: &str) -> Element {
     rsx! {
         for (k, person) in persons.iter().enumerate() {
             span { key: "{k}",
@@ -1500,7 +1500,7 @@ fn render_lists(
         (ListTab::LongestLives, "stats.records.longest_lives"),
         (ListTab::LargestFamilies, "stats.records.largest_families"),
     ];
-    let person_link = |p: &StatPerson| Route::PersonDetail {
+    let person_link = |p: &PersonRecord| Route::PersonDetail {
         tree_id: tree_id.to_string(),
         person_id: p.person_id.to_string(),
     };
@@ -1583,8 +1583,8 @@ fn render_lists(
 mod tests {
     use super::*;
 
-    fn sum(year: i32, sum: f64, count: i64) -> StatYearSum {
-        StatYearSum { year, sum, count }
+    fn sum(year: i32, sum: f64, count: i64) -> YearSum {
+        YearSum { year, sum, count }
     }
 
     #[test]
@@ -1629,7 +1629,7 @@ mod tests {
         };
         let years = [sum(1810, 90.0, 9), sum(1830, 100.0, 10)];
         assert_eq!(periods.averages(&years), vec![None, Some(10.0)]);
-        let few = [StatYearCounts {
+        let few = [YearCounts {
             year: 1810,
             counts: vec![5, 4],
         }];
@@ -1638,7 +1638,7 @@ mod tests {
 
     #[test]
     fn the_first_view_skips_a_sparse_beginning() {
-        let year = |year: i32, n: i64| StatYearCounts {
+        let year = |year: i32, n: i64| YearCounts {
             year,
             counts: vec![n, 0, 0, 0, 0],
         };
@@ -1665,11 +1665,11 @@ mod tests {
             interval: 10,
         };
         let years = [
-            StatYearCounts {
+            YearCounts {
                 year: 1901,
                 counts: vec![5, 0],
             },
-            StatYearCounts {
+            YearCounts {
                 year: 1905,
                 counts: vec![5, 10],
             },
@@ -1699,15 +1699,15 @@ mod tests {
             interval: 10,
         };
         let years = [
-            StatYearCounts {
+            YearCounts {
                 year: 1901,
                 counts: vec![6, 2],
             },
-            StatYearCounts {
+            YearCounts {
                 year: 1909,
                 counts: vec![5, 8],
             },
-            StatYearCounts {
+            YearCounts {
                 year: 1925,
                 counts: vec![1, 0],
             },

@@ -12,7 +12,7 @@ use oxidgene_core::projection::{PersonProfile, ProfileEvent};
 use oxidgene_core::search::fold_words;
 use uuid::Uuid;
 
-use super::{Anomaly, AnomalyPlace, Findings, Life};
+use super::{AnomalyPlace, Findings, Found, Life};
 
 /// The mean radius of the Earth, in kilometres.
 const EARTH_RADIUS_KM: f64 = 6371.0;
@@ -74,7 +74,7 @@ fn distance_km((lat1, lon1): (f64, f64), (lat2, lon2): (f64, f64)) -> f64 {
 
 fn place_of(event: &ProfileEvent) -> Option<AnomalyPlace> {
     Some(AnomalyPlace {
-        place_id: event.place_id?.to_string(),
+        place_id: event.place_id?,
         name: event.place_name.clone().unwrap_or_default(),
     })
 }
@@ -111,7 +111,7 @@ pub(super) fn distant_places(
         {
             continue;
         }
-        let mut anomaly = Anomaly::of(vec![me.at()])
+        let mut anomaly = super::anomaly(vec![me.at()])
             .with_event(a.event_type)
             .with_other_event(b.event_type)
             .with_value(km);
@@ -171,12 +171,12 @@ pub(super) fn place_spellings(sorted: &[&PersonProfile], found: &mut Findings) {
             let mut named: Vec<AnomalyPlace> = group
                 .iter()
                 .map(|id| AnomalyPlace {
-                    place_id: id.to_string(),
+                    place_id: *id,
                     name: names[id].to_string(),
                 })
                 .collect();
             named.sort_by(|a, b| (&a.name, &a.place_id).cmp(&(&b.name, &b.place_id)));
-            let mut anomaly = Anomaly::of(Vec::new());
+            let mut anomaly = super::anomaly(Vec::new());
             anomaly.places = named;
             found.add("place_spellings", anomaly);
         }

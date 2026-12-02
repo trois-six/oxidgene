@@ -1153,7 +1153,7 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         tag: Option<ID>,
-    ) -> Result<super::types::GqlTreeAnomalies> {
+    ) -> Result<oxidgene_contract::anomalies::TreeAnomalies> {
         boxed(async move {
             let tag = tag.as_ref().map(uuid).transpose()?;
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -1164,8 +1164,7 @@ impl TreeQuery {
                 tree_id,
                 tag,
             )
-            .await?
-            .into())
+            .await?)
         })
         .await
     }
@@ -1175,7 +1174,7 @@ impl TreeQuery {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-    ) -> Result<super::types::GqlPotentialDuplicates> {
+    ) -> Result<oxidgene_contract::duplicates::PotentialDuplicates> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             Ok(crate::service::duplicates::load_potential_duplicates(
@@ -1184,8 +1183,7 @@ impl TreeQuery {
                 &seen(ctx, tree_id).await?,
                 tree_id,
             )
-            .await?
-            .into())
+            .await?)
         })
         .await
     }

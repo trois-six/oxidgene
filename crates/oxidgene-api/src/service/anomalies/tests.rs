@@ -420,7 +420,7 @@ fn unions_follow_births_and_precede_deaths() {
         .iter()
         .find(|r| r.rule == "union_after_death")
         .unwrap();
-    assert_eq!(rule.items[0].family_id, Some(family_id.to_string()));
+    assert_eq!(rule.items[0].family_id, Some(family_id));
     assert_eq!(rule.category, "unions");
     assert_eq!(rule.severity, "error");
 }

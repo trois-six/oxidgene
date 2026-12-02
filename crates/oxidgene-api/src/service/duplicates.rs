@@ -15,9 +15,8 @@ use chrono::{Datelike, NaiveDate};
 use oxidgene_contract::duplicates::MergeChoices;
 use oxidgene_core::Sex;
 use oxidgene_core::collections::sorted_unique;
-use oxidgene_core::projection::{PersonProfile, ProfileEvent, SearchEntry};
+use oxidgene_core::projection::{PersonProfile, ProfileEvent};
 use oxidgene_core::search::fold_words;
-use serde::Serialize;
 
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::history::{AuditAction, AuditDetails, AuditEntity};
@@ -36,6 +35,7 @@ use crate::profile::service::{ProfileService, SEARCH_MAX_LIMIT};
 use crate::service::history::Change;
 use crate::service::scope::{begin_tree_write, commit_tx};
 use crate::service::tree_read::TreeRead;
+pub use oxidgene_contract::duplicates::{DuplicatePair, LifeDates, PotentialDuplicates};
 
 /// Record that `person_id` is a different person from each of `others`.
 ///
@@ -454,54 +454,17 @@ const SAME_SPOUSE_POINTS: i64 = 10;
 // right while that holds.
 const _: () = assert!(SAME_NAME_POINTS < MIN_DUPLICATE_SCORE);
 
-/// Two records of a tree that may be one person.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct DuplicatePair {
-    /// From 0 to 100, how alike the two records are (`docs/ui-tools.md` §6).
-    pub score: i64,
-    /// What they share, strongest first: `same_name`, `similar_name`,
-    /// `same_birth_date`, `same_birth_year`, `close_birth`,
-    /// `same_birth_place`, `same_death_year`, `same_parents`, `same_father`,
-    /// `same_mother`, `same_spouse`.
-    pub reasons: Vec<String>,
-    /// Both records as the search rows show them.
-    pub first: SearchEntry,
-    pub second: SearchEntry,
-    /// Their full birth and death dates, which the search rows reduce to a
-    /// year: a comparison needs the day.
-    pub first_dates: LifeDates,
-    pub second_dates: LifeDates,
-}
-
-/// A record's birth (or baptism) and death (or burial) dates, as recorded.
-#[derive(Debug, Clone, Default, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct LifeDates {
-    pub birth: Option<crate::service::statistics::RecordDate>,
-    pub death: Option<crate::service::statistics::RecordDate>,
-}
-
-impl LifeDates {
-    fn of(profile: &PersonProfile) -> Self {
-        let date = |event: Option<&ProfileEvent>| {
-            event
-                .filter(|e| e.date_value.is_some() || e.date_sort.is_some())
-                .map(crate::service::statistics::record_date)
-        };
-        Self {
-            birth: date(profile.birth_or_baptism()),
-            death: date(profile.death_or_burial()),
-        }
+/// The birth (or baptism) and death (or burial) dates `profile` records.
+fn life_dates(profile: &PersonProfile) -> LifeDates {
+    let date = |event: Option<&ProfileEvent>| {
+        event
+            .filter(|e| e.date_value.is_some() || e.date_sort.is_some())
+            .map(crate::service::statistics::record_date)
+    };
+    LifeDates {
+        birth: date(profile.birth_or_baptism()),
+        death: date(profile.death_or_burial()),
     }
-}
-
-/// A tree's potential duplicates.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct PotentialDuplicates {
-    /// Every pair found, of which `pairs` lists at most
-    /// [`MAX_DUPLICATE_PAIRS`].
-    pub count: i64,
-    pub pairs: Vec<DuplicatePair>,
 }
 
 /// Loads a tree's projections and its distinct-person confirmations, and
@@ -1037,8 +1000,8 @@ fn pairs(found: Vec<Found>, profiles: &[&PersonProfile]) -> Vec<DuplicatePair> {
                 reasons: found.reasons.into_iter().map(str::to_string).collect(),
                 first: build_search_entry(first),
                 second: build_search_entry(second),
-                first_dates: LifeDates::of(first),
-                second_dates: LifeDates::of(second),
+                first_dates: life_dates(first),
+                second_dates: life_dates(second),
             })
         })
         .collect()

@@ -12,6 +12,8 @@
 //! the GraphQL derives behind `graphql` (the standalone server's schema).
 
 pub mod account;
+pub mod ancestry;
+pub mod anomalies;
 pub mod citation;
 pub mod dictionary;
 pub mod duplicates;
@@ -31,6 +33,7 @@ pub mod repository;
 pub mod search;
 pub mod sharing;
 pub mod source;
+pub mod statistics;
 pub mod suggestion;
 pub mod tag;
 pub mod tree;

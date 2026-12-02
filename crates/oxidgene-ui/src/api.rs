@@ -37,15 +37,26 @@ use oxidgene_contract::suggestion::SuggestionField;
 use oxidgene_contract::tag::{BulkTagAction, NewTag, SearchTarget, TagPatch, TagTarget};
 // What the API answers with, declared once in the contract and read here by
 // the names the pages use.
+pub use oxidgene_contract::ancestry::{
+    AncestorFacts, AncestryCompleteness, AncestryEntry, AncestryGeneration,
+};
+pub use oxidgene_contract::anomalies::{Anomaly, AnomalyPlace, AnomalyRule, TreeAnomalies};
 pub use oxidgene_contract::dictionary::{
     DictionaryEntry, FamilyNameParticleUpdate, FamilyNameRename, OccupationRename,
     PersonUsageEntry, PlaceDictionaryEntry, SourceDictionaryDrill, SourceDictionaryEntry,
     SourceDictionaryGroup,
 };
+pub use oxidgene_contract::duplicates::{DuplicatePair, LifeDates, PotentialDuplicates};
 pub use oxidgene_contract::place::PlaceSuggestion;
 pub use oxidgene_contract::reference::{
     GivenNameReference, GivenNameReferenceMatch, OccupationReference, OccupationReferenceMatch,
 };
+pub use oxidgene_contract::statistics::{
+    CountEntry, FamilyRecord, ParentAgeSeries, PersonRecord, PersonRef, PlaceUsage, PyramidBand,
+    RecordDate, SexSeries, SexSummary, StatRecord, Summary, TreeGrowth, TreeStatistics,
+    UnionRecord, YearCounts, YearSum,
+};
+pub use oxidgene_contract::statistics::{GrowthDay, GrowthImport};
 pub use oxidgene_contract::suggestion::ValueSuggestion;
 pub use oxidgene_contract::tag::{
     BulkTagCount, TagCounts, TagTargetCount, TagView, TaggedCitation, TaggedEvent, TaggedRecord,
@@ -55,12 +66,11 @@ use oxidgene_contract::tree::{NewTree, TreePatch};
 use oxidgene_core::id::Id;
 use oxidgene_core::projection::{Pedigree, PersonProfile, SearchEntry, SearchResult};
 use oxidgene_core::types::{
-    AnomalyThresholds, Citation, Connection, DOCUMENT_MIME, Event, EventWitness, Family,
-    FamilyChild, FamilySpouse, ImageCrop, ImageSource, Kinship, Media, Note, Person, PersonName,
-    Place, RecordKind, Repository, Source, SourceRepository, SurnameDescent, TagRef, Tree,
-    Vignette,
+    Citation, Connection, DOCUMENT_MIME, Event, EventWitness, Family, FamilyChild, FamilySpouse,
+    ImageCrop, ImageSource, Kinship, Media, Note, Person, PersonName, Place, RecordKind,
+    Repository, Source, SourceRepository, SurnameDescent, TagRef, Tree, Vignette,
 };
-use oxidgene_core::{Calendar, DateQualifier, DocumentCategory, EventType, Privacy, Sex};
+use oxidgene_core::{DocumentCategory, EventType, Privacy, Sex};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 #[cfg(feature = "telemetry-client")]
@@ -146,349 +156,6 @@ pub struct PersonSearchParams {
 pub struct NameScope {
     pub surname: String,
     pub given_names: String,
-}
-
-/// How many persons a tree held over the days it was worked on
-/// (`docs/ui-statistics.md` §10): each day (UTC) the count changed, oldest
-/// first, and the imports to mark.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct TreeGrowth {
-    pub days: Vec<GrowthDay>,
-    pub imports: Vec<GrowthImport>,
-}
-
-/// One day's changes to the number of persons.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct GrowthDay {
-    pub date: chrono::NaiveDate,
-    /// Persons created, imported or restored that day.
-    pub added: i64,
-    /// Persons deleted or merged into another that day.
-    pub removed: i64,
-}
-
-/// A completed import.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct GrowthImport {
-    pub occurred_at: chrono::DateTime<chrono::Utc>,
-    #[serde(default)]
-    pub format: Option<String>,
-    #[serde(default)]
-    pub file_name: Option<String>,
-    pub persons: i64,
-}
-
-/// A tree's statistics (`docs/ui-statistics.md`), as the backend computes
-/// them. Time series are filed by year, oldest first; the page groups them
-/// into periods.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct TreeStatistics {
-    pub persons: i64,
-    pub men: i64,
-    pub women: i64,
-    pub unknown_sex: i64,
-    pub unions: i64,
-    pub places: i64,
-    pub sources: i64,
-    pub first_year: Option<i32>,
-    pub last_year: Option<i32>,
-    pub dated_births: i64,
-    pub dated_deaths: i64,
-    pub without_parents: i64,
-    pub without_children: i64,
-    pub without_union: i64,
-    pub surnames: i64,
-    pub given_names: i64,
-    pub lifespan: StatSexSummary,
-    pub first_union_age: StatSexSummary,
-    pub generation_interval: StatSummary,
-    pub family_size: StatSummary,
-    pub top_surnames: Vec<StatCount>,
-    pub top_given_names_men: Vec<StatCount>,
-    pub top_given_names_women: Vec<StatCount>,
-    pub top_occupations: Vec<StatCount>,
-    /// Labels are `EventType`s in their snake_case form.
-    pub event_types: Vec<StatCount>,
-    pub children_histogram: Vec<i64>,
-    /// Births, baptisms, unions, deaths and burials per year.
-    pub events_by_year: Vec<StatYearCounts>,
-    /// Births of men and of women per year.
-    pub births_by_sex: Vec<StatYearCounts>,
-    /// Per year of birth: births, deaths before one and before five.
-    pub mortality: Vec<StatYearCounts>,
-    pub age_at_death: StatSexSeries,
-    pub life_expectancy: StatSexSeries,
-    pub births_by_month: Vec<StatYearCounts>,
-    pub parents_age: StatParentAges,
-    pub age_at_first_union: StatSexSeries,
-    pub unions_by_weekday: Vec<StatYearCounts>,
-    pub unions_by_month: Vec<StatYearCounts>,
-    pub union_duration: Vec<StatYearSum>,
-    pub children_per_union: Vec<StatYearSum>,
-    pub birth_spacing: Vec<StatYearSum>,
-    pub first_last_child_gap: Vec<StatYearSum>,
-    pub spouse_age_gap: Vec<StatYearSum>,
-    pub pyramid: Vec<StatPyramidBand>,
-    pub records: Vec<StatRecord>,
-    pub recent_births: Vec<StatPerson>,
-    pub recent_deaths: Vec<StatPerson>,
-    pub recent_unions: Vec<StatUnion>,
-    pub oldest_possibly_alive: Vec<StatPerson>,
-    pub longest_lives: Vec<StatPerson>,
-    pub largest_families: Vec<StatFamily>,
-    pub located_places: Vec<StatPlace>,
-    pub top_places: Vec<StatPlace>,
-    pub unlocated_places: i64,
-    pub countries: i64,
-    pub regions: i64,
-    pub subdivisions: i64,
-    pub births_by_country: Vec<StatCount>,
-    pub births_by_region: Vec<StatCount>,
-    pub births_by_subdivision: Vec<StatCount>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct StatCount {
-    pub label: String,
-    pub count: i64,
-}
-
-/// What one year adds to an average: the sum of its values and how many
-/// they are.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct StatYearSum {
-    pub year: i32,
-    pub sum: f64,
-    pub count: i64,
-}
-
-/// One year's counts per category.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct StatYearCounts {
-    pub year: i32,
-    pub counts: Vec<i64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct StatSexSeries {
-    pub men: Vec<StatYearSum>,
-    pub women: Vec<StatYearSum>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct StatParentAges {
-    pub father_first_child: Vec<StatYearSum>,
-    pub mother_first_child: Vec<StatYearSum>,
-    pub father_last_child: Vec<StatYearSum>,
-    pub mother_last_child: Vec<StatYearSum>,
-    pub father_every_child: Vec<StatYearSum>,
-    pub mother_every_child: Vec<StatYearSum>,
-}
-
-/// A set of values in brief; every figure is absent without a value.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct StatSummary {
-    pub count: i64,
-    pub mean: Option<f64>,
-    pub median: Option<f64>,
-    pub std_dev: Option<f64>,
-    pub min: Option<f64>,
-    pub max: Option<f64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct StatSexSummary {
-    pub all: StatSummary,
-    pub men: StatSummary,
-    pub women: StatSummary,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct StatPyramidBand {
-    pub from: i64,
-    pub men: i64,
-    pub women: i64,
-}
-
-/// A date as recorded, formatted by the client in its language.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct StatDate {
-    pub value: Option<String>,
-    pub value2: Option<String>,
-    pub qualifier: DateQualifier,
-    pub calendar: Calendar,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct StatPerson {
-    pub person_id: Uuid,
-    pub name: String,
-    pub sex: Sex,
-    pub date: Option<StatDate>,
-    pub place: Option<String>,
-    pub birth: Option<StatDate>,
-    pub death: Option<StatDate>,
-    pub age: Option<i64>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct StatUnion {
-    pub family_id: Uuid,
-    pub spouses: Vec<StatPersonRef>,
-    pub date: StatDate,
-    pub place: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct StatFamily {
-    pub family_id: Uuid,
-    pub spouses: Vec<StatPersonRef>,
-    pub children: i64,
-    pub date: Option<StatDate>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct StatPersonRef {
-    pub person_id: Uuid,
-    pub name: String,
-}
-
-/// One of the tree's records: who holds it, with a value in days (ages
-/// and durations) or a count, and the event it is about.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct StatRecord {
-    pub kind: String,
-    pub persons: Vec<StatPersonRef>,
-    pub value: Option<f64>,
-    pub value2: Option<i64>,
-    pub date: Option<StatDate>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct StatPlace {
-    pub place_id: Uuid,
-    pub name: String,
-    pub count: i64,
-    pub latitude: Option<f64>,
-    pub longitude: Option<f64>,
-}
-
-/// A tree's potential duplicates (`docs/ui-tools.md`): every pair found,
-/// and the best of them.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct PotentialDuplicates {
-    pub count: i64,
-    pub pairs: Vec<DuplicatePair>,
-}
-
-/// Two records that may be one person, how alike (0 to 100) and why.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct DuplicatePair {
-    pub score: i64,
-    pub reasons: Vec<String>,
-    pub first: SearchEntry,
-    pub second: SearchEntry,
-    #[serde(default)]
-    pub first_dates: LifeDates,
-    #[serde(default)]
-    pub second_dates: LifeDates,
-}
-
-/// A record's birth (or baptism) and death (or burial) dates, as recorded.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-pub struct LifeDates {
-    pub birth: Option<StatDate>,
-    pub death: Option<StatDate>,
-}
-
-/// A tree's anomalies (`docs/ui-tools.md`), the rules that found something
-/// in catalogue order.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct TreeAnomalies {
-    pub persons: i64,
-    /// The thresholds the rules applied: the tree's.
-    pub thresholds: AnomalyThresholds,
-    pub rules: Vec<AnomalyRule>,
-}
-
-/// What one rule found: `count` in all, `items` listing at most a bounded
-/// number of them.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct AnomalyRule {
-    pub rule: String,
-    pub category: String,
-    pub severity: String,
-    pub count: i64,
-    pub items: Vec<Anomaly>,
-}
-
-/// One anomaly: its persons, the subject first, its places, and what the
-/// rule measured (years for ages and gaps in years, days for gaps in days,
-/// kilometres for distances, a count for what is recorded too often).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Anomaly {
-    pub persons: Vec<StatPersonRef>,
-    pub family_id: Option<Uuid>,
-    pub places: Vec<AnomalyPlace>,
-    pub value: Option<i64>,
-    /// An `EventType` in its snake_case form.
-    pub event_type: Option<String>,
-    /// The event `event_type` is compared with, for the rules comparing two.
-    pub other_event_type: Option<String>,
-    /// Recorded text: an unreadable date, a relation, a given name.
-    pub text: Option<String>,
-}
-
-/// A place an anomaly names.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct AnomalyPlace {
-    pub place_id: Uuid,
-    pub name: String,
-}
-
-/// Which ancestors of a tree's SOSA root are known, generation by
-/// generation (`docs/ui-tools.md`); no root and no generations when the
-/// tree has no SOSA root.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct AncestryCompleteness {
-    pub root: Option<StatPersonRef>,
-    pub generations: Vec<AncestryGeneration>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct AncestryGeneration {
-    pub generation: i32,
-    pub expected: i64,
-    pub found: i64,
-    pub with_birth: i64,
-    pub with_death: i64,
-    pub with_union: i64,
-    pub living: i64,
-    /// Missing ancestors whose child is missing too, not listed.
-    pub implied_missing: i64,
-    pub entries: Vec<AncestryEntry>,
-}
-
-/// One SOSA number: the ancestor there, or `None` when missing.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct AncestryEntry {
-    pub sosa: i64,
-    pub person: Option<AncestorFacts>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct AncestorFacts {
-    pub person_id: Uuid,
-    pub name: String,
-    pub sex: Sex,
-    pub birth: Option<StatDate>,
-    pub death: Option<StatDate>,
-    pub has_birth: bool,
-    pub has_death: bool,
-    pub has_union: bool,
-    /// The couple of the line is not married: `has_union` is their relation.
-    pub unmarried: bool,
-    pub living: bool,
 }
 
 /// One country's outline for the statistics heat map: outer rings as flat
@@ -5188,7 +4855,7 @@ impl ApiClient {
     }
 
     /// The places of a tree the statistics cannot locate, most used first.
-    pub async fn unlocated_places(&self, tree_id: Uuid) -> Result<Vec<StatPlace>, ApiError> {
+    pub async fn unlocated_places(&self, tree_id: Uuid) -> Result<Vec<PlaceUsage>, ApiError> {
         self.get(&format!("/api/v1/trees/{tree_id}/unlocated-places"))
             .await
     }
@@ -5388,6 +5055,7 @@ pub(crate) mod test_server {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use oxidgene_core::{Calendar, DateQualifier};
 
     /// What the network failed is worth asking again; what the server
     /// decided is not.

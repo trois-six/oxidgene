@@ -10,7 +10,7 @@ use dioxus::prelude::*;
 
 use uuid::Uuid;
 
-use crate::api::{BasemapCountry, StatPlace, StatPyramidBand};
+use crate::api::{BasemapCountry, PlaceUsage, PyramidBand};
 use crate::gesture::{Contact, Gesture, ViewportTransform};
 use crate::i18n::I18n;
 
@@ -627,7 +627,7 @@ pub fn YearRuler(
 
 /// Persons by age at death, men to the left and women to the right.
 #[component]
-pub fn Pyramid(bands: Vec<StatPyramidBand>, men: String, women: String) -> Element {
+pub fn Pyramid(bands: Vec<PyramidBand>, men: String, women: String) -> Element {
     let max = bands
         .iter()
         .map(|b| b.men.max(b.women))
@@ -1068,8 +1068,8 @@ pub type MapFocus = Option<(Uuid, f64, f64)>;
 pub fn HeatMap(
     paths: ReadSignal<Vec<String>>,
     cities: ReadSignal<Vec<MapCity>>,
-    places: Vec<StatPlace>,
-    top: Vec<StatPlace>,
+    places: Vec<PlaceUsage>,
+    top: Vec<PlaceUsage>,
     focus: Signal<MapFocus>,
     i18n: I18n,
 ) -> Element {

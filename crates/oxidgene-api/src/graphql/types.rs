@@ -1484,69 +1484,6 @@ impl From<crate::service::history::TreeRecentPersons> for GqlTreeRecentPersons {
     }
 }
 
-/// Two records of a tree that may be one person.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlDuplicatePair {
-    /// From 0 to 100, how alike the two records are.
-    pub score: i64,
-    /// What they share, strongest first.
-    pub reasons: Vec<String>,
-    pub first: oxidgene_core::projection::SearchEntry,
-    pub second: oxidgene_core::projection::SearchEntry,
-    /// Both records' full birth and death dates.
-    pub first_dates: crate::service::duplicates::LifeDates,
-    pub second_dates: crate::service::duplicates::LifeDates,
-}
-
-/// A tree's anomalies, by rule (`TreeAnomalies` of the service).
-#[derive(Debug, Clone, SimpleObject)]
-#[graphql(name = "TreeAnomalies")]
-pub struct GqlTreeAnomalies {
-    /// Persons examined.
-    pub persons: i64,
-    /// The thresholds the rules applied: the tree's.
-    pub thresholds: oxidgene_core::types::AnomalyThresholds,
-    /// The rules that found something, in catalogue order.
-    pub rules: Vec<crate::service::anomalies::AnomalyRule>,
-}
-
-impl From<crate::service::anomalies::TreeAnomalies> for GqlTreeAnomalies {
-    fn from(found: crate::service::anomalies::TreeAnomalies) -> Self {
-        Self {
-            persons: found.persons,
-            thresholds: found.thresholds,
-            rules: found.rules,
-        }
-    }
-}
-
-/// A tree's potential duplicates: every pair found, and the best listed.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlPotentialDuplicates {
-    pub count: i64,
-    pub pairs: Vec<GqlDuplicatePair>,
-}
-
-impl From<crate::service::duplicates::PotentialDuplicates> for GqlPotentialDuplicates {
-    fn from(found: crate::service::duplicates::PotentialDuplicates) -> Self {
-        Self {
-            count: found.count,
-            pairs: found
-                .pairs
-                .into_iter()
-                .map(|pair| GqlDuplicatePair {
-                    score: pair.score,
-                    reasons: pair.reasons,
-                    first: pair.first,
-                    second: pair.second,
-                    first_dates: pair.first_dates,
-                    second_dates: pair.second_dates,
-                })
-                .collect(),
-        }
-    }
-}
-
 /// The media or vignette selected to represent one person.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlPortrait {

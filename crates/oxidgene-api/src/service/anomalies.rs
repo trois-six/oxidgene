@@ -19,7 +19,6 @@ use oxidgene_core::redaction::Redaction;
 use oxidgene_core::search::fold_words;
 use oxidgene_core::types::{AnomalyThresholds, EventWitness, FamilyChild, Place};
 use oxidgene_core::{ChildType, DateQualifier, EventType, OxidGeneError, Sex, SpouseRole};
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::reference::{PlaceLocation, ReferenceLang};
@@ -28,6 +27,7 @@ use crate::service::statistics::{
     PersonRef, PlaceReadings, PlaceUsage, carries, locate_used, person_ref,
 };
 use crate::tree_cache::TreeCache;
+pub use oxidgene_contract::anomalies::{Anomaly, AnomalyPlace, AnomalyRule, TreeAnomalies};
 
 // ── Thresholds (`docs/ui-tools.md` §3.3) ──────────────────────────────────
 
@@ -211,78 +211,29 @@ impl Wanted {
     }
 }
 
-/// A place an anomaly names.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct AnomalyPlace {
-    pub place_id: String,
-    pub name: String,
-}
-
-/// A tree's anomalies. GraphQL serves it as `GqlTreeAnomalies`, whose
-/// thresholds are the GraphQL object of the tree's.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-pub struct TreeAnomalies {
-    /// Persons examined.
-    pub persons: i64,
-    /// The thresholds the rules applied: the tree's.
-    pub thresholds: AnomalyThresholds,
-    /// The rules that found something, in catalogue order.
-    pub rules: Vec<AnomalyRule>,
-}
-
-/// What one rule found.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct AnomalyRule {
-    pub rule: String,
-    /// `dates`, `filiation`, `unions`, `witnesses`, `data_quality` or
-    /// `places`.
-    pub category: String,
-    /// `error` for the impossible, `warning` for the unlikely.
-    pub severity: String,
-    /// Everything found, of which `items` lists at most
-    /// [`MAX_ITEMS_PER_RULE`].
-    pub count: i64,
-    pub items: Vec<Anomaly>,
-}
-
-/// One anomaly: the persons concerned, the subject first, and what the
-/// rule measured.
-#[derive(Debug, Clone, Serialize, PartialEq)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct Anomaly {
-    pub persons: Vec<PersonRef>,
-    /// The union concerned, for the rules about one.
-    pub family_id: Option<String>,
-    /// The places concerned, for the rules about places.
-    pub places: Vec<AnomalyPlace>,
-    /// The figure the rule measured: whole years for ages and gaps in
-    /// years, days for gaps between births and deaths, kilometres for
-    /// distances, a count for what is recorded too often.
-    pub value: Option<i64>,
-    /// The event concerned, an `EventType` in its snake_case form.
-    pub event_type: Option<String>,
-    /// The event `event_type` is compared with, for the rules comparing two.
-    pub other_event_type: Option<String>,
-    /// Recorded text the rule is about: an unreadable date, a relation, a
-    /// given name.
-    pub text: Option<String>,
-}
-
-impl Anomaly {
-    fn of(persons: Vec<PersonRef>) -> Self {
-        Self {
-            persons,
-            family_id: None,
-            places: Vec::new(),
-            value: None,
-            event_type: None,
-            other_event_type: None,
-            text: None,
-        }
+/// An anomaly naming `persons`, the subject first, and nothing else yet.
+fn anomaly(persons: Vec<PersonRef>) -> Anomaly {
+    Anomaly {
+        persons,
+        family_id: None,
+        places: Vec::new(),
+        value: None,
+        event_type: None,
+        other_event_type: None,
+        text: None,
     }
+}
 
+/// What a rule adds to the anomaly it found.
+trait Found: Sized {
+    fn with_other_event(self, event_type: EventType) -> Self;
+    fn with_value(self, value: f64) -> Self;
+    fn with_event(self, event_type: EventType) -> Self;
+    fn with_family(self, family_id: Uuid) -> Self;
+    fn with_text(self, text: &str) -> Self;
+}
+
+impl Found for Anomaly {
     fn with_other_event(mut self, event_type: EventType) -> Self {
         self.other_event_type = Some(event_type.to_string());
         self
@@ -299,7 +250,7 @@ impl Anomaly {
     }
 
     fn with_family(mut self, family_id: Uuid) -> Self {
-        self.family_id = Some(family_id.to_string());
+        self.family_id = Some(family_id);
         self
     }
 
@@ -407,14 +358,15 @@ pub fn read_by_anomalies(profile: PersonProfile, tag: Option<Uuid>) -> PersonPro
 /// family `redaction` withholds: the rules saw only the persons shown, so
 /// this is the last guard, not the filter.
 fn name_only_shown(found: &mut TreeAnomalies, shown: &HashSet<Uuid>, redaction: &Redaction) {
-    let names_shown =
-        |anomaly: &Anomaly| {
-            anomaly.persons.iter().all(|person| {
-                Uuid::parse_str(&person.person_id).is_ok_and(|id| shown.contains(&id))
-            }) && anomaly.family_id.as_deref().is_none_or(|family| {
-                Uuid::parse_str(family).is_ok_and(|id| !redaction.family_withheld(id))
-            })
-        };
+    let names_shown = |anomaly: &Anomaly| {
+        anomaly
+            .persons
+            .iter()
+            .all(|person| shown.contains(&person.person_id))
+            && anomaly
+                .family_id
+                .is_none_or(|family| !redaction.family_withheld(family))
+    };
     for rule in &mut found.rules {
         let before = rule.items.len();
         rule.items.retain(|anomaly| names_shown(anomaly));
@@ -704,12 +656,11 @@ pub fn compute_for_tag<P: std::borrow::Borrow<PersonProfile>>(
     if let Some(tag) = tag {
         let carriers: Vec<&PersonProfile> =
             sorted.iter().copied().filter(|p| carries(p, tag)).collect();
-        let tagged: HashSet<String> = carriers.iter().map(|p| p.person_id.to_string()).collect();
-        let used: HashSet<String> = carriers
+        let tagged: HashSet<Uuid> = carriers.iter().map(|p| p.person_id).collect();
+        let used: HashSet<Uuid> = carriers
             .iter()
             .flat_map(|p| places::events_of(p))
             .filter_map(|e| e.place_id)
-            .map(|id| id.to_string())
             .collect();
         found.retain(|anomaly| {
             anomaly
@@ -740,7 +691,7 @@ fn repeated_events(
         if let Some(me) = lives.get(person) {
             found.add(
                 "unique_event_twice",
-                Anomaly::of(vec![me.at()])
+                anomaly(vec![me.at()])
                     .with_event(*event_type)
                     .with_value(*count as f64),
             );
@@ -800,7 +751,7 @@ fn several_families(
         }
         found.add(
             "child_of_several_families",
-            Anomaly::of(persons).with_value(of.len() as f64),
+            anomaly(persons).with_value(of.len() as f64),
         );
     }
 }
@@ -813,12 +764,12 @@ fn dates(me: &Life<'_>, today: NaiveDate, found: &mut Findings) {
     if let (Some(death), Some(burial)) = (death, burial)
         && burial.before(death)
     {
-        found.add("burial_before_death", Anomaly::of(vec![me.at()]));
+        found.add("burial_before_death", anomaly(vec![me.at()]));
     }
     if let (Some(baptism), Some(end)) = (me.span(p.baptism.as_ref()), me.death)
         && end.before(baptism)
     {
-        found.add("baptism_after_death", Anomaly::of(vec![me.at()]));
+        found.add("baptism_after_death", anomaly(vec![me.at()]));
     }
     events_in_life(me, today, death, burial, found);
     recorded_ages(me, found);
@@ -843,7 +794,7 @@ fn alive_too_old(me: &Life<'_>, today: NaiveDate, found: &mut Findings) {
         to: today,
     });
     if age > me.limits.alive {
-        found.add("alive_too_old", Anomaly::of(vec![me.at()]).with_value(age));
+        found.add("alive_too_old", anomaly(vec![me.at()]).with_value(age));
     }
 }
 
@@ -930,7 +881,7 @@ fn qualified_dates(me: &Life<'_>, found: &mut Findings) {
             {
                 found.add(
                     "qualifier_contradiction",
-                    Anomaly::of(vec![me.at()])
+                    anomaly(vec![me.at()])
                         .with_event(a.event_type)
                         .with_other_event(b.event_type),
                 );
@@ -976,7 +927,7 @@ fn recorded_ages(me: &Life<'_>, found: &mut Findings) {
         if too_old || too_young {
             found.add(
                 "recorded_age_mismatch",
-                Anomaly::of(vec![me.at()])
+                anomaly(vec![me.at()])
                     .with_event(event.event_type)
                     .with_value(birth.least_years_to(span).max(0.0))
                     .with_text(&recorded.to_string()),
@@ -991,20 +942,17 @@ fn lifespan(me: &Life<'_>, found: &mut Findings) {
         return;
     };
     if death.before(birth) {
-        found.add("death_before_birth", Anomaly::of(vec![me.at()]));
+        found.add("death_before_birth", anomaly(vec![me.at()]));
         return;
     }
     let least = birth.least_years_to(death);
     let limits = me.limits;
     if least > limits.lifespan {
-        found.add(
-            "lived_over_105",
-            Anomaly::of(vec![me.at()]).with_value(least),
-        );
+        found.add("lived_over_105", anomaly(vec![me.at()]).with_value(least));
     } else if least > limits.centenarian && birth.to.year() < limits.centenarian_before {
         found.add(
             "centenarian_before_1900",
-            Anomaly::of(vec![me.at()]).with_value(least),
+            anomaly(vec![me.at()]).with_value(least),
         );
     }
 }
@@ -1024,7 +972,7 @@ fn events_in_life(
         let Some(span) = me.span(Some(event)) else {
             continue;
         };
-        let anomaly = || Anomaly::of(vec![me.at()]).with_event(event.event_type);
+        let anomaly = || anomaly(vec![me.at()]).with_event(event.event_type);
         if span.from > today {
             found.add("future_date", anomaly());
         }
@@ -1060,7 +1008,7 @@ fn data_quality(me: &Life<'_>, found: &mut Findings) {
                 .is_some_and(|g| !g.trim().is_empty())
     });
     if !named {
-        found.add("no_name", Anomaly::of(vec![me.at()]));
+        found.add("no_name", anomaly(vec![me.at()]));
     }
     given_name_of_other_sex(me, found);
     // Family events are read from the union, once.
@@ -1074,7 +1022,7 @@ fn data_quality(me: &Life<'_>, found: &mut Findings) {
         ) {
             found.add(
                 "spouse_role_sex",
-                Anomaly::of(vec![me.at()]).with_family(link.family_id),
+                anomaly(vec![me.at()]).with_family(link.family_id),
             );
         }
     }
@@ -1098,10 +1046,7 @@ fn given_name_of_other_sex(me: &Life<'_>, found: &mut Findings) {
         return;
     };
     if crate::reference::given_name_sex(first).is_some_and(|sex| sex != p.sex) {
-        found.add(
-            "given_name_sex",
-            Anomaly::of(vec![me.at()]).with_text(first),
-        );
+        found.add("given_name_sex", anomaly(vec![me.at()]).with_text(first));
     }
 }
 
@@ -1122,7 +1067,7 @@ fn event_quality(
         found.add(
             "unreadable_date",
             with(
-                Anomaly::of(persons)
+                anomaly(persons)
                     .with_event(event.event_type)
                     .with_text(value),
             ),
@@ -1138,7 +1083,7 @@ fn event_quality(
     {
         found.add(
             "reversed_range",
-            with(Anomaly::of(persons).with_event(event.event_type)),
+            with(anomaly(persons).with_event(event.event_type)),
         );
     }
 }
@@ -1165,7 +1110,7 @@ fn filiation<'a>(
             continue;
         };
         for (rule, value) in parent_rules(born, parent, father) {
-            let pair = Anomaly::of(vec![me.at(), parent.at()]);
+            let pair = anomaly(vec![me.at(), parent.at()]);
             let anomaly = match value {
                 Some(value) => pair.with_value(value),
                 None => pair,
@@ -1316,7 +1261,7 @@ fn union_rules(
     if union.spouses.len() > 2 {
         found.add(
             "union_many_spouses",
-            Anomaly::of(everyone()).with_family(union.family_id),
+            anomaly(everyone()).with_family(union.family_id),
         );
     }
     let husbands = union
@@ -1332,7 +1277,7 @@ fn union_rules(
     if husbands > 1 || wives > 1 {
         found.add(
             "same_role_spouses",
-            Anomaly::of(everyone()).with_family(union.family_id),
+            anomaly(everyone()).with_family(union.family_id),
         );
     }
     if let Some(date) = union.date {
@@ -1345,7 +1290,7 @@ fn union_rules(
         if gap > limits.spouse_gap {
             found.add(
                 "spouses_age_gap",
-                Anomaly::of(everyone())
+                anomaly(everyone())
                     .with_family(union.family_id)
                     .with_value(gap),
             );
@@ -1356,7 +1301,7 @@ fn union_rules(
     {
         found.add(
             "union_with_sibling",
-            Anomaly::of(everyone()).with_family(union.family_id),
+            anomaly(everyone()).with_family(union.family_id),
         );
     }
 }
@@ -1390,7 +1335,7 @@ fn union_dates(
     found: &mut Findings,
 ) {
     for spouse in spouses {
-        let at = || Anomaly::of(vec![spouse.at()]).with_family(family_id);
+        let at = || anomaly(vec![spouse.at()]).with_family(family_id);
         if let Some(born) = spouse.birth {
             if date.before(born) {
                 found.add("union_before_birth", at());
@@ -1446,7 +1391,7 @@ fn spouse_rules(sorted: &[&PersonProfile], lives: &HashMap<Uuid, Life<'_>>, foun
             {
                 found.add(
                     "union_with_parent_or_child",
-                    Anomaly::of(vec![me.at(), parent.at()]).with_family(link.family_id),
+                    anomaly(vec![me.at(), parent.at()]).with_family(link.family_id),
                 );
             }
         }
@@ -1462,14 +1407,14 @@ fn spouse_rules(sorted: &[&PersonProfile], lives: &HashMap<Uuid, Life<'_>>, foun
             {
                 found.add(
                     "repeated_union",
-                    Anomaly::of(vec![me.at(), other.at()]).with_value(times as f64),
+                    anomaly(vec![me.at(), other.at()]).with_value(times as f64),
                 );
             }
         }
         for ids in names.values().filter(|ids| ids.len() > 1) {
             let mut persons = vec![me.at()];
             persons.extend(ids.iter().filter_map(|id| lives.get(id)).map(Life::at));
-            found.add("homonymous_spouses", Anomaly::of(persons));
+            found.add("homonymous_spouses", anomaly(persons));
         }
     }
 }
@@ -1499,7 +1444,7 @@ fn siblings(
         let [(a, x), (b, y)] = pair else { continue };
         let least = x.least_days_to(*y).max(0);
         let most = x.most_days_to(*y);
-        let both = || Anomaly::of(vec![a.at(), b.at()]).with_family(union.family_id);
+        let both = || anomaly(vec![a.at(), b.at()]).with_family(union.family_id);
         if least >= limits.twin_days && most < limits.sibling_gap_days {
             found.add("siblings_too_close", both().with_value(least as f64));
         }
@@ -1534,7 +1479,7 @@ fn same_name_alive(family_id: Uuid, born: &[(&Life<'_>, Span)], found: &mut Find
             if name(younger).as_ref() == Some(&elder_name) && alive_after(elder, younger_born.to) {
                 found.add(
                     "same_name_living_siblings",
-                    Anomaly::of(vec![younger.at(), elder.at()])
+                    anomaly(vec![younger.at(), elder.at()])
                         .with_family(family_id)
                         .with_text(
                             younger
@@ -1634,7 +1579,7 @@ fn lineage<'a>(
     for cycle in cycles {
         found.add(
             "own_ancestor",
-            Anomaly::of(
+            anomaly(
                 cycle
                     .iter()
                     .filter_map(|id| lives.get(id))
@@ -1694,7 +1639,7 @@ fn lineage<'a>(
         {
             found.add(
                 "ancestor_born_after_descendant",
-                Anomaly::of(vec![lives[&id].at(), elder.at()]),
+                anomaly(vec![lives[&id].at(), elder.at()]),
             );
         }
     }
@@ -1750,7 +1695,7 @@ fn witnessing<'a>(
         let anomaly = || {
             let mut persons = vec![witness.at()];
             persons.extend(owners.iter().filter_map(|id| lives.get(id)).map(Life::at));
-            let anomaly = Anomaly::of(persons).with_event(event.event_type);
+            let anomaly = anomaly(persons).with_event(event.event_type);
             match family {
                 Some(family) => anomaly.with_family(*family),
                 None => anomaly,
