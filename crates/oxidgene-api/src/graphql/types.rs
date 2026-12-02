@@ -7,12 +7,11 @@ use crate::media::MediaStore;
 use crate::profile::ProfileService;
 use crate::service::archive::ArchivePortals;
 use crate::service::purge::PurgeQueue;
-use async_graphql::{
-    ComplexObject, Context, Enum, ID, InputObject, QueryPathSegment, Result, SimpleObject,
-};
+use async_graphql::{ComplexObject, Context, Enum, ID, QueryPathSegment, Result, SimpleObject};
 use chrono::{DateTime, Utc};
 use oxidgene_archives::{ArchiveTarget, ArchiveView, Renumbering};
 use oxidgene_contract::place::PlaceKind;
+use oxidgene_contract::source::ArchiveParts;
 use oxidgene_core::enums::{
     Calendar, ChildType, DateQualifier, DocumentCategory, EventType, MediaFileKind, Sex, SpouseRole,
 };
@@ -615,7 +614,7 @@ impl GqlSource {
         ctx: &Context<'_>,
         citation_id: Option<ID>,
         view: Option<u16>,
-        parts: Option<GqlArchivePartsInput>,
+        parts: Option<ArchiveParts>,
     ) -> Result<Option<GqlArchiveTarget>> {
         if within_list(ctx) {
             return Err(oxidgene_core::OxidGeneError::Validation(
@@ -657,18 +656,6 @@ fn within_list(ctx: &Context<'_>) -> bool {
 }
 
 // ── Archive target ───────────────────────────────────────────────────
-
-/// The parts of a citation a reader supplies in the "Find in the archives"
-/// dialog. Mirrors REST's `parts` body.
-#[derive(Debug, Clone, InputObject)]
-#[graphql(name = "ArchivePartsInput")]
-pub struct GqlArchivePartsInput {
-    pub locality: Option<String>,
-    /// The document kind's code: `N`, `BMS`, `TD`, `RP`.
-    pub act: Option<String>,
-    pub year: Option<u16>,
-    pub view: Option<u16>,
-}
 
 /// What an archive target opens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Enum)]

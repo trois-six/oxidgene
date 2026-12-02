@@ -43,3 +43,24 @@ pub struct SourcePatch {
     #[serde(default, skip_serializing_if = "Patch::is_keep")]
     pub agency: Patch<String>,
 }
+
+/// The parts of a citation a reader supplies in the "Find in the archives"
+/// dialog (docs/archives.md §5.3).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "ArchivePartsInput")
+)]
+#[serde(deny_unknown_fields)]
+pub struct ArchiveParts {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub locality: Option<String>,
+    /// The document kind's code: `N`, `BMS`, `TD`, `RP`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub act: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub year: Option<u16>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub view: Option<u16>,
+}

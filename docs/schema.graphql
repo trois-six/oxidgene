@@ -311,7 +311,7 @@ input AnomalyThresholdsInput {
 
 """
 The parts of a citation a reader supplies in the "Find in the archives"
-dialog. Mirrors REST's `parts` body.
+dialog (docs/archives.md §5.3).
 """
 input ArchivePartsInput {
 	locality: String
