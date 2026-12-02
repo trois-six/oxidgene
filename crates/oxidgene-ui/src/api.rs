@@ -2128,27 +2128,35 @@ impl ApiClient {
 
     /// The persons modified most recently in each of `tree_ids`, in one
     /// request per page of the tree list (the most trees the server reads at
-    /// once); a tree the server no longer has is left out.
+    /// once); a tree the server no longer has is left out. The requests of
+    /// the batches do not depend on one another and go out together, so a
+    /// viewer with many trees waits for one answer, not one per batch.
     pub async fn recent_persons_of_trees(
         &self,
         tree_ids: &[Uuid],
         limit: usize,
     ) -> Result<HashMap<Uuid, Vec<SearchEntry>>, ApiError> {
-        let mut recent = HashMap::with_capacity(tree_ids.len());
-        for batch in tree_ids.chunks(oxidgene_core::history::MAX_RECENT_PERSON_TREES) {
-            let ids = batch
-                .iter()
-                .map(Uuid::to_string)
-                .collect::<Vec<_>>()
-                .join(",");
-            let trees: Vec<TreeRecentPersons> = self
-                .get(&format!(
-                    "{RECENT_PERSONS_PATH}?tree_ids={ids}&limit={limit}"
-                ))
-                .await?;
-            recent.extend(trees.into_iter().map(|tree| (tree.tree_id, tree.persons)));
-        }
-        Ok(recent)
+        let batches = futures_util::future::try_join_all(
+            tree_ids
+                .chunks(oxidgene_core::history::MAX_RECENT_PERSON_TREES)
+                .map(|batch| async move {
+                    let ids = batch
+                        .iter()
+                        .map(Uuid::to_string)
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    self.get::<Vec<TreeRecentPersons>>(&format!(
+                        "{RECENT_PERSONS_PATH}?tree_ids={ids}&limit={limit}"
+                    ))
+                    .await
+                }),
+        )
+        .await?;
+        Ok(batches
+            .into_iter()
+            .flatten()
+            .map(|tree| (tree.tree_id, tree.persons))
+            .collect())
     }
 
     /// Record that `person_id` is a different person from each of `others`.
@@ -5296,6 +5304,55 @@ mod tests {
 
         let ids: Vec<Uuid> = trees.iter().map(|item| item.id).collect();
         assert_eq!(ids, [Uuid::from_u128(1), Uuid::from_u128(2)]);
+    }
+
+    /// Trees past the first hundred get their recent persons from a request
+    /// of their own, sent with the others rather than after them: the server
+    /// answers only once every request has arrived, which a client asking
+    /// one batch after the other never lets happen.
+    #[cfg(not(target_arch = "wasm32"))]
+    #[tokio::test]
+    async fn recent_persons_of_every_batch_of_trees_are_asked_together() {
+        use tokio::io::AsyncWriteExt;
+
+        let (listener, address) = test_server::listen().await;
+        let api = ApiClient::new(&address);
+        let max = oxidgene_core::history::MAX_RECENT_PERSON_TREES;
+        let trees: Vec<Uuid> = (1..=max as u128 + 1).map(Uuid::from_u128).collect();
+        let server = async {
+            let mut held = Vec::new();
+            for _ in 0..2 {
+                held.push(test_server::accept(&listener).await);
+            }
+            for (mut socket, head) in held {
+                let ids = head
+                    .split("tree_ids=")
+                    .nth(1)
+                    .and_then(|rest| rest.split(['&', ' ']).next())
+                    .unwrap();
+                let body = ids
+                    .split(',')
+                    .map(|id| format!(r#"{{"tree_id":"{id}","persons":[]}}"#))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                let body = format!("[{body}]");
+                let response = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                socket.write_all(response.as_bytes()).await.unwrap();
+            }
+        };
+
+        let (recent, ()) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            tokio::join!(api.recent_persons_of_trees(&trees, 5), server)
+        })
+        .await
+        .expect("both batches are asked before either is answered");
+
+        let mut found: Vec<Uuid> = recent.unwrap().into_keys().collect();
+        found.sort();
+        assert_eq!(found, trees);
     }
 
     #[test]
