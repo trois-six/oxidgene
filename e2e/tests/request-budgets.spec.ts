@@ -31,7 +31,7 @@ import { join } from "node:path";
 import type { Browser, Page } from "@playwright/test";
 
 import { expect, test } from "./fixtures";
-import { type Metrics, type PicturedTree, Recorder, blockOutside, metrics, picturedTree, template } from "./requests";
+import { type Metrics, type PicturedTree, type Recorded, Recorder, blockOutside, metrics, picturedTree, template } from "./requests";
 
 // The budgets are measured through the DevTools protocol, which only
 // Chromium speaks, and the committed figures are Chromium's.
@@ -46,10 +46,12 @@ const CPU_THROTTLE = Number(process.env.E2E_CPU_THROTTLE ?? 1);
 const ONLY = process.env.E2E_SCENARIO ? new RegExp(process.env.E2E_SCENARIO) : null;
 /// Response bytes vary with what the fixture's pictures compress to.
 const BYTES_MARGIN = 0.25;
-/// Scenarios whose bytes are not compared: the home page draws every tree
-/// of the database, and the other specs of the suite create trees of their
-/// own beside this one while it runs. Their requests stay compared.
-const BYTES_UNBOUNDED = new Set(["home", "home<-pedigree", "home<-appSettings"]);
+/// Scenarios of the home page, which draws every tree of the database, and
+/// the other specs of the suite create trees of their own beside this one
+/// while it runs: their bytes are not compared, and their requests and depth
+/// are those of one page of the list (the budget file's figures) for each
+/// page of a hundred trees the list reads (`overBudget`).
+const ALL_TREES = new Set(["home", "home<-pedigree", "home<-appSettings"]);
 const LATENCY_MS = 50;
 
 interface Target {
@@ -124,6 +126,8 @@ function tabs(page: keyof typeof PAGES, tab: string, labels: string[], content: 
 }
 
 interface Measured extends Metrics {
+    /// The pages of the tree list the page read: a hundred trees each.
+    treePages: number;
     /// Milliseconds to the content, with the added latency: reported only.
     contentMs: number;
     endpoints: string[];
@@ -185,19 +189,32 @@ async function measure(browser: Browser, tree: PicturedTree, scenario: Scenario)
             }
         }
         const recorded = recorder.all();
-        return { ...metrics(recorded, recorder.depth), contentMs, endpoints: recorded.map(template) };
+        return { ...metrics(recorded, recorder.depth), treePages: treePages(recorded), contentMs, endpoints: recorded.map(template) };
     } finally {
         await close();
     }
 }
 
-function overBudget(name: string, measured: Metrics, budget: Metrics | undefined): string[] {
+/// The pages of the tree list `recorded` read. Pages are told apart by their
+/// address, so a request sent twice is a duplicate, never a page.
+function treePages(recorded: Recorded[]): number {
+    const lists = recorded.filter((r) => r.method === "GET" && r.url.split("?")[0] === "/api/v1/trees");
+    return Math.max(1, new Set(lists.map((r) => r.url)).size);
+}
+
+/// What `budget` allows `measured`. The home page reads the list a page of a
+/// hundred trees at a time, each page after the answer to the one before, and
+/// asks for the recent persons of every page's trees together once the list
+/// is in: each page past the first costs two requests and one level.
+function overBudget(name: string, measured: Measured, budget: Metrics | undefined): string[] {
     if (!budget) return ["no budget: run with E2E_BUDGET_UPDATE=1 and commit e2e/budgets/requests.json"];
     const problems: string[] = [];
+    const morePages = ALL_TREES.has(name) ? measured.treePages - 1 : 0;
+    const allowed = { ...budget, requests: budget.requests + 2 * morePages, depth: budget.depth + morePages };
     for (const key of ["requests", "depth", "duplicates"] as const) {
-        if (measured[key] > budget[key]) problems.push(`${key} ${measured[key]} > ${budget[key]}`);
+        if (measured[key] > allowed[key]) problems.push(`${key} ${measured[key]} > ${allowed[key]}`);
     }
-    if (!BYTES_UNBOUNDED.has(name) && measured.bytes > budget.bytes * (1 + BYTES_MARGIN)) {
+    if (!ALL_TREES.has(name) && measured.bytes > budget.bytes * (1 + BYTES_MARGIN)) {
         problems.push(`bytes ${measured.bytes} > ${budget.bytes} + ${BYTES_MARGIN * 100}%`);
     }
     return problems;
@@ -237,7 +254,11 @@ test("every page keeps within its request budget", async ({ browser, playwright 
     await testInfo.attach("request-report", { path: REPORT_FILE, contentType: "application/json" });
     if (UPDATE) {
         const updated = Object.fromEntries(
-            Object.entries(report).map(([name, { requests, depth, duplicates, bytes }]) => [name, { requests, depth, duplicates, bytes }]),
+            Object.entries(report).map(([name, { requests, depth, duplicates, bytes, treePages }]) => {
+                // The figures of one page of the tree list, whatever the database holds.
+                const morePages = ALL_TREES.has(name) ? treePages - 1 : 0;
+                return [name, { requests: requests - 2 * morePages, depth: depth - morePages, duplicates, bytes }];
+            }),
         );
         mkdirSync(join(BUDGET_FILE, ".."), { recursive: true });
         writeFileSync(BUDGET_FILE, JSON.stringify(updated, null, 2) + "\n");
