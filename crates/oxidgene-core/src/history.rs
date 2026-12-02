@@ -262,6 +262,11 @@ impl AuditCategory {
 
 /// Facts about a write beyond what it changed, each optional.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlAuditDetails")
+)]
 pub struct AuditDetails {
     /// File format of an import or export (`gedcom`, `gedzip`, `geneweb`,
     /// `geneanet`, `duplicate`).
@@ -307,6 +312,11 @@ pub struct AuditDetails {
 /// A privacy option an export applied, as its audit entry names it
 /// (docs/privacy.md §8).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlExportPrivacyOption")
+)]
 pub enum ExportPrivacyOption {
     /// *Apply visitors' privacy rules*.
     ApplyVisitorRules,
@@ -383,17 +393,54 @@ impl AuditDetails {
 
 /// One write to a tree.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlAuditEntry")
+)]
 pub struct AuditEntry {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "tree_id", into = "crate::id::Id", owned = true))
+    )]
     pub tree_id: Uuid,
     pub occurred_at: DateTime<Utc>,
     pub category: AuditCategory,
     pub action: AuditAction,
     pub entity: AuditEntity,
     /// The row written, when the write had a single one.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "entity_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub entity_id: Option<Uuid>,
     /// The record the write is about, for linking to it.
     pub subject: Option<AuditSubject>,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "subject_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub subject_id: Option<Uuid>,
     /// The subject's display name when the write happened: it outlives a
     /// later rename or deletion.
@@ -410,10 +457,27 @@ pub struct AuditEntry {
 
 /// The author of a write (docs/authorization.md §9.1).
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlAuditAuthor")
+)]
 pub struct AuditAuthor {
     /// `user`, `api_client`, or `local`: the desktop's user, or the web
     /// build's without authentication.
     pub kind: AuthorKind,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "user_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub user_id: Option<Uuid>,
     /// The user's name as the log is read: `None` for an erased user, shown
     /// as a former member.
@@ -421,6 +485,18 @@ pub struct AuditAuthor {
     pub display_name: Option<String>,
     /// The OAuth client the write came through.
     pub client_id: Option<String>,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "api_client_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub api_client_id: Option<Uuid>,
 }
 
@@ -438,7 +514,16 @@ impl From<Author> for AuditAuthor {
 
 /// The display label of a record a snapshot refers to by ID.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlRecordLabel")
+)]
 pub struct RecordLabel {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
     pub label: String,
 }
@@ -449,12 +534,32 @@ pub struct RecordLabel {
 /// Versions are numbered from 1, oldest first; the current one is numbered
 /// after the last stored one.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlRecordVersion")
+)]
 pub struct RecordVersion {
     /// The stored state's ID; the record's own ID for the current state,
     /// which is not stored.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "tree_id", into = "crate::id::Id", owned = true))
+    )]
     pub tree_id: Uuid,
     pub record_type: RecordType,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "record_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub record_id: Uuid,
     pub version: i32,
     /// This is the live record, not a stored past state.
@@ -466,6 +571,18 @@ pub struct RecordVersion {
     /// neither was recorded.
     pub entry: Option<AuditEntry>,
     /// The record's state; `None` when it was deleted.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "snapshot",
+                into = "Option<crate::graphql::RecordSnapshotView>",
+                with = "crate::graphql::record_snapshot",
+                owned = true
+            )
+        )
+    )]
     pub snapshot: Option<RecordSnapshot>,
     /// Labels of the places, sources, persons, and families the snapshot
     /// names, as they read when the state was stored — as they read now for
@@ -487,6 +604,11 @@ impl RecordVersion {
 /// What one write did to a record: the state it replaced, beside the state
 /// it produced.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlVersionChange")
+)]
 pub struct VersionChange {
     /// The state the write produced — the current one when nothing changed
     /// the record since.
@@ -524,6 +646,11 @@ impl RecordSnapshot {
 /// Every collection is kept in a fixed order so that two snapshots of the same
 /// state compare equal.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPersonSnapshot")
+)]
 pub struct PersonSnapshot {
     pub sex: Sex,
     pub privacy: Privacy,
@@ -545,7 +672,16 @@ pub struct PersonSnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlNameSnapshot")
+)]
 pub struct NameSnapshot {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
     pub name_type: NameType,
     pub given_names: Option<String>,
@@ -559,7 +695,16 @@ pub struct NameSnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlEventSnapshot")
+)]
 pub struct EventSnapshot {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
     pub event_type: EventType,
     pub date_value: Option<String>,
@@ -576,7 +721,31 @@ pub struct EventSnapshot {
     pub classification: Option<String>,
     /// The family an individual event names without belonging to it.
     #[serde(default)]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "related_family_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub related_family_id: Option<Uuid>,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "place_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub place_id: Option<Uuid>,
     pub description: Option<String>,
     #[serde(default)]
@@ -593,27 +762,87 @@ pub struct EventSnapshot {
 /// The age a family event gives for one spouse, keyed by the spouse's
 /// membership of the family; `person_id` names who it was when recorded.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlSpouseAgeSnapshot")
+)]
 pub struct SpouseAgeSnapshot {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "family_spouse_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub family_spouse_id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub person_id: Uuid,
     pub age: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlWitnessSnapshot")
+)]
 pub struct WitnessSnapshot {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub person_id: Uuid,
     pub relation: Option<String>,
     pub sort_order: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlNoteSnapshot")
+)]
 pub struct NoteSnapshot {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
     pub text: String,
     /// The shared note record the note was read from, if any.
     #[serde(default)]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "shared_group",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub shared_group: Option<Uuid>,
     /// Withheld from viewers without `read_confidential`.
     #[serde(default)]
@@ -621,8 +850,24 @@ pub struct NoteSnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlCitationSnapshot")
+)]
 pub struct CitationSnapshot {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "source_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub source_id: Uuid,
     pub page: Option<String>,
     #[serde(default)]
@@ -632,9 +877,32 @@ pub struct CitationSnapshot {
 
 /// A child's membership of a family.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlChildLinkSnapshot")
+)]
 pub struct ChildLinkSnapshot {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "family_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub family_id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub person_id: Uuid,
     pub child_type: ChildType,
     pub sort_order: i32,
@@ -642,8 +910,24 @@ pub struct ChildLinkSnapshot {
 
 /// A spouse's membership of a family.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlSpouseLinkSnapshot")
+)]
 pub struct SpouseLinkSnapshot {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub person_id: Uuid,
     pub role: SpouseRole,
     pub sort_order: i32,
@@ -651,7 +935,19 @@ pub struct SpouseLinkSnapshot {
 
 /// A family the person is a spouse in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlUnionSnapshot")
+)]
 pub struct UnionSnapshot {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "family_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub family_id: Uuid,
     pub privacy: Privacy,
     /// Every spouse of the family, the person included.
@@ -668,6 +964,11 @@ pub struct UnionSnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPlaceSnapshot")
+)]
 pub struct PlaceSnapshot {
     pub name: String,
     pub latitude: Option<f64>,
@@ -675,6 +976,11 @@ pub struct PlaceSnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlSourceSnapshot")
+)]
 pub struct SourceSnapshot {
     pub title: String,
     pub author: Option<String>,
@@ -691,8 +997,24 @@ pub struct SourceSnapshot {
 
 /// A source's link to a repository, which the version's labels name.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlSourceRepositorySnapshot")
+)]
 pub struct SourceRepositorySnapshot {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "repository_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub repository_id: Uuid,
     pub call_number: Option<String>,
     pub media_type: Option<SourceMediaType>,
@@ -700,6 +1022,11 @@ pub struct SourceRepositorySnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlRepositorySnapshot")
+)]
 pub struct RepositorySnapshot {
     pub name: String,
     pub address: Option<String>,
@@ -711,6 +1038,11 @@ pub struct RepositorySnapshot {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlTreeSnapshot")
+)]
 pub struct TreeSnapshot {
     pub name: String,
     pub description: Option<String>,
@@ -718,8 +1050,33 @@ pub struct TreeSnapshot {
     /// The privacy settings; a snapshot written before them reads as the
     /// defaults.
     #[serde(flatten)]
+    #[cfg_attr(feature = "graphql", graphql(flatten))]
     pub privacy: crate::types::PrivacySettings,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "sosa_root_person_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub sosa_root_person_id: Option<Uuid>,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "self_person_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub self_person_id: Option<Uuid>,
     #[serde(default)]
     pub submitter_name: Option<String>,
@@ -844,9 +1201,18 @@ string_enum! {
 
 /// One link a restore skipped, and the record at its other end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlSkippedLink")
+)]
 pub struct SkippedLink {
     pub kind: SkippedLinkKind,
     /// The tag, the medium, the box or the person.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
 }
 

@@ -58,6 +58,11 @@ pub struct Tree {
 /// leaves out keeps its default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPrivacyFields")
+)]
 pub struct PrivacySettings {
     /// Whether contemporary persons are hidden (`docs/privacy.md` §4).
     pub contemporary_rule: bool,
@@ -91,7 +96,7 @@ impl Default for PrivacySettings {
 impl PrivacySettings {
     /// The tree's contemporary rule.
     #[must_use]
-    pub fn contemporary_rule(&self) -> crate::privacy::ContemporaryRule {
+    pub fn contemporary(&self) -> crate::privacy::ContemporaryRule {
         crate::privacy::ContemporaryRule {
             enabled: self.contemporary_rule,
             years: self.contemporary_years,
@@ -117,6 +122,11 @@ pub fn check_contemporary_years(years: i32) -> Result<(), String> {
 /// keeps its default, so a threshold added later reads as its default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlAnomalyThresholds")
+)]
 pub struct AnomalyThresholds {
     /// A life longer than this is flagged whenever it was lived.
     pub max_lifespan_years: i32,

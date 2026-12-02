@@ -182,7 +182,7 @@ fn hidden_persons(
             .iter()
             .map(|l| (l.family_id, l.person_id)),
     );
-    let rule = tree.privacy.contemporary_rule();
+    let rule = tree.privacy.contemporary();
     let mut hidden = Hidden {
         display: tree.privacy.hidden_display,
         ..Hidden::default()

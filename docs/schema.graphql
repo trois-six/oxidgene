@@ -709,26 +709,78 @@ type GqlAdminTreeEdge {
 }
 
 """
-The thresholds a tree's anomaly rules apply, each in whole years,
-days or kilometres, or a year for `centenarianBeforeYear`.
+The thresholds of the anomaly rules (`docs/ui-tools.md` §3.3), a tree
+setting: each in whole years, days, kilometres, or a year for
+`centenarian_before_year`. A field a stored or sent value leaves out
+keeps its default, so a threshold added later reads as its default.
 """
 type GqlAnomalyThresholds {
+	"""
+	A life longer than this is flagged whenever it was lived.
+	"""
 	maxLifespanYears: Int!
+	"""
+	A life longer than this is flagged when it began before
+	`centenarian_before_year`, when centenarians were rarer still.
+	"""
 	oldCentenarianYears: Int!
 	centenarianBeforeYear: Int!
+	"""
+	A parent younger than this at a child's birth.
+	"""
 	minParentAgeYears: Int!
+	"""
+	A father older than this at a child's birth.
+	"""
 	maxFatherAgeYears: Int!
+	"""
+	A mother older than this at a child's birth.
+	"""
 	maxMotherAgeYears: Int!
+	"""
+	A child born more than this many days after the father's death.
+	"""
 	maxPosthumousBirthDays: Int!
+	"""
+	Two children of a union born fewer days apart than this are twins.
+	"""
 	twinDays: Int!
+	"""
+	Two children of a union born fewer days apart than this, twins
+	aside, are too close.
+	"""
 	minSiblingGapDays: Int!
+	"""
+	Two consecutive children of a union born further apart than this.
+	"""
 	maxSiblingGapYears: Int!
+	"""
+	A spouse younger than this at the union.
+	"""
 	minUnionAgeYears: Int!
+	"""
+	A spouse older than this at the union.
+	"""
 	maxUnionAgeYears: Int!
+	"""
+	Spouses born further apart than this.
+	"""
 	maxSpouseGapYears: Int!
+	"""
+	How far an age a record gives may stray from the dates, each way.
+	"""
 	recordedAgeToleranceYears: Int!
+	"""
+	How far a date about, calculated or estimated may stray, each way.
+	"""
 	approximateSlackYears: Int!
+	"""
+	A person with no death recorded born longer ago than this.
+	"""
 	maxAgeAliveYears: Int!
+	"""
+	Two events of one person on one day further apart than this.
+	"""
 	maxSameDayDistanceKm: Int!
 }
 
@@ -846,10 +898,15 @@ enum GqlAuditAction {
 The author of a write (docs/authorization.md §9.1).
 """
 type GqlAuditAuthor {
+	"""
+	`user`, `api_client`, or `local`: the desktop's user, or the web
+	build's without authentication.
+	"""
 	kind: GqlAuthorKind!
 	userId: ID
 	"""
-	The user's name as the log is read; `null` for an erased user.
+	The user's name as the log is read: `None` for an erased user, shown
+	as a former member.
 	"""
 	displayName: String
 	"""
@@ -896,24 +953,52 @@ enum GqlAuditCategory {
 }
 
 """
-Facts about a write beyond what it changed.
+Facts about a write beyond what it changed, each optional.
 """
 type GqlAuditDetails {
+	"""
+	File format of an import or export (`gedcom`, `gedzip`, `geneweb`,
+	`geneanet`, `duplicate`).
+	"""
 	format: String
+	"""
+	Name of the file imported, or of the other tree of a duplication.
+	"""
 	fileName: String
+	"""
+	Number of persons an import brought or an export wrote.
+	"""
 	count: Int
+	"""
+	Type of the event a write concerned.
+	"""
 	eventType: GqlEventType
+	"""
+	Version a revert restored.
+	"""
 	version: Int
+	"""
+	Display name of the other person of a merge.
+	"""
 	otherLabel: String
+	"""
+	The name a family-name rename gave; the entry's label keeps the old
+	one.
+	"""
 	newLabel: String
 	"""
-	The scope an export was limited to, as its target JSON text; absent
-	for the whole tree.
+	The scope an export was limited to, as its target JSON text (absent
+	for the whole tree).
 	"""
 	scope: String
 	"""
+	The privacy options an export applied; absent for none. Written
+	comma-separated (`leave_out_private,leave_out_excluded`).
+	"""
+	privacy: [GqlExportPrivacyOption!]!
+	"""
 	The links a restore could not bring back, the record at their other
-	end gone.
+	end gone; absent for none.
 	"""
 	skipped: [GqlSkippedLink!]!
 }
@@ -998,11 +1083,24 @@ type GqlAuditEntry {
 	category: GqlAuditCategory!
 	action: GqlAuditAction!
 	entity: GqlAuditEntity!
+	"""
+	The row written, when the write had a single one.
+	"""
 	entityId: ID
+	"""
+	The record the write is about, for linking to it.
+	"""
 	subject: GqlAuditSubject
 	subjectId: ID
+	"""
+	The subject's display name when the write happened: it outlives a
+	later rename or deletion.
+	"""
 	label: String
 	details: GqlAuditDetails!
+	"""
+	Number of record states the write replaced, and so stored.
+	"""
 	versionCount: Int!
 	"""
 	Who made the write, and through which client.
@@ -1078,6 +1176,9 @@ enum GqlCalendar {
 	FRENCH_REPUBLICAN
 }
 
+"""
+A child's membership of a family.
+"""
 type GqlChildLinkSnapshot {
 	id: ID!
 	familyId: ID!
@@ -1613,10 +1714,16 @@ type GqlEventSnapshot {
 	age: String
 	agency: String
 	classification: String
+	"""
+	The family an individual event names without belonging to it.
+	"""
 	relatedFamilyId: ID
 	placeId: ID
 	description: String
 	witnesses: [GqlWitnessSnapshot!]!
+	"""
+	For a family event, the age it gives for each spouse.
+	"""
 	spouseAges: [GqlSpouseAgeSnapshot!]!
 	notes: [GqlNoteSnapshot!]!
 	citations: [GqlCitationSnapshot!]!
@@ -1985,6 +2092,33 @@ type GqlExportLoss {
 	What was changed (English, from oxidged).
 	"""
 	detail: String!
+}
+
+"""
+A privacy option an export applied, as its audit entry names it
+(docs/privacy.md §8).
+"""
+enum GqlExportPrivacyOption {
+	"""
+	*Apply visitors' privacy rules*.
+	"""
+	APPLY_VISITOR_RULES
+	"""
+	The private and contemporary persons left out.
+	"""
+	LEAVE_OUT_PRIVATE
+	"""
+	The persons excluded from sharing left out.
+	"""
+	LEAVE_OUT_EXCLUDED
+	"""
+	The confidential notes left out.
+	"""
+	LEAVE_OUT_CONFIDENTIAL
+	"""
+	Limited to the exporter's access scope.
+	"""
+	ACCESS_SCOPE
 }
 
 """
@@ -2923,7 +3057,13 @@ type GqlNoteEdge {
 type GqlNoteSnapshot {
 	id: ID!
 	text: String!
+	"""
+	The shared note record the note was read from, if any.
+	"""
 	sharedGroup: ID
+	"""
+	Withheld from viewers without `read_confidential`.
+	"""
 	confidential: Boolean!
 }
 
@@ -3426,14 +3566,29 @@ enum GqlPersonSearchSort {
 	BIRTH_DESC
 }
 
+"""
+A person as their profile shows them, less their media.
+
+Every collection is kept in a fixed order so that two snapshots of the same
+state compare equal.
+"""
 type GqlPersonSnapshot {
 	sex: GqlSex!
 	privacy: GqlPrivacy!
 	names: [GqlNameSnapshot!]!
+	"""
+	The person's own events.
+	"""
 	events: [GqlEventSnapshot!]!
 	notes: [GqlNoteSnapshot!]!
 	citations: [GqlCitationSnapshot!]!
+	"""
+	The families the person is a child of.
+	"""
 	parents: [GqlChildLinkSnapshot!]!
+	"""
+	The families the person is a spouse in, with what they hold.
+	"""
 	unions: [GqlUnionSnapshot!]!
 }
 
@@ -3778,13 +3933,18 @@ enum GqlRecordKind {
 	NOTE
 }
 
+"""
+The display label of a record a snapshot refers to by ID.
+"""
 type GqlRecordLabel {
 	id: ID!
 	label: String!
 }
 
 """
-A record's state: exactly one field is set, the one `recordType` names.
+A record's state as GraphQL shows it: an object with one field per kind
+of record, the one `recordType` names set, where REST tags the
+[`RecordSnapshot`](crate::history::RecordSnapshot) union inline.
 """
 type GqlRecordSnapshot {
 	recordType: GqlRecordType!
@@ -3820,19 +3980,45 @@ enum GqlRecordType {
 }
 
 """
-One state of a versioned record: a stored past state, or the live record
-as its current one.
+One state of a versioned record: a past state the history stored, or the
+live record as its current state.
+
+Versions are numbered from 1, oldest first; the current one is numbered
+after the last stored one.
 """
 type GqlRecordVersion {
+	"""
+	The stored state's ID; the record's own ID for the current state,
+	which is not stored.
+	"""
 	id: ID!
 	treeId: ID!
 	recordType: GqlRecordType!
 	recordId: ID!
 	version: Int!
+	"""
+	This is the live record, not a stored past state.
+	"""
 	current: Boolean!
+	"""
+	The record did not exist in this state: it was deleted.
+	"""
 	deleted: Boolean!
+	"""
+	The write that produced this state. For a record's first version, the
+	write that created it, or the import that brought it; `None` when
+	neither was recorded.
+	"""
 	entry: GqlAuditEntry
+	"""
+	The record's state; `None` when it was deleted.
+	"""
 	snapshot: GqlRecordSnapshot
+	"""
+	Labels of the places, sources, persons, and families the snapshot
+	names, as they read when the state was stored — as they read now for
+	the current state.
+	"""
 	labels: [GqlRecordLabel!]!
 }
 
@@ -4036,12 +4222,12 @@ type GqlShareOutcome {
 }
 
 """
-One link a restore skipped.
+One link a restore skipped, and the record at its other end.
 """
 type GqlSkippedLink {
 	kind: GqlSkippedLinkKind!
 	"""
-	The tag, the medium, the box or the person at its other end.
+	The tag, the medium, the box or the person.
 	"""
 	id: ID!
 }
@@ -4235,6 +4421,9 @@ type GqlSourceRepository {
 	source: GqlSource
 }
 
+"""
+A source's link to a repository, which the version's labels name.
+"""
 type GqlSourceRepositorySnapshot {
 	id: ID!
 	repositoryId: ID!
@@ -4250,6 +4439,9 @@ type GqlSourceSnapshot {
 	abbreviation: String
 	agency: String
 	notes: [GqlNoteSnapshot!]!
+	"""
+	The repositories holding the source, in order.
+	"""
 	repositories: [GqlSourceRepositorySnapshot!]!
 }
 
@@ -4264,6 +4456,10 @@ type GqlSpouseAge {
 	age: String!
 }
 
+"""
+The age a family event gives for one spouse, keyed by the spouse's
+membership of the family; `person_id` names who it was when recorded.
+"""
 type GqlSpouseAgeSnapshot {
 	id: ID!
 	familySpouseId: ID!
@@ -4271,6 +4467,9 @@ type GqlSpouseAgeSnapshot {
 	age: String!
 }
 
+"""
+A spouse's membership of a family.
+"""
 type GqlSpouseLinkSnapshot {
 	id: ID!
 	personId: ID!
@@ -4477,27 +4676,29 @@ type GqlTree {
 	"""
 	defaultPrivacy: GqlTreeDefaultPrivacy!
 	"""
-	Whether contemporary persons are hidden.
+	Whether contemporary persons are hidden (`docs/privacy.md` §4).
 	"""
 	contemporaryRule: Boolean!
 	"""
-	The contemporary rule's threshold, in years.
+	The age threshold of the contemporary rule, in years (50 to 150).
 	"""
 	contemporaryYears: Int!
 	"""
-	How a hidden person appears.
+	How a hidden person appears (`docs/privacy.md` §5).
 	"""
 	hiddenDisplay: GqlHiddenDisplay!
 	"""
-	Whether a hidden person's placeholder can be navigated through.
+	Whether a hidden person's placeholder keeps an identifier, so the
+	charts go on through it. Web build only.
 	"""
 	hiddenNavigation: Boolean!
 	"""
-	Whether visitors see the photographs of contemporary persons.
+	Whether visitors see the photographs of contemporary persons. Web
+	build only.
 	"""
 	contemporaryPhotos: Boolean!
 	"""
-	Whether guests may export the tree.
+	Whether guests may export the tree. Web build only.
 	"""
 	guestsMayExport: Boolean!
 	"""
@@ -4669,27 +4870,29 @@ type GqlTreeSnapshot {
 	description: String
 	defaultPrivacy: GqlTreeDefaultPrivacy!
 	"""
-	Whether contemporary persons are hidden.
+	Whether contemporary persons are hidden (`docs/privacy.md` §4).
 	"""
 	contemporaryRule: Boolean!
 	"""
-	The contemporary rule's threshold, in years.
+	The age threshold of the contemporary rule, in years (50 to 150).
 	"""
 	contemporaryYears: Int!
 	"""
-	How a hidden person appears.
+	How a hidden person appears (`docs/privacy.md` §5).
 	"""
 	hiddenDisplay: GqlHiddenDisplay!
 	"""
-	Whether a hidden person's placeholder can be navigated through.
+	Whether a hidden person's placeholder keeps an identifier, so the
+	charts go on through it. Web build only.
 	"""
 	hiddenNavigation: Boolean!
 	"""
-	Whether visitors see the photographs of contemporary persons.
+	Whether visitors see the photographs of contemporary persons. Web
+	build only.
 	"""
 	contemporaryPhotos: Boolean!
 	"""
-	Whether guests may export the tree.
+	Whether guests may export the tree. Web build only.
 	"""
 	guestsMayExport: Boolean!
 	sosaRootPersonId: ID
@@ -4719,9 +4922,15 @@ enum GqlTreeVisibility {
 	PUBLIC
 }
 
+"""
+A family the person is a spouse in.
+"""
 type GqlUnionSnapshot {
 	familyId: ID!
 	privacy: GqlPrivacy!
+	"""
+	Every spouse of the family, the person included.
+	"""
 	spouses: [GqlSpouseLinkSnapshot!]!
 	children: [GqlChildLinkSnapshot!]!
 	events: [GqlEventSnapshot!]!
@@ -4838,10 +5047,18 @@ type GqlValueSuggestion {
 }
 
 """
-The state a write replaced, beside the state it produced.
+What one write did to a record: the state it replaced, beside the state
+it produced.
 """
 type GqlVersionChange {
+	"""
+	The state the write produced — the current one when nothing changed
+	the record since.
+	"""
 	version: GqlRecordVersion!
+	"""
+	The state the write replaced.
+	"""
 	previous: GqlRecordVersion!
 }
 

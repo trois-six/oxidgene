@@ -149,7 +149,7 @@ impl HidingRules {
                 && inputs.excluded.is_some_and(|excluded| !excluded.is_empty()),
             scope: inputs.scope.map(|scope| scope.id),
             privacy: (!viewing.read_private).then(|| {
-                let rule = settings.contemporary_rule();
+                let rule = settings.contemporary();
                 PrivacyRules {
                     default_private: default_privacy == TreeDefaultPrivacy::Private,
                     contemporary_after: rule.enabled.then(|| current_year - rule.years),
@@ -295,7 +295,7 @@ impl ClassRedaction {
                 HiddenDisplay::Initials => Appearance::Initials,
                 HiddenDisplay::Hidden => Appearance::Absent,
             };
-            let rule = settings.contemporary_rule();
+            let rule = settings.contemporary();
             for (&id, row) in inputs.visibility.into_iter().flatten() {
                 if persons.contains_key(&id) {
                     continue;

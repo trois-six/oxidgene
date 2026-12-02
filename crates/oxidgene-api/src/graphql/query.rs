@@ -30,8 +30,7 @@ use oxidgene_db::repo::{
 };
 
 use super::history::{
-    GqlAuditEntry, GqlAuditEntryConnection, GqlRecordVersion, GqlRecordVersionConnection,
-    GqlVersionChangeConnection,
+    GqlAuditEntryConnection, GqlRecordVersionConnection, GqlVersionChangeConnection,
 };
 use super::inputs::{
     GeneanetPreviewInput, MediaListFilterInput, TagTargetInput, geneanet_deposit_sizes,
@@ -316,17 +315,18 @@ impl TreeQuery {
     }
 
     /// One audit entry. Mirrors `GET /trees/{treeId}/audit/{entryId}`.
-    async fn audit_entry(&self, ctx: &Context<'_>, tree_id: ID, id: ID) -> Result<GqlAuditEntry> {
+    async fn audit_entry(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+        id: ID,
+    ) -> Result<oxidgene_core::history::AuditEntry> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
             let entry_id = uuid(&id)?;
             let seen = seen(ctx, tid).await?;
-            Ok(
-                crate::service::history_reads::get_entry(db, &seen, tid, entry_id)
-                    .await?
-                    .into(),
-            )
+            Ok(crate::service::history_reads::get_entry(db, &seen, tid, entry_id).await?)
         })
         .await
     }
@@ -406,7 +406,7 @@ impl TreeQuery {
         record_type: RecordType,
         record_id: ID,
         version: i32,
-    ) -> Result<GqlRecordVersion> {
+    ) -> Result<oxidgene_core::history::RecordVersion> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
@@ -420,8 +420,7 @@ impl TreeQuery {
                 rid,
                 version,
             )
-            .await?
-            .into())
+            .await?)
         })
         .await
     }

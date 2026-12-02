@@ -261,7 +261,7 @@ pub async fn preview(
         .filter(|person| !excluded.contains(person))
         .collect();
     let visibility = profiles.visibility(tree_id, &shared).await?;
-    let rule = tree.privacy.contemporary_rule();
+    let rule = tree.privacy.contemporary();
     let year = chrono::Datelike::year(&chrono::Utc::now());
     let visitor_count = shared
         .iter()

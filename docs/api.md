@@ -3,7 +3,7 @@ type: "API Specification"
 title: "API Contract"
 description: "REST and GraphQL contract for OxidGene, including endpoints, pagination, and payload conventions."
 tags: [oxidgene, specification, api, contract]
-generated: { by: human:maintainer, at: 2026-12-01T22:19:39Z }
+generated: { by: human:maintainer, at: 2026-12-01T23:05:27Z }
 ---
 
 
@@ -119,7 +119,14 @@ fields. The pattern, applied record by record:
   `Vec<Uuid>` likewise through `oxidgene_core::graphql::option_id` or
   `ids` (`with = …`), and any other value GraphQL spells differently (a
   `NaiveDate` as text) through a function of that module. A field GraphQL
-  does not show is `graphql(skip)`.
+  does not show is `graphql(skip)`; a nested record whose fields GraphQL
+  shows inline is `graphql(flatten)`.
+- The derive adds a getter per field to the record, so a method of the
+  record named like one of its fields takes another name
+  (`PrivacySettings::contemporary`).
+- An enum with data GraphQL shows as an object with one field per variant
+  has that view beside the helpers, in `oxidgene_core::graphql`
+  (`RecordSnapshotView`, the SDL's `GqlRecordSnapshot`).
 
 The output objects of the records not yet moved are declared in
 `crates/oxidgene-api/src/graphql/` and listed by the `single_declaration`

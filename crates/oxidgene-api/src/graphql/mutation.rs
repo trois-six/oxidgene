@@ -27,7 +27,6 @@ use oxidgene_core::history::RecordType;
 use oxidgene_core::types::PersonName;
 use uuid::Uuid;
 
-use super::history::GqlAuditEntry;
 use super::inputs::{
     CreateMediaLinkInput, CreateTagInput, CreateTreeInput, CreateVignetteInput,
     GeneanetSessionImportInput, MergeChoicesInput, RenameFamilyNameInput, RenameOccupationInput,
@@ -1915,7 +1914,7 @@ impl TreeMutation {
         record_type: RecordType,
         record_id: ID,
         version: i32,
-    ) -> Result<GqlAuditEntry> {
+    ) -> Result<oxidgene_core::history::AuditEntry> {
         boxed(async move {
             let db = db_from_ctx(ctx);
             let profiles = profiles_from_ctx(ctx);
@@ -1946,7 +1945,7 @@ impl TreeMutation {
                 version,
             )
             .await?;
-            Ok(entry.into())
+            Ok(entry)
         })
         .await
     }

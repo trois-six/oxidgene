@@ -14,8 +14,8 @@ use chrono::{DateTime, Utc};
 use oxidgene_archives::{ArchiveTarget, ArchiveView, Renumbering};
 use oxidgene_contract::place::PlaceKind;
 use oxidgene_core::enums::{
-    Calendar, ChildType, DateQualifier, DocumentCategory, EventType, HiddenDisplay, MediaFileKind,
-    NameType, Sex, SpouseRole, TreeDefaultPrivacy,
+    Calendar, ChildType, DateQualifier, DocumentCategory, EventType, MediaFileKind, NameType, Sex,
+    SpouseRole, TreeDefaultPrivacy,
 };
 use oxidgene_core::projection::Placeholder;
 use oxidgene_core::sharing::TreeVisibility;
@@ -35,37 +35,6 @@ use super::scope::{records, uuid};
 use oxidgene_db::repo::{MediaLinkTarget, PortraitRow};
 
 // ── GraphQL Enums ────────────────────────────────────────────────────
-
-/// A tree's privacy settings (`docs/privacy.md` §9), flat on the tree as
-/// REST returns them.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlPrivacyFields {
-    /// Whether contemporary persons are hidden.
-    pub contemporary_rule: bool,
-    /// The contemporary rule's threshold, in years.
-    pub contemporary_years: i32,
-    /// How a hidden person appears.
-    pub hidden_display: HiddenDisplay,
-    /// Whether a hidden person's placeholder can be navigated through.
-    pub hidden_navigation: bool,
-    /// Whether visitors see the photographs of contemporary persons.
-    pub contemporary_photos: bool,
-    /// Whether guests may export the tree.
-    pub guests_may_export: bool,
-}
-
-impl From<oxidgene_core::types::PrivacySettings> for GqlPrivacyFields {
-    fn from(p: oxidgene_core::types::PrivacySettings) -> Self {
-        Self {
-            contemporary_rule: p.contemporary_rule,
-            contemporary_years: p.contemporary_years,
-            hidden_display: p.hidden_display,
-            hidden_navigation: p.hidden_navigation,
-            contemporary_photos: p.contemporary_photos,
-            guests_may_export: p.guests_may_export,
-        }
-    }
-}
 
 // ── Helper ───────────────────────────────────────────────────────────
 
@@ -115,28 +84,15 @@ pub struct GqlPageInfo {
 
 // ── Tree ─────────────────────────────────────────────────────────────
 
-/// The thresholds of the anomaly rules, the output and the input naming the
-/// same fields as `AnomalyThresholds`, whose documentation they follow.
+/// The input of the anomaly rules' thresholds, naming the fields of
+/// `AnomalyThresholds` (its output object), whose documentation it follows.
 macro_rules! anomaly_thresholds {
     ($($field:ident),+ $(,)?) => {
-        /// The thresholds a tree's anomaly rules apply, each in whole years,
-        /// days or kilometres, or a year for `centenarianBeforeYear`.
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, SimpleObject)]
-        pub struct GqlAnomalyThresholds {
-            $(pub $field: i32,)+
-        }
-
         /// The thresholds of the anomaly rules, all at once: a threshold left
         /// out takes its default.
         #[derive(Debug, Clone, Copy, Default, InputObject)]
         pub struct AnomalyThresholdsInput {
             $(pub $field: Option<i32>,)+
-        }
-
-        impl From<oxidgene_core::types::AnomalyThresholds> for GqlAnomalyThresholds {
-            fn from(t: oxidgene_core::types::AnomalyThresholds) -> Self {
-                Self { $($field: t.$field,)+ }
-            }
         }
 
         impl From<AnomalyThresholdsInput> for oxidgene_core::types::AnomalyThresholds {
@@ -181,7 +137,7 @@ pub struct GqlTree {
     pub default_privacy: TreeDefaultPrivacy,
     /// The privacy settings (`docs/privacy.md` §9).
     #[graphql(flatten)]
-    pub privacy: GqlPrivacyFields,
+    pub privacy: oxidgene_core::types::PrivacySettings,
     /// Who is a Visitor (`docs/authorization.md` §6.4). Web build only.
     pub visibility: TreeVisibility,
     /// The access scope Visitors are limited to; none for the whole tree.
@@ -191,7 +147,7 @@ pub struct GqlTree {
     pub submitter_email: Option<String>,
     pub submitter_address: Option<String>,
     /// The thresholds the tree's anomaly rules apply.
-    pub anomaly_thresholds: GqlAnomalyThresholds,
+    pub anomaly_thresholds: oxidgene_core::types::AnomalyThresholds,
     /// The hosts whose pictures the tree's readers load without being
     /// asked.
     pub trusted_media_hosts: Vec<String>,
@@ -325,13 +281,13 @@ impl From<oxidgene_core::types::Tree> for GqlTree {
             sosa_root_person_id: t.sosa_root_person_id.map(|id| ID(id.to_string())),
             self_person_id: t.self_person_id.map(|id| ID(id.to_string())),
             default_privacy: t.default_privacy,
-            privacy: t.privacy.into(),
+            privacy: t.privacy,
             visibility: t.visibility,
             visitor_scope_id: t.visitor_scope_id.map(|id| ID(id.to_string())),
             submitter_name: t.submitter_name,
             submitter_email: t.submitter_email,
             submitter_address: t.submitter_address,
-            anomaly_thresholds: t.anomaly_thresholds.into(),
+            anomaly_thresholds: t.anomaly_thresholds,
             trusted_media_hosts: t.trusted_media_hosts,
             created_at: t.created_at,
             updated_at: t.updated_at,
@@ -1759,7 +1715,7 @@ pub struct GqlTreeAnomalies {
     /// Persons examined.
     pub persons: i64,
     /// The thresholds the rules applied: the tree's.
-    pub thresholds: GqlAnomalyThresholds,
+    pub thresholds: oxidgene_core::types::AnomalyThresholds,
     /// The rules that found something, in catalogue order.
     pub rules: Vec<crate::service::anomalies::AnomalyRule>,
 }
@@ -1768,7 +1724,7 @@ impl From<crate::service::anomalies::TreeAnomalies> for GqlTreeAnomalies {
     fn from(found: crate::service::anomalies::TreeAnomalies) -> Self {
         Self {
             persons: found.persons,
-            thresholds: found.thresholds.into(),
+            thresholds: found.thresholds,
             rules: found.rules,
         }
     }
