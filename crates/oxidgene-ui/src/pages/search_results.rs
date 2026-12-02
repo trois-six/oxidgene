@@ -8,15 +8,14 @@ use oxidgene_contract::suggestion::SuggestionField;
 use std::collections::HashMap;
 
 use dioxus::prelude::*;
+use oxidgene_contract::tag::{SearchTarget, TagTarget};
 use oxidgene_core::projection::{SearchEntry, SearchResult};
 use oxidgene_core::search::fold_words;
 use oxidgene_core::types::TagRef;
 use oxidgene_core::{EventType, Sex};
 use uuid::Uuid;
 
-use crate::api::{
-    ApiClient, ApiError, CroppedSource, PersonSearchParams, SearchTargetBody, TagSummary, TagTarget,
-};
+use crate::api::{ApiClient, ApiError, CroppedSource, PersonSearchParams, TagSummary};
 use crate::components::empty_state::EmptyState;
 use crate::components::event_icon::EventIcon;
 use crate::components::pager::Pagination;
@@ -720,9 +719,7 @@ fn tag_results_picker(
     rsx! {
         BulkTagPicker {
             tree_id: tid,
-            target: TagTarget::Search {
-                search: Box::new(SearchTargetBody::from(&filters.params())),
-            },
+            target: TagTarget::search(SearchTarget::from(&filters.params())),
             on_close: move |()| open.set(false),
         }
     }

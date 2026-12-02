@@ -13,8 +13,9 @@ use uuid::Uuid;
 use super::error::ApiError;
 use super::state::AppState;
 use crate::service::tag::{self, TaggedRecord};
-use crate::service::tag_bulk::{self, TagTargetSpec, TargetCounts};
+use crate::service::tag_bulk::{self, TargetCounts};
 use oxidgene_contract::tag::BulkTagAction;
+use oxidgene_contract::tag::{NewTag, TagPatch, TagTarget};
 
 /// A tag of the vocabulary with its counts per record kind.
 #[derive(Debug, Serialize)]
@@ -60,21 +61,6 @@ impl From<TagUsage> for TagView {
     }
 }
 
-/// Body of `POST /trees/:tree_id/tags`.
-#[derive(Debug, Deserialize)]
-#[cfg_attr(feature = "mcp", derive(schemars::JsonSchema))]
-pub struct CreateTagRequest {
-    pub label: String,
-    pub color: Option<i16>,
-}
-
-/// Body of `PUT /trees/:tree_id/tags/:tag_id`.
-#[derive(Debug, Deserialize)]
-pub struct UpdateTagRequest {
-    pub label: Option<String>,
-    pub color: Option<i16>,
-}
-
 /// Body of `POST /trees/:tree_id/tags/:tag_id/merge`.
 #[derive(Debug, Deserialize)]
 pub struct MergeTagRequest {
@@ -110,7 +96,7 @@ pub async fn create_tag(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(tree_id): Path<Uuid>,
-    Json(body): Json<CreateTagRequest>,
+    Json(body): Json<NewTag>,
 ) -> Result<(StatusCode, Json<TagView>), ApiError> {
     let (usage, created) =
         tag::create(&viewer, &state.db, tree_id, &body.label, body.color).await?;
@@ -127,7 +113,7 @@ pub async fn update_tag(
     State(state): State<AppState>,
     viewer: Viewer,
     Path((tree_id, tag_id)): Path<(Uuid, Uuid)>,
-    Json(body): Json<UpdateTagRequest>,
+    Json(body): Json<TagPatch>,
 ) -> Result<Json<TagView>, ApiError> {
     let usage = tag::update(
         &viewer,
@@ -239,13 +225,13 @@ pub async fn untag_record(
 #[derive(Debug, Deserialize)]
 pub struct BulkTagRequest {
     pub action: String,
-    pub target: TagTargetSpec,
+    pub target: TagTarget,
 }
 
 /// Body of `POST /trees/:tree_id/tags/target`.
 #[derive(Debug, Deserialize)]
 pub struct TagTargetRequest {
-    pub target: TagTargetSpec,
+    pub target: TagTarget,
 }
 
 /// The persons a bulk change changed.

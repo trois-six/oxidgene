@@ -15,6 +15,7 @@
 use super::{ProfileService, builder};
 use std::collections::HashMap;
 
+use oxidgene_contract::search::PersonSearchFilters;
 use oxidgene_contract::search::PersonSearchSort;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::projection::{
@@ -23,7 +24,7 @@ use oxidgene_core::projection::{
 use oxidgene_core::redaction::Redaction;
 use oxidgene_core::search::begins_words;
 use oxidgene_core::types::Connection;
-use oxidgene_db::repo::{PaginationParams, PersonDenormRepo, PersonSearchFilters};
+use oxidgene_db::repo::{PaginationParams, PersonDenormRepo};
 use uuid::Uuid;
 
 /// The most matches a restricted viewer's search filtered on a relative

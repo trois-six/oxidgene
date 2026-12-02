@@ -26,11 +26,12 @@ use oxidgene_contract::place::{NewPlace, PlaceMerge, PlacePatch};
 use oxidgene_contract::repository::{
     NewRepository, NewSourceRepository, RepositoryMerge, RepositoryPatch,
 };
-use oxidgene_contract::search::PersonSearchSort;
+use oxidgene_contract::search::{PersonSearchFilters, PersonSearchSort};
 use oxidgene_contract::source::{NewSource, SourcePatch};
 use oxidgene_contract::suggestion::SuggestionField;
-use oxidgene_contract::tag::BulkTagAction;
+use oxidgene_contract::tag::{BulkTagAction, NewTag, SearchTarget, TagPatch, TagTarget};
 use oxidgene_contract::tree::{NewTree, TreePatch};
+use oxidgene_core::id::Id;
 use oxidgene_core::projection::{Pedigree, PersonProfile, SearchEntry, SearchResult};
 use oxidgene_core::types::{
     AnomalyThresholds, Citation, Connection, DOCUMENT_MIME, Event, EventWitness, Family,
@@ -1234,100 +1235,12 @@ pub struct BulkTagCount {
     pub count: i64,
 }
 
-/// The persons a bulk tagging or a target read names (docs/api.md, Tags).
-/// Serialized untagged: the server reads the one key that is present.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-#[serde(untagged)]
-pub enum TagTarget {
-    /// Persons named by id, at most 1,000.
-    Persons { persons: Vec<Uuid> },
-    /// The ancestors of a person; `depth` absent means all generations, up
-    /// to 30.
-    Ancestors {
-        ancestors_of: Uuid,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        depth: Option<u8>,
-        include_self: bool,
-    },
-    /// The descendants of a person, optionally with their spouses.
-    Descendants {
-        descendants_of: Uuid,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        depth: Option<u8>,
-        include_self: bool,
-        include_spouses: bool,
-    },
-    /// The ancestors and the descendants of a person, the person counted
-    /// once: a person on both sides is named once.
-    AncestorsAndDescendants {
-        ancestors_and_descendants_of: Uuid,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        depth: Option<u8>,
-        include_self: bool,
-        include_spouses: bool,
-    },
-    /// Every person a person search returns, not one page of it.
-    Search { search: Box<SearchTargetBody> },
-}
-
 /// The query and the filters of a person search, as a tag target.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct SearchTargetBody {
-    pub q: String,
-    #[serde(flatten)]
-    pub filters: SearchTargetFilters,
-}
-
-/// The filters of [`SearchTargetBody`]: the same fields the server's
-/// `PersonSearchFilters` reads. The order and the page are not part of a
-/// target, since every match counts.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-pub struct SearchTargetFilters {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sex: Option<Sex>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub surname: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub given_names: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub occupation: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub spouse_surname: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub spouse_given_names: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub father_surname: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub father_given_names: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mother_surname: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub mother_given_names: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub birth_from: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub birth_to: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub death_from: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub death_to: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub place: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub event_type: Option<EventType>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub event_from: Option<i32>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub event_to: Option<i32>,
-    pub has_media: bool,
-    pub tags: Vec<Uuid>,
-}
-
-impl From<&PersonSearchParams> for SearchTargetBody {
+impl From<&PersonSearchParams> for SearchTarget {
     fn from(search: &PersonSearchParams) -> Self {
         Self {
             q: search.query.clone(),
-            filters: SearchTargetFilters {
+            filters: PersonSearchFilters {
                 sex: search.sex,
                 surname: search.surname.clone(),
                 given_names: search.given_names.clone(),
@@ -1347,7 +1260,8 @@ impl From<&PersonSearchParams> for SearchTargetBody {
                 event_from: search.event_from,
                 event_to: search.event_to,
                 has_media: search.has_media,
-                tags: search.tags.clone(),
+                tags: search.tags.iter().copied().map(Id::from).collect(),
+                ..PersonSearchFilters::default()
             },
         }
     }
@@ -1588,18 +1502,6 @@ pub struct SetPortraitBody {
     /// A region of one — a face in a group photograph.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub vignette_id: Option<uuid::Uuid>,
-}
-
-#[derive(Debug, Serialize)]
-struct CreateTagBody<'a> {
-    label: &'a str,
-    color: Option<i16>,
-}
-
-#[derive(Debug, Serialize)]
-struct UpdateTagBody<'a> {
-    label: Option<&'a str>,
-    color: Option<i16>,
 }
 
 #[derive(Debug, Serialize)]
@@ -4799,7 +4701,10 @@ impl ApiClient {
     ) -> Result<TagSummary, ApiError> {
         self.post(
             &format!("/api/v1/trees/{tree_id}/tags"),
-            &CreateTagBody { label, color },
+            &NewTag {
+                label: label.to_owned(),
+                color,
+            },
         )
         .await
     }
@@ -4814,7 +4719,10 @@ impl ApiClient {
     ) -> Result<TagSummary, ApiError> {
         self.put(
             &format!("/api/v1/trees/{tree_id}/tags/{tag_id}"),
-            &UpdateTagBody { label, color },
+            &TagPatch {
+                label: label.map(str::to_owned),
+                color,
+            },
         )
         .await
     }

@@ -20,8 +20,7 @@
 use std::collections::BTreeMap;
 
 use chrono::{Datelike as _, NaiveDate};
-use oxidgene_contract::search::PersonSearchSort;
-use oxidgene_core::enums::{EventType, Sex};
+use oxidgene_contract::search::{PersonSearchFilters, PersonSearchSort};
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::search::fold_words;
 use sea_orm::sea_query::{Expr, ExprTrait, Func, LikeExpr, Query, SelectStatement, UnionType};
@@ -29,7 +28,6 @@ use sea_orm::{
     ColumnTrait, Condition, ConnectionTrait, DbBackend, EntityTrait, FromQueryResult as _, Order,
     QueryFilter, QueryOrder, QuerySelect, QueryTrait as _, Statement,
 };
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 use crate::entities::person_search::{self as row, Column as RowColumn};
@@ -118,70 +116,6 @@ pub struct SearchStatements {
 pub struct PersonSearchPage {
     pub entries: Vec<PersonSearchRow>,
     pub total_count: u64,
-}
-
-/// Structured filters applied before search pagination.
-///
-/// Deserializable so that every API surface that receives the filters as
-/// named fields — REST query strings, and anything else speaking JSON — reads
-/// them straight into this one type instead of restating the field list. An
-/// absent field is no constraint.
-///
-/// A name filter matches as the free text does: every word typed must begin
-/// a word of that name, case and accents ignored, in any order — `cruz`
-/// finds "de la Cruz", `sophie` finds "Anne-Sophie".
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(default)]
-pub struct PersonSearchFilters {
-    pub sex: Option<Sex>,
-    /// Words beginning words of the primary surname, case- and
-    /// accent-insensitive.
-    pub surname: Option<String>,
-    /// Words beginning words of the primary given names, case- and
-    /// accent-insensitive.
-    pub given_names: Option<String>,
-    /// Substring of an occupation label.
-    pub occupation: Option<String>,
-    /// Words beginning words of a spouse's surname.
-    pub spouse_surname: Option<String>,
-    /// Words beginning words of a spouse's given names.
-    pub spouse_given_names: Option<String>,
-    /// Words beginning words of the father's surname.
-    pub father_surname: Option<String>,
-    /// Words beginning words of the father's given names.
-    pub father_given_names: Option<String>,
-    /// Words beginning words of the mother's surname.
-    pub mother_surname: Option<String>,
-    /// Words beginning words of the mother's given names.
-    pub mother_given_names: Option<String>,
-    /// Earliest birth year, inclusive; a birth may fall back to the baptism.
-    pub birth_from: Option<i32>,
-    /// Latest birth year, inclusive.
-    pub birth_to: Option<i32>,
-    /// Earliest death year, inclusive; a death may fall back to the burial.
-    pub death_from: Option<i32>,
-    /// Latest death year, inclusive.
-    pub death_to: Option<i32>,
-    /// Substring of the name of a place where the person has an event.
-    pub place: Option<String>,
-    /// Only persons with an event of this type.
-    pub event_type: Option<EventType>,
-    /// Earliest year of that event, inclusive.
-    pub event_from: Option<i32>,
-    /// Latest year of that event, inclusive.
-    pub event_to: Option<i32>,
-    /// Only persons with at least one attached media.
-    pub has_media: bool,
-    /// Only persons carrying every one of these tags, by id.
-    pub tags: Vec<Uuid>,
-    /// The rules hiding persons from the viewer — the owner's exclusions,
-    /// the access scope (docs/authorization.md §6.5) and the privacy rules —
-    /// whose persons are left out of the matches and the count
-    /// (docs/privacy.md §7). Set by the server, never read from a request.
-    #[serde(skip)]
-    #[cfg_attr(feature = "schema", schemars(skip))]
-    pub unseen: oxidgene_core::redaction::HidingRules,
 }
 
 /// Rows per `INSERT` of search rows: 250 × 19 bound values, well under
@@ -897,7 +831,7 @@ fn add_media_and_tag_filters(
             .column(record_tag::Column::PersonId)
             .from(record_tag::Entity)
             .and_where(record_tag::Column::TreeId.eq(tree_id))
-            .and_where(record_tag::Column::TagId.eq(*tag_id))
+            .and_where(record_tag::Column::TagId.eq(tag_id.uuid()))
             .and_where(record_tag::Column::PersonId.is_not_null())
             .to_owned();
         conditions = conditions.add(RowColumn::PersonId.in_subquery(tagged));

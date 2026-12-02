@@ -10,19 +10,19 @@ use oxidgene_contract::tag::BulkTagAction;
 use oxidgene_core::access::ViewerContext;
 use std::collections::HashSet;
 
+use oxidgene_contract::tag::TagTarget;
 use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::history::{AuditAction, AuditCategory, AuditDetails, AuditEntity};
+use oxidgene_core::id::Id;
 use oxidgene_core::redaction::Redaction;
 use oxidgene_core::types::RecordKind;
 use oxidgene_db::entities::person;
-use oxidgene_db::repo::{
-    AncestryRepo, PersonSearchFilters, PersonSearchRepo, RecordTagRepo, TagRepo, db_err,
-};
+use oxidgene_db::repo::{AncestryRepo, PersonSearchRepo, RecordTagRepo, TagRepo, db_err};
 use oxidgene_db::sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter, QuerySelect,
 };
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::profile::ProfileService;
@@ -41,42 +41,6 @@ pub const MAX_DEPTH: i64 = 30;
 
 /// Ids bound by one lookup, well inside what one statement may bind.
 const LOOKUP_CHUNK: usize = 5_000;
-
-/// The persons a bulk change or a target read names. Exactly one of
-/// `persons`, `ancestors_of`, `descendants_of`, `ancestors_and_descendants_of`
-/// or `search` is set; a request with none or several is `validation_error`.
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[serde(default)]
-pub struct TagTargetSpec {
-    /// Persons named by id, at most [`MAX_LISTED_PERSONS`].
-    pub persons: Option<Vec<Uuid>>,
-    /// The person whose ancestors are named.
-    pub ancestors_of: Option<Uuid>,
-    /// The person whose descendants are named.
-    pub descendants_of: Option<Uuid>,
-    /// The person whose ancestors and descendants are named together. A
-    /// person named on both sides is counted once.
-    pub ancestors_and_descendants_of: Option<Uuid>,
-    /// Generations walked, 1 to 30; absent means all of them, up to 30.
-    pub depth: Option<i64>,
-    /// Whether the root person is named as well.
-    pub include_self: bool,
-    /// Whether the spouses of the descendants are named as well.
-    pub include_spouses: bool,
-    /// Every person the search returns, not one page of it.
-    pub search: Option<SearchTarget>,
-    /// Every person carrying this tag.
-    pub tag: Option<Uuid>,
-}
-
-/// A person search as a target: the query and the filters of the search.
-#[derive(Debug, Clone, Default, Deserialize, Serialize)]
-#[serde(default)]
-pub struct SearchTarget {
-    pub q: String,
-    #[serde(flatten)]
-    pub filters: PersonSearchFilters,
-}
 
 /// One tag carried by at least one person of a target, with how many carry it.
 #[derive(Debug, Clone, Serialize)]
@@ -101,7 +65,7 @@ pub async fn bulk_tag(
     tree_id: Uuid,
     tag_id: Uuid,
     action: BulkTagAction,
-    spec: &TagTargetSpec,
+    spec: &TagTarget,
 ) -> Result<u64, OxidGeneError> {
     let redaction = crate::authz::redaction::redaction(db, profiles, viewer, tree_id).await?;
     let txn = begin_tree_write(db, tree_id).await?;
@@ -147,7 +111,7 @@ pub async fn target_counts(
     db: &DatabaseConnection,
     redaction: &Redaction,
     tree_id: Uuid,
-    spec: &TagTargetSpec,
+    spec: &TagTarget,
 ) -> Result<TargetCounts, OxidGeneError> {
     require_live_tree(db, tree_id).await?;
     let ids = resolve(db, redaction, tree_id, spec, Some(MAX_TARGET_PERSONS)).await?;
@@ -177,7 +141,7 @@ async fn resolve(
     db: &impl ConnectionTrait,
     redaction: &Redaction,
     tree_id: Uuid,
-    spec: &TagTargetSpec,
+    spec: &TagTarget,
     bound: Option<usize>,
 ) -> Result<Vec<Uuid>, OxidGeneError> {
     let ids = resolve_all(db, tree_id, spec, bound).await?;
@@ -193,12 +157,13 @@ async fn resolve(
         .chain(spec.descendants_of)
         .chain(spec.ancestors_and_descendants_of);
     for id in named {
-        crate::profile::require_reachable(redaction, id)?;
+        crate::profile::require_reachable(redaction, id.uuid())?;
     }
     let root = spec
         .ancestors_of
         .or(spec.descendants_of)
-        .or(spec.ancestors_and_descendants_of);
+        .or(spec.ancestors_and_descendants_of)
+        .map(Id::uuid);
     let reached = match root {
         Some(root) => Some(seen_branch(db, redaction, tree_id, root, spec).await?),
         None => None,
@@ -218,7 +183,7 @@ async fn seen_branch(
     redaction: &Redaction,
     tree_id: Uuid,
     root: Uuid,
-    spec: &TagTargetSpec,
+    spec: &TagTarget,
 ) -> Result<HashSet<Uuid>, OxidGeneError> {
     let depth = depth_bound(spec.depth)?;
     let links = AncestryRepo::family_links(db, tree_id).await?;
@@ -255,7 +220,7 @@ async fn seen_branch(
 async fn resolve_all(
     db: &impl ConnectionTrait,
     tree_id: Uuid,
-    spec: &TagTargetSpec,
+    spec: &TagTarget,
     bound: Option<usize>,
 ) -> Result<Vec<Uuid>, OxidGeneError> {
     let named = [
@@ -273,18 +238,19 @@ async fn resolve_all(
         ));
     }
     let ids = if let Some(persons) = &spec.persons {
-        listed_persons(db, tree_id, persons).await?
+        let persons: Vec<Uuid> = persons.iter().copied().map(Id::uuid).collect();
+        listed_persons(db, tree_id, &persons).await?
     } else if let Some(root) = spec.ancestors_of {
-        branch(db, tree_id, root, spec, Direction::Up).await?
+        branch(db, tree_id, root.uuid(), spec, Direction::Up).await?
     } else if let Some(root) = spec.descendants_of {
-        branch(db, tree_id, root, spec, Direction::Down).await?
+        branch(db, tree_id, root.uuid(), spec, Direction::Down).await?
     } else if let Some(root) = spec.ancestors_and_descendants_of {
-        both_sides(db, tree_id, root, spec).await?
+        both_sides(db, tree_id, root.uuid(), spec).await?
     } else if let Some(search) = &spec.search {
         PersonSearchRepo::search_ids(db, tree_id, &search.q, &search.filters, search_limit(bound))
             .await?
     } else if let Some(tag) = spec.tag {
-        tagged_persons(db, tree_id, tag).await?
+        tagged_persons(db, tree_id, tag.uuid()).await?
     } else {
         return Err(OxidGeneError::Validation(
             "a target names exactly one of persons, ancestors_of, descendants_of, ancestors_and_descendants_of, search or tag"
@@ -299,7 +265,7 @@ async fn resolve_all(
 pub async fn export_persons(
     db: &impl ConnectionTrait,
     tree_id: Uuid,
-    spec: &TagTargetSpec,
+    spec: &TagTarget,
 ) -> Result<Vec<Uuid>, OxidGeneError> {
     // The export itself leaves out what its exporter may not see (§8).
     let ids = resolve_all(db, tree_id, spec, None).await?;
@@ -312,7 +278,7 @@ pub async fn export_persons(
 }
 
 /// A target as the JSON text a query or a job carries it in, parsed.
-pub fn parse_scope(text: &str) -> Result<TagTargetSpec, OxidGeneError> {
+pub fn parse_scope(text: &str) -> Result<TagTarget, OxidGeneError> {
     serde_json::from_str(text)
         .map_err(|error| OxidGeneError::Validation(format!("a scope is a target as JSON: {error}")))
 }
@@ -384,7 +350,7 @@ async fn branch(
     db: &impl ConnectionTrait,
     tree_id: Uuid,
     root: Uuid,
-    spec: &TagTargetSpec,
+    spec: &TagTarget,
     direction: Direction,
 ) -> Result<Vec<Uuid>, OxidGeneError> {
     require_tree_resource(db, tree_id, TreeResource::Person, root).await?;
@@ -430,7 +396,7 @@ async fn both_sides(
     db: &impl ConnectionTrait,
     tree_id: Uuid,
     root: Uuid,
-    spec: &TagTargetSpec,
+    spec: &TagTarget,
 ) -> Result<Vec<Uuid>, OxidGeneError> {
     let mut ids = branch(db, tree_id, root, spec, Direction::Up).await?;
     ids.extend(branch(db, tree_id, root, spec, Direction::Down).await?);

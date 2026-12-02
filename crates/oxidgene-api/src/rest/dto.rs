@@ -589,7 +589,7 @@ impl StartExportJobQuery {
     /// A validation error for a scope that is not a target as JSON.
     pub fn scope(
         &self,
-    ) -> Result<Option<crate::service::tag_bulk::TagTargetSpec>, oxidgene_core::OxidGeneError> {
+    ) -> Result<Option<oxidgene_contract::tag::TagTarget>, oxidgene_core::OxidGeneError> {
         self.scope
             .as_deref()
             .map(crate::service::tag_bulk::parse_scope)

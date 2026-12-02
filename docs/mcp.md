@@ -3,7 +3,7 @@ type: "API Specification"
 title: "Assistant Access (MCP)"
 description: "Model Context Protocol server built into the desktop binary: tools that each name their tree, read-only by default and writing only when the launch command opts in, stdio transport, consent, history, and its relation to REST and GraphQL."
 tags: [oxidgene, specification, api, mcp, privacy]
-generated: { by: human:maintainer, at: 2026-12-01T20:40:29Z }
+generated: { by: human:maintainer, at: 2026-12-01T22:53:54Z }
 ---
 
 # Assistant Access (MCP)
@@ -54,8 +54,8 @@ defines. It is not a third mirror of that contract.
 - Parameters keep the REST names and the REST value spellings (`snake_case`,
   stable English enum values). Input schemas are derived from the same Rust
   types the REST surface deserializes — the contract's operation shapes
-  ([API Contract, Contract types](api.md#contract-types)) and
-  `oxidgene_db::repo::PersonSearchFilters` —, so each parameter list is
+  ([API Contract, Contract types](api.md#contract-types)), a person
+  search's `PersonSearchFilters` among them —, so each parameter list is
   declared once.
 - A tool schema may narrow a parameter's range so a result fits in a model's
   context (§5). It never widens a range or adds a behavior.
@@ -443,9 +443,9 @@ To allow writes (§7.1), the user appends the flag: `… oxidgene-desktop mcp
   with `default-features = false` and only `server`, `macros`, and
   `transport-io`. The `schemars` derives its input schemas need sit behind the
   optional `schema` features of the crates that declare those types
-  (the enums in `oxidgene-core`, the operation shapes such as `NewEvent` and
-  `PersonSearchSort` in `oxidgene-contract`, `PersonSearchFilters` in
-  `oxidgene-db`), which `mcp` enables. Together they add
+  (the enums in `oxidgene-core`, the operation shapes such as `NewEvent`,
+  `PersonSearchSort` and `PersonSearchFilters` in `oxidgene-contract`),
+  which `mcp` enables. Together they add
   twelve crates to the desktop build, eight of them compile-time only.
 - Only `oxidgene-desktop` enables the feature. The standalone server, the
   worker, and the WASM frontend do not compile it, just as the desktop does

@@ -32,7 +32,8 @@ use super::export_cut::{Cut, Skeleton, Table};
 use super::export_read::{Bucket, Read, Row, read_tree};
 use super::{ExportPrivacy, TreeRecords};
 use crate::profile::ProfileService;
-use crate::service::tag_bulk::{self, TagTargetSpec};
+use crate::service::tag_bulk;
+use oxidgene_contract::tag::TagTarget;
 
 /// How many records a page holds by default: the persons, families,
 /// sources, repositories or media whose rows one read gathers.
@@ -187,7 +188,7 @@ pub(super) async fn plan(
     db: &DatabaseConnection,
     tree_id: Uuid,
     choices: ExportChoices,
-    scope: Option<&TagTargetSpec>,
+    scope: Option<&TagTarget>,
     for_archive: bool,
     privacy: ExportPrivacy,
     paging: ExportPaging,
@@ -398,7 +399,7 @@ async fn load_held(db: &DatabaseConnection, rows: &mut TreeRecords) -> Result<()
 async fn scopes_of(
     db: &DatabaseConnection,
     tree: &Tree,
-    scope: Option<&TagTargetSpec>,
+    scope: Option<&TagTarget>,
     privacy: ExportPrivacy,
 ) -> Result<Vec<Vec<Uuid>>, OxidGeneError> {
     let mut scopes: Vec<Vec<Uuid>> = Vec::new();

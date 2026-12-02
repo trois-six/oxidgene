@@ -19,8 +19,8 @@ pub use export_privacy::ExportPrivacy;
 pub use export_write::{ExportOutput, Exported};
 pub(crate) use import_stream::{ImportFile, stream_import};
 
-use crate::service::tag_bulk::TagTargetSpec;
 use chrono::{DateTime, Utc};
+use oxidgene_contract::tag::TagTarget;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::types::TagRef;
@@ -999,7 +999,7 @@ pub async fn viewer_privacy(
 
 /// The scope of an export as its audit entry names it: the target as JSON
 /// text, absent for a whole-tree export.
-pub fn scope_details(scope: Option<&TagTargetSpec>) -> Result<Option<String>, OxidGeneError> {
+pub fn scope_details(scope: Option<&TagTarget>) -> Result<Option<String>, OxidGeneError> {
     scope
         .map(|spec| {
             serde_json::to_string(spec).map_err(|error| OxidGeneError::Internal(error.to_string()))
@@ -1018,7 +1018,7 @@ pub async fn load_and_export(
     db: &DatabaseConnection,
     tree_id: Uuid,
     choices: ExportChoices,
-    scope: Option<&TagTargetSpec>,
+    scope: Option<&TagTarget>,
     for_archive: bool,
     privacy: ExportPrivacy,
 ) -> Result<ExportData, OxidGeneError> {
@@ -1050,7 +1050,7 @@ pub async fn plan_export(
     db: &DatabaseConnection,
     tree_id: Uuid,
     choices: ExportChoices,
-    scope: Option<&TagTargetSpec>,
+    scope: Option<&TagTarget>,
     for_archive: bool,
     privacy: ExportPrivacy,
     paging: ExportPaging,

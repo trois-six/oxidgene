@@ -3,6 +3,7 @@
 //! the media and person filters, and person merges.
 
 use chrono::Utc;
+use oxidgene_contract::search::PersonSearchFilters;
 use oxidgene_contract::search::PersonSearchSort;
 use oxidgene_core::search::fold_words;
 use oxidgene_core::types::RecordKind;
@@ -10,9 +11,8 @@ use oxidgene_core::{Calendar, DateQualifier, EventType, OxidGeneError, Sex};
 use oxidgene_db::entities::{record_tag, sea_enums, tag};
 use oxidgene_db::repo::{
     CitationRepo, EventDetails, EventRepo, LeaveOut, MediaFilter, MediaLibraryRepo, MediaRepo,
-    PaginationParams, PersonMergeRepo, PersonRepo, PersonSearchEntry, PersonSearchFilters,
-    PersonSearchRepo, PersonSearchRow, PlaceRepo, RecordTagRepo, RelativeNames, SourceRepo,
-    TagRepo, TreeRepo,
+    PaginationParams, PersonMergeRepo, PersonRepo, PersonSearchEntry, PersonSearchRepo,
+    PersonSearchRow, PlaceRepo, RecordTagRepo, RelativeNames, SourceRepo, TagRepo, TreeRepo,
 };
 use sea_orm::{
     ActiveModelTrait, ActiveValue::Set, DatabaseConnection, EntityTrait, PaginatorTrait,
@@ -622,7 +622,7 @@ async fn person_search_filters_by_every_tag_given() {
     }
 
     let with_both = PersonSearchFilters {
-        tags: vec![both.id],
+        tags: vec![both.id.into()],
         ..PersonSearchFilters::default()
     };
     let page = PersonSearchRepo::search_filtered(
@@ -639,7 +639,7 @@ async fn person_search_filters_by_every_tag_given() {
     assert_eq!(page.total_count, 2);
 
     let with_both_and_only = PersonSearchFilters {
-        tags: vec![both.id, only.id],
+        tags: vec![both.id.into(), only.id.into()],
         ..PersonSearchFilters::default()
     };
     let page = PersonSearchRepo::search_filtered(

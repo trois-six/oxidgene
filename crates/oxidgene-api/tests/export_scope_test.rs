@@ -21,7 +21,7 @@ use http_body_util::BodyExt;
 use oxidgene_api::service::gedcom::{ExportChoices, ExportPrivacy, load_and_export};
 #[cfg(feature = "graphql")]
 use oxidgene_api::service::tag;
-use oxidgene_api::service::tag_bulk::TagTargetSpec;
+use oxidgene_contract::tag::TagTarget;
 use oxidgene_db::entities::tag as tag_entity;
 use oxidgene_db::sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
 use serde_json::{Value, json};
@@ -709,7 +709,7 @@ async fn a_gedzip_packs_only_the_media_of_the_scope() {
     f.link(&kept_document, &root).await;
     f.link(&left_out_document, &stranger).await;
 
-    let spec: TagTargetSpec = serde_json::from_value(branch_rest(&root, 1)).unwrap();
+    let spec: TagTarget = serde_json::from_value(branch_rest(&root, 1)).unwrap();
     let data = load_and_export(
         &f.db,
         f.tree_id(),

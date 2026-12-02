@@ -6,8 +6,10 @@
 use crate::service::{dictionary, repository, tag_bulk};
 use oxidgene_contract::search::PersonSearchSort;
 use oxidgene_contract::suggestion::SuggestionField;
+use oxidgene_contract::tag::TagTarget;
 use oxidgene_core::enums::{EventType, Sex};
 use oxidgene_core::history::{AuditCategory, RecordType};
+use oxidgene_core::id::Id;
 use oxidgene_core::projection::PedigreeDirection;
 use std::collections::HashMap;
 
@@ -23,19 +25,16 @@ use crate::service::person::Lineage;
 use crate::service::scope::{TreeResource, require_tree_resource};
 use crate::service::surname_descent::{self, DescentRequest};
 
+use oxidgene_contract::search::PersonSearchFilters;
 use oxidgene_db::repo::{
     AuditFilter, CitationFilter, EventFilter, FamilyRepo, MediaLinkTarget, MediaRepo, NoteFilter,
-    PaginationParams, PersonRepo, PersonSearchFilters, PlaceRepo, RepositoryRepo, SourceRepo,
-    TreeRepo, VignetteRepo,
+    PaginationParams, PersonRepo, PlaceRepo, RepositoryRepo, SourceRepo, TreeRepo, VignetteRepo,
 };
 
 use super::history::{
     GqlAuditEntryConnection, GqlRecordVersionConnection, GqlVersionChangeConnection,
 };
-use super::inputs::{
-    GeneanetPreviewInput, MediaListFilterInput, TagTargetInput, geneanet_deposit_sizes,
-    tag_target_spec,
-};
+use super::inputs::{GeneanetPreviewInput, MediaListFilterInput, geneanet_deposit_sizes};
 use super::scope::{
     boxed, job_tree, live_tree, opt_uuid, records, uuid, uuids, viewer_from_ctx, visible_tree,
 };
@@ -1545,14 +1544,17 @@ impl TreeQuery {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        target: TagTargetInput,
+        target: TagTarget,
     ) -> Result<GqlTagTargetCounts> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
-            let spec = tag_target_spec(target)?;
-            let counts =
-                tag_bulk::target_counts(reader_from_ctx(ctx), &*seen(ctx, tid).await?, tid, &spec)
-                    .await?;
+            let counts = tag_bulk::target_counts(
+                reader_from_ctx(ctx),
+                &*seen(ctx, tid).await?,
+                tid,
+                &target,
+            )
+            .await?;
             Ok(counts.into())
         })
         .await
@@ -2183,7 +2185,7 @@ impl TreeQuery {
             let profiles = profiles_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
             let filters = PersonSearchFilters {
-                tags: uuids(&tags)?,
+                tags: uuids(&tags)?.into_iter().map(Id::from).collect(),
                 sex,
                 surname,
                 given_names,

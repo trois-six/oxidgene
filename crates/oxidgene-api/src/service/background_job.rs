@@ -19,7 +19,7 @@ use tracing::Instrument as _;
 use uuid::Uuid;
 
 use super::job_watch::{self, JobWait, Versioned};
-use super::tag_bulk::{self, TagTargetSpec};
+use super::tag_bulk;
 use super::{gedcom, geneanet, history, job_queue};
 use crate::error_contract::error_kind;
 use crate::limits::IntakeLimits;
@@ -29,6 +29,7 @@ use crate::media::quota::QuotaStore;
 use crate::media::store::{job_blob_key, job_input_blob_key};
 use crate::profile::ProfileService;
 use crate::workdir::WorkDir;
+use oxidgene_contract::tag::TagTarget;
 
 pub const DEFAULT_LEASE_DURATION: Duration = Duration::from_secs(30);
 
@@ -1489,7 +1490,7 @@ impl BackgroundJobWorker {
         job: &BackgroundJob,
         artifact_key: String,
         receipt: &ExportReceipt,
-        scope: Option<&TagTargetSpec>,
+        scope: Option<&TagTarget>,
         privacy: gedcom::ExportPrivacy,
     ) -> Result<(), OxidGeneError> {
         let result = serde_json::to_string(receipt)
@@ -2326,7 +2327,7 @@ struct ExportJobPayload {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     destination: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    scope: Option<TagTargetSpec>,
+    scope: Option<TagTarget>,
     #[serde(default)]
     leave_out_private: bool,
     #[serde(default)]
@@ -2354,7 +2355,7 @@ pub async fn start_export_job(
     format: ExportFormat,
     destination: Option<&str>,
     choices: ArchiveChoices,
-    scope: Option<&TagTargetSpec>,
+    scope: Option<&TagTarget>,
 ) -> Result<Uuid, OxidGeneError> {
     if destination.is_some() && format == ExportFormat::Gedzip {
         return Err(OxidGeneError::Validation(

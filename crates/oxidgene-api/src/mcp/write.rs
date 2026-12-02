@@ -32,7 +32,8 @@ use uuid::Uuid;
 
 use super::{OxidGeneMcp, TreeParams, respond};
 use crate::rest::dto::DeleteSourceQuery;
-use crate::rest::tag::{CreateTagRequest, TagView};
+use crate::rest::tag::TagView;
+use oxidgene_contract::tag::NewTag;
 
 // ── Parameters ───────────────────────────────────────────────────────────────
 
@@ -279,7 +280,7 @@ pub struct CreateTagParams {
     /// ID of the tree, from `list_trees`.
     pub tree_id: Uuid,
     #[serde(flatten)]
-    pub tag: CreateTagRequest,
+    pub tag: NewTag,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

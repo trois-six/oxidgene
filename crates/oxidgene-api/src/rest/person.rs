@@ -9,10 +9,12 @@ use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use oxidgene_contract::person::{NewPerson, PersonPatch};
+use oxidgene_contract::search::PersonSearchFilters;
 use oxidgene_core::error::OxidGeneError;
+use oxidgene_core::id::Id;
 use oxidgene_core::projection::{SearchEntry, SearchResult};
 use oxidgene_core::types::{AncestryLink, Connection, Kinship, Person};
-use oxidgene_db::repo::{PaginationParams, PersonRepo, PersonSearchFilters, PortraitRow};
+use oxidgene_db::repo::{PaginationParams, PersonRepo, PortraitRow};
 use uuid::Uuid;
 
 use super::dto::{
@@ -250,7 +252,10 @@ pub async fn search_persons(
 ) -> Result<Json<SearchResult>, ApiError> {
     // The repeated `tag` parameter names the tags a person must carry; the
     // struct above takes no sequence from a query string.
-    filters.tags = crate::rest::dto::tag_ids(pairs)?;
+    filters.tags = crate::rest::dto::tag_ids(pairs)?
+        .into_iter()
+        .map(Id::from)
+        .collect();
     let redaction = viewer.redaction(&state, tree_id).await?;
     let results = state
         .profiles

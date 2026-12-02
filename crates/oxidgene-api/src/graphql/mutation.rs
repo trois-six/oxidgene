@@ -23,16 +23,15 @@ use oxidgene_contract::repository::{
     NewRepository, NewSourceRepository, RepositoryMerge, RepositoryPatch, SourceRepositoryPatch,
 };
 use oxidgene_contract::source::{NewSource, SourcePatch};
-use oxidgene_contract::tag::BulkTagAction;
+use oxidgene_contract::tag::{BulkTagAction, NewTag, TagPatch, TagTarget};
 use oxidgene_contract::tree::{NewTree, TreePatch};
 use oxidgene_core::history::RecordType;
 use oxidgene_core::types::PersonName;
 use uuid::Uuid;
 
 use super::inputs::{
-    CreateTagInput, GeneanetSessionImportInput, MergeChoicesInput, RenameFamilyNameInput,
-    RenameOccupationInput, SetFamilyNameParticleInput, TagTargetInput, UpdateTagInput,
-    UploadMediaFileInput, tag_target_spec,
+    GeneanetSessionImportInput, MergeChoicesInput, RenameFamilyNameInput, RenameOccupationInput,
+    SetFamilyNameParticleInput, UploadMediaFileInput,
 };
 use super::scope::{boxed, job_tree, live_tree, opt_uuid, uuid, uuids, viewer_from_ctx};
 use super::types::{
@@ -42,18 +41,6 @@ use super::types::{
     profiles_from_ctx, purge_from_ctx, reader_from_ctx,
 };
 use super::types::{GqlBulkTagCount, GqlExportJobStatus, GqlImportJobStatus};
-
-/// A colour index from the input, checked against the palette.
-fn color_input(color: Option<i32>) -> Result<Option<i16>> {
-    color
-        .map(|color| {
-            let color = i16::try_from(color).map_err(|_| {
-                oxidgene_core::OxidGeneError::Validation("a tag colour is 0 to 11".into())
-            })?;
-            Ok(oxidgene_db::repo::checked_color(color)?)
-        })
-        .transpose()
-}
 
 /// The tree mutations.
 #[derive(Default)]
@@ -1440,21 +1427,15 @@ impl TreeMutation {
     // ── Tag Mutations ─────────────────────────────────────────────────
 
     /// Create a tag, or return the existing one its label folds to.
-    async fn create_tag(
-        &self,
-        ctx: &Context<'_>,
-        tree_id: ID,
-        input: CreateTagInput,
-    ) -> Result<GqlTag> {
+    async fn create_tag(&self, ctx: &Context<'_>, tree_id: ID, input: NewTag) -> Result<GqlTag> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
-            let color = color_input(input.color)?;
             let (usage, _) = tag::create(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
                 tid,
                 &input.label,
-                color,
+                input.color,
             )
             .await?;
             Ok(usage.into())
@@ -1469,12 +1450,11 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         id: ID,
-        input: UpdateTagInput,
+        input: TagPatch,
     ) -> Result<GqlTag> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let id = uuid(&id)?;
-            let color = color_input(input.color)?;
             let usage = tag::update(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
@@ -1482,7 +1462,7 @@ impl TreeMutation {
                 tid,
                 id,
                 input.label.as_deref(),
-                color,
+                input.color,
             )
             .await?;
             Ok(usage.into())
@@ -1537,12 +1517,11 @@ impl TreeMutation {
         tree_id: ID,
         tag_id: ID,
         action: BulkTagAction,
-        target: TagTargetInput,
+        target: TagTarget,
     ) -> Result<GqlBulkTagCount> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let tag_id = uuid(&tag_id)?;
-            let spec = tag_target_spec(target)?;
             let count = tag_bulk::bulk_tag(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
@@ -1550,7 +1529,7 @@ impl TreeMutation {
                 tid,
                 tag_id,
                 action,
-                &spec,
+                &target,
             )
             .await?;
             Ok(GqlBulkTagCount {
@@ -1726,7 +1705,7 @@ impl TreeMutation {
         destination: Option<String>,
         include_notes_and_sources: Option<bool>,
         include_media: Option<bool>,
-        scope: Option<TagTargetInput>,
+        scope: Option<TagTarget>,
         leave_out_private: Option<bool>,
         leave_out_excluded: Option<bool>,
         #[graphql(
@@ -1736,7 +1715,6 @@ impl TreeMutation {
     ) -> Result<GqlBackgroundJobStarted> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            let scope = scope.map(tag_target_spec).transpose()?;
             let job_id = crate::service::background_job::start_export_job(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),

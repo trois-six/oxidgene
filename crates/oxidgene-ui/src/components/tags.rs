@@ -10,7 +10,7 @@ use oxidgene_core::search::fold_words;
 use oxidgene_core::types::{RecordKind, TAG_COLOR_SLOTS, TagRef};
 use uuid::Uuid;
 
-use crate::api::{ApiClient, ApiError, TagSummary, TagTarget};
+use crate::api::{ApiClient, ApiError, TagSummary};
 use crate::browser::page;
 use crate::components::context_menu::{
     ContextMenuSurface, LONG_PRESS_MS, MenuButton, focus_trigger, trigger_point,
@@ -24,6 +24,8 @@ use crate::router::Route;
 use crate::ui_observability::use_ui_resource;
 use crate::writes::use_write_generations;
 use oxidgene_contract::tag::BulkTagAction;
+use oxidgene_contract::tag::TagTarget;
+use oxidgene_core::id::Id;
 
 /// Badges a list row shows before the `+n` that counts the rest.
 pub(crate) const ROW_BADGE_BUDGET: usize = 3;
@@ -804,24 +806,15 @@ fn branch_target(
     include_self: bool,
     include_spouses: bool,
 ) -> TagTarget {
+    let root = Id::from(person);
     match scope {
-        BranchScope::Ancestors => TagTarget::Ancestors {
-            ancestors_of: person,
-            depth,
-            include_self,
-        },
-        BranchScope::Descendants => TagTarget::Descendants {
-            descendants_of: person,
-            depth,
-            include_self,
-            include_spouses,
-        },
-        BranchScope::Both => TagTarget::AncestorsAndDescendants {
-            ancestors_and_descendants_of: person,
-            depth,
-            include_self,
-            include_spouses,
-        },
+        BranchScope::Ancestors => TagTarget::ancestors(root, depth, include_self),
+        BranchScope::Descendants => {
+            TagTarget::descendants(root, depth, include_self, include_spouses)
+        }
+        BranchScope::Both => {
+            TagTarget::ancestors_and_descendants(root, depth, include_self, include_spouses)
+        }
     }
 }
 
@@ -1799,19 +1792,21 @@ mod tests {
         let person = Uuid::now_v7();
         assert_eq!(
             branch_target(person, BranchScope::Both, Some(4), true, true),
-            TagTarget::AncestorsAndDescendants {
-                ancestors_and_descendants_of: person,
+            TagTarget {
+                ancestors_and_descendants_of: Some(person.into()),
                 depth: Some(4),
                 include_self: true,
                 include_spouses: true,
+                ..TagTarget::default()
             }
         );
+        // The spouses are the descendants' alone: an ancestors target
+        // carries none.
         assert_eq!(
             branch_target(person, BranchScope::Ancestors, None, false, true),
-            TagTarget::Ancestors {
-                ancestors_of: person,
-                depth: None,
-                include_self: false,
+            TagTarget {
+                ancestors_of: Some(person.into()),
+                ..TagTarget::default()
             }
         );
     }
@@ -1819,13 +1814,8 @@ mod tests {
     #[test]
     fn a_branch_target_serializes_as_the_server_reads_it() {
         let person = Uuid::nil();
-        let json = serde_json::to_value(TagTarget::Descendants {
-            descendants_of: person,
-            depth: None,
-            include_self: true,
-            include_spouses: false,
-        })
-        .expect("a target serializes");
+        let json = serde_json::to_value(TagTarget::descendants(person.into(), None, true, false))
+            .expect("a target serializes");
         assert_eq!(json["descendants_of"], person.to_string());
         assert!(json.get("depth").is_none(), "an absent depth is left out");
         assert_eq!(json["include_self"], true);

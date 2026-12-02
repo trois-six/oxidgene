@@ -6,13 +6,13 @@
 //! plan checks read how each backend runs a search's statements.
 
 use chrono::Utc;
+use oxidgene_contract::search::PersonSearchFilters;
 use oxidgene_contract::search::PersonSearchSort;
 use oxidgene_core::enums::Sex;
 use oxidgene_core::search::fold_words;
 use oxidgene_db::entities::{person, person_search_token, sea_enums};
 use oxidgene_db::repo::{
-    PersonRepo, PersonSearchEntry, PersonSearchFilters, PersonSearchRepo, PersonSearchRow,
-    RelativeNames, TreeRepo,
+    PersonRepo, PersonSearchEntry, PersonSearchRepo, PersonSearchRow, RelativeNames, TreeRepo,
 };
 use sea_orm::{
     ActiveValue::Set, ColumnTrait, ConnectionTrait, DatabaseConnection, DbBackend, EntityTrait,

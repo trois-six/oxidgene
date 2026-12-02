@@ -531,13 +531,11 @@ input CreateSourceInput {
 }
 
 """
-Input for creating a tag, or for finding the one its label folds to.
+A tag to create, or the one its label folds to. `color` is a colour
+index, 0 to 11; the least used colour of the tree when absent.
 """
 input CreateTagInput {
 	label: String!
-	"""
-	Colour index, 0 to 11; the least used colour of the tree when absent.
-	"""
 	color: Int
 }
 
@@ -6801,38 +6799,96 @@ type Summary {
 
 """
 A person search as a tag target: the query and the filters of the search.
+The order and the page are not part of a target, since every match counts.
 """
 input TagSearchTargetInput {
-	q: String
+	q: String! = ""
 	sex: GqlSex
+	"""
+	Words beginning words of the primary surname, case- and
+	accent-insensitive.
+	"""
 	surname: String
+	"""
+	Words beginning words of the primary given names, case- and
+	accent-insensitive.
+	"""
 	givenNames: String
+	"""
+	Substring of an occupation label.
+	"""
 	occupation: String
+	"""
+	Words beginning words of a spouse's surname.
+	"""
 	spouseSurname: String
+	"""
+	Words beginning words of a spouse's given names.
+	"""
 	spouseGivenNames: String
+	"""
+	Words beginning words of the father's surname.
+	"""
 	fatherSurname: String
+	"""
+	Words beginning words of the father's given names.
+	"""
 	fatherGivenNames: String
+	"""
+	Words beginning words of the mother's surname.
+	"""
 	motherSurname: String
+	"""
+	Words beginning words of the mother's given names.
+	"""
 	motherGivenNames: String
+	"""
+	Earliest birth year, inclusive; a birth may fall back to the baptism.
+	"""
 	birthFrom: Int
+	"""
+	Latest birth year, inclusive.
+	"""
 	birthTo: Int
+	"""
+	Earliest death year, inclusive; a death may fall back to the burial.
+	"""
 	deathFrom: Int
+	"""
+	Latest death year, inclusive.
+	"""
 	deathTo: Int
+	"""
+	Substring of the name of a place where the person has an event.
+	"""
 	place: String
+	"""
+	Only persons with an event of this type.
+	"""
 	eventType: GqlEventType
+	"""
+	Earliest year of that event, inclusive.
+	"""
 	eventFrom: Int
+	"""
+	Latest year of that event, inclusive.
+	"""
 	eventTo: Int
-	hasMedia: Boolean
 	"""
-	Only persons carrying every one of these tags.
+	Only persons with at least one attached media.
 	"""
-	tags: [ID!]
+	hasMedia: Boolean! = false
+	"""
+	Only persons carrying every one of these tags, by id.
+	"""
+	tags: [ID!]! = []
 }
 
 """
-The persons a bulk tag change, a tag count or an export reads. Exactly one
-of `persons`, `ancestorsOf`, `descendantsOf`, `ancestorsAndDescendantsOf`,
-`search` or `tag` is set.
+The persons a bulk tag change, a tag count or an export reads. Exactly
+one of `persons`, `ancestors_of`, `descendants_of`,
+`ancestors_and_descendants_of`, `search` or `tag` is set; a request with
+none or several is a `validation_error`.
 """
 input TagTargetInput {
 	"""
@@ -6859,11 +6915,11 @@ input TagTargetInput {
 	"""
 	Whether the root person is named as well.
 	"""
-	includeSelf: Boolean
+	includeSelf: Boolean! = false
 	"""
 	Whether the spouses of the descendants are named as well.
 	"""
-	includeSpouses: Boolean
+	includeSpouses: Boolean! = false
 	"""
 	Every person the search returns, not one page of it.
 	"""
@@ -7286,7 +7342,7 @@ input UpdateSourceRepositoryInput {
 }
 
 """
-Input for renaming or recolouring a tag. An absent field is left alone.
+What a tag update changes: a field left out is kept.
 """
 input UpdateTagInput {
 	label: String
