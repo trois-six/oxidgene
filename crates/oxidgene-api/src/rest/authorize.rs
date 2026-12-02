@@ -309,7 +309,7 @@ mod tests {
 
     use super::{Method, is_safe, tree_in_path};
     use crate::{AppState, build_router};
-    use oxidgene_service::service::background_job::LiveJobGuard;
+    use oxidgene_service::service::background_job::test_support::RunningJob;
 
     /// A damaged database file still serves what only reads; a `DELETE`,
     /// like a `POST`, may change it.
@@ -355,7 +355,7 @@ mod tests {
             ("export-jobs", BackgroundJobKind::Export),
         ] {
             let job_id = Uuid::now_v7();
-            let _live_job = LiveJobGuard::for_test(job_id, tree_id, kind);
+            let _live_job = RunningJob::register(job_id, tree_id, kind);
             // As an import holds it for its whole write transaction.
             let held = db.begin().await.expect("holds the only connection");
             let request = Request::get(format!("/api/v1/trees/{tree_id}/{segment}/{job_id}"))
@@ -406,7 +406,7 @@ mod tests {
             ("export-jobs", BackgroundJobKind::Export),
         ] {
             let job_id = Uuid::now_v7();
-            let live_job = LiveJobGuard::for_test(job_id, tree_id, kind);
+            let live_job = RunningJob::register(job_id, tree_id, kind);
             // As an import holds it for its whole write transaction.
             let held = db.begin().await.expect("holds the only connection");
             let job = format!("/api/v1/trees/{tree_id}/{segment}/{job_id}");
@@ -420,7 +420,7 @@ mod tests {
             )
             .await;
             assert_eq!(cancelled["phase"], "cancelling", "{segment}");
-            assert!(live_job.cancel_token().is_cancelled());
+            assert!(live_job.is_cancelled());
             // A wait for a change reads memory too, then answers when its
             // time runs out.
             let version = cancelled["version"].as_str().unwrap();
@@ -456,7 +456,7 @@ mod tests {
             ("cancelExportJob", BackgroundJobKind::Export),
         ] {
             let job_id = Uuid::now_v7();
-            let live_job = LiveJobGuard::for_test(job_id, tree_id, kind);
+            let live_job = RunningJob::register(job_id, tree_id, kind);
             let held = db.begin().await.expect("holds the only connection");
             let query = format!(
                 r#"mutation {{ {field}(treeId: "{tree_id}", jobId: "{job_id}") {{ phase }} }}"#
@@ -473,7 +473,7 @@ mod tests {
             )
             .await;
             assert_eq!(response["data"][field]["phase"], "cancelling", "{response}");
-            assert!(live_job.cancel_token().is_cancelled());
+            assert!(live_job.is_cancelled());
             held.rollback().await.unwrap();
         }
     }

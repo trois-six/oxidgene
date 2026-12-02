@@ -24,6 +24,11 @@ telemetry-context = ["dep:oxidgene-observability", "oxidgene-db/telemetry-contex
 # and the worker opt in; the desktop never does, and a guard keeps it so
 # (docs/authentication.md §7).
 auth = ["dep:jsonwebtoken", "dep:aws-lc-rs", "dep:lettre", "dep:redis", "dep:reqwest"]
+# What the tests of `oxidgene-api` need of this crate's internals — a job
+# registered as running (`service::background_job::test_support`). Enabled
+# only by `oxidgene-api`'s `[dev-dependencies]` entry of this crate: no
+# production build exposes it.
+test-support = []
 
 [dependencies]
 oxidgene-core = { workspace = true }

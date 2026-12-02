@@ -107,7 +107,7 @@ const RELEASE_TIMEOUT: Duration = Duration::from_secs(10);
 /// A request that a running job stop, shared by its worker and whoever asks
 /// it to stop. The job reads it between two units of work.
 #[derive(Debug, Clone, Default)]
-pub struct CancelToken {
+pub(crate) struct CancelToken {
     cancelled: Arc<AtomicBool>,
     /// Its worker stops: the job stops as at a cancellation, to be run
     /// again by another worker.
@@ -135,7 +135,7 @@ impl CancelToken {
     }
 
     /// Whether the job was asked to stop.
-    pub fn is_cancelled(&self) -> bool {
+    pub(crate) fn is_cancelled(&self) -> bool {
         self.cancelled.load(Ordering::SeqCst)
     }
 
@@ -394,15 +394,15 @@ fn interrupt_running_jobs() {
     }
 }
 
-pub struct LiveJobGuard {
+pub(crate) struct LiveJobGuard {
     job_id: Uuid,
     cancel: CancelToken,
 }
 
 impl LiveJobGuard {
-    /// Registers a running job of `kind` in `tree_id` at its start, as the
-    /// tests of a surface answering from memory need one.
-    pub fn for_test(job_id: Uuid, tree_id: Uuid, kind: BackgroundJobKind) -> Self {
+    /// Registers a running job of `kind` in `tree_id` at its start.
+    #[cfg(any(test, feature = "test-support"))]
+    pub(crate) fn for_test(job_id: Uuid, tree_id: Uuid, kind: BackgroundJobKind) -> Self {
         Self::register(
             job_id,
             LiveJob {
@@ -452,7 +452,7 @@ impl LiveJobGuard {
     }
 
     /// The job's cancellation token.
-    pub fn cancel_token(&self) -> CancelToken {
+    pub(crate) fn cancel_token(&self) -> CancelToken {
         self.cancel.clone()
     }
 }
@@ -460,6 +460,35 @@ impl LiveJobGuard {
 impl Drop for LiveJobGuard {
     fn drop(&mut self) {
         remove_live_job(self.job_id);
+    }
+}
+
+/// What the tests of a surface need of the jobs this process runs: one
+/// registered as running, to check that its status and its cancellation
+/// are answered from memory. Compiled for tests only — this crate's, and
+/// `oxidgene-api`'s through the `test-support` feature.
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support {
+    use oxidgene_db::repo::BackgroundJobKind;
+    use uuid::Uuid;
+
+    use super::LiveJobGuard;
+
+    /// A job registered as running until dropped.
+    pub struct RunningJob(LiveJobGuard);
+
+    impl RunningJob {
+        /// Register a running job of `kind` in `tree_id`.
+        #[must_use]
+        pub fn register(job_id: Uuid, tree_id: Uuid, kind: BackgroundJobKind) -> Self {
+            Self(LiveJobGuard::for_test(job_id, tree_id, kind))
+        }
+
+        /// Whether the job was asked to stop.
+        #[must_use]
+        pub fn is_cancelled(&self) -> bool {
+            self.0.cancel_token().is_cancelled()
+        }
     }
 }
 

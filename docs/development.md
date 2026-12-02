@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
+generated: { by: human:maintainer, at: 2026-12-02T15:27:17Z }
 ---
 
 # Development Environment and Workflows
@@ -462,6 +462,12 @@ targets guard fails on a file no root declares, which would never run. A
 test is named after its file, as `rest_test::test_create_tree`, so one
 file's tests run with `--test integration -E 'test(/^rest_test::/)'`; nextest
 still runs every test in a process of its own.
+
+What a crate's tests need of another crate's internals is compiled behind
+that crate's `test-support` feature, which only the dependent's
+`[dev-dependencies]` entry enables, never on a production build:
+`oxidgene-service`'s gives `oxidgene-api`'s tests a job registered as
+running (`service::background_job::test_support`).
 
 The GEDCOM round trip of oxidged's "every structure" conformance files
 (`crates/oxidgene-gedcom/tests/conformance_round_trip.rs`, fixtures and their

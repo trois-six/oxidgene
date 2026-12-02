@@ -69,6 +69,8 @@ serde_json = { workspace = true }
 syn = { version = "3", features = ["full"] }
 
 [dev-dependencies]
+# The internals the tests reach: a job registered as running.
+oxidgene-service = { workspace = true, features = ["test-support"] }
 image = { workspace = true }
 # Builds the JPEG XL pictures the tests upload.
 zune-jpegxl = { workspace = true }
