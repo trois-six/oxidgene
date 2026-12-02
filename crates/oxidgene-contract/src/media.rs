@@ -1,7 +1,10 @@
 //! Media, their vignettes and their links (docs/api.md, Media, Vignettes,
 //! Media Links).
 
-use oxidgene_core::enums::{Calendar, DateQualifier, DocumentCategory, Privacy, SourceMediaType};
+use chrono::NaiveDate;
+use oxidgene_core::enums::{
+    Calendar, DateQualifier, DocumentCategory, MediaFileKind, Privacy, SourceMediaType,
+};
 use oxidgene_core::id::Id;
 use serde::{Deserialize, Serialize};
 
@@ -199,5 +202,62 @@ impl NewMediaLink {
             family_id: None,
             sort_order: 0,
         }
+    }
+}
+
+/// The media list's filters as a client sends them: every field is optional
+/// and the set ones combine with AND; blank text is no filter.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "MediaListFilterInput")
+)]
+pub struct MediaListFilters {
+    /// Tags by id: a document must carry all of them.
+    #[cfg_attr(feature = "graphql", graphql(default))]
+    pub tags: Vec<Id>,
+    /// Documents with at least one page of this file kind.
+    pub kind: Option<MediaFileKind>,
+    pub category: Option<DocumentCategory>,
+    /// Substring of the title or a file name, case- and accent-insensitive.
+    pub name: Option<String>,
+    /// Substring of a connected person's name, case- and accent-insensitive.
+    pub linked_name: Option<String>,
+    /// Earliest year, inclusive, of a linked event.
+    pub event_from: Option<i32>,
+    /// Latest year, inclusive, of a linked event.
+    pub event_to: Option<i32>,
+    /// Earliest day, inclusive and in UTC, the document was added.
+    pub added_from: Option<NaiveDate>,
+    /// Latest day, inclusive and in UTC, the document was added.
+    pub added_to: Option<NaiveDate>,
+}
+
+impl MediaListFilters {
+    /// The filters as the query parameters of the REST list (`tag` repeats).
+    #[must_use]
+    pub fn query_pairs(&self) -> Vec<(&'static str, String)> {
+        let mut pairs = Vec::new();
+        let mut push = |key, value: Option<String>| {
+            if let Some(value) = value {
+                pairs.push((key, value));
+            }
+        };
+        for tag in &self.tags {
+            push("tag", Some(tag.to_string()));
+        }
+        push("kind", self.kind.map(|kind| kind.as_str().to_string()));
+        push(
+            "category",
+            self.category.map(|category| category.as_str().to_string()),
+        );
+        push("name", self.name.clone());
+        push("linked_name", self.linked_name.clone());
+        push("event_from", self.event_from.map(|year| year.to_string()));
+        push("event_to", self.event_to.map(|year| year.to_string()));
+        push("added_from", self.added_from.map(|day| day.to_string()));
+        push("added_to", self.added_to.map(|day| day.to_string()));
+        pairs
     }
 }

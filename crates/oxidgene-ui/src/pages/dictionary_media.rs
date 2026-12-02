@@ -14,7 +14,7 @@ use oxidgene_core::types::TagRef;
 use oxidgene_core::{DocumentCategory, MediaFileKind, SourceMediaType};
 use uuid::Uuid;
 
-use crate::api::{ApiClient, ApiError, MediaListFilters, MediaListItem, MediaTagFacet};
+use crate::api::{ApiClient, ApiError, MediaListItem, MediaTagFacet};
 use crate::components::empty_state::EmptyState;
 use crate::components::media_gallery::{MediaLibraryGrid, MediaLibraryTile};
 use crate::components::pager::{DEFAULT_PER_PAGE, PageSize, PageSizeSelect, Pagination};
@@ -26,6 +26,8 @@ use crate::i18n::{I18n, use_i18n};
 use crate::pages::dictionary::TAB;
 use crate::ui_observability::use_ui_resource;
 use crate::writes::use_write_generations;
+use oxidgene_contract::media::MediaListFilters;
+use oxidgene_core::id::Id;
 
 /// How long typing pauses before the list is asked again.
 const DEBOUNCE_MS: u32 = 250;
@@ -58,7 +60,7 @@ impl Draft {
         let year = |value: &str| value.trim().parse::<i32>().ok();
         let day = |value: &str| NaiveDate::parse_from_str(value.trim(), "%Y-%m-%d").ok();
         MediaListFilters {
-            tags: self.tags.iter().map(|tag| tag.id).collect(),
+            tags: self.tags.iter().map(|tag| Id::from(tag.id)).collect(),
             kind: self.kind,
             category: self.category,
             name: text(&self.name),

@@ -322,9 +322,9 @@ pub struct MediaListQuery {
 
 impl MediaListQuery {
     /// The filter part of the query, with the tags given.
-    pub fn filters(&self, tags: Vec<Uuid>) -> crate::service::media_library::MediaListFilters {
-        crate::service::media_library::MediaListFilters {
-            tags,
+    pub fn filters(&self, tags: Vec<Uuid>) -> oxidgene_contract::media::MediaListFilters {
+        oxidgene_contract::media::MediaListFilters {
+            tags: tags.into_iter().map(oxidgene_core::id::Id::from).collect(),
             kind: self.kind,
             category: self.category,
             name: self.name.clone(),

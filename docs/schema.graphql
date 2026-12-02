@@ -5426,8 +5426,8 @@ type LocalName {
 }
 
 """
-Filters of `mediaList`. Every field is optional and the set ones combine
-with AND; blank text is no filter.
+The media list's filters as a client sends them: every field is optional
+and the set ones combine with AND; blank text is no filter.
 """
 input MediaListFilterInput {
 	"""

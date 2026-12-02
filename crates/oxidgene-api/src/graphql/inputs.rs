@@ -1,14 +1,11 @@
 //! GraphQL input objects that exist on GraphQL alone: a file's bytes sent as
-//! base64, and the filters of a query. Every input that has a REST body is the
+//! base64, and a map REST sends as an object. Every input that has a REST body is the
 //! contract's type, derived as an input object (docs/api.md, Contract types).
 
-use async_graphql::{Error, ID, InputObject, Result};
+use async_graphql::{Error, InputObject, Result};
 use oxidgene_contract::geneanet::MediaFidelity;
 use oxidgene_core::OxidGeneError;
-use oxidgene_core::enums::{DocumentCategory, MediaFileKind};
 use std::collections::HashMap;
-
-use super::scope::uuid;
 
 // ── Geneanet import wizard inputs ───────────────────────────────────
 
@@ -107,48 +104,4 @@ pub struct UploadMediaFileInput {
     pub description: Option<String>,
     /// Attach the bytes to an existing page instead of creating one.
     pub media_id: Option<String>,
-}
-
-// ── Media library ────────────────────────────────────────────────────
-
-/// Filters of `mediaList`. Every field is optional and the set ones combine
-/// with AND; blank text is no filter.
-#[derive(Debug, Default, InputObject)]
-pub struct MediaListFilterInput {
-    /// Tags by id: a document must carry all of them.
-    #[graphql(default)]
-    pub tags: Vec<ID>,
-    /// Documents with at least one page of this file kind.
-    pub kind: Option<MediaFileKind>,
-    pub category: Option<DocumentCategory>,
-    /// Substring of the title or a file name, case- and accent-insensitive.
-    pub name: Option<String>,
-    /// Substring of a connected person's name, case- and accent-insensitive.
-    pub linked_name: Option<String>,
-    /// Earliest year, inclusive, of a linked event.
-    pub event_from: Option<i32>,
-    /// Latest year, inclusive, of a linked event.
-    pub event_to: Option<i32>,
-    /// Earliest day, inclusive and in UTC, the document was added.
-    pub added_from: Option<chrono::NaiveDate>,
-    /// Latest day, inclusive and in UTC, the document was added.
-    pub added_to: Option<chrono::NaiveDate>,
-}
-
-impl TryFrom<MediaListFilterInput> for crate::service::media_library::MediaListFilters {
-    type Error = Error;
-
-    fn try_from(input: MediaListFilterInput) -> Result<Self> {
-        Ok(Self {
-            tags: input.tags.iter().map(uuid).collect::<Result<Vec<_>>>()?,
-            kind: input.kind,
-            category: input.category,
-            name: input.name,
-            linked_name: input.linked_name,
-            event_from: input.event_from,
-            event_to: input.event_to,
-            added_from: input.added_from,
-            added_to: input.added_to,
-        })
-    }
 }

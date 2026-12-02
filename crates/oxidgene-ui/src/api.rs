@@ -22,7 +22,9 @@ use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
 use oxidgene_contract::exclusion::NewExclusion;
 use oxidgene_contract::family::{NewChild, NewSpouse};
 use oxidgene_contract::geneanet::MediaFidelity;
-use oxidgene_contract::media::{MediaUpdate, NewMediaLink, NewPage, NewVignette, VignetteUpdate};
+use oxidgene_contract::media::{
+    MediaListFilters, MediaUpdate, NewMediaLink, NewPage, NewVignette, VignetteUpdate,
+};
 use oxidgene_contract::note::{NewNote, NotePatch};
 use oxidgene_contract::person::{NewPerson, NewPersonName, PersonNamePatch, PersonPatch};
 use oxidgene_contract::place::{NewPlace, PlaceMerge, PlacePatch};
@@ -1067,48 +1069,6 @@ pub struct MediaListItem {
     #[serde(flatten)]
     pub media: Media,
     pub usage_count: i64,
-}
-
-/// The media list's filters. Every field is optional; the set ones combine
-/// with AND on the server.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct MediaListFilters {
-    /// A document must carry every one of these tags.
-    pub tags: Vec<Uuid>,
-    pub kind: Option<oxidgene_core::MediaFileKind>,
-    pub category: Option<DocumentCategory>,
-    pub name: Option<String>,
-    pub linked_name: Option<String>,
-    pub event_from: Option<i32>,
-    pub event_to: Option<i32>,
-    pub added_from: Option<chrono::NaiveDate>,
-    pub added_to: Option<chrono::NaiveDate>,
-}
-
-impl MediaListFilters {
-    fn query_pairs(&self) -> Vec<(&'static str, String)> {
-        let mut pairs = Vec::new();
-        let mut push = |key, value: Option<String>| {
-            if let Some(value) = value {
-                pairs.push((key, value));
-            }
-        };
-        for tag in &self.tags {
-            push("tag", Some(tag.to_string()));
-        }
-        push("kind", self.kind.map(|kind| kind.as_str().to_string()));
-        push(
-            "category",
-            self.category.map(|category| category.as_str().to_string()),
-        );
-        push("name", self.name.clone());
-        push("linked_name", self.linked_name.clone());
-        push("event_from", self.event_from.map(|year| year.to_string()));
-        push("event_to", self.event_to.map(|year| year.to_string()));
-        push("added_from", self.added_from.map(|day| day.to_string()));
-        push("added_to", self.added_to.map(|day| day.to_string()));
-        pairs
-    }
 }
 
 /// A tag of the tree and how many documents carry it.

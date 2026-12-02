@@ -2,10 +2,11 @@
 //! filters offer — shared by REST and GraphQL, so both surfaces validate and
 //! answer identically.
 
-use chrono::NaiveDate;
+use oxidgene_contract::media::MediaListFilters;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::enums::{DocumentCategory, MediaFileKind};
+use oxidgene_core::id::Id;
 use oxidgene_core::types::{Connection, Edge, Media, TagRef};
 use oxidgene_db::repo::{MediaFilter, MediaLibraryRepo, PaginationParams};
 use sea_orm::ConnectionTrait;
@@ -14,60 +15,49 @@ use uuid::Uuid;
 
 use crate::authz::records::Records;
 
-/// The media list's filters as a client sends them. Blank text is no filter.
-#[derive(Debug, Clone, Default)]
-pub struct MediaListFilters {
-    /// Tags by id: a document must carry all of them.
-    pub tags: Vec<Uuid>,
-    pub kind: Option<MediaFileKind>,
-    pub category: Option<DocumentCategory>,
-    pub name: Option<String>,
-    pub linked_name: Option<String>,
-    pub event_from: Option<i32>,
-    pub event_to: Option<i32>,
-    pub added_from: Option<NaiveDate>,
-    pub added_to: Option<NaiveDate>,
-}
-
-impl MediaListFilters {
-    /// Check the filters and turn them into the repository's.
-    ///
-    /// # Errors
-    ///
-    /// `Validation` when a range ends before it starts.
-    pub fn into_filter(self) -> Result<MediaFilter, OxidGeneError> {
-        if let (Some(from), Some(to)) = (self.event_from, self.event_to)
-            && from > to
-        {
-            return Err(OxidGeneError::Validation(
-                "event_from must not be after event_to".into(),
-            ));
-        }
-        if let (Some(from), Some(to)) = (self.added_from, self.added_to)
-            && from > to
-        {
-            return Err(OxidGeneError::Validation(
-                "added_from must not be after added_to".into(),
-            ));
-        }
-        let text = |value: Option<String>| {
-            value
-                .map(|value| value.trim().to_string())
-                .filter(|value| !value.is_empty())
-        };
-        Ok(MediaFilter {
-            tags: sorted_unique(self.tags),
-            kind: self.kind,
-            category: self.category,
-            name: text(self.name),
-            linked_name: text(self.linked_name),
-            event_from: self.event_from,
-            event_to: self.event_to,
-            added_from: self.added_from,
-            added_to: self.added_to,
-            unseen: oxidgene_db::repo::Unseen::NONE,
-        })
+/// Check `filters` and turn them into the repository's.
+///
+/// # Errors
+///
+/// `Validation` when a range ends before it starts.
+pub fn into_filter(filters: MediaListFilters) -> Result<MediaFilter, OxidGeneError> {
+    if let (Some(from), Some(to)) = (filters.event_from, filters.event_to)
+        && from > to
+    {
+        return Err(OxidGeneError::Validation(
+            "event_from must not be after event_to".into(),
+        ));
     }
+    if let (Some(from), Some(to)) = (filters.added_from, filters.added_to)
+        && from > to
+    {
+        return Err(OxidGeneError::Validation(
+            "added_from must not be after added_to".into(),
+        ));
+    }
+    let text = |value: Option<String>| {
+        value
+            .map(|value| value.trim().to_string())
+            .filter(|value| !value.is_empty())
+    };
+    Ok(MediaFilter {
+        tags: sorted_unique(
+            filters
+                .tags
+                .into_iter()
+                .map(Id::uuid)
+                .collect::<Vec<Uuid>>(),
+        ),
+        kind: filters.kind,
+        category: filters.category,
+        name: text(filters.name),
+        linked_name: text(filters.linked_name),
+        event_from: filters.event_from,
+        event_to: filters.event_to,
+        added_from: filters.added_from,
+        added_to: filters.added_to,
+        unseen: oxidgene_db::repo::Unseen::NONE,
+    })
 }
 
 /// A listed document and how many records — persons, families, events and
@@ -91,7 +81,7 @@ pub async fn list(
     params: &PaginationParams,
     offset: Option<u64>,
 ) -> Result<Connection<MediaListItem>, OxidGeneError> {
-    let mut filter = filters.into_filter()?;
+    let mut filter = into_filter(filters)?;
     filter.unseen = records.unseen();
     let connection =
         records.page(MediaLibraryRepo::list(db, tree_id, &filter, params, offset).await?);

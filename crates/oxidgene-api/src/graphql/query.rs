@@ -4,6 +4,7 @@
 //! dispatch over every query stays small on the stack.
 
 use crate::service::{dictionary, repository, tag_bulk};
+use oxidgene_contract::media::MediaListFilters;
 use oxidgene_contract::search::PersonSearchSort;
 use oxidgene_contract::suggestion::SuggestionField;
 use oxidgene_contract::tag::TagTarget;
@@ -34,7 +35,7 @@ use oxidgene_db::repo::{
 use super::history::{
     GqlAuditEntryConnection, GqlRecordVersionConnection, GqlVersionChangeConnection,
 };
-use super::inputs::{GeneanetPreviewInput, MediaListFilterInput, geneanet_deposit_sizes};
+use super::inputs::{GeneanetPreviewInput, geneanet_deposit_sizes};
 use super::scope::{
     boxed, job_tree, live_tree, opt_uuid, records, uuid, uuids, viewer_from_ctx, visible_tree,
 };
@@ -1501,7 +1502,7 @@ impl TreeQuery {
         first: Option<u64>,
         after: Option<String>,
         offset: Option<u64>,
-        filter: Option<MediaListFilterInput>,
+        filter: Option<MediaListFilters>,
     ) -> Result<GqlMediaConnection> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
@@ -1514,9 +1515,7 @@ impl TreeQuery {
                 db,
                 &records(ctx, tid).await?,
                 tid,
-                crate::service::media_library::MediaListFilters::try_from(
-                    filter.unwrap_or_default(),
-                )?,
+                filter.unwrap_or_default(),
                 &params,
                 offset,
             )
