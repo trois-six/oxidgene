@@ -7,51 +7,12 @@ use std::sync::OnceLock;
 use serde::{Deserialize, Serialize};
 
 use crate::embedded;
+pub use oxidgene_contract::basemap::{BasemapCity, BasemapCountry, LocalName};
 
 static BASEMAP: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
     "/../../assets/basemap/countries.json.br"
 ));
-
-/// One country's outline and populated places.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct BasemapCountry {
-    /// ISO 3166-1 alpha-2 code, `-99` where Natural Earth has none.
-    pub iso: String,
-    pub name: String,
-    /// Outer rings, each a flat list of `longitude, latitude` pairs in tenths
-    /// of a degree.
-    pub rings: Vec<Vec<i32>>,
-    /// Populated places, by the zoom they are labelled from, then the most
-    /// populated first.
-    pub cities: Vec<BasemapCity>,
-}
-
-/// A populated place, labelled on the map from a zoom on.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct BasemapCity {
-    pub name: String,
-    /// Its names in the interface languages, where they differ.
-    pub names: Vec<LocalName>,
-    /// Longitude and latitude in tenths of a degree.
-    pub lon: i32,
-    pub lat: i32,
-    /// The web map zoom level it is labelled from, in tenths (Natural
-    /// Earth's `MIN_ZOOM`).
-    pub zoom: i32,
-    /// In thousands.
-    pub population: i64,
-}
-
-/// A name in one interface language.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[cfg_attr(feature = "graphql", derive(async_graphql::SimpleObject))]
-pub struct LocalName {
-    pub lang: String,
-    pub name: String,
-}
 
 /// The version of the base map: the first 16 hexadecimal digits of the
 /// SHA-256 of the embedded file, which only a new build changes. The

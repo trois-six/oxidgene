@@ -14,6 +14,7 @@
 pub mod account;
 pub mod ancestry;
 pub mod anomalies;
+pub mod basemap;
 pub mod citation;
 pub mod dictionary;
 pub mod duplicates;
