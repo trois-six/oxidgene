@@ -12,6 +12,7 @@
 use std::collections::{HashMap, HashSet};
 
 use chrono::Utc;
+use oxidgene_contract::exclusion::NewExclusion;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::enums::ExclusionKind;
@@ -19,31 +20,12 @@ use oxidgene_core::history::{AuditEntity, AuditSubject};
 use oxidgene_core::privacy::{ExclusionScope, Kinship};
 use oxidgene_db::repo::{Exclusion, ExclusionRepo, RedactionRepo, display_names};
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::service::history::Change;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
 use crate::service::tag_bulk::{MAX_DEPTH, MIN_DEPTH};
-
-/// An exclusion to create.
-#[derive(Debug, Clone, Deserialize)]
-pub struct NewExclusion {
-    pub kind: ExclusionKind,
-    /// The person excluded, or the root of the excluded branch.
-    pub person_id: Uuid,
-    /// The generations an ancestry or a descendancy walks, 1 to 30; all of
-    /// them when absent.
-    #[serde(default)]
-    pub depth: Option<i32>,
-    /// The root itself: `false` by default for ancestors, `true` for
-    /// descendants.
-    #[serde(default)]
-    pub include_root: Option<bool>,
-    /// The spouses of the descendants: `true` by default.
-    #[serde(default)]
-    pub include_spouses: Option<bool>,
-}
 
 /// An exclusion as its list shows it.
 #[derive(Debug, Clone, Serialize)]
@@ -183,7 +165,7 @@ pub async fn create_exclusion(
         id: Uuid::now_v7(),
         tree_id,
         kind: new.kind,
-        person_id: new.person_id,
+        person_id: new.person_id.uuid(),
         depth: new.depth.filter(|_| new.kind != ExclusionKind::Person),
         include_root: match new.kind {
             ExclusionKind::Person => true,
@@ -196,7 +178,7 @@ pub async fn create_exclusion(
         created_at: Utc::now(),
     };
     let txn = begin_tree_write(db, tree_id).await?;
-    require_tree_resource(&txn, tree_id, TreeResource::Person, new.person_id).await?;
+    require_tree_resource(&txn, tree_id, TreeResource::Person, new.person_id.uuid()).await?;
     ExclusionRepo::create(&txn, &exclusion).await?;
     rebuild(&txn, tree_id, true).await?;
     Change::create(viewer, tree_id, AuditEntity::PrivacyExclusion, exclusion.id)

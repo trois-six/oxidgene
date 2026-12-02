@@ -432,13 +432,27 @@ input CreateEventInput {
 }
 
 """
-An exclusion to create: REST `POST /trees/{tree_id}/exclusions`.
+An exclusion to create.
 """
 input CreateExclusionInput {
 	kind: GqlExclusionKind!
+	"""
+	The person excluded, or the root of the excluded branch.
+	"""
 	personId: ID!
+	"""
+	The generations an ancestry or a descendancy walks, 1 to 30; all of
+	them when absent.
+	"""
 	depth: Int
+	"""
+	The root itself: `false` by default for ancestors, `true` for
+	descendants.
+	"""
 	includeRoot: Boolean
+	"""
+	The spouses of the descendants: `true` by default.
+	"""
 	includeSpouses: Boolean
 }
 

@@ -15,6 +15,7 @@ pub mod citation;
 pub mod dictionary;
 pub mod duplicates;
 pub mod event;
+pub mod exclusion;
 pub mod family;
 pub mod geneanet;
 pub mod media;

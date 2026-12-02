@@ -5,6 +5,7 @@
 //! flows for AddSpouse/AddParents/AddChild), and union editing.
 
 use dioxus::prelude::*;
+use oxidgene_contract::exclusion::NewExclusion;
 use oxidgene_contract::family::{NewChild, NewSpouse};
 use oxidgene_contract::person::NewPerson;
 use oxidgene_core::projection::Pedigree;
@@ -809,7 +810,13 @@ fn ExcludeDialog(
                 let api = api.clone();
                 busy.set(true);
                 spawn(async move {
-                    let body = crate::api::CreateExclusionBody { kind, person_id };
+                    let body = NewExclusion {
+                        kind,
+                        person_id: person_id.into(),
+                        depth: None,
+                        include_root: None,
+                        include_spouses: None,
+                    };
                     match api.create_exclusion(tree_id, &body).await {
                         Ok(_) => on_close.call(()),
                         Err(e) => error.set(Some(e.message(&i18n))),

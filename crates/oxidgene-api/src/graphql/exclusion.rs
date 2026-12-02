@@ -1,13 +1,14 @@
 //! GraphQL twins of the exclusions from sharing (docs/privacy.md §6), in the
 //! web build only: they call the exclusion service as REST does.
 
-use async_graphql::{Context, ID, InputObject, Object, Result, SimpleObject};
+use async_graphql::{Context, ID, Object, Result, SimpleObject};
 use chrono::{DateTime, Utc};
 use oxidgene_core::enums::ExclusionKind;
 
 use super::scope::{boxed, live_tree, uuid, viewer_from_ctx};
 use super::types::db_from_ctx;
-use crate::service::exclusion::{self, ExclusionView, NewExclusion};
+use crate::service::exclusion::{self, ExclusionView};
+use oxidgene_contract::exclusion::NewExclusion;
 
 /// An exclusion from sharing, with its root and the persons it covers:
 /// REST `GET /trees/{tree_id}/exclusions`.
@@ -44,16 +45,6 @@ impl From<ExclusionView> for GqlExclusion {
     }
 }
 
-/// An exclusion to create: REST `POST /trees/{tree_id}/exclusions`.
-#[derive(Debug, InputObject)]
-pub struct CreateExclusionInput {
-    pub kind: ExclusionKind,
-    pub person_id: ID,
-    pub depth: Option<i32>,
-    pub include_root: Option<bool>,
-    pub include_spouses: Option<bool>,
-}
-
 /// The exclusion queries.
 #[derive(Default)]
 pub struct ExclusionQuery;
@@ -82,19 +73,12 @@ impl ExclusionMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        input: CreateExclusionInput,
+        input: NewExclusion,
     ) -> Result<GqlExclusion> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            let new = NewExclusion {
-                kind: input.kind,
-                person_id: uuid(&input.person_id)?,
-                depth: input.depth,
-                include_root: input.include_root,
-                include_spouses: input.include_spouses,
-            };
             let created =
-                exclusion::create_exclusion(viewer_from_ctx(ctx), db_from_ctx(ctx), tree_id, new)
+                exclusion::create_exclusion(viewer_from_ctx(ctx), db_from_ctx(ctx), tree_id, input)
                     .await?;
             Ok(created.into())
         })

@@ -9,7 +9,8 @@ use uuid::Uuid;
 use super::authorize::Viewer;
 use super::error::ApiError;
 use super::state::AppState;
-use crate::service::exclusion::{self, ExclusionView, NewExclusion};
+use crate::service::exclusion::{self, ExclusionView};
+use oxidgene_contract::exclusion::NewExclusion;
 
 /// GET /api/v1/trees/:tree_id/exclusions
 pub async fn list_exclusions(

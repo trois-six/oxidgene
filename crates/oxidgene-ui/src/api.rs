@@ -19,6 +19,7 @@ use oxidgene_contract::citation::{CitationPatch, NewCitation};
 use oxidgene_contract::dictionary::{FamilyNameChange, OccupationChange, ParticleChange};
 use oxidgene_contract::duplicates::MergeChoices;
 use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
+use oxidgene_contract::exclusion::NewExclusion;
 use oxidgene_contract::family::{NewChild, NewSpouse};
 use oxidgene_contract::geneanet::MediaFidelity;
 use oxidgene_contract::media::{MediaUpdate, NewMediaLink, NewPage, NewVignette, VignetteUpdate};
@@ -755,13 +756,6 @@ pub struct Exclusion {
     pub person_deleted: bool,
     /// The persons it covers now.
     pub person_count: u64,
-}
-
-/// An exclusion to create; the server's defaults for what is left out.
-#[derive(Debug, Clone, Serialize)]
-pub struct CreateExclusionBody {
-    pub kind: oxidgene_core::ExclusionKind,
-    pub person_id: Uuid,
 }
 
 #[derive(Debug, Serialize)]
@@ -2710,7 +2704,7 @@ impl ApiClient {
     pub async fn create_exclusion(
         &self,
         tree_id: Uuid,
-        body: &CreateExclusionBody,
+        body: &NewExclusion,
     ) -> Result<Exclusion, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/exclusions"), body)
             .await
