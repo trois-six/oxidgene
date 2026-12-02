@@ -29,7 +29,6 @@ use oxidgene_contract::tag::{BulkTagAction, NewTag, TagPatch, TagTarget};
 use oxidgene_contract::tree::{NewTree, TreePatch};
 use oxidgene_core::history::RecordType;
 use oxidgene_core::types::PersonName;
-use uuid::Uuid;
 
 use super::inputs::{GeneanetSessionImportInput, UploadMediaFileInput};
 use super::scope::{boxed, job_tree, live_tree, opt_uuid, uuid, uuids, viewer_from_ctx};

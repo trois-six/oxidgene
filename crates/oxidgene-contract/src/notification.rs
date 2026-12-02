@@ -38,12 +38,12 @@ impl EmailPreference {
     }
 }
 
-/// One kind's preference to set.
+/// One kind's preference: what a read returns, and what a change sets.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(
     feature = "graphql",
-    derive(async_graphql::InputObject),
-    graphql(name = "KindPreferenceInput")
+    derive(async_graphql::SimpleObject, async_graphql::InputObject),
+    graphql(name = "GqlKindPreference", input_name = "KindPreferenceInput")
 )]
 pub struct KindPreference {
     pub kind: NotificationKind,

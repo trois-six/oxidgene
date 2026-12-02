@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use async_graphql::{Context, ID, Object, Result, SimpleObject};
 use chrono::{DateTime, Utc};
-use oxidgene_contract::notification::{EmailPreference, PreferencesPatch};
+use oxidgene_contract::notification::{KindPreference, PreferencesPatch};
 use oxidgene_db::repo::PaginationParams;
 
 use super::account::auth_from_ctx;
@@ -94,19 +94,12 @@ impl From<NotificationPage> for GqlNotificationConnection {
     }
 }
 
-/// One kind's email preference.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlKindPreference {
-    pub kind: NotificationKind,
-    pub email: EmailPreference,
-}
-
 /// The preferences: REST `GET /me/notification-preferences`.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlNotificationPreferences {
     pub email_available: bool,
     pub email_enabled: bool,
-    pub kinds: Vec<GqlKindPreference>,
+    pub kinds: Vec<KindPreference>,
 }
 
 impl From<NotificationPreferences> for GqlNotificationPreferences {
@@ -114,14 +107,7 @@ impl From<NotificationPreferences> for GqlNotificationPreferences {
         Self {
             email_available: preferences.email_available,
             email_enabled: preferences.email_enabled,
-            kinds: preferences
-                .kinds
-                .into_iter()
-                .map(|preference| GqlKindPreference {
-                    kind: preference.kind,
-                    email: preference.email,
-                })
-                .collect(),
+            kinds: preferences.kinds,
         }
     }
 }

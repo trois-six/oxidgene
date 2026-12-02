@@ -167,16 +167,11 @@ pub fn check_contemporary_years(years: i32) -> Result<(), String> {
 /// `centenarian_before_year`. A field a stored or sent value leaves out
 /// keeps its default, so a threshold added later reads as its default.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[cfg_attr(
-    feature = "graphql",
-    derive(async_graphql::InputObject),
-    graphql(name = "AnomalyThresholdsInput")
-)]
 #[serde(default, deny_unknown_fields)]
 #[cfg_attr(
     feature = "graphql",
-    derive(async_graphql::SimpleObject),
-    graphql(name = "GqlAnomalyThresholds")
+    derive(async_graphql::SimpleObject, async_graphql::InputObject),
+    graphql(name = "GqlAnomalyThresholds", input_name = "AnomalyThresholdsInput")
 )]
 pub struct AnomalyThresholds {
     /// A life longer than this is flagged whenever it was lived.

@@ -2668,7 +2668,7 @@ enum GqlInstanceRole {
 }
 
 """
-One kind's email preference.
+One kind's preference: what a read returns, and what a change sets.
 """
 type GqlKindPreference {
 	kind: GqlNotificationKind!
@@ -5402,7 +5402,7 @@ type GrowthImport {
 }
 
 """
-One kind's preference to set.
+One kind's preference: what a read returns, and what a change sets.
 """
 input KindPreferenceInput {
 	kind: GqlNotificationKind!
