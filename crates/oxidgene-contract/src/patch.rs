@@ -178,26 +178,6 @@ impl<T: async_graphql::InputType> async_graphql::InputType for Patch<T> {
     }
 }
 
-/// Deserializer for the update fields not yet a [`Patch`], which must tell
-/// "absent" from `null` too.
-///
-/// serde maps a JSON `null` to `None` for *any* `Option`, so a plain
-/// `Option<Option<T>>` collapses `{"x": null}` and `{}` to the same `None` —
-/// which reads as "leave unchanged", so no nullable field could ever be
-/// cleared. Paired with `#[serde(default)]` this restores the distinction:
-/// absent stays `None`, `null` becomes `Some(None)`.
-///
-/// # Errors
-///
-/// Whatever deserializing a `T` from the value fails with.
-pub fn double_option<'de, T, D>(de: D) -> Result<Option<Option<T>>, D::Error>
-where
-    T: Deserialize<'de>,
-    D: serde::Deserializer<'de>,
-{
-    Deserialize::deserialize(de).map(Some)
-}
-
 #[cfg(test)]
 mod tests {
     use serde::{Deserialize, Serialize};

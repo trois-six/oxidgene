@@ -296,6 +296,82 @@ fn no_output_object_redeclares_a_record() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
+/// GraphQL input objects with no contract twin: each carries something the
+/// transport cannot send the way REST does. Every other input object of an
+/// operation is the contract's type, derived behind the `graphql` feature.
+const GRAPHQL_ONLY_INPUTS: &[(&str, &str)] = &[
+    (
+        "GeneanetDepositSizeInput",
+        "a pair of the deposit sizes REST sends as a JSON object: GraphQL has no map",
+    ),
+    (
+        "GeneanetPreviewInput",
+        "a `.gw` file as base64, REST's preview body, with the deposit sizes as pairs",
+    ),
+    (
+        "GeneanetSessionImportInput",
+        "two files as base64, which REST takes as a multipart form",
+    ),
+    (
+        "UploadAvatarInput",
+        "an image as base64, which REST takes as a multipart upload",
+    ),
+    (
+        "UploadMediaFileInput",
+        "a file as base64, which REST takes as a multipart upload",
+    ),
+];
+
+#[test]
+fn graphql_declares_no_input_object_a_contract_type_could_be() {
+    let allowed: BTreeSet<&str> = GRAPHQL_ONLY_INPUTS.iter().map(|(name, _)| *name).collect();
+    let mut problems = Vec::new();
+    let mut seen = BTreeSet::new();
+    for path in files("crates/oxidgene-api/src/graphql", "rs") {
+        let source = std::fs::read_to_string(&path).unwrap();
+        let source = without_test_modules(&source);
+        for (at, _) in source.match_indices("#[derive(") {
+            let attribute = &source[at..source[at..].find(")]").map_or(source.len(), |i| at + i)];
+            let derives_input =
+                attribute
+                    .trim_start_matches("#[derive(")
+                    .split(',')
+                    .any(|derive| {
+                        matches!(derive.trim(), "InputObject" | "async_graphql::InputObject")
+                    });
+            if !derives_input {
+                continue;
+            }
+            let after = &source[at..];
+            let name: String = after
+                .find("struct ")
+                .map(|i| &after[i + "struct ".len()..])
+                .unwrap_or_default()
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            seen.insert(name.clone());
+            if !allowed.contains(name.as_str()) {
+                problems.push(format!(
+                    "{}:{}: {name} is an input object of GraphQL alone: derive \
+                     async_graphql::InputObject on the contract type of the operation instead",
+                    relative(&path),
+                    line_of(source, at)
+                ));
+            }
+        }
+    }
+    for name in allowed {
+        if !seen.contains(name) {
+            problems.push(format!(
+                "{name} is declared GraphQL-only but no longer exists: remove it from \
+                 GRAPHQL_ONLY_INPUTS"
+            ));
+        }
+    }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
 #[test]
 fn the_scanner_sees_declarations() {
     let source = "pub struct A {}\npub(crate) enum B {}\n    struct C;\nlet structure = 1;\n";

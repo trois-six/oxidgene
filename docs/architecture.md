@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-12-01T19:18:43Z }
+generated: { by: human:maintainer, at: 2026-12-02T07:35:12Z }
 ---
 
 
@@ -1851,7 +1851,7 @@ what a type is rather than by surface:
 - `oxidgene-contract` holds the shapes of the operations: what a write
   takes (`NewPerson`, `EventPatch`, `PlaceMerge`…), the parameters and
   enums of a read (`PersonSearchSort`, `SuggestionField`…), and the update
-  convention they share (`patch::double_option`). It depends on
+  convention they share (`patch::Patch`). It depends on
   `oxidgene-core` alone and on nothing of the server's, so it compiles to
   WASM for the UI.
 

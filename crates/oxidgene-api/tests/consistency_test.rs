@@ -257,6 +257,87 @@ async fn a_malformed_identifier_in_an_input_is_a_validation_error_on_both_surfac
     assert_eq!(gql_error_code(&response), "VALIDATION_ERROR", "{response}");
 }
 
+/// The identifiers inside the inputs of the other operation families are
+/// `Id`s as well: a malformed one is refused before the operation runs, a
+/// validation error on REST and on GraphQL, whatever the family.
+#[cfg(feature = "graphql")]
+#[tokio::test]
+async fn a_malformed_identifier_in_every_input_family_is_a_validation_error_on_both_surfaces() {
+    let app = setup_app().await;
+    let tree_id = common::new_tree(&app, "Input families").await;
+    let person = common::new_person(&app, &tree_id).await;
+    let other = common::new_person(&app, &tree_id).await;
+    let bad = "not-a-uuid";
+    let base = format!("/api/v1/trees/{tree_id}");
+    let cases = [
+        (
+            "tree settings",
+            Method::PUT,
+            base.clone(),
+            json!({ "sosa_root_person_id": bad }),
+            format!(
+                r#"mutation {{ updateTree(id: "{tree_id}", input: {{ sosaRootPersonId: "{bad}" }}) {{ id }} }}"#
+            ),
+        ),
+        (
+            "a media link",
+            Method::POST,
+            format!("{base}/media-links"),
+            json!({ "media_id": bad }),
+            format!(
+                r#"mutation {{ createMediaLink(treeId: "{tree_id}", input: {{ mediaId: "{bad}" }}) {{ id }} }}"#
+            ),
+        ),
+        (
+            "a vignette",
+            Method::POST,
+            format!("{base}/media/{person}/vignettes"),
+            json!({ "x": 0, "y": 0, "width": 1, "height": 1, "person_id": bad }),
+            format!(
+                r#"mutation {{ createVignette(treeId: "{tree_id}", mediaId: "{person}", input: {{ x: 0, y: 0, width: 1, height: 1, personId: "{bad}" }}) {{ id }} }}"#
+            ),
+        ),
+        (
+            "an exclusion",
+            Method::POST,
+            format!("{base}/exclusions"),
+            json!({ "kind": "person", "person_id": bad }),
+            format!(
+                r#"mutation {{ createExclusion(treeId: "{tree_id}", input: {{ kind: PERSON, personId: "{bad}" }}) {{ id }} }}"#
+            ),
+        ),
+        (
+            "a tag target",
+            Method::POST,
+            format!("{base}/tags/target"),
+            json!({ "target": { "persons": [bad] } }),
+            format!(
+                r#"query {{ tagTarget(treeId: "{tree_id}", target: {{ persons: ["{bad}"] }}) {{ total }} }}"#
+            ),
+        ),
+        (
+            "the choices of a merge",
+            Method::POST,
+            format!("{base}/persons/{person}/merge"),
+            json!({ "duplicate_id": other, "choices": { "left_out_events": [bad] } }),
+            format!(
+                r#"mutation {{ mergePersons(treeId: "{tree_id}", personId: "{person}", duplicateId: "{other}", choices: {{ leftOutEvents: ["{bad}"] }}) {{ id }} }}"#
+            ),
+        ),
+    ];
+    for (family, method, uri, body, query) in cases {
+        let (status, response) = send(&app, method, &uri, Some(body)).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST, "{family}: {response}");
+        assert_eq!(response["error"], "validation_error", "{family}");
+        let response = gql(&app, &query, json!({})).await;
+        assert_eq!(
+            gql_error_code(&response),
+            "VALIDATION_ERROR",
+            "{family}: {response}"
+        );
+    }
+}
+
 // ── Trees ───────────────────────────────────────────────────────────────
 
 #[cfg(feature = "graphql")]

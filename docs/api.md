@@ -3,7 +3,7 @@ type: "API Specification"
 title: "API Contract"
 description: "REST and GraphQL contract for OxidGene, including endpoints, pagination, and payload conventions."
 tags: [oxidgene, specification, api, contract]
-generated: { by: human:maintainer, at: 2026-12-02T07:47:17Z }
+generated: { by: human:maintainer, at: 2026-12-02T07:48:17Z }
 ---
 
 
@@ -75,7 +75,9 @@ MCP tools, the UI's client and GraphQL use that declaration
 
 - **Records and enums** live in `oxidgene-core`: the entities a read
   returns as they are stored (`Person`, `Source`…) and every enum of the
-  domain (`Sex`, `EventType`, `ScopeKind`…).
+  domain (`Sex`, `EventType`, `ScopeKind`…). A record a client also sends
+  (a `ScopeDefinition`, the `AnomalyThresholds`, a `SpouseAge`) derives
+  its input object itself, behind the same feature.
 - **Operation shapes** live in `oxidgene-contract`, one module per resource
   family: what a write takes, named `New…` for a creation, `…Patch` for an
   update and `…Merge` for a merge (`NewEvent`, `EventPatch`,
@@ -98,8 +100,11 @@ in JSON, the `ID` scalar in GraphQL; a malformed one is a
 `validation_error` on every surface, refused before the operation runs. A
 field the server defaults when it is left out is non-null with that
 default in the SDL (`dateQualifier: GqlDateQualifier! = EXACT`). The input
-objects of the operations not yet moved to the contract are declared in
-`crates/oxidgene-api/src/graphql/` and convert into the service's types.
+objects of the operations that carry a file as base64, which REST takes as a
+multipart upload (`uploadMediaFile`, `uploadMyAvatar`, the Geneanet session
+import, and the Geneanet preview, whose deposit sizes are pairs where REST
+sends a JSON object), are declared in `crates/oxidgene-api/src/graphql/`:
+no other input object exists on GraphQL alone, and a guard keeps it so.
 
 A GraphQL output object is the record itself, never a copy of its
 fields. The pattern, applied record by record:
@@ -2187,11 +2192,7 @@ This holds identically on both surfaces. A contract `…Patch` types each
 such field `oxidgene_contract::patch::Patch<T>` (`Keep`, `Clear`,
 `Set(value)`), which reads the three cases from REST and MCP JSON and from
 a GraphQL input alike, and which the UI's client sends, leaving an
-unchanged field out. The update inputs not yet moved to the contract read
-them with `double_option` (plain serde maps a JSON `null` to `None` for any
-`Option`, which would make "clear" indistinguishable from "omitted") on
-REST and with `MaybeUndefined<T>` plus `mutation::patch` on GraphQL.
-Non-nullable fields (a tree's `name`, a source's `title`) stay plain optionals:
+unchanged field out. Non-nullable fields (a tree's `name`, a source's `title`) stay plain optionals:
 omitting them leaves them alone, and `null` is rejected.
 
 ### Pagination
