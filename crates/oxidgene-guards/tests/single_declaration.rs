@@ -452,48 +452,8 @@ const UI_RESPONSES_NOT_YET_MOVED: &[(&str, &str)] = &[
     ("AuthSession", "moves with the imports and exports family"),
     ("SessionUser", "moves with the imports and exports family"),
     ("LogoutAnswer", "moves with the page bundles family"),
-    ("PersonDetail", "moves with the page bundles family"),
     ("TreeListItem", "moves with the page bundles family"),
     ("ViewerAccessRead", "moves with the page bundles family"),
-    ("HeldSource", "moves with the media and galleries family"),
-    (
-        "WirePortraitImage",
-        "moves with the media and galleries family",
-    ),
-    ("PedigreeEntry", "moves with the page bundles family"),
-    ("RelationLabels", "moves with the page bundles family"),
-    (
-        "GalleryPdfPage",
-        "moves with the media and galleries family",
-    ),
-    (
-        "GallerySources",
-        "moves with the media and galleries family",
-    ),
-    (
-        "WireGalleryMedia",
-        "moves with the media and galleries family",
-    ),
-    (
-        "WireGalleryVignette",
-        "moves with the media and galleries family",
-    ),
-    ("MediaWithLink", "moves with the media and galleries family"),
-    (
-        "MediaDeletionStatus",
-        "moves with the media and galleries family",
-    ),
-    ("MediaListItem", "moves with the media and galleries family"),
-    ("MediaTagFacet", "moves with the media and galleries family"),
-    (
-        "MediaKindFacet",
-        "moves with the media and galleries family",
-    ),
-    (
-        "MediaCategoryFacet",
-        "moves with the media and galleries family",
-    ),
-    ("MediaFacets", "moves with the media and galleries family"),
     ("GwInspection", "moves with the imports and exports family"),
     (
         "IndexedArchive",
@@ -557,28 +517,6 @@ const UI_RESPONSES_NOT_YET_MOVED: &[(&str, &str)] = &[
         "DownloadableExport",
         "moves with the imports and exports family",
     ),
-    ("PersonDetailBundle", "moves with the page bundles family"),
-    ("SourceHolding", "moves with the page bundles family"),
-    ("SourceLink", "moves with the page bundles family"),
-    ("CoupleDetailBundle", "moves with the page bundles family"),
-    (
-        "MediaViewerBundle",
-        "moves with the media and galleries family",
-    ),
-    (
-        "MediaViewerPerson",
-        "moves with the media and galleries family",
-    ),
-    (
-        "ProfileMediaTile",
-        "moves with the media and galleries family",
-    ),
-    (
-        "EventMediaTile",
-        "moves with the media and galleries family",
-    ),
-    ("EventVignette", "moves with the media and galleries family"),
-    ("TreeRecentPersons", "moves with the page bundles family"),
 ];
 
 /// A type the UI's client deserializes is a type of `oxidgene-contract`: a
@@ -610,13 +548,6 @@ fn the_ui_client_declares_no_response_of_its_own() {
 /// Response bodies of REST that are not yet the contract's, as the list
 /// above. Each names the module that declares it.
 const REST_RESPONSES_NOT_YET_MOVED: &[(&str, &str)] = &[
-    ("PersonDetailResponse", "moves with the page bundles family"),
-    ("HeldSource", "moves with the media and galleries family"),
-    (
-        "MediaLinkListRow",
-        "moves with the media and galleries family",
-    ),
-    ("MediaWithLink", "moves with the media and galleries family"),
     (
         "FileImportStartedResponse",
         "moves with the imports and exports family",
@@ -625,11 +556,6 @@ const REST_RESPONSES_NOT_YET_MOVED: &[(&str, &str)] = &[
         "ExportJobStartedResponse",
         "moves with the imports and exports family",
     ),
-    (
-        "ProfileRebuildResponse",
-        "moves with the page bundles family",
-    ),
-    ("ProfileDropResponse", "moves with the page bundles family"),
     (
         "InspectGenewebResponse",
         "moves with the imports and exports family",
@@ -725,33 +651,9 @@ const GRAPHQL_OBJECTS_NOT_YET_MOVED: &[(&str, &str)] = &[
         "GqlMediaDownload",
         "moves with the media and galleries family",
     ),
-    (
-        "GqlMediaWithLink",
-        "moves with the media and galleries family",
-    ),
-    (
-        "GqlTreeMediaLink",
-        "moves with the media and galleries family",
-    ),
     ("GqlMediaEdge", "moves with the media and galleries family"),
     (
         "GqlMediaConnection",
-        "moves with the media and galleries family",
-    ),
-    (
-        "GqlMediaTagFacet",
-        "moves with the media and galleries family",
-    ),
-    (
-        "GqlMediaKindFacet",
-        "moves with the media and galleries family",
-    ),
-    (
-        "GqlMediaCategoryFacet",
-        "moves with the media and galleries family",
-    ),
-    (
-        "GqlMediaFacets",
         "moves with the media and galleries family",
     ),
     (
@@ -811,64 +713,7 @@ const GRAPHQL_OBJECTS_NOT_YET_MOVED: &[(&str, &str)] = &[
         "GqlGeneanetIsolatedPerson",
         "moves with the imports and exports family",
     ),
-    ("GqlTreeRecentPersons", "moves with the page bundles family"),
     ("GqlPortrait", "moves with the media and galleries family"),
-    (
-        "GqlPortraitImage",
-        "moves with the media and galleries family",
-    ),
-    (
-        "GqlGalleryBundle",
-        "moves with the media and galleries family",
-    ),
-    (
-        "GqlGalleryMedia",
-        "moves with the media and galleries family",
-    ),
-    (
-        "GqlGalleryPdfPage",
-        "moves with the media and galleries family",
-    ),
-    (
-        "GqlGalleryVignette",
-        "moves with the media and galleries family",
-    ),
-    (
-        "GqlPersonDetailBundle",
-        "moves with the page bundles family",
-    ),
-    (
-        "GqlCoupleDetailBundle",
-        "moves with the page bundles family",
-    ),
-    (
-        "GqlMediaViewerBundle",
-        "moves with the media and galleries family",
-    ),
-    (
-        "GqlMediaViewerPerson",
-        "moves with the media and galleries family",
-    ),
-    ("GqlRelationLabels", "moves with the page bundles family"),
-    ("GqlSourceHolding", "moves with the page bundles family"),
-    ("GqlSourceLink", "moves with the page bundles family"),
-    (
-        "GqlEventMediaTile",
-        "moves with the media and galleries family",
-    ),
-    (
-        "GqlEventVignette",
-        "moves with the media and galleries family",
-    ),
-    (
-        "GqlProfileMediaTile",
-        "moves with the media and galleries family",
-    ),
-    (
-        "GqlProfileRebuildResult",
-        "moves with the page bundles family",
-    ),
-    ("GqlPedigreeEntry", "moves with the page bundles family"),
 ];
 
 /// A GraphQL output object of `oxidgene-api` is either a wrapper — it flattens

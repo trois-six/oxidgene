@@ -7,37 +7,23 @@
 
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::collections::sorted_unique;
-use oxidgene_core::types::{Family, FamilySpouse, Note};
+use oxidgene_core::types::{FamilySpouse, Note};
 use oxidgene_db::repo::{
     FamilyRepo, FamilySpouseRepo, MediaLinkRepo, MediaLinkTarget, NoteFilter, PaginationParams,
 };
 use sea_orm::DatabaseConnection;
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::authz::records::Records;
 use crate::profile::ProfileService;
-use crate::service::gallery::{GalleryBundle, load_visible_gallery_bundle};
-use crate::service::person_detail::{PersonDetailBundle, ProfileMediaTile, load_seen_bundle};
+use crate::service::gallery::load_visible_gallery_bundle;
+use crate::service::person_detail::{ProfileMediaTile, load_seen_bundle};
 use crate::service::scope::{TreeResource, require_tree_resource};
+pub use oxidgene_contract::family::CoupleDetailBundle;
 
 /// The most notes a couple page shows for each of the family and its
 /// spouses: the largest page a note list serves.
 const NOTES_PER_OWNER: u64 = 100;
-
-#[derive(Debug, Clone, Serialize)]
-pub struct CoupleDetailBundle {
-    pub family: Family,
-    pub spouses: Vec<FamilySpouse>,
-    /// One per spouse, in the order of `spouses`.
-    pub persons: Vec<PersonDetailBundle>,
-    /// The family's notes, then each spouse's, oldest first within each.
-    pub notes: Vec<Note>,
-    /// The media attached to the family itself.
-    pub media: Vec<ProfileMediaTile>,
-    /// The addresses of those media's pictures.
-    pub gallery: GalleryBundle,
-}
 
 /// The couple page of family `family_id` as the viewer of `records` sees
 /// it: an absent spouse left out with their bundle, and the notes and media

@@ -152,6 +152,18 @@ pub fn image_source(source: crate::types::ImageSource) -> ImageSourceView {
     }
 }
 
+/// An optional picture's source as GraphQL shows it.
+#[must_use]
+pub fn option_image_source(source: Option<crate::types::ImageSource>) -> Option<ImageSourceView> {
+    source.map(image_source)
+}
+
+/// Pictures' sources as GraphQL shows them.
+#[must_use]
+pub fn image_sources(sources: Vec<crate::types::ImageSource>) -> Vec<ImageSourceView> {
+    sources.into_iter().map(image_source).collect()
+}
+
 /// A role as the text GraphQL has always shown it (`owner`, `editor`,
 /// `guest`, `visitor`).
 #[must_use]

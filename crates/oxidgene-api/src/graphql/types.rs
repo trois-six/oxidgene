@@ -11,10 +11,11 @@ use async_graphql::{ComplexObject, Context, Enum, ID, QueryPathSegment, Result, 
 use chrono::{DateTime, Utc};
 use oxidgene_archives::{ArchiveTarget, ArchiveView, Renumbering};
 use oxidgene_contract::dictionary::{SourceDictionaryDrill, SourceDictionaryEntry};
+use oxidgene_contract::family::CoupleDetailBundle;
+use oxidgene_contract::person::PersonDetailBundle;
 use oxidgene_contract::source::ArchiveParts;
 use oxidgene_contract::tag::TaggedRecord;
-use oxidgene_core::enums::{ChildType, DocumentCategory, MediaFileKind, Sex, SpouseRole};
-use oxidgene_core::graphql::{ImageSourceView, image_source};
+use oxidgene_core::enums::{ChildType, SpouseRole};
 use oxidgene_core::types::{PersonName, RecordKind};
 use sea_orm::DatabaseConnection;
 use std::sync::Arc;
@@ -938,42 +939,6 @@ pub struct GqlMediaDownload {
     pub url: String,
 }
 
-/// A media together with the link that attached it — one gallery tile.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlMediaWithLink {
-    pub link_id: ID,
-    pub sort_order: i32,
-    pub media: oxidgene_core::types::Media,
-}
-
-/// A flat media link with the display fields needed by tree-wide consumers.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlTreeMediaLink {
-    pub link_id: ID,
-    pub entity_id: ID,
-    pub entity_type: String,
-    pub media_id: ID,
-    pub file_path: String,
-    pub file_name: String,
-    pub mime_type: String,
-    pub has_thumbnail: bool,
-}
-
-impl From<oxidgene_db::repo::MediaLinkRow> for GqlTreeMediaLink {
-    fn from(link: oxidgene_db::repo::MediaLinkRow) -> Self {
-        Self {
-            link_id: ID(link.link_id.to_string()),
-            entity_id: ID(link.entity_id.to_string()),
-            entity_type: link.entity_type,
-            media_id: ID(link.media_id.to_string()),
-            file_path: link.file_path,
-            file_name: link.file_name,
-            mime_type: link.mime_type,
-            has_thumbnail: link.has_thumbnail,
-        }
-    }
-}
-
 // ── Vignette ─────────────────────────────────────────────────────────
 
 // ── Media Connection ─────────────────────────────────────────────────
@@ -1016,74 +981,6 @@ impl From<MediaListConnection> for GqlMediaConnection {
 }
 
 // ── Media library facets ─────────────────────────────────────────────
-
-/// A tag and how many documents carry it.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlMediaTagFacet {
-    pub id: ID,
-    pub label: String,
-    /// Index of the tag's colour, 0 to 11.
-    pub color: i32,
-    pub count: i64,
-}
-
-/// A file kind and how many documents hold a page of it.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlMediaKindFacet {
-    pub kind: MediaFileKind,
-    pub count: i64,
-}
-
-/// A document category and how many documents are filed under it.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlMediaCategoryFacet {
-    pub category: DocumentCategory,
-    pub count: i64,
-}
-
-/// The values the media list's filters can take in a tree.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlMediaFacets {
-    pub tags: Vec<GqlMediaTagFacet>,
-    pub kinds: Vec<GqlMediaKindFacet>,
-    pub categories: Vec<GqlMediaCategoryFacet>,
-}
-
-impl From<crate::service::media_library::MediaFacets> for GqlMediaFacets {
-    fn from(facets: crate::service::media_library::MediaFacets) -> Self {
-        Self {
-            tags: facets
-                .tags
-                .into_iter()
-                .map(|facet| {
-                    let tag = facet.tag;
-                    GqlMediaTagFacet {
-                        id: ID(tag.id.to_string()),
-                        label: tag.label,
-                        color: i32::from(tag.color),
-                        count: facet.count,
-                    }
-                })
-                .collect(),
-            kinds: facets
-                .kinds
-                .into_iter()
-                .map(|kind| GqlMediaKindFacet {
-                    kind: kind.kind,
-                    count: kind.count,
-                })
-                .collect(),
-            categories: facets
-                .categories
-                .into_iter()
-                .map(|category| GqlMediaCategoryFacet {
-                    category: category.category,
-                    count: category.count,
-                })
-                .collect(),
-        }
-    }
-}
 
 // ── MediaLink ────────────────────────────────────────────────────────
 
@@ -1468,22 +1365,6 @@ connection!(
     oxidgene_core::projection::PersonProfile
 );
 
-/// One tree's most recently modified persons, from a batch.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlTreeRecentPersons {
-    pub tree_id: ID,
-    pub persons: Vec<oxidgene_core::projection::SearchEntry>,
-}
-
-impl From<crate::service::history::TreeRecentPersons> for GqlTreeRecentPersons {
-    fn from(tree: crate::service::history::TreeRecentPersons) -> Self {
-        Self {
-            tree_id: ID(tree.tree_id.to_string()),
-            persons: tree.persons.into_iter().collect(),
-        }
-    }
-}
-
 /// The media or vignette selected to represent one person.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlPortrait {
@@ -1506,381 +1387,9 @@ impl From<PortraitRow> for GqlPortrait {
     }
 }
 
-/// One display-ready portrait returned by the batched image query.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlPortraitImage {
-    pub person_id: ID,
-    pub source: ImageSourceView,
-    /// Set when `source` is a whole picture the client must crop itself.
-    pub crop: Option<oxidgene_core::types::ImageCrop>,
-}
-
-impl From<crate::service::portrait::PortraitImage> for GqlPortraitImage {
-    fn from(image: crate::service::portrait::PortraitImage) -> Self {
-        Self {
-            person_id: ID(image.person_id.to_string()),
-            source: image_source(image.source),
-            crop: image.crop,
-        }
-    }
-}
-
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlGalleryBundle {
-    pub media: Vec<GqlGalleryMedia>,
-    pub vignettes: Vec<GqlGalleryVignette>,
-}
-
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlGalleryMedia {
-    pub media_id: ID,
-    pub source: Option<ImageSourceView>,
-    pub event_ids: Vec<ID>,
-    pub document_previews: Vec<ImageSourceView>,
-    /// Whether the medium may be chosen as a portrait as far as its type
-    /// goes: false for a PDF, whatever thumbnail of its scan it carries.
-    pub portrayable: bool,
-    /// A document's PDF page the client may draw itself, when no page has a
-    /// preview: a PDF we hold without a thumbnail.
-    pub pdf_page: Option<GqlGalleryPdfPage>,
-}
-
-/// A PDF page a client draws a tile's picture from itself.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlGalleryPdfPage {
-    pub media_id: ID,
-    /// Its size in bytes: drawing it means reading the whole file.
-    pub file_size: i64,
-    /// Its version, which the file's address carries.
-    pub version: String,
-}
-
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlGalleryVignette {
-    pub vignette_id: ID,
-    pub source: ImageSourceView,
-    /// Set when `source` is a whole picture the client must crop itself.
-    pub crop: Option<oxidgene_core::types::ImageCrop>,
-}
-
-impl From<crate::service::gallery::GalleryBundle> for GqlGalleryBundle {
-    fn from(bundle: crate::service::gallery::GalleryBundle) -> Self {
-        Self {
-            media: bundle
-                .media
-                .into_iter()
-                .map(|item| GqlGalleryMedia {
-                    media_id: ID(item.media_id.to_string()),
-                    source: item.source.map(image_source),
-                    event_ids: item
-                        .event_ids
-                        .into_iter()
-                        .map(|id| ID(id.to_string()))
-                        .collect(),
-                    document_previews: item
-                        .document_previews
-                        .into_iter()
-                        .map(image_source)
-                        .collect(),
-                    portrayable: item.portrayable,
-                    pdf_page: item.pdf_page.map(|page| GqlGalleryPdfPage {
-                        media_id: ID(page.media_id.to_string()),
-                        file_size: page.file_size,
-                        version: page.version,
-                    }),
-                })
-                .collect(),
-            vignettes: bundle
-                .vignettes
-                .into_iter()
-                .map(|item| GqlGalleryVignette {
-                    vignette_id: ID(item.vignette_id.to_string()),
-                    source: image_source(item.source),
-                    crop: item.crop,
-                })
-                .collect(),
-        }
-    }
-}
-
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlPersonDetailBundle {
-    pub sosa_number: Option<u64>,
-    pub persons: Vec<GqlPerson>,
-    pub names: Vec<PersonName>,
-    pub events: Vec<GqlEvent>,
-    pub places: Vec<oxidgene_core::types::Place>,
-    pub spouses: Vec<oxidgene_core::types::FamilySpouse>,
-    pub children: Vec<oxidgene_core::types::FamilyChild>,
-    pub citations: Vec<oxidgene_core::types::Citation>,
-    pub sources: Vec<GqlSource>,
-    /// The repositories holding each source, under their call numbers.
-    pub source_holdings: Vec<GqlSourceHolding>,
-    /// The web addresses of the media linked to each source.
-    pub source_links: Vec<GqlSourceLink>,
-    pub profile_media: Vec<GqlProfileMediaTile>,
-    pub profile_vignettes: Vec<oxidgene_core::types::Vignette>,
-    pub event_media: Vec<GqlEventMediaTile>,
-    /// The regions cut from a page as evidence for one of `events`, shown
-    /// for the event instead of the whole medium.
-    pub event_vignettes: Vec<GqlEventVignette>,
-    pub gallery: GqlGalleryBundle,
-    /// Where the person's own portrait is drawn from.
-    pub portrait: Option<oxidgene_core::types::PortraitRef>,
-    /// Those of `persons` who are the SOSA root or one of its ancestors.
-    pub sosa_ancestor_ids: Vec<ID>,
-}
-
-/// Everything the couple page draws. Mirrors REST's
-/// `GET /families/{familyId}/detail-bundle`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlCoupleDetailBundle {
-    pub family: GqlFamily,
-    pub spouses: Vec<oxidgene_core::types::FamilySpouse>,
-    /// One per spouse, in the order of `spouses`.
-    pub persons: Vec<GqlPersonDetailBundle>,
-    /// The family's notes, then each spouse's.
-    pub notes: Vec<oxidgene_core::types::Note>,
-    /// The media attached to the family itself.
-    pub media: Vec<GqlProfileMediaTile>,
-    pub gallery: GqlGalleryBundle,
-}
-
-impl From<crate::service::couple_detail::CoupleDetailBundle> for GqlCoupleDetailBundle {
-    fn from(bundle: crate::service::couple_detail::CoupleDetailBundle) -> Self {
-        Self {
-            family: bundle.family.into(),
-            spouses: bundle.spouses,
-            persons: bundle.persons.into_iter().map(Into::into).collect(),
-            notes: bundle.notes,
-            media: bundle.media.into_iter().map(Into::into).collect(),
-            gallery: bundle.gallery.into(),
-        }
-    }
-}
-
-/// Everything the media viewer draws for one page of a document. Mirrors
-/// REST's `GET /media/{mediaId}/viewer-bundle`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlMediaViewerBundle {
-    /// The document opened: a page's document, when the id named a page.
-    pub media: oxidgene_core::types::Media,
-    /// The document's pages, in order.
-    pub pages: Vec<oxidgene_core::types::Media>,
-    /// The zero-based position in `pages` of the page described.
-    pub page: u64,
-    /// The note about the whole document.
-    pub note: Option<oxidgene_core::types::Note>,
-    /// The transcript of the page.
-    pub page_note: Option<oxidgene_core::types::Note>,
-    /// Where the document is filed.
-    pub place: Option<oxidgene_core::types::Place>,
-    /// The links of the document and of the page; `mediaId` says which.
-    pub links: Vec<oxidgene_core::types::MediaLink>,
-    /// The regions identified on the page.
-    pub vignettes: Vec<oxidgene_core::types::Vignette>,
-    /// The names of the persons the links and regions name, and the spouses
-    /// of the couples the links name.
-    pub labels: GqlRelationLabels,
-    /// The persons the links attach, with their portraits and sexes.
-    pub persons: Vec<GqlMediaViewerPerson>,
-    /// Where the page's thumbnail and the regions' pictures are drawn from.
-    pub gallery: GqlGalleryBundle,
-}
-
-/// A person attached to a document or to its page.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlMediaViewerPerson {
-    pub person_id: ID,
-    pub sex: Sex,
-    /// Where their portrait is drawn from, when they have one.
-    pub portrait: Option<oxidgene_core::types::PortraitRef>,
-}
-
-impl From<crate::service::media_viewer::MediaViewerBundle> for GqlMediaViewerBundle {
-    fn from(bundle: crate::service::media_viewer::MediaViewerBundle) -> Self {
-        Self {
-            media: bundle.media,
-            pages: bundle.pages,
-            page: u64::try_from(bundle.page).unwrap_or(u64::MAX),
-            note: bundle.note,
-            page_note: bundle.page_note,
-            place: bundle.place,
-            links: bundle.links,
-            vignettes: bundle.vignettes,
-            labels: bundle.labels.into(),
-            persons: bundle
-                .persons
-                .into_iter()
-                .map(|person| GqlMediaViewerPerson {
-                    person_id: ID(person.person_id.to_string()),
-                    sex: person.sex,
-                    portrait: person.portrait,
-                })
-                .collect(),
-            gallery: bundle.gallery.into(),
-        }
-    }
-}
-
-impl From<crate::service::person_detail::ProfileMediaTile> for GqlProfileMediaTile {
-    fn from(item: crate::service::person_detail::ProfileMediaTile) -> Self {
-        Self {
-            link_id: ID(item.link_id.to_string()),
-            sort_order: item.sort_order,
-            family_id: item.family_id.map(|id| ID(id.to_string())),
-            media: item.media,
-        }
-    }
-}
-
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlRelationLabels {
-    pub names: Vec<PersonName>,
-    pub spouses: Vec<oxidgene_core::types::FamilySpouse>,
-}
-
-impl From<crate::service::relation_labels::RelationLabels> for GqlRelationLabels {
-    fn from(labels: crate::service::relation_labels::RelationLabels) -> Self {
-        Self {
-            names: labels.names,
-            spouses: labels.spouses,
-        }
-    }
-}
-
-/// That a source is held at a repository, under one call number.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlSourceHolding {
-    pub source_id: ID,
-    /// The repository's name.
-    pub name: String,
-    pub call_number: Option<String>,
-    /// The repository's website.
-    pub website: Option<String>,
-}
-
-/// The web address of a medium linked to a source.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlSourceLink {
-    pub source_id: ID,
-    pub url: String,
-}
-
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlEventMediaTile {
-    pub event_id: ID,
-    pub link_id: ID,
-    pub sort_order: i32,
-    pub media: oxidgene_core::types::Media,
-}
-
-/// A region standing as evidence for an event, with the document its page
-/// belongs to.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlEventVignette {
-    pub vignette: oxidgene_core::types::Vignette,
-    /// The document grouping the region's page; null for a page of its own.
-    pub document_id: Option<ID>,
-}
-
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlProfileMediaTile {
-    pub link_id: ID,
-    pub sort_order: i32,
-    /// The conjugal family this media reaches the profile through; null when
-    /// it is attached to the person directly.
-    pub family_id: Option<ID>,
-    pub media: oxidgene_core::types::Media,
-}
-
-impl From<crate::service::person_detail::PersonDetailBundle> for GqlPersonDetailBundle {
-    fn from(bundle: crate::service::person_detail::PersonDetailBundle) -> Self {
-        Self {
-            sosa_number: bundle.sosa_number,
-            persons: bundle.persons.into_iter().map(Into::into).collect(),
-            names: bundle.names,
-            events: bundle.events.into_iter().map(Into::into).collect(),
-            places: bundle.places,
-            spouses: bundle.spouses,
-            children: bundle.children,
-            citations: bundle.citations,
-            sources: bundle.sources.into_iter().map(Into::into).collect(),
-            source_holdings: bundle
-                .source_holdings
-                .into_iter()
-                .map(|holding| GqlSourceHolding {
-                    source_id: ID(holding.source_id.to_string()),
-                    name: holding.name,
-                    call_number: holding.call_number,
-                    website: holding.website,
-                })
-                .collect(),
-            source_links: bundle
-                .source_links
-                .into_iter()
-                .map(|link| GqlSourceLink {
-                    source_id: ID(link.source_id.to_string()),
-                    url: link.url,
-                })
-                .collect(),
-            profile_media: bundle.profile_media.into_iter().map(Into::into).collect(),
-            profile_vignettes: bundle.profile_vignettes.into_iter().collect(),
-            event_media: bundle
-                .event_media
-                .into_iter()
-                .map(|item| GqlEventMediaTile {
-                    event_id: ID(item.event_id.to_string()),
-                    link_id: ID(item.link_id.to_string()),
-                    sort_order: item.sort_order,
-                    media: item.media,
-                })
-                .collect(),
-            event_vignettes: bundle
-                .event_vignettes
-                .into_iter()
-                .map(|item| GqlEventVignette {
-                    vignette: item.vignette,
-                    document_id: item.document_id.map(|id| ID(id.to_string())),
-                })
-                .collect(),
-            gallery: bundle.gallery.into(),
-            portrait: bundle.portrait,
-            sosa_ancestor_ids: bundle
-                .sosa_ancestor_ids
-                .into_iter()
-                .map(|id| ID(id.to_string()))
-                .collect(),
-        }
-    }
-}
-
-/// Result of a projection rebuild operation.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlProfileRebuildResult {
-    pub rebuilt: bool,
-    pub persons_count: i32,
-}
-
 // ── From impls for projection types ─────────────────────────────────────────
 
 // ── Pedigree GraphQL types ────────────────────────────────────────────
-
-/// One pedigree from a batched request, paired with the root it was asked for.
-#[derive(SimpleObject, Debug, Clone)]
-pub struct GqlPedigreeEntry {
-    pub root_person_id: ID,
-    pub pedigree: oxidgene_core::projection::Pedigree,
-}
-
-impl From<crate::service::pedigrees::PedigreeEntry> for GqlPedigreeEntry {
-    fn from(entry: crate::service::pedigrees::PedigreeEntry) -> Self {
-        Self {
-            root_person_id: ID(entry.root_person_id.to_string()),
-            pedigree: entry.pedigree,
-        }
-    }
-}
 
 // ── From impls for pedigree types ─────────────────────────────────────
 
@@ -1892,3 +1401,87 @@ connection!(
     TaggedRecord,
     TaggedRecord
 );
+
+// ── Page bundles ─────────────────────────────────────────────────────
+
+/// Everything one person page renders. The records it names whose nested
+/// fields are resolvers (`persons`, `events`, `sources`) are resolvers here
+/// too.
+#[derive(Debug, Clone, SimpleObject)]
+#[graphql(complex)]
+pub struct GqlPersonDetailBundle {
+    #[graphql(flatten)]
+    pub bundle: PersonDetailBundle,
+}
+
+impl From<PersonDetailBundle> for GqlPersonDetailBundle {
+    fn from(bundle: PersonDetailBundle) -> Self {
+        Self { bundle }
+    }
+}
+
+#[ComplexObject]
+impl GqlPersonDetailBundle {
+    /// The person and the relatives the page draws.
+    async fn persons(&self) -> Vec<GqlPerson> {
+        self.bundle
+            .persons
+            .iter()
+            .cloned()
+            .map(GqlPerson::from)
+            .collect()
+    }
+
+    /// Their events.
+    async fn events(&self) -> Vec<GqlEvent> {
+        self.bundle
+            .events
+            .iter()
+            .cloned()
+            .map(GqlEvent::from)
+            .collect()
+    }
+
+    /// The sources their citations name.
+    async fn sources(&self) -> Vec<GqlSource> {
+        self.bundle
+            .sources
+            .iter()
+            .cloned()
+            .map(GqlSource::from)
+            .collect()
+    }
+}
+
+/// Everything the couple page draws: the family and its spouses' page
+/// bundles are resolvers, as the records they are.
+#[derive(Debug, Clone, SimpleObject)]
+#[graphql(complex)]
+pub struct GqlCoupleDetailBundle {
+    #[graphql(flatten)]
+    pub bundle: CoupleDetailBundle,
+}
+
+impl From<CoupleDetailBundle> for GqlCoupleDetailBundle {
+    fn from(bundle: CoupleDetailBundle) -> Self {
+        Self { bundle }
+    }
+}
+
+#[ComplexObject]
+impl GqlCoupleDetailBundle {
+    /// The family.
+    async fn family(&self) -> GqlFamily {
+        self.bundle.family.clone().into()
+    }
+
+    /// One per spouse, in the order of `spouses`.
+    async fn persons(&self) -> Vec<GqlPersonDetailBundle> {
+        self.bundle
+            .persons
+            .iter()
+            .cloned()
+            .map(GqlPersonDetailBundle::from)
+            .collect()
+    }
+}

@@ -13,61 +13,16 @@ use std::collections::HashMap;
 
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::collections::sorted_unique;
-use oxidgene_core::enums::Sex;
-use oxidgene_core::types::{Media, MediaLink, Note, Place, PortraitRef, Vignette};
 use oxidgene_db::repo::{MediaLinkRepo, MediaRepo, NoteRepo, PersonRepo, PlaceRepo, VignetteRepo};
 use sea_orm::DatabaseConnection;
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::authz::records::Records;
-use crate::service::gallery::{GalleryBundle, load_visible_gallery_bundle};
+use crate::service::gallery::load_visible_gallery_bundle;
 use crate::service::portrait::portrait_refs;
-use crate::service::relation_labels::{RelationLabels, load_labels};
+use crate::service::relation_labels::load_labels;
 use crate::service::scope::{TreeResource, require_tree_resource};
-
-/// Everything the media viewer draws for one page of a document.
-#[derive(Debug, Clone, Serialize)]
-pub struct MediaViewerBundle {
-    /// The document opened. Asked for one of its pages, the document holding
-    /// it: a page is always read inside its document.
-    pub media: Media,
-    /// The document's pages, in order; empty for a document with none.
-    pub pages: Vec<Media>,
-    /// The zero-based position in `pages` of the page described below: the
-    /// one asked for, else the page named by the media id, else the first,
-    /// clamped to the last page. `0` when there are no pages.
-    pub page: usize,
-    /// The note about the whole document, the oldest when there are several.
-    pub note: Option<Note>,
-    /// The transcript of the page, the oldest of its notes.
-    pub page_note: Option<Note>,
-    /// Where the document is filed.
-    pub place: Option<Place>,
-    /// The links of the document and of the page, each `media_id` telling
-    /// which of the two it attaches.
-    pub links: Vec<MediaLink>,
-    /// The regions identified on the page, oldest first.
-    pub vignettes: Vec<Vignette>,
-    /// The names of every person the links and the regions name, and the
-    /// spouses of every couple the links name.
-    pub labels: RelationLabels,
-    /// The persons the links attach, each with what stands in for a page the
-    /// viewer cannot draw: their portrait, and their sex for the silhouette.
-    pub persons: Vec<MediaViewerPerson>,
-    /// Where the page's thumbnail and the regions' pictures are drawn from.
-    pub gallery: GalleryBundle,
-}
-
-/// A person attached to the document or to its page.
-#[derive(Debug, Clone, Serialize)]
-pub struct MediaViewerPerson {
-    pub person_id: Uuid,
-    pub sex: Sex,
-    /// Where their portrait is drawn from, when they have one.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub portrait: Option<PortraitRef>,
-}
+pub use oxidgene_contract::media::{MediaViewerBundle, MediaViewerPerson};
 
 /// The viewer's bundle of media `media_id` of tree `tree_id`, describing its
 /// page at position `page` (see [`MediaViewerBundle::page`]), as the viewer

@@ -9,6 +9,7 @@ use uuid::Uuid;
 use crate::entities::media_link::{self, Column, Entity};
 use crate::repo::batch::in_chunks;
 use crate::repo::db_err;
+pub use oxidgene_contract::media::MediaLinkRow;
 
 /// Which of a media link's four nullable targets to match on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -30,21 +31,6 @@ impl MediaLinkTarget {
             _ => None,
         }
     }
-}
-
-/// Flat row for the bulk media-links query.
-#[derive(Debug)]
-pub struct MediaLinkRow {
-    pub link_id: Uuid,
-    pub entity_id: Uuid,
-    /// `person` or `event` — which of the link's targets this row is about.
-    pub entity_type: String,
-    pub media_id: Uuid,
-    pub file_path: String,
-    pub file_name: String,
-    pub mime_type: String,
-    /// Whether a thumbnail was generated for this media.
-    pub has_thumbnail: bool,
 }
 
 /// Repository for media–entity links.

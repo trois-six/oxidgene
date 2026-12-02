@@ -11,12 +11,12 @@ use std::sync::Arc;
 
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::projection::{Pedigree, PedigreeDelta, PedigreeDirection};
-use serde::Serialize;
 use uuid::Uuid;
 
 use oxidgene_core::redaction::Redaction;
 
 use crate::profile::ProfileService;
+pub use oxidgene_contract::pedigree::PedigreeEntry;
 
 /// Deepest a pedigree reaches in either direction, in generations: the range
 /// the pedigree view offers, and what fits in an assistant's context. Every
@@ -161,13 +161,6 @@ pub async fn expand_pedigree(
 /// Small enough that a page of results always fits, and bounded like every
 /// other batch operation so one request can never ask for a whole tree.
 pub const MAX_PEDIGREES_PER_REQUEST: usize = 64;
-
-/// One requested pedigree, paired with the root it was asked for.
-#[derive(Debug, Clone, Serialize)]
-pub struct PedigreeEntry {
-    pub root_person_id: Uuid,
-    pub pedigree: Pedigree,
-}
 
 /// Assemble several pedigrees in one operation, sharing their reads: the
 /// batch costs the statements of one pedigree, whatever its number of roots.

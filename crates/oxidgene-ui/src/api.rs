@@ -49,10 +49,24 @@ pub use oxidgene_contract::dictionary::{
 };
 pub use oxidgene_contract::duplicates::{DuplicatePair, LifeDates, PotentialDuplicates};
 pub use oxidgene_contract::exclusion::ExclusionView;
+pub use oxidgene_contract::family::CoupleDetailBundle;
+pub use oxidgene_contract::gallery::{
+    GalleryBundle, GalleryMedia, GalleryPdfPage, GalleryVignette, PortraitImage,
+};
+pub use oxidgene_contract::media::{
+    MediaCategoryFacet, MediaDeletionStatus, MediaFacets, MediaKindFacet, MediaListItem,
+    MediaTagFacet, MediaViewerBundle, MediaViewerPerson, MediaWithLink,
+};
+pub use oxidgene_contract::pedigree::PedigreeEntry;
+pub use oxidgene_contract::person::{
+    EventMediaTile, EventVignette, PersonDetail, PersonDetailBundle, ProfileMediaTile,
+    RelationLabels, SourceHolding, SourceLink,
+};
 pub use oxidgene_contract::place::PlaceSuggestion;
 pub use oxidgene_contract::reference::{
     GivenNameReference, GivenNameReferenceMatch, OccupationReference, OccupationReferenceMatch,
 };
+pub use oxidgene_contract::repository::HeldSource;
 pub use oxidgene_contract::statistics::{
     CountEntry, FamilyRecord, ParentAgeSeries, PersonRecord, PersonRef, PlaceUsage, PyramidBand,
     RecordDate, SexSeries, SexSummary, StatRecord, Summary, TreeGrowth, TreeStatistics,
@@ -64,15 +78,16 @@ pub use oxidgene_contract::tag::{
     BulkTagCount, TagCounts, TagTargetCount, TagView, TaggedCitation, TaggedEvent, TaggedRecord,
     TargetCounts,
 };
+use oxidgene_contract::tree::TreeRecentPersons;
 use oxidgene_contract::tree::{NewTree, TreePatch};
 use oxidgene_core::id::Id;
 use oxidgene_core::projection::{Pedigree, PersonProfile, SearchEntry, SearchResult};
 use oxidgene_core::types::{
     Citation, Connection, DOCUMENT_MIME, Event, EventWitness, Family, FamilyChild, FamilySpouse,
     ImageCrop, ImageSource, Kinship, Media, Note, Person, PersonName, Place, RecordKind,
-    Repository, Source, SourceRepository, SurnameDescent, TagRef, Tree, Vignette,
+    Repository, Source, SourceRepository, SurnameDescent, Tree, Vignette,
 };
-use oxidgene_core::{DocumentCategory, EventType, Privacy, Sex};
+use oxidgene_core::{EventType, Privacy, Sex};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 #[cfg(feature = "telemetry-client")]
@@ -82,27 +97,6 @@ use tracing_opentelemetry::OpenTelemetrySpanExt as _;
 use uuid::Uuid;
 
 // ── PersonDetail — person + server-computed SOSA number ──────────────
-
-/// Mirrors `PersonDetailResponse` from the API: all `Person` fields flat + SOSA.
-#[derive(Debug, Clone, Deserialize)]
-pub struct PersonDetail {
-    pub id: Uuid,
-    pub tree_id: Uuid,
-    pub sex: Sex,
-    pub privacy: Privacy,
-    /// The tags the person carries (docs/data-model.md, Tag).
-    #[serde(default)]
-    pub tags: Vec<oxidgene_core::types::TagRef>,
-    /// Which image represents this person: a whole media, or a region of one.
-    /// At most one is ever set.
-    #[serde(default)]
-    pub portrait_media_id: Option<Uuid>,
-    #[serde(default)]
-    pub portrait_vignette_id: Option<Uuid>,
-    pub created_at: chrono::DateTime<chrono::Utc>,
-    pub updated_at: chrono::DateTime<chrono::Utc>,
-    pub sosa_number: Option<u64>,
-}
 
 // ── Re-usable request / response DTOs (client-side mirrors) ─────────
 
@@ -239,15 +233,6 @@ pub struct MergePersonBody<'a> {
 
 // ── Repository reads ────────────────────────────────────────────────
 
-/// A source held by a repository, with the link saying under which call
-/// number.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct HeldSource {
-    #[serde(flatten)]
-    pub link: SourceRepository,
-    pub source: Source,
-}
-
 // ── MediaLink DTOs ───────────────────────────────────────────────────
 
 /// Whether a `file_path` is an address rather than a path.
@@ -265,19 +250,6 @@ struct PortraitImagesRequest {
     person_ids: Vec<Uuid>,
 }
 
-/// One portrait as the API sends it: where the picture lives, not the picture.
-#[derive(Debug, Deserialize)]
-struct WirePortraitImage {
-    person_id: Uuid,
-    #[serde(flatten)]
-    image: WireCroppedSource,
-}
-
-/// A picture's address and the region to take out of it, as sent by the API.
-/// [`ApiClient::resolve_pictures`] turns it into the drawable
-/// [`CroppedSource`] the components take.
-type WireCroppedSource = oxidgene_core::types::PortraitRef;
-
 const PORTRAIT_BATCH_SIZE: usize = 1_024;
 
 /// Matches the server's `MAX_PEDIGREES_PER_REQUEST`.
@@ -290,32 +262,14 @@ struct PedigreesRequest {
     descendant_depth: u32,
 }
 
-#[derive(Debug, Deserialize)]
-struct PedigreeEntry {
-    root_person_id: Uuid,
-    pedigree: Pedigree,
-}
-
 fn portrait_batches(person_ids: &[Uuid]) -> impl Iterator<Item = &[Uuid]> {
     person_ids.chunks(PORTRAIT_BATCH_SIZE)
-}
-
-#[derive(Debug, Serialize)]
-struct GalleryBundleRequest {
-    media_ids: Vec<Uuid>,
-    vignette_ids: Vec<Uuid>,
 }
 
 #[derive(Debug, Serialize)]
 struct RelationLabelsRequest {
     person_ids: Vec<Uuid>,
     family_ids: Vec<Uuid>,
-}
-
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct RelationLabels {
-    pub names: Vec<PersonName>,
-    pub spouses: Vec<FamilySpouse>,
 }
 
 const RELATION_LABEL_BATCH_SIZE: usize = 1_024;
@@ -339,16 +293,16 @@ fn relation_label_batch_ranges(
 
 /// A gallery's pictures, resolved to something drawable.
 ///
-/// The wire form ([`GallerySources`]) carries addresses; the fields here
+/// The wire form ([`GalleryBundle`]) carries addresses; the fields here
 /// carry whatever this platform draws them from.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct GalleryBundle {
-    pub media: Vec<GalleryMedia>,
-    pub vignettes: Vec<GalleryVignette>,
+pub struct DrawnGallery {
+    pub media: Vec<DrawnMedia>,
+    pub vignettes: Vec<DrawnVignette>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GalleryMedia {
+pub struct DrawnMedia {
     pub media_id: Uuid,
     pub source: Option<String>,
     pub event_ids: Vec<Uuid>,
@@ -361,57 +315,53 @@ pub struct GalleryMedia {
     pub pdf_page: Option<GalleryPdfPage>,
 }
 
-/// A PDF page a tile draws its picture from, with pdf.js.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct GalleryPdfPage {
-    pub media_id: Uuid,
-    /// Its size in bytes: drawing it means reading the whole file.
-    pub file_size: i64,
-    /// Its version, which the file's address carries.
-    pub version: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GalleryVignette {
+pub struct DrawnVignette {
     pub vignette_id: Uuid,
     pub image: CroppedSource,
 }
 
-/// A gallery's picture addresses, as the API sends them: what a page holds
-/// until [`ApiClient::resolve_pictures`] turns them, with the page's
-/// portraits, into a [`GalleryBundle`] of drawable addresses.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-pub struct GallerySources {
-    media: Vec<WireGalleryMedia>,
-    vignettes: Vec<WireGalleryVignette>,
+#[derive(Debug, Serialize)]
+struct GalleryBundleRequest {
+    media_ids: Vec<Uuid>,
+    vignette_ids: Vec<Uuid>,
 }
 
-impl GallerySources {
+/// What a page does with the picture addresses of a gallery as the API sends
+/// them ([`GalleryBundle`]): [`ApiClient::resolve_pictures`] turns them, with
+/// the page's portraits, into a [`DrawnGallery`] of drawable addresses.
+pub trait GalleryAddresses {
     /// The vignettes' sources alone, for a screen that draws none of the
     /// media's pictures.
-    pub fn vignettes_only(&self) -> Self {
+    fn vignettes_only(&self) -> Self;
+    /// Every address, in the order [`Self::resolve`] takes them back.
+    fn sources(&self) -> Vec<ImageSource>;
+    /// The gallery drawn from `drawn`, one slot per address of
+    /// [`Self::sources`], in order.
+    fn resolve(&self, drawn: &mut impl Iterator<Item = Option<String>>) -> DrawnGallery;
+}
+
+impl GalleryAddresses for GalleryBundle {
+    fn vignettes_only(&self) -> Self {
         Self {
             media: Vec::new(),
             vignettes: self.vignettes.clone(),
         }
     }
 
-    /// Every address, in the order [`Self::resolve`] takes them back.
-    fn sources(&self) -> impl Iterator<Item = ImageSource> + '_ {
+    fn sources(&self) -> Vec<ImageSource> {
         let media = self.media.iter().flat_map(|item| {
             item.source
                 .iter()
                 .cloned()
                 .chain(item.document_previews.iter().cloned())
         });
-        let vignettes = self.vignettes.iter().map(|item| item.image.source.clone());
-        media.chain(vignettes)
+        let vignettes = self.vignettes.iter().map(|item| item.source.clone());
+        media.chain(vignettes).collect()
     }
 
-    /// The gallery drawn from `drawn`, one slot per address of
-    /// [`Self::sources`], in order.
-    fn resolve(&self, drawn: &mut impl Iterator<Item = Option<String>>) -> GalleryBundle {
-        let mut bundle = GalleryBundle::default();
+    fn resolve(&self, drawn: &mut impl Iterator<Item = Option<String>>) -> DrawnGallery {
+        let mut bundle = DrawnGallery::default();
         for item in &self.media {
             let source = item.source.as_ref().and_then(|_| drawn.next().flatten());
             let previews = item
@@ -419,7 +369,7 @@ impl GallerySources {
                 .iter()
                 .filter_map(|_| drawn.next().flatten())
                 .collect();
-            bundle.media.push(GalleryMedia {
+            bundle.media.push(DrawnMedia {
                 media_id: item.media_id,
                 source,
                 event_ids: item.event_ids.clone(),
@@ -430,34 +380,17 @@ impl GallerySources {
         }
         for item in &self.vignettes {
             if let Some(source) = drawn.next().flatten() {
-                bundle.vignettes.push(GalleryVignette {
+                bundle.vignettes.push(DrawnVignette {
                     vignette_id: item.vignette_id,
                     image: CroppedSource {
                         source,
-                        crop: item.image.crop,
+                        crop: item.crop,
                     },
                 });
             }
         }
         bundle
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-struct WireGalleryMedia {
-    media_id: Uuid,
-    source: Option<ImageSource>,
-    event_ids: Vec<Uuid>,
-    document_previews: Vec<ImageSource>,
-    portrayable: bool,
-    pdf_page: Option<GalleryPdfPage>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-struct WireGalleryVignette {
-    vignette_id: Uuid,
-    #[serde(flatten)]
-    image: WireCroppedSource,
 }
 
 /// A picture to draw, and the region of it to show.
@@ -502,40 +435,6 @@ impl CroppedSource {
     }
 }
 
-/// A media together with the link that attached it — one gallery tile.
-///
-/// Mirrors `MediaWithLink` on the API side, which flattens the media, so the
-/// media's own fields sit at the top level here too.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct MediaWithLink {
-    pub link_id: uuid::Uuid,
-    pub sort_order: i32,
-    #[serde(flatten)]
-    pub media: Media,
-}
-
-#[derive(Debug, Deserialize)]
-struct MediaDeletionStatus {
-    can_delete: bool,
-}
-
-/// A document of the tree-wide media list, with how many records it is
-/// attached to. Mirrors the API's `MediaListItem`, media flattened in.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct MediaListItem {
-    #[serde(flatten)]
-    pub media: Media,
-    pub usage_count: i64,
-}
-
-/// A tag of the tree and how many documents carry it.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct MediaTagFacet {
-    #[serde(flatten)]
-    pub tag: TagRef,
-    pub count: i64,
-}
-
 /// The query and the filters of a person search, as a tag target.
 impl From<&PersonSearchParams> for SearchTarget {
     fn from(search: &PersonSearchParams) -> Self {
@@ -578,28 +477,6 @@ struct TargetBody<'a> {
 struct BulkTagBody<'a> {
     action: BulkTagAction,
     target: &'a TagTarget,
-}
-
-/// A file kind and how many documents hold a page of it.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct MediaKindFacet {
-    pub kind: oxidgene_core::MediaFileKind,
-    pub count: i64,
-}
-
-/// A document category and how many documents are filed under it.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct MediaCategoryFacet {
-    pub category: DocumentCategory,
-    pub count: i64,
-}
-
-/// The values the media list's filters can take in a tree.
-#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
-pub struct MediaFacets {
-    pub tags: Vec<MediaTagFacet>,
-    pub kinds: Vec<MediaKindFacet>,
-    pub categories: Vec<MediaCategoryFacet>,
 }
 
 /// Where a media's bytes actually are.
@@ -670,22 +547,26 @@ pub fn media_source(media: &Media) -> MediaSource {
     }
 }
 
-impl MediaWithLink {
+/// What a gallery tile asks of the media it shows.
+pub trait MediaTile {
+    /// The media the tile shows.
+    fn media_row(&self) -> &Media;
+
     /// Which of the three states this media is in.
-    pub fn source(&self) -> MediaSource {
-        media_source(&self.media)
+    fn source(&self) -> MediaSource {
+        media_source(self.media_row())
     }
 
     /// How to present it.
     ///
     /// Reads `mime_type` and trusts it: every write path normalises it, so a
     /// second opinion here would only be a second place for the rule to live.
-    pub fn kind(&self) -> MediaKind {
-        media_kind(&self.media.mime_type)
+    fn kind(&self) -> MediaKind {
+        media_kind(&self.media_row().mime_type)
     }
 
     /// Whether this tile can be shown as a picture rather than a file icon.
-    pub fn is_image(&self) -> bool {
+    fn is_image(&self) -> bool {
         self.kind() == MediaKind::Image
     }
 
@@ -694,24 +575,37 @@ impl MediaWithLink {
     /// Only a stored raster: a crop is served by re-decoding our own copy, so
     /// a remote URL has nothing to cut, and a record with no bytes has nothing
     /// at all.
-    pub fn is_croppable(&self) -> bool {
+    fn is_croppable(&self) -> bool {
         self.source() == MediaSource::Stored
             && self.is_image()
-            && self.media.width.is_some()
-            && self.media.height.is_some()
+            && self.media_row().width.is_some()
+            && self.media_row().height.is_some()
     }
 
     /// A short badge for the file type — "PDF", "JPEG", "MP4".
-    pub fn kind_label(&self) -> String {
-        media_kind_label(&self.media.mime_type)
+    fn kind_label(&self) -> String {
+        media_kind_label(&self.media_row().mime_type)
     }
 
     /// What to write under a tile: the title if there is one, else the file name.
-    pub fn caption(&self) -> &str {
-        match self.media.title.as_deref() {
+    fn caption(&self) -> &str {
+        let media = self.media_row();
+        match media.title.as_deref() {
             Some(title) if !title.trim().is_empty() => title,
-            _ => &self.media.file_name,
+            _ => &media.file_name,
         }
+    }
+}
+
+impl MediaTile for MediaWithLink {
+    fn media_row(&self) -> &Media {
+        &self.media
+    }
+}
+
+impl MediaTile for ProfileMediaTile {
+    fn media_row(&self) -> &Media {
+        &self.media
     }
 }
 
@@ -1253,112 +1147,6 @@ pub struct DownloadableExport {
     pub size_bytes: Option<u64>,
 }
 
-/// Everything one person page renders. Its pictures are addresses: the page
-/// draws its text at once, and the engine fetches each picture it draws
-/// ([`ApiClient::resolve_pictures`]).
-#[derive(Debug, Clone, Deserialize)]
-pub struct PersonDetailBundle {
-    pub sosa_number: Option<u64>,
-    pub persons: Vec<oxidgene_core::types::Person>,
-    pub names: Vec<oxidgene_core::types::PersonName>,
-    pub events: Vec<oxidgene_core::types::Event>,
-    pub places: Vec<oxidgene_core::types::Place>,
-    pub spouses: Vec<oxidgene_core::types::FamilySpouse>,
-    pub children: Vec<oxidgene_core::types::FamilyChild>,
-    pub citations: Vec<oxidgene_core::types::Citation>,
-    pub sources: Vec<oxidgene_core::types::Source>,
-    /// The repositories holding each source, under their call numbers.
-    #[serde(default)]
-    pub source_holdings: Vec<SourceHolding>,
-    /// The web addresses of the media linked to each source.
-    #[serde(default)]
-    pub source_links: Vec<SourceLink>,
-    pub profile_media: Vec<ProfileMediaTile>,
-    pub profile_vignettes: Vec<Vignette>,
-    pub event_media: Vec<EventMediaTile>,
-    /// The regions cut from a page as evidence for one of `events`.
-    #[serde(default)]
-    pub event_vignettes: Vec<EventVignette>,
-    pub gallery: GallerySources,
-    /// Where the person's own portrait is drawn from.
-    #[serde(default)]
-    pub portrait: Option<oxidgene_core::types::PortraitRef>,
-    /// Those of `persons` who are the tree's SOSA root or one of its
-    /// ancestors.
-    #[serde(default)]
-    pub sosa_ancestor_ids: Vec<Uuid>,
-}
-
-/// That a source is held at a repository, under one call number.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct SourceHolding {
-    pub source_id: Uuid,
-    pub name: String,
-    pub call_number: Option<String>,
-    pub website: Option<String>,
-}
-
-/// The web address of a medium linked to a source.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct SourceLink {
-    pub source_id: Uuid,
-    pub url: String,
-}
-
-/// Everything one couple page renders: the family, each spouse's person
-/// bundle, the family's and spouses' notes, and the family's own media.
-#[derive(Debug, Clone, Deserialize)]
-pub struct CoupleDetailBundle {
-    pub family: Family,
-    pub spouses: Vec<FamilySpouse>,
-    /// One per spouse, in the order of `spouses`.
-    pub persons: Vec<PersonDetailBundle>,
-    pub notes: Vec<oxidgene_core::types::Note>,
-    pub media: Vec<MediaWithLink>,
-    pub gallery: GallerySources,
-}
-
-/// Everything the media viewer draws for one page of a document, in one
-/// request; its pictures are addresses, resolved with the attached persons'
-/// portraits ([`ApiClient::resolve_pictures`]).
-#[derive(Debug, Clone, Deserialize)]
-pub struct MediaViewerBundle {
-    /// The document opened: a page's document, when the media id named a page.
-    pub media: Media,
-    /// The document's pages, in order.
-    pub pages: Vec<Media>,
-    /// The position in `pages` of the page described: its note, its links and
-    /// its regions.
-    pub page: usize,
-    /// The note about the whole document.
-    pub note: Option<Note>,
-    /// The page's transcript.
-    pub page_note: Option<Note>,
-    /// Where the document is filed.
-    pub place: Option<Place>,
-    /// The links of the document and of the page; `media_id` says which.
-    pub links: Vec<oxidgene_core::types::MediaLink>,
-    /// The regions identified on the page.
-    pub vignettes: Vec<Vignette>,
-    /// The names of the persons the links and regions name, and the spouses of
-    /// the couples the links name.
-    pub labels: RelationLabels,
-    /// The persons the links attach, with their portraits and sexes.
-    pub persons: Vec<MediaViewerPerson>,
-    /// Where the page's thumbnail and the regions' pictures are drawn from.
-    pub gallery: GallerySources,
-}
-
-/// A person attached to a document or to its page, with what stands in for a
-/// page the viewer cannot draw.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct MediaViewerPerson {
-    pub person_id: Uuid,
-    pub sex: Sex,
-    #[serde(default)]
-    pub portrait: Option<oxidgene_core::types::PortraitRef>,
-}
-
 /// A screen's pictures, resolved to their addresses: its galleries as one —
 /// a gallery looks its pictures up by media and vignette — and the
 /// portraits.
@@ -1366,37 +1154,8 @@ pub struct MediaViewerPerson {
 pub struct ResolvedPictures {
     /// Shared rather than owned: every gallery on the page reads the same
     /// one.
-    pub gallery: std::sync::Arc<GalleryBundle>,
+    pub gallery: std::sync::Arc<DrawnGallery>,
     pub portraits: HashMap<Uuid, CroppedSource>,
-}
-
-/// A media a person's profile shows, and the couple it reaches it through.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct ProfileMediaTile {
-    /// The conjugal family the media is attached to, or `None` when it is
-    /// attached to the person directly.
-    #[serde(default)]
-    pub family_id: Option<Uuid>,
-    #[serde(flatten)]
-    pub tile: MediaWithLink,
-}
-
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct EventMediaTile {
-    pub event_id: Uuid,
-    pub link_id: Uuid,
-    pub sort_order: i32,
-    #[serde(flatten)]
-    pub media: Media,
-}
-
-/// A region standing as evidence for an event, with the document its page
-/// belongs to (`None` for a page of its own).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct EventVignette {
-    #[serde(flatten)]
-    pub vignette: Vignette,
-    pub document_id: Option<Uuid>,
 }
 
 // ── Response Cache ───────────────────────────────────────────────────
@@ -2653,11 +2412,6 @@ impl ApiClient {
         tree_ids: &[Uuid],
         limit: usize,
     ) -> Result<HashMap<Uuid, Vec<SearchEntry>>, ApiError> {
-        #[derive(Deserialize)]
-        struct TreeRecentPersons {
-            tree_id: Uuid,
-            persons: Vec<SearchEntry>,
-        }
         let mut recent = HashMap::with_capacity(tree_ids.len());
         for batch in tree_ids.chunks(oxidgene_core::history::MAX_RECENT_PERSON_TREES) {
             let ids = batch
@@ -3674,7 +3428,7 @@ impl ApiClient {
     pub fn resolve_pictures(
         &self,
         tree_id: Uuid,
-        galleries: &[&GallerySources],
+        galleries: &[&GalleryBundle],
         portraits: &[(Uuid, oxidgene_core::types::PortraitRef)],
     ) -> ResolvedPictures {
         let sources = galleries
@@ -3687,7 +3441,7 @@ impl ApiClient {
             )
             .collect();
         let mut drawn = self.resolve_sources(tree_id, sources).into_iter();
-        let mut gallery = GalleryBundle::default();
+        let mut gallery = DrawnGallery::default();
         for sources in galleries {
             let resolved = sources.resolve(&mut drawn);
             gallery.media.extend(resolved.media);
@@ -3778,7 +3532,7 @@ impl ApiClient {
                 person_ids: person_ids.to_vec(),
             };
             match self
-                .post_read::<Vec<WirePortraitImage>, _>(
+                .post_read::<Vec<PortraitImage>, _>(
                     &format!("/api/v1/trees/{tree_id}/portrait-images"),
                     &body,
                 )
@@ -3787,7 +3541,17 @@ impl ApiClient {
                 Ok(images) => {
                     let refs: Vec<_> = images
                         .into_iter()
-                        .map(|image| (image.person_id, image.image))
+                        .map(|image| {
+                            (
+                                image.person_id,
+                                oxidgene_core::types::PortraitRef {
+                                    source: image.source,
+                                    crop: image.crop,
+                                    media_id: None,
+                                    vignette_id: None,
+                                },
+                            )
+                        })
                         .collect();
                     portraits.extend(self.portraits_from_refs(tree_id, &refs));
                 }
@@ -4183,10 +3947,10 @@ impl ApiClient {
         tree_id: Uuid,
         media_ids: &[Uuid],
         vignette_ids: &[Uuid],
-    ) -> GalleryBundle {
+    ) -> DrawnGallery {
         const BATCH_SIZE: usize = 1_024;
 
-        let mut bundle = GalleryBundle::default();
+        let mut bundle = DrawnGallery::default();
         let (mut media_offset, mut vignette_offset) = (0, 0);
         while media_offset < media_ids.len() || vignette_offset < vignette_ids.len() {
             let media_end = (media_offset + BATCH_SIZE).min(media_ids.len());
@@ -4197,7 +3961,7 @@ impl ApiClient {
                 vignette_ids: vignette_ids[vignette_offset..vignette_end].to_vec(),
             };
             match self
-                .post_read::<GallerySources, _>(
+                .post_read::<GalleryBundle, _>(
                     &format!("/api/v1/trees/{tree_id}/gallery-bundle"),
                     &body,
                 )
@@ -5234,7 +4998,7 @@ mod tests {
     #[test]
     fn a_gallery_takes_its_pictures_back_in_the_order_it_gave_its_addresses() {
         let (page, preview, vignette) = (Uuid::now_v7(), Uuid::now_v7(), Uuid::now_v7());
-        let sources: GallerySources = serde_json::from_value(serde_json::json!({
+        let sources: GalleryBundle = serde_json::from_value(serde_json::json!({
             "media": [{
                 "media_id": page,
                 "source": { "kind": "thumbnail", "media_id": page, "version": "1" },
@@ -5249,7 +5013,7 @@ mod tests {
             }]
         }))
         .unwrap();
-        assert_eq!(sources.sources().count(), 3);
+        assert_eq!(sources.sources().len(), 3);
         let mut drawn = ["a", "b", "c"].map(|s| Some(s.to_string())).into_iter();
         let gallery = sources.resolve(&mut drawn);
         assert_eq!(gallery.media[0].source.as_deref(), Some("a"));

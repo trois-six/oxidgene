@@ -10,7 +10,9 @@ use oxidgene_core::projection::Pedigree;
 use oxidgene_core::types::{FamilySpouse, Note, RecordKind, TagRef};
 use uuid::Uuid;
 
-use crate::api::{ApiClient, ApiError, CoupleDetailBundle, MediaWithLink, PersonDetailBundle};
+use crate::api::{
+    ApiClient, ApiError, CoupleDetailBundle, MediaWithLink, PersonDetailBundle, ProfileMediaTile,
+};
 use crate::components::media_gallery::MediaOwner;
 use crate::components::pedigree_chart::{Portraits, SharedPedigree};
 use crate::components::person_form::{PersonForm, PersonFormCreateContext};
@@ -45,7 +47,7 @@ struct CoupleData {
     person_notes: HashMap<Uuid, Vec<Note>>,
     /// The family's own media, and the addresses of their pictures.
     media: Vec<MediaWithLink>,
-    gallery: crate::api::GallerySources,
+    gallery: crate::api::GalleryBundle,
     /// The tags the couple carries.
     family_tags: Vec<TagRef>,
 }
@@ -71,7 +73,7 @@ impl CoupleData {
             bundles,
             notes,
             person_notes,
-            media: bundle.media,
+            media: bundle.media.iter().map(ProfileMediaTile::to_tile).collect(),
             gallery: bundle.gallery,
             family_tags: bundle.family.tags,
         }

@@ -15,8 +15,8 @@ use uuid::Uuid;
 
 use super::authorize::Viewer;
 use super::dto::{
-    PaginationQuery, PedigreeExpandQuery, PedigreeQuery, PedigreesRequest, ProfileDropResponse,
-    ProfileRebuildResponse,
+    PaginationQuery, PedigreeExpandQuery, PedigreeQuery, PedigreesRequest, ProfileDropped,
+    ProfileRebuild,
 };
 use super::error::ApiError;
 use super::state::AppState;
@@ -89,10 +89,10 @@ pub async fn get_person_profiles(
 pub async fn rebuild_tree_profiles(
     State(state): State<AppState>,
     Path(tree_id): Path<Uuid>,
-) -> Result<Json<ProfileRebuildResponse>, ApiError> {
+) -> Result<Json<ProfileRebuild>, ApiError> {
     let count = state.profiles.rebuild_tree(tree_id).await?;
 
-    Ok(Json(ProfileRebuildResponse {
+    Ok(Json(ProfileRebuild {
         rebuilt: true,
         persons_count: count,
     }))
@@ -104,10 +104,10 @@ pub async fn rebuild_tree_profiles(
 pub async fn rebuild_person_profile(
     State(state): State<AppState>,
     Path((tree_id, person_id)): Path<(Uuid, Uuid)>,
-) -> Result<Json<ProfileRebuildResponse>, ApiError> {
+) -> Result<Json<ProfileRebuild>, ApiError> {
     state.profiles.rebuild_one(tree_id, person_id).await?;
 
-    Ok(Json(ProfileRebuildResponse {
+    Ok(Json(ProfileRebuild {
         rebuilt: true,
         persons_count: 1,
     }))
@@ -120,10 +120,10 @@ pub async fn rebuild_person_profile(
 pub async fn drop_tree_profiles(
     State(state): State<AppState>,
     Path(tree_id): Path<Uuid>,
-) -> Result<Json<ProfileDropResponse>, ApiError> {
+) -> Result<Json<ProfileDropped>, ApiError> {
     state.profiles.drop_tree(tree_id).await?;
 
-    Ok(Json(ProfileDropResponse { dropped: true }))
+    Ok(Json(ProfileDropped { dropped: true }))
 }
 
 /// `GET /api/v1/trees/{tree_id}/pedigree/{root_person_id}?ancestor_depth=N&descendant_depth=N`

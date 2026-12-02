@@ -26,6 +26,7 @@ use oxidgene_contract::repository::{
 };
 use oxidgene_contract::source::{NewSource, SourcePatch};
 use oxidgene_contract::tag::{BulkTagAction, NewTag, TagPatch, TagTarget};
+use oxidgene_contract::tree::ProfileRebuild;
 use oxidgene_contract::tree::{NewTree, TreePatch};
 use oxidgene_core::history::RecordType;
 use oxidgene_core::types::PersonName;
@@ -34,9 +35,8 @@ use super::inputs::{GeneanetSessionImportInput, UploadMediaFileInput};
 use super::scope::{boxed, job_tree, live_tree, opt_uuid, uuid, uuids, viewer_from_ctx};
 use super::types::{
     GqlBackgroundJobStarted, GqlEvent, GqlEventWitness, GqlExportJobStatus, GqlFamily,
-    GqlImportJobStatus, GqlPerson, GqlProfileRebuildResult, GqlRepository, GqlSource,
-    GqlSourceRepository, GqlTree, db_from_ctx, media_from_ctx, profiles_from_ctx, purge_from_ctx,
-    reader_from_ctx,
+    GqlImportJobStatus, GqlPerson, GqlRepository, GqlSource, GqlSourceRepository, GqlTree,
+    db_from_ctx, media_from_ctx, profiles_from_ctx, purge_from_ctx, reader_from_ctx,
 };
 use oxidgene_contract::dictionary::{FamilyNameParticleUpdate, FamilyNameRename, OccupationRename};
 use oxidgene_contract::tag::{BulkTagCount, TagView};
@@ -1902,14 +1902,14 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-    ) -> Result<GqlProfileRebuildResult> {
+    ) -> Result<ProfileRebuild> {
         boxed(async move {
             let profiles = profiles_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
             let count = profiles.rebuild_tree(tid).await?;
-            Ok(GqlProfileRebuildResult {
+            Ok(ProfileRebuild {
                 rebuilt: true,
-                persons_count: count as i32,
+                persons_count: count,
             })
         })
         .await
@@ -1921,13 +1921,13 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         person_id: ID,
-    ) -> Result<GqlProfileRebuildResult> {
+    ) -> Result<ProfileRebuild> {
         boxed(async move {
             let profiles = profiles_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
             let pid = uuid(&person_id)?;
             profiles.rebuild_one(tid, pid).await?;
-            Ok(GqlProfileRebuildResult {
+            Ok(ProfileRebuild {
                 rebuilt: true,
                 persons_count: 1,
             })

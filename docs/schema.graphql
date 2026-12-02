@@ -1383,25 +1383,31 @@ enum GqlConfidence {
 }
 
 """
-Everything the couple page draws. Mirrors REST's
-`GET /families/{familyId}/detail-bundle`.
+Everything the couple page draws: the family and its spouses' page
+bundles are resolvers, as the records they are.
 """
 type GqlCoupleDetailBundle {
-	family: GqlFamily!
 	spouses: [GqlFamilySpouse!]!
 	"""
-	One per spouse, in the order of `spouses`.
-	"""
-	persons: [GqlPersonDetailBundle!]!
-	"""
-	The family's notes, then each spouse's.
+	The family's notes, then each spouse's, oldest first within each.
 	"""
 	notes: [GqlNote!]!
 	"""
 	The media attached to the family itself.
 	"""
 	media: [GqlProfileMediaTile!]!
+	"""
+	The addresses of those media's pictures.
+	"""
 	gallery: GqlGalleryBundle!
+	"""
+	The family.
+	"""
+	family: GqlFamily!
+	"""
+	One per spouse, in the order of `spouses`.
+	"""
+	persons: [GqlPersonDetailBundle!]!
 }
 
 """
@@ -2129,12 +2135,14 @@ enum GqlEventType {
 
 """
 A region standing as evidence for an event, with the document its page
-belongs to.
+belongs to: an event linked to that document, or to the page itself, is
+illustrated by the region.
 """
 type GqlEventVignette {
 	vignette: GqlVignette!
 	"""
-	The document grouping the region's page; null for a page of its own.
+	The document grouping the region's page; `None` for a page of its
+	own.
 	"""
 	documentId: ID
 }
@@ -2448,12 +2456,15 @@ type GqlGalleryMedia {
 	documentPreviews: [GqlImageSource!]!
 	"""
 	Whether the medium may be chosen as a portrait as far as its type
-	goes: false for a PDF, whatever thumbnail of its scan it carries.
+	goes: false for a PDF page and for a document all of whose pages are
+	PDFs (`Media::is_pdf_only`), which `PUT …/portrait` refuses. A tile
+	may draw a PDF's thumbnail and still not be offered as a portrait.
 	"""
 	portrayable: Boolean!
 	"""
-	A document's PDF page the client may draw itself, when no page has a
-	preview: a PDF we hold without a thumbnail.
+	A document's page the client may draw itself: when no page of the
+	document has a preview, its first page that is a PDF we hold without
+	a thumbnail — a PDF of text, with no scan to take one from.
 	"""
 	pdfPage: GqlGalleryPdfPage
 }
@@ -2477,7 +2488,8 @@ type GqlGalleryVignette {
 	vignetteId: ID!
 	source: GqlImageSource!
 	"""
-	Set when `source` is a whole picture the client must crop itself.
+	Set when `source` is a whole picture the client must crop itself — a
+	region of a file we do not hold, which we never fetch to cut.
 	"""
 	crop: GqlImageCrop
 }
@@ -3099,35 +3111,37 @@ type GqlMediaTagFacet {
 	id: ID!
 	label: String!
 	"""
-	Index of the tag's colour, 0 to 11.
+	Index of the tag's colour, `0..TAG_COLOR_SLOTS`.
 	"""
 	color: Int!
 	count: Int!
 }
 
 """
-Everything the media viewer draws for one page of a document. Mirrors
-REST's `GET /media/{mediaId}/viewer-bundle`.
+Everything the media viewer draws for one page of a document.
 """
 type GqlMediaViewerBundle {
 	"""
-	The document opened: a page's document, when the id named a page.
+	The document opened. Asked for one of its pages, the document holding
+	it: a page is always read inside its document.
 	"""
 	media: GqlMedia!
 	"""
-	The document's pages, in order.
+	The document's pages, in order; empty for a document with none.
 	"""
 	pages: [GqlMedia!]!
 	"""
-	The zero-based position in `pages` of the page described.
+	The zero-based position in `pages` of the page described below: the
+	one asked for, else the page named by the media id, else the first,
+	clamped to the last page. `0` when there are no pages.
 	"""
 	page: Int!
 	"""
-	The note about the whole document.
+	The note about the whole document, the oldest when there are several.
 	"""
 	note: GqlNote
 	"""
-	The transcript of the page.
+	The transcript of the page, the oldest of its notes.
 	"""
 	pageNote: GqlNote
 	"""
@@ -3135,20 +3149,22 @@ type GqlMediaViewerBundle {
 	"""
 	place: GqlPlace
 	"""
-	The links of the document and of the page; `mediaId` says which.
+	The links of the document and of the page, each `media_id` telling
+	which of the two it attaches.
 	"""
 	links: [GqlMediaLink!]!
 	"""
-	The regions identified on the page.
+	The regions identified on the page, oldest first.
 	"""
 	vignettes: [GqlVignette!]!
 	"""
-	The names of the persons the links and regions name, and the spouses
-	of the couples the links name.
+	The names of every person the links and the regions name, and the
+	spouses of every couple the links name.
 	"""
 	labels: GqlRelationLabels!
 	"""
-	The persons the links attach, with their portraits and sexes.
+	The persons the links attach, each with what stands in for a page the
+	viewer cannot draw: their portrait, and their sex for the silhouette.
 	"""
 	persons: [GqlMediaViewerPerson!]!
 	"""
@@ -3158,7 +3174,7 @@ type GqlMediaViewerBundle {
 }
 
 """
-A person attached to a document or to its page.
+A person attached to the document or to its page.
 """
 type GqlMediaViewerPerson {
 	personId: ID!
@@ -3529,7 +3545,7 @@ type GqlPedigreeEdge {
 }
 
 """
-One pedigree from a batched request, paired with the root it was asked for.
+One requested pedigree, paired with the root it was asked for.
 """
 type GqlPedigreeEntry {
 	rootPersonId: ID!
@@ -3728,41 +3744,57 @@ type GqlPersonConnection {
 	totalCount: Int!
 }
 
+"""
+Everything one person page renders. The records it names whose nested
+fields are resolvers (`persons`, `events`, `sources`) are resolvers here
+too.
+"""
 type GqlPersonDetailBundle {
 	sosaNumber: Int
-	persons: [GqlPerson!]!
 	names: [GqlPersonName!]!
-	events: [GqlEvent!]!
 	places: [GqlPlace!]!
 	spouses: [GqlFamilySpouse!]!
 	children: [GqlFamilyChild!]!
 	citations: [GqlCitation!]!
-	sources: [GqlSource!]!
 	"""
-	The repositories holding each source, under their call numbers.
+	The repositories holding each of `sources`, under their call numbers,
+	and the addresses of the media linked to them: what recognizing an
+	archive citation reads beside the source (docs/archives.md §5.1).
 	"""
 	sourceHoldings: [GqlSourceHolding!]!
-	"""
-	The web addresses of the media linked to each source.
-	"""
 	sourceLinks: [GqlSourceLink!]!
 	profileMedia: [GqlProfileMediaTile!]!
 	profileVignettes: [GqlVignette!]!
 	eventMedia: [GqlEventMediaTile!]!
 	"""
-	The regions cut from a page as evidence for one of `events`, shown
-	for the event instead of the whole medium.
+	The regions cut from a page as evidence for one of `events`: the
+	profile shows an event such a region instead of the whole medium it
+	is cut from.
 	"""
 	eventVignettes: [GqlEventVignette!]!
 	gallery: GqlGalleryBundle!
 	"""
-	Where the person's own portrait is drawn from.
+	Where the person's own portrait is drawn from, so the page resolves
+	it with its gallery's pictures.
 	"""
 	portrait: GqlPortraitRef
 	"""
-	Those of `persons` who are the SOSA root or one of its ancestors.
+	Those of `persons` who are the tree's SOSA root or one of its
+	ancestors, for the marks of the family narrative.
 	"""
 	sosaAncestorIds: [ID!]!
+	"""
+	The person and the relatives the page draws.
+	"""
+	persons: [GqlPerson!]!
+	"""
+	Their events.
+	"""
+	events: [GqlEvent!]!
+	"""
+	The sources their citations name.
+	"""
+	sources: [GqlSource!]!
 }
 
 type GqlPersonEdge {
@@ -4054,13 +4086,15 @@ type GqlPortrait {
 }
 
 """
-One display-ready portrait returned by the batched image query.
+Where one person's portrait comes from.
 """
 type GqlPortraitImage {
 	personId: ID!
 	source: GqlImageSource!
 	"""
-	Set when `source` is a whole picture the client must crop itself.
+	Set when `source` is a whole picture the client must crop itself — a
+	face identified on a photograph we do not hold, which we never fetch to
+	cut. Absent for every portrait the backend cuts for itself.
 	"""
 	crop: GqlImageCrop
 }
@@ -4225,8 +4259,9 @@ type GqlProfileMediaTile {
 	linkId: ID!
 	sortOrder: Int!
 	"""
-	The conjugal family this media reaches the profile through; null when
-	it is attached to the person directly.
+	The conjugal family this media reaches the profile through, or `None`
+	when it is attached to the person directly. A media attached both ways
+	counts as the person's own.
 	"""
 	familyId: ID
 	media: GqlMedia!
@@ -4244,7 +4279,7 @@ type GqlProfileName {
 }
 
 """
-Result of a projection rebuild operation.
+The outcome of a projection rebuild.
 """
 type GqlProfileRebuildResult {
 	rebuilt: Boolean!
@@ -4737,7 +4772,7 @@ type GqlSourceHolding {
 }
 
 """
-The web address of a medium linked to a source.
+The web address of a medium linked to a source, held as a link.
 """
 type GqlSourceLink {
 	sourceId: ID!
@@ -5228,16 +5263,22 @@ type GqlTreeInvitationEdge {
 }
 
 """
-A flat media link with the display fields needed by tree-wide consumers.
+Flat row for the bulk media-links query.
 """
 type GqlTreeMediaLink {
 	linkId: ID!
 	entityId: ID!
+	"""
+	`person` or `event` — which of the link's targets this row is about.
+	"""
 	entityType: String!
 	mediaId: ID!
 	filePath: String!
 	fileName: String!
 	mimeType: String!
+	"""
+	Whether a thumbnail was generated for this media.
+	"""
 	hasThumbnail: Boolean!
 }
 
@@ -5278,7 +5319,7 @@ type GqlTreeMemberEdge {
 }
 
 """
-One tree's most recently modified persons, from a batch.
+One tree's most recently modified persons, in a batch.
 """
 type GqlTreeRecentPersons {
 	treeId: ID!

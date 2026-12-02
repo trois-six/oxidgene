@@ -68,6 +68,7 @@ use uuid::Uuid;
 
 use crate::profile::{ProfileService, invalidation};
 use crate::service::scope::{begin_tree_write, commit_tx};
+pub use oxidgene_contract::tree::TreeRecentPersons;
 
 /// The versioned record types, in the order a change stores them.
 const RECORD_TYPES: [RecordType; 5] = [
@@ -868,13 +869,6 @@ pub async fn recently_modified_persons(
 /// How many hidden persons a restricted viewer's recent persons read past
 /// at most.
 const RECENT_PERSONS_HIDDEN_SLACK: usize = 200;
-
-/// One tree's most recently modified persons, in a batch.
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct TreeRecentPersons {
-    pub tree_id: Uuid,
-    pub persons: Vec<SearchEntry>,
-}
 
 /// [`recently_modified_persons`] for several trees in one operation, for a
 /// page that shows each tree's latest persons — the home page's cards. Order

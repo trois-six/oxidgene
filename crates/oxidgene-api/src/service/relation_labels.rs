@@ -2,20 +2,13 @@
 
 use std::collections::HashSet;
 
+pub use oxidgene_contract::person::RelationLabels;
 use oxidgene_core::error::OxidGeneError;
-use oxidgene_core::types::{FamilySpouse, PersonName};
 use oxidgene_db::repo::{FamilySpouseRepo, PersonNameRepo};
 use sea_orm::ConnectionTrait;
-use serde::Serialize;
 use uuid::Uuid;
 
 pub const MAX_RELATIONS_PER_REQUEST: usize = 1_024;
-
-#[derive(Debug, Clone, Serialize)]
-pub struct RelationLabels {
-    pub names: Vec<PersonName>,
-    pub spouses: Vec<FamilySpouse>,
-}
 
 /// Load only the names and spouse links needed to label media relations,
 /// as `redaction`'s viewer sees them: names of the persons shown in full

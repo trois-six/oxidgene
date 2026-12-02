@@ -56,7 +56,7 @@ use uuid::Uuid;
 use crate::error_contract::classify;
 use crate::profile::ProfileService;
 use crate::profile::service::SEARCH_DEFAULT_LIMIT;
-use crate::rest::dto::PersonDetailResponse;
+use crate::rest::dto::PersonDetail;
 use crate::rest::error::ErrorBody;
 use crate::service::dictionary;
 use crate::service::relation_labels::load_relation_labels;
@@ -502,7 +502,7 @@ impl OxidGeneMcp {
                     entity: "Person (by SOSA number)",
                     id: p.tree_id,
                 })?;
-            Ok(PersonDetailResponse {
+            Ok(PersonDetail {
                 person,
                 sosa_number: Some(p.number),
             })

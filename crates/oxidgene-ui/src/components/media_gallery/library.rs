@@ -33,7 +33,7 @@ pub fn MediaLibraryGrid(tree_id: Uuid, tiles: Vec<MediaLibraryTile>) -> Element 
         let ids = showing();
         async move { std::sync::Arc::new(api.gallery_bundle(tree_id, &ids, &[]).await) }
     });
-    let bundle: std::sync::Arc<crate::api::GalleryBundle> = gallery_bundle
+    let bundle: std::sync::Arc<crate::api::DrawnGallery> = gallery_bundle
         .read_unchecked()
         .as_ref()
         .cloned()

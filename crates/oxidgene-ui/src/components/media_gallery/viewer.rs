@@ -1,6 +1,7 @@
 //! The full-size viewer of one media.
 
 use super::*;
+use crate::api::{GalleryAddresses as _, MediaTile as _};
 
 fn vignette_overlay_style(vignette: &Vignette, width: Option<i32>, height: Option<i32>) -> String {
     let width = width.unwrap_or(1).max(1) as f64;

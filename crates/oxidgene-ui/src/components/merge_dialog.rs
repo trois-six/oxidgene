@@ -13,7 +13,9 @@ use oxidgene_core::types::{Event as DomainEvent, PersonName, join_surname_partic
 use oxidgene_core::{DateQualifier, EventType, Sex};
 use uuid::Uuid;
 
-use crate::api::{ApiClient, ApiError, CroppedSource, MediaWithLink, PersonDetailBundle};
+use crate::api::{
+    ApiClient, ApiError, CroppedSource, MediaWithLink, PersonDetailBundle, ProfileMediaTile,
+};
 use crate::components::date_input::format_event_date;
 use crate::components::modal::Modal;
 use crate::components::resource_view::{ResourceView, SkeletonShape, retry_of};
@@ -138,12 +140,12 @@ impl Record {
     }
 
     /// The media linked to the person directly, not through a union.
-    fn own_media(&self) -> Vec<&MediaWithLink> {
+    fn own_media(&self) -> Vec<MediaWithLink> {
         self.bundle
             .profile_media
             .iter()
             .filter(|m| m.family_id.is_none())
-            .map(|m| &m.tile)
+            .map(ProfileMediaTile::to_tile)
             .collect()
     }
 
@@ -825,7 +827,7 @@ fn render_media(
                     let id = tile.link_id;
                     render_list_item(
                         id,
-                        media_line(tile),
+                        media_line(&tile),
                         kept_media.contains(&tile.media.id),
                         taken.contains(&id),
                         move |on| {

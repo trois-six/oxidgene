@@ -202,7 +202,7 @@ pub struct MediaGalleryProps {
     /// on each render, and comparing it byte by byte cost as much again;
     /// `Arc` reduces both to a pointer check.
     #[props(default)]
-    pub preloaded_bundle: Option<std::sync::Arc<crate::api::GalleryBundle>>,
+    pub preloaded_bundle: Option<std::sync::Arc<crate::api::DrawnGallery>>,
     /// Portrait assignment matching a preloaded person gallery.
     #[props(default)]
     pub preloaded_portrait: Option<(Option<Uuid>, Option<Uuid>)>,
@@ -425,7 +425,7 @@ pub fn MediaGallery(props: MediaGalleryProps) -> Element {
     // Indexed by reference: the sources are base64 data URIs, so copying them
     // out of the bundle on every render is what made a profile with many
     // documents scroll badly.
-    let bundle: std::sync::Arc<crate::api::GalleryBundle> = gallery_bundle
+    let bundle: std::sync::Arc<crate::api::DrawnGallery> = gallery_bundle
         .read_unchecked()
         .as_ref()
         .cloned()

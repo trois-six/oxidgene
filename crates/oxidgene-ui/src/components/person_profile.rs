@@ -22,7 +22,7 @@ use oxidgene_core::types::{
 use uuid::Uuid;
 
 use crate::api::{
-    ApiClient, ApiError, CroppedSource, GalleryBundle, GallerySources, MediaWithLink,
+    ApiClient, ApiError, CroppedSource, DrawnGallery, GalleryBundle, MediaWithLink,
     PersonDetailBundle, ResolvedPictures,
 };
 use oxidgene_archives::{CitationEvidence, HeldAt};
@@ -185,7 +185,7 @@ impl Profile {
             .profile_media
             .iter()
             .filter(|item| with_unions || item.family_id.is_none())
-            .map(|item| item.tile.clone())
+            .map(|item| item.to_tile())
             .collect()
     }
 
@@ -1164,7 +1164,7 @@ pub(crate) fn use_tree_resource(
 /// addresses and its people's portraits.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(crate) struct PagePictures {
-    pub galleries: Vec<GallerySources>,
+    pub galleries: Vec<GalleryBundle>,
     pub portraits: Vec<(Uuid, PortraitRef)>,
 }
 
@@ -1184,7 +1184,7 @@ pub(crate) fn use_page_pictures(
             let (Some(tid), Some(wanted)) = (tid, wanted) else {
                 return ResolvedPictures::default();
             };
-            let galleries: Vec<&GallerySources> = wanted.galleries.iter().collect();
+            let galleries: Vec<&GalleryBundle> = wanted.galleries.iter().collect();
             api.resolve_pictures(tid, &galleries, &wanted.portraits)
         }
     })
@@ -1199,7 +1199,7 @@ pub(crate) fn page_portraits(pictures: &Resource<ResolvedPictures>) -> Option<Po
 }
 
 /// The gallery a page resolved, or an empty one while it is on its way.
-pub(crate) fn page_gallery(pictures: &Resource<ResolvedPictures>) -> Arc<GalleryBundle> {
+pub(crate) fn page_gallery(pictures: &Resource<ResolvedPictures>) -> Arc<DrawnGallery> {
     pictures
         .read()
         .as_ref()
@@ -1281,7 +1281,7 @@ pub(crate) struct SectionContext<'a> {
     pub record_menu: RecordMenu,
     /// The page's pictures, every gallery of it reading the same one; empty
     /// until they arrive, after the text.
-    pub gallery: Arc<GalleryBundle>,
+    pub gallery: Arc<DrawnGallery>,
 }
 
 /// The mark shown before a person's name: ♂, ♀, or `?` when unknown.
@@ -1612,7 +1612,7 @@ pub(crate) fn ProfileMediaCard(
     #[props(default)]
     event_links: Vec<MediaEventLinkOption>,
     #[props(default)] preloaded_tiles: Option<Vec<MediaWithLink>>,
-    #[props(default)] preloaded_bundle: Option<Arc<GalleryBundle>>,
+    #[props(default)] preloaded_bundle: Option<Arc<DrawnGallery>>,
     #[props(default)] preloaded_portrait: Option<(Option<Uuid>, Option<Uuid>)>,
     #[props(default)] preloaded_vignettes: Option<Vec<Vignette>>,
 ) -> Element {
@@ -2260,6 +2260,10 @@ mod tests {
             "profile_media": [],
             "profile_vignettes": [],
             "event_media": [],
+            "source_holdings": [],
+            "source_links": [],
+            "event_vignettes": [],
+            "sosa_ancestor_ids": [],
             "gallery": { "media": [], "vignettes": [] }
         }))
         .expect("a page bundle")

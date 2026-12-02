@@ -1,6 +1,7 @@
 //! One tile of the grid: its picture, badges, menu and event picker.
 
 use super::*;
+use crate::api::MediaTile as _;
 
 #[component]
 pub(super) fn MediaTile(

@@ -2,9 +2,11 @@
 
 use oxidgene_core::enums::{HiddenDisplay, TreeDefaultPrivacy};
 use oxidgene_core::id::Id;
+use oxidgene_core::projection::SearchEntry;
 use oxidgene_core::sharing::{ScopeDefinition, TreeVisibility};
 use oxidgene_core::types::AnomalyThresholds;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
 use crate::patch::Patch;
 
@@ -87,4 +89,41 @@ pub struct TreePatch {
     /// asked, all at once (`docs/cross-cutting.md` §7.2).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub trusted_media_hosts: Option<Vec<String>>,
+}
+
+/// One tree's most recently modified persons, in a batch.
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlTreeRecentPersons")
+)]
+pub struct TreeRecentPersons {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "tree_id", into = "oxidgene_core::id::Id", owned = true)
+        )
+    )]
+    pub tree_id: Uuid,
+    pub persons: Vec<SearchEntry>,
+}
+
+/// The outcome of a projection rebuild.
+#[derive(Debug, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlProfileRebuildResult")
+)]
+pub struct ProfileRebuild {
+    pub rebuilt: bool,
+    pub persons_count: usize,
+}
+
+/// The outcome of dropping a tree's projections.
+#[derive(Debug, Serialize, Deserialize)]
+pub struct ProfileDropped {
+    pub dropped: bool,
 }

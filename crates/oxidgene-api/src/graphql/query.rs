@@ -41,22 +41,26 @@ use super::scope::{
 };
 use super::types::{
     GqlCitationConnection, GqlDownloadableExport, GqlEvent, GqlEventConnection, GqlExportJobStatus,
-    GqlFamily, GqlFamilyConnection, GqlGalleryBundle, GqlGeneanetDepositSize,
-    GqlGeneanetInspection, GqlGeneanetNeededMedia, GqlGeneanetPreview, GqlGeneanetSessionContents,
-    GqlImportJobStatus, GqlMediaConnection, GqlMediaDownload, GqlMediaFacets, GqlMediaWithLink,
-    GqlNoteConnection, GqlPedigreeEntry, GqlPerson, GqlPersonConnection, GqlPersonDetailBundle,
-    GqlPersonWithDepth, GqlPlaceConnection, GqlPortrait, GqlPortraitImage, GqlRelationLabels,
-    GqlRepository, GqlRepositoryConnection, GqlSource, GqlSourceConnection,
-    GqlSourceDictionaryDrill, GqlSourceDictionaryEntry, GqlTaggedRecordConnection, GqlTree,
-    GqlTreeConnection, GqlTreeMediaLink, media_from_ctx, profiles_from_ctx, reader_from_ctx,
+    GqlFamily, GqlFamilyConnection, GqlGeneanetDepositSize, GqlGeneanetInspection,
+    GqlGeneanetNeededMedia, GqlGeneanetPreview, GqlGeneanetSessionContents, GqlImportJobStatus,
+    GqlMediaConnection, GqlMediaDownload, GqlNoteConnection, GqlPerson, GqlPersonConnection,
+    GqlPersonDetailBundle, GqlPersonWithDepth, GqlPlaceConnection, GqlPortrait, GqlRepository,
+    GqlRepositoryConnection, GqlSource, GqlSourceConnection, GqlSourceDictionaryDrill,
+    GqlSourceDictionaryEntry, GqlTaggedRecordConnection, GqlTree, GqlTreeConnection,
+    media_from_ctx, profiles_from_ctx, reader_from_ctx,
 };
 use oxidgene_contract::dictionary::{DictionaryEntry, PersonUsageEntry, PlaceDictionaryEntry};
+use oxidgene_contract::gallery::{GalleryBundle, PortraitImage};
+use oxidgene_contract::media::{MediaFacets, MediaLinkRow, MediaViewerBundle, MediaWithLink};
+use oxidgene_contract::pedigree::PedigreeEntry;
+use oxidgene_contract::person::RelationLabels;
 use oxidgene_contract::place::PlaceSuggestion;
 use oxidgene_contract::reference::{
     GivenNameReference, GivenNameReferenceMatch, OccupationReference, OccupationReferenceMatch,
 };
 use oxidgene_contract::suggestion::ValueSuggestion;
 use oxidgene_contract::tag::{TagView, TargetCounts};
+use oxidgene_contract::tree::TreeRecentPersons;
 
 /// How a job status query waits: REST's `since` and `wait`, a negative wait
 /// being none.
@@ -227,7 +231,7 @@ impl TreeQuery {
         tree_id: ID,
         media_id: ID,
         page: Option<u64>,
-    ) -> Result<super::types::GqlMediaViewerBundle> {
+    ) -> Result<MediaViewerBundle> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             Ok(crate::service::media_viewer::load_media_viewer_bundle(
@@ -494,7 +498,7 @@ impl TreeQuery {
         tree_id: ID,
         person_ids: Vec<ID>,
         family_ids: Vec<ID>,
-    ) -> Result<GqlRelationLabels> {
+    ) -> Result<RelationLabels> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let person_ids = uuids(&person_ids)?;
@@ -557,7 +561,7 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         person_ids: Vec<ID>,
-    ) -> Result<Vec<GqlPortraitImage>> {
+    ) -> Result<Vec<PortraitImage>> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let redaction = seen(ctx, tid).await?;
@@ -584,7 +588,7 @@ impl TreeQuery {
         tree_id: ID,
         media_ids: Vec<ID>,
         vignette_ids: Vec<ID>,
-    ) -> Result<GqlGalleryBundle> {
+    ) -> Result<GalleryBundle> {
         boxed(async move {
             let media_ids = uuids(&media_ids)?;
             let vignette_ids = uuids(&vignette_ids)?;
@@ -1572,7 +1576,7 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         #[graphql(default)] tags: Vec<ID>,
-    ) -> Result<GqlMediaFacets> {
+    ) -> Result<MediaFacets> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let tags = tags.iter().map(uuid).collect::<Result<Vec<_>>>()?;
@@ -1690,7 +1694,7 @@ impl TreeQuery {
         tree_id: ID,
         entity_type: String,
         entity_id: ID,
-    ) -> Result<Vec<GqlMediaWithLink>> {
+    ) -> Result<Vec<MediaWithLink>> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
@@ -1706,8 +1710,8 @@ impl TreeQuery {
                     .await?;
             Ok(rows
                 .into_iter()
-                .map(|(link, media)| GqlMediaWithLink {
-                    link_id: ID(link.id.to_string()),
+                .map(|(link, media)| MediaWithLink {
+                    link_id: link.id,
                     sort_order: link.sort_order,
                     media,
                 })
@@ -1740,11 +1744,7 @@ impl TreeQuery {
     }
 
     /// Every person and event media link in a tree.
-    async fn tree_media_links(
-        &self,
-        ctx: &Context<'_>,
-        tree_id: ID,
-    ) -> Result<Vec<GqlTreeMediaLink>> {
+    async fn tree_media_links(&self, ctx: &Context<'_>, tree_id: ID) -> Result<Vec<MediaLinkRow>> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -2250,7 +2250,7 @@ impl TreeQuery {
         tree_ids: Vec<ID>,
         #[graphql(default_with = "crate::service::history::RECENT_PERSONS_DEFAULT_LIMIT")]
         limit: usize,
-    ) -> Result<Vec<super::types::GqlTreeRecentPersons>> {
+    ) -> Result<Vec<TreeRecentPersons>> {
         boxed(async move {
             let tree_ids = crate::authz::permitted_trees(
                 reader_from_ctx(ctx),
@@ -2350,7 +2350,7 @@ impl TreeQuery {
         root_person_ids: Vec<ID>,
         ancestor_depth: i32,
         descendant_depth: i32,
-    ) -> Result<Vec<GqlPedigreeEntry>> {
+    ) -> Result<Vec<PedigreeEntry>> {
         boxed(async move {
             let root_person_ids = uuids(&root_person_ids)?;
             let tid = live_tree(ctx, &tree_id).await?;

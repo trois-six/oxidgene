@@ -18,8 +18,8 @@ use oxidgene_db::repo::{PaginationParams, PersonRepo, PortraitRow};
 use uuid::Uuid;
 
 use super::dto::{
-    AncestryQuery, MarkPersonsDistinctRequest, MergePersonRequest, PersonDetailResponse,
-    PersonListQuery, PersonSearchQuery, PortraitImagesRequest, RecentlyModifiedQuery,
+    AncestryQuery, MarkPersonsDistinctRequest, MergePersonRequest, PersonDetail, PersonListQuery,
+    PersonSearchQuery, PortraitImagesRequest, RecentlyModifiedQuery,
 };
 use super::error::ApiError;
 use super::state::AppState;
@@ -71,7 +71,7 @@ pub async fn get_person(
     State(state): State<AppState>,
     viewer: Viewer,
     Path((tree_id, person_id)): Path<(Uuid, Uuid)>,
-) -> Result<Json<PersonDetailResponse>, ApiError> {
+) -> Result<Json<PersonDetail>, ApiError> {
     let redaction = viewer.redaction(&state, tree_id).await?;
     let person = PersonRepo::get_in_tree(&state.reader, tree_id, person_id).await?;
     let person = crate::profile::person_record(&redaction, person)?;
@@ -80,7 +80,7 @@ pub async fn get_person(
         person_id,
         state.profiles.sosa_number(tree_id, person_id).await?,
     );
-    Ok(Json(PersonDetailResponse {
+    Ok(Json(PersonDetail {
         person,
         sosa_number,
     }))
@@ -302,7 +302,7 @@ pub async fn get_person_by_sosa(
     State(state): State<AppState>,
     viewer: Viewer,
     Path((tree_id, number)): Path<(Uuid, u64)>,
-) -> Result<Json<PersonDetailResponse>, ApiError> {
+) -> Result<Json<PersonDetail>, ApiError> {
     let redaction = viewer.redaction(&state, tree_id).await?;
     let person = person::person_by_sosa(&state.reader, tree_id, number)
         .await?
@@ -311,7 +311,7 @@ pub async fn get_person_by_sosa(
             entity: "Person (by SOSA number)",
             id: tree_id,
         }))?;
-    Ok(Json(PersonDetailResponse {
+    Ok(Json(PersonDetail {
         person,
         sosa_number: Some(number),
     }))

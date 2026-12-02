@@ -13,12 +13,13 @@ use oxidgene_core::history::AuditEntity;
 use oxidgene_core::types::{ImageCrop, ImageSource, Person, Portrait, PortraitRef, is_remote_url};
 use oxidgene_db::repo::{MediaRepo, PersonRepo, PortraitRow};
 use sea_orm::DatabaseConnection;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::profile::ProfileService;
 use crate::service::history::Change;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
+pub use oxidgene_contract::gallery::PortraitImage;
 
 const MAX_PORTRAITS_PER_REQUEST: usize = 1_024;
 
@@ -128,18 +129,6 @@ async fn refuse_a_pdf(
         ));
     }
     Ok(())
-}
-
-/// Where one person's portrait comes from.
-#[derive(Debug, Clone, Serialize)]
-pub struct PortraitImage {
-    pub person_id: Uuid,
-    pub source: ImageSource,
-    /// Set when `source` is a whole picture the client must crop itself — a
-    /// face identified on a photograph we do not hold, which we never fetch to
-    /// cut. Absent for every portrait the backend cuts for itself.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub crop: Option<ImageCrop>,
 }
 
 /// Resolve locally-held and remote portraits for a bounded set of people.

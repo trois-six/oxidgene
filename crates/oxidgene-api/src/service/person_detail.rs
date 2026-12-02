@@ -5,8 +5,8 @@ use std::collections::HashSet;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::types::{
-    Citation, Event, FamilyChild, FamilySpouse, Media, MediaLink, Person, PersonName, Place,
-    PortraitRef, Source, Vignette,
+    Citation, FamilyChild, FamilySpouse, Media, MediaLink, Person, PersonName, PortraitRef, Source,
+    Vignette,
 };
 use oxidgene_db::repo::{
     CitationRepo, EventRepo, FamilyChildRepo, FamilySpouseRepo, MediaLinkRepo, MediaLinkTarget,
@@ -14,98 +14,16 @@ use oxidgene_db::repo::{
     SourceRepositoryRepo, VignetteRepo,
 };
 use sea_orm::DatabaseConnection;
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::authz::records::Records;
 use crate::profile::ProfileService;
 use crate::service::gallery::{GalleryBundle, load_gallery_bundle, load_visible_gallery_bundle};
+pub use oxidgene_contract::person::{
+    EventMediaTile, EventVignette, PersonDetailBundle, ProfileMediaTile, SourceHolding, SourceLink,
+};
 
 const GALLERY_BATCH_SIZE: usize = 1_024;
-
-#[derive(Debug, Clone, Serialize)]
-pub struct PersonDetailBundle {
-    pub sosa_number: Option<u64>,
-    pub persons: Vec<Person>,
-    pub names: Vec<PersonName>,
-    pub events: Vec<Event>,
-    pub places: Vec<Place>,
-    pub spouses: Vec<FamilySpouse>,
-    pub children: Vec<FamilyChild>,
-    pub citations: Vec<Citation>,
-    pub sources: Vec<Source>,
-    /// The repositories holding each of `sources`, under their call numbers,
-    /// and the addresses of the media linked to them: what recognizing an
-    /// archive citation reads beside the source (docs/archives.md §5.1).
-    pub source_holdings: Vec<SourceHolding>,
-    pub source_links: Vec<SourceLink>,
-    pub profile_media: Vec<ProfileMediaTile>,
-    pub profile_vignettes: Vec<Vignette>,
-    pub event_media: Vec<EventMediaTile>,
-    /// The regions cut from a page as evidence for one of `events`: the
-    /// profile shows an event such a region instead of the whole medium it
-    /// is cut from.
-    pub event_vignettes: Vec<EventVignette>,
-    pub gallery: GalleryBundle,
-    /// Where the person's own portrait is drawn from, so the page resolves
-    /// it with its gallery's pictures.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub portrait: Option<PortraitRef>,
-    /// Those of `persons` who are the tree's SOSA root or one of its
-    /// ancestors, for the marks of the family narrative.
-    pub sosa_ancestor_ids: Vec<Uuid>,
-}
-
-/// That a source is held at a repository, under one call number.
-#[derive(Debug, Clone, Serialize)]
-pub struct SourceHolding {
-    pub source_id: Uuid,
-    /// The repository's name.
-    pub name: String,
-    pub call_number: Option<String>,
-    /// The repository's website.
-    pub website: Option<String>,
-}
-
-/// The web address of a medium linked to a source, held as a link.
-#[derive(Debug, Clone, Serialize)]
-pub struct SourceLink {
-    pub source_id: Uuid,
-    pub url: String,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct ProfileMediaTile {
-    pub link_id: Uuid,
-    pub sort_order: i32,
-    /// The conjugal family this media reaches the profile through, or `None`
-    /// when it is attached to the person directly. A media attached both ways
-    /// counts as the person's own.
-    pub family_id: Option<Uuid>,
-    #[serde(flatten)]
-    pub media: Media,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct EventMediaTile {
-    pub event_id: Uuid,
-    pub link_id: Uuid,
-    pub sort_order: i32,
-    #[serde(flatten)]
-    pub media: Media,
-}
-
-/// A region standing as evidence for an event, with the document its page
-/// belongs to: an event linked to that document, or to the page itself, is
-/// illustrated by the region.
-#[derive(Debug, Clone, Serialize)]
-pub struct EventVignette {
-    #[serde(flatten)]
-    pub vignette: Vignette,
-    /// The document grouping the region's page; `None` for a page of its
-    /// own.
-    pub document_id: Option<Uuid>,
-}
 
 /// The person page of `person_id` as the viewer of `records` sees it
 /// (docs/privacy.md §7): `not_found` unless they reach the person by that

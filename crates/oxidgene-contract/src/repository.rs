@@ -2,6 +2,7 @@
 
 use oxidgene_core::enums::SourceMediaType;
 use oxidgene_core::id::Id;
+use oxidgene_core::types::{Source, SourceRepository};
 use serde::{Deserialize, Serialize};
 
 use crate::patch::Patch;
@@ -108,4 +109,13 @@ pub struct SourceRepositoryPatch {
     pub media_type: Patch<SourceMediaType>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sort_order: Option<i32>,
+}
+
+/// A source a repository holds, with the link saying under which call
+/// number.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HeldSource {
+    #[serde(flatten)]
+    pub link: SourceRepository,
+    pub source: Source,
 }

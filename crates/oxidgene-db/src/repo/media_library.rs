@@ -76,7 +76,7 @@ pub struct MediaTagCount {
 /// The values a tree's library filters can take, each with its number of
 /// documents. Only values the tree holds are listed.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct MediaFacets {
+pub struct MediaFacetCounts {
     /// Sorted alphabetically, ignoring case and accents.
     pub tags: Vec<MediaTagCount>,
     /// In [`MediaFileKind::all`] order. A document of several kinds counts
@@ -223,8 +223,8 @@ impl MediaLibraryRepo {
         tree_id: Uuid,
         with_tags: &[Uuid],
         unseen: Unseen,
-    ) -> Result<MediaFacets, OxidGeneError> {
-        Ok(MediaFacets {
+    ) -> Result<MediaFacetCounts, OxidGeneError> {
+        Ok(MediaFacetCounts {
             tags: Self::tag_counts(db, tree_id, with_tags, unseen).await?,
             kinds: Self::kind_counts(db, tree_id, unseen).await?,
             categories: Self::category_counts(db, tree_id, unseen).await?,

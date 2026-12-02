@@ -1,6 +1,9 @@
 //! Request/response DTOs for REST endpoints.
 
-use oxidgene_core::types::Source;
+pub use oxidgene_contract::media::MediaWithLink;
+pub use oxidgene_contract::person::PersonDetail;
+pub use oxidgene_contract::repository::HeldSource;
+pub use oxidgene_contract::tree::{ProfileDropped, ProfileRebuild};
 use oxidgene_core::{EventType, OxidGeneError};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -103,15 +106,6 @@ pub struct RecentPersonsQuery {
     pub tree_ids: String,
     /// Maximum persons per tree (as [`RecentlyModifiedQuery::limit`]).
     pub limit: Option<usize>,
-}
-
-/// Response for GET /api/v1/trees/:tree_id/persons/:person_id.
-/// Wraps the core `Person` with the server-computed SOSA number.
-#[derive(Debug, Serialize)]
-pub struct PersonDetailResponse {
-    #[serde(flatten)]
-    pub person: oxidgene_core::types::Person,
-    pub sosa_number: Option<u64>,
 }
 
 /// Query parameters for listing persons: pagination, and a name filter.
@@ -259,15 +253,6 @@ pub struct DeleteRepositoryQuery {
     pub only_if_unused: bool,
 }
 
-/// A source a repository holds, with the link saying under which call
-/// number.
-#[derive(Debug, Serialize)]
-pub struct HeldSource {
-    #[serde(flatten)]
-    pub link: oxidgene_core::types::SourceRepository,
-    pub source: Source,
-}
-
 /// Query parameters for listing citations by entity.
 #[derive(Debug, Deserialize)]
 pub struct CitationListQuery {
@@ -359,21 +344,6 @@ pub struct VignetteListQuery {
 
 // ── MediaLink DTOs ──────────────────────────────────────────────────
 
-/// Row returned by the bulk media-links endpoint.
-#[derive(Debug, Serialize)]
-pub struct MediaLinkListRow {
-    pub link_id: uuid::Uuid,
-    pub entity_id: uuid::Uuid,
-    /// `person` or `event` — which of the link's targets this row is about.
-    pub entity_type: String,
-    pub media_id: uuid::Uuid,
-    pub file_path: String,
-    pub file_name: String,
-    pub mime_type: String,
-    /// Whether a thumbnail was generated; the caller draws an icon otherwise.
-    pub has_thumbnail: bool,
-}
-
 /// Query parameters for the media-links list, which answers three questions.
 ///
 /// With neither filter it is the tree-wide list the pedigree canvas and the
@@ -387,15 +357,6 @@ pub struct MediaLinkListQuery {
     pub entity_id: Option<uuid::Uuid>,
     /// Look the other way round: the links of one media.
     pub media_id: Option<uuid::Uuid>,
-}
-
-/// A media together with the link that attached it — one gallery tile.
-#[derive(Debug, Serialize)]
-pub struct MediaWithLink {
-    pub link_id: uuid::Uuid,
-    pub sort_order: i32,
-    #[serde(flatten)]
-    pub media: oxidgene_core::types::Media,
 }
 
 // ── Note DTOs ───────────────────────────────────────────────────────
@@ -581,19 +542,6 @@ pub fn export_privacy(
 }
 
 // ── Projection DTOs ─────────────────────────────────────────────────
-
-/// Response body for projection rebuild operations.
-#[derive(Debug, Serialize)]
-pub struct ProfileRebuildResponse {
-    pub rebuilt: bool,
-    pub persons_count: usize,
-}
-
-/// Response body for dropping a tree's projections.
-#[derive(Debug, Serialize)]
-pub struct ProfileDropResponse {
-    pub dropped: bool,
-}
 
 /// Query parameters for pedigree assembly.
 #[derive(Debug, Deserialize)]

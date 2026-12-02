@@ -3,12 +3,16 @@
 
 use chrono::NaiveDate;
 use oxidgene_core::enums::{
-    Calendar, DateQualifier, DocumentCategory, MediaFileKind, Privacy, SourceMediaType,
+    Calendar, DateQualifier, DocumentCategory, MediaFileKind, Privacy, Sex, SourceMediaType,
 };
 use oxidgene_core::id::Id;
+use oxidgene_core::types::{Media, MediaLink, Note, Place, PortraitRef, TagRef, Vignette};
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
+use crate::gallery::GalleryBundle;
 use crate::patch::Patch;
+use crate::person::RelationLabels;
 
 /// A page that names a file without holding its bytes — a URL an archive
 /// serves, or a path a GEDCOM mentioned.
@@ -260,4 +264,193 @@ impl MediaListFilters {
         push("added_to", self.added_to.map(|day| day.to_string()));
         pairs
     }
+}
+
+/// A listed document and how many records — persons, families, events and
+/// sources — it is attached to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MediaListItem {
+    #[serde(flatten)]
+    pub media: Media,
+    pub usage_count: i64,
+}
+
+/// A tag and how many documents carry it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlMediaTagFacet")
+)]
+pub struct MediaTagFacet {
+    #[serde(flatten)]
+    #[cfg_attr(feature = "graphql", graphql(flatten))]
+    pub tag: TagRef,
+    pub count: i64,
+}
+
+/// A file kind and how many documents hold a page of it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlMediaKindFacet")
+)]
+pub struct MediaKindFacet {
+    pub kind: MediaFileKind,
+    pub count: i64,
+}
+
+/// A document category and how many documents are filed under it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlMediaCategoryFacet")
+)]
+pub struct MediaCategoryFacet {
+    pub category: DocumentCategory,
+    pub count: i64,
+}
+
+/// The values the media list's filters can take in a tree.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlMediaFacets")
+)]
+pub struct MediaFacets {
+    pub tags: Vec<MediaTagFacet>,
+    pub kinds: Vec<MediaKindFacet>,
+    pub categories: Vec<MediaCategoryFacet>,
+}
+
+/// Everything the media viewer draws for one page of a document.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlMediaViewerBundle")
+)]
+pub struct MediaViewerBundle {
+    /// The document opened. Asked for one of its pages, the document holding
+    /// it: a page is always read inside its document.
+    pub media: Media,
+    /// The document's pages, in order; empty for a document with none.
+    pub pages: Vec<Media>,
+    /// The zero-based position in `pages` of the page described below: the
+    /// one asked for, else the page named by the media id, else the first,
+    /// clamped to the last page. `0` when there are no pages.
+    pub page: usize,
+    /// The note about the whole document, the oldest when there are several.
+    pub note: Option<Note>,
+    /// The transcript of the page, the oldest of its notes.
+    pub page_note: Option<Note>,
+    /// Where the document is filed.
+    pub place: Option<Place>,
+    /// The links of the document and of the page, each `media_id` telling
+    /// which of the two it attaches.
+    pub links: Vec<MediaLink>,
+    /// The regions identified on the page, oldest first.
+    pub vignettes: Vec<Vignette>,
+    /// The names of every person the links and the regions name, and the
+    /// spouses of every couple the links name.
+    pub labels: RelationLabels,
+    /// The persons the links attach, each with what stands in for a page the
+    /// viewer cannot draw: their portrait, and their sex for the silhouette.
+    pub persons: Vec<MediaViewerPerson>,
+    /// Where the page's thumbnail and the regions' pictures are drawn from.
+    pub gallery: GalleryBundle,
+}
+
+/// A person attached to the document or to its page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlMediaViewerPerson")
+)]
+pub struct MediaViewerPerson {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "person_id", into = "oxidgene_core::id::Id", owned = true)
+        )
+    )]
+    pub person_id: Uuid,
+    pub sex: Sex,
+    /// Where their portrait is drawn from, when they have one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub portrait: Option<PortraitRef>,
+}
+
+/// Flat row for the bulk media-links query.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlTreeMediaLink")
+)]
+pub struct MediaLinkRow {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "link_id", into = "oxidgene_core::id::Id", owned = true)
+        )
+    )]
+    pub link_id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "entity_id", into = "oxidgene_core::id::Id", owned = true)
+        )
+    )]
+    pub entity_id: Uuid,
+    /// `person` or `event` — which of the link's targets this row is about.
+    pub entity_type: String,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "media_id", into = "oxidgene_core::id::Id", owned = true)
+        )
+    )]
+    pub media_id: Uuid,
+    pub file_path: String,
+    pub file_name: String,
+    pub mime_type: String,
+    /// Whether a thumbnail was generated for this media.
+    pub has_thumbnail: bool,
+}
+
+/// A media together with the link that attached it — one gallery tile.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlMediaWithLink")
+)]
+pub struct MediaWithLink {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "link_id", into = "oxidgene_core::id::Id", owned = true)
+        )
+    )]
+    pub link_id: Uuid,
+    pub sort_order: i32,
+    #[serde(flatten)]
+    pub media: Media,
+}
+
+/// Whether a page's media may be deleted for good without touching another
+/// record: `GET …/media/{media_id}/deletion-status`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaDeletionStatus {
+    pub can_delete: bool,
 }

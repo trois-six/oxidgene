@@ -10,7 +10,7 @@ use oxidgene_core::types::MediaLink;
 use oxidgene_db::repo::MediaLinkTarget;
 use uuid::Uuid;
 
-use super::dto::{MediaLinkListQuery, MediaLinkListRow, MediaWithLink};
+use super::dto::{MediaLinkListQuery, MediaWithLink};
 use super::error::ApiError;
 use super::state::AppState;
 use crate::service::media_link;
@@ -62,20 +62,7 @@ pub async fn list_media_links(
         return Ok(Json(links).into_response());
     }
 
-    let db_rows = media_link::tree_links(&state.reader, &records, tree_id).await?;
-    let response: Vec<MediaLinkListRow> = db_rows
-        .into_iter()
-        .map(|r| MediaLinkListRow {
-            link_id: r.link_id,
-            entity_id: r.entity_id,
-            entity_type: r.entity_type,
-            media_id: r.media_id,
-            file_path: r.file_path,
-            file_name: r.file_name,
-            mime_type: r.mime_type,
-            has_thumbnail: r.has_thumbnail,
-        })
-        .collect();
+    let response = media_link::tree_links(&state.reader, &records, tree_id).await?;
     Ok(Json(response).into_response())
 }
 

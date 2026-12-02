@@ -5,15 +5,16 @@
 use oxidgene_contract::media::MediaListFilters;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::collections::sorted_unique;
-use oxidgene_core::enums::{DocumentCategory, MediaFileKind};
 use oxidgene_core::id::Id;
-use oxidgene_core::types::{Connection, Edge, Media, TagRef};
+use oxidgene_core::types::{Connection, Edge};
 use oxidgene_db::repo::{MediaFilter, MediaLibraryRepo, PaginationParams};
 use sea_orm::ConnectionTrait;
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::authz::records::Records;
+pub use oxidgene_contract::media::{
+    MediaCategoryFacet, MediaFacets, MediaKindFacet, MediaListItem, MediaTagFacet,
+};
 
 /// Check `filters` and turn them into the repository's.
 ///
@@ -60,15 +61,6 @@ pub fn into_filter(filters: MediaListFilters) -> Result<MediaFilter, OxidGeneErr
     })
 }
 
-/// A listed document and how many records — persons, families, events and
-/// sources — it is attached to.
-#[derive(Debug, Clone, Serialize)]
-pub struct MediaListItem {
-    #[serde(flatten)]
-    pub media: Media,
-    pub usage_count: i64,
-}
-
 /// A page of the tree's documents the viewer of `records` sees matching
 /// `filters`, each with its usage count, starting after the cursor of
 /// `params` or `offset` documents in. Counting the page's usage is one
@@ -102,36 +94,6 @@ pub async fn list(
         page_info: connection.page_info,
         total_count: connection.total_count,
     })
-}
-
-/// A tag and how many documents carry it.
-#[derive(Debug, Clone, Serialize)]
-pub struct MediaTagFacet {
-    #[serde(flatten)]
-    pub tag: TagRef,
-    pub count: i64,
-}
-
-/// A file kind and how many documents hold a page of it.
-#[derive(Debug, Clone, Serialize)]
-pub struct MediaKindFacet {
-    pub kind: MediaFileKind,
-    pub count: i64,
-}
-
-/// A document category and how many documents are filed under it.
-#[derive(Debug, Clone, Serialize)]
-pub struct MediaCategoryFacet {
-    pub category: DocumentCategory,
-    pub count: i64,
-}
-
-/// The values the media list's filters can take in a tree.
-#[derive(Debug, Clone, Serialize)]
-pub struct MediaFacets {
-    pub tags: Vec<MediaTagFacet>,
-    pub kinds: Vec<MediaKindFacet>,
-    pub categories: Vec<MediaCategoryFacet>,
 }
 
 /// The tree's tags, file kinds and categories, each with its document count.
