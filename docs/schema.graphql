@@ -2656,6 +2656,18 @@ type GqlImportResult {
 }
 
 """
+What a user may do on the instance as a whole.
+"""
+enum GqlInstanceRole {
+	"""
+	Manages users and ownerless trees; reads no tree's content by virtue
+	of the role.
+	"""
+	ADMIN
+	USER
+}
+
+"""
 One kind's email preference.
 """
 type GqlKindPreference {
@@ -5242,6 +5254,22 @@ type GqlUserSession {
 }
 
 """
+Whether an account may be used.
+"""
+enum GqlUserStatus {
+	ACTIVE
+	"""
+	Signed out everywhere and refused at sign-in; reactivation restores
+	the account as it was.
+	"""
+	DEACTIVATED
+	"""
+	A tombstone: nothing identifies the person any more.
+	"""
+	ERASED
+}
+
+"""
 A value an entry-form field suggests.
 """
 type GqlValueSuggestion {
@@ -6698,7 +6726,7 @@ type QueryRoot {
 }
 
 """
-REST `PUT /admin/users/{user_id}/identity`.
+A user's new identity at the provider: `PUT /admin/users/{user_id}/identity`.
 """
 input RebindUserIdentityInput {
 	issuer: String!
@@ -7264,8 +7292,8 @@ input UpdateFamilyInput {
 }
 
 """
-REST `PUT /me`: an absent field is kept, `null` returns to the
-provider's value.
+What `PUT /me` changes: an absent field is kept, `display_name: null`
+returns to the provider's name and `locale: null` to the provider's.
 """
 input UpdateMeInput {
 	displayName: String
@@ -7529,18 +7557,21 @@ input UpdateTreeMemberInput {
 }
 
 """
-REST `PUT /admin/users/{user_id}`.
+What an administrator changes on a user: `PUT /admin/users/{user_id}`.
 """
 input UpdateUserInput {
 	"""
-	`admin` or `user`.
+	Refused while the roles claim decides it.
 	"""
-	instanceRole: String
+	instanceRole: GqlInstanceRole
+	"""
+	Refused while the roles claim decides it.
+	"""
 	canCreateTrees: Boolean
 	"""
-	`active` or `deactivated`.
+	`active` or `deactivated`; an erased account stays erased.
 	"""
-	status: String
+	status: GqlUserStatus
 }
 
 """

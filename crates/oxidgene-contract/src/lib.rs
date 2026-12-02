@@ -11,6 +11,7 @@
 //! `schemars::JsonSchema` behind `schema` (the MCP tools' input schemas),
 //! the GraphQL derives behind `graphql` (the standalone server's schema).
 
+pub mod account;
 pub mod citation;
 pub mod dictionary;
 pub mod duplicates;

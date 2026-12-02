@@ -12,8 +12,9 @@ use uuid::Uuid;
 use super::authorize::Viewer;
 use super::error::ApiError;
 use super::state::AppState;
-use crate::service::account::{self, Me, ProfilePatch, SessionView};
+use crate::service::account::{self, Me, SessionView};
 use crate::service::avatar::{self, Crop, MAX_AVATAR_BYTES};
+use oxidgene_contract::account::ProfilePatch;
 
 /// The body limit of an avatar upload: the image's 5 MiB and the form
 /// around it.

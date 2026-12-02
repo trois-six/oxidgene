@@ -13,7 +13,7 @@ use uuid::Uuid;
 
 use crate::account::use_account;
 use crate::api::ApiClient;
-use crate::api::account::{ManagedUser, UserPatch};
+use crate::api::account::ManagedUser;
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::context_menu::{MenuButton, MenuClose};
 use crate::components::history_diff::format_timestamp;
@@ -24,6 +24,7 @@ use crate::components::text_field::TextInput;
 use crate::components::user_avatar::UserAvatar;
 use crate::i18n::{I18n, use_i18n};
 use crate::writes::use_write_generations;
+use oxidgene_contract::account::UserPatch;
 
 /// An action an administrator takes on a user, from the user's menu.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

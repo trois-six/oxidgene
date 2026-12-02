@@ -8,9 +8,10 @@
 //! a session or an account that another device may change at any time.
 
 use chrono::{DateTime, Utc};
+use oxidgene_contract::account::{IdentityRebind, ProfilePatch, UserPatch};
 use oxidgene_core::access::{InstanceRole, UserStatus};
 use oxidgene_core::types::Connection;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use super::{ApiClient, ApiError};
@@ -107,16 +108,6 @@ impl Me {
     }
 }
 
-/// A change to the profile: `PUT /api/v1/me`. An absent field is kept;
-/// `Some(None)` returns to the provider's value.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct ProfilePatch {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub display_name: Option<Option<String>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub locale: Option<Option<String>>,
-}
-
 /// The square of the upright image an avatar is cut from, in its pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AvatarCrop {
@@ -168,23 +159,6 @@ pub struct ManagedUser {
     pub status: UserStatus,
     pub created_at: DateTime<Utc>,
     pub last_sign_in_at: DateTime<Utc>,
-}
-
-/// What an administrator changes on a user: `PUT /api/v1/admin/users/{id}`.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct UserPatch {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub instance_role: Option<InstanceRole>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub can_create_trees: Option<bool>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub status: Option<UserStatus>,
-}
-
-#[derive(Serialize)]
-struct IdentityBody<'a> {
-    issuer: &'a str,
-    subject: &'a str,
 }
 
 /// The size of the administrator's user pages.
@@ -317,7 +291,10 @@ impl ApiClient {
     ) -> Result<ManagedUser, ApiError> {
         self.put(
             &format!("/api/v1/admin/users/{user_id}/identity"),
-            &IdentityBody { issuer, subject },
+            &IdentityRebind {
+                issuer: issuer.to_owned(),
+                subject: subject.to_owned(),
+            },
         )
         .await
     }
@@ -371,6 +348,8 @@ pub fn safe_return_to(path: &str) -> String {
 
 #[cfg(test)]
 mod tests {
+    use oxidgene_contract::patch::Patch;
+
     use super::*;
 
     #[test]
@@ -426,16 +405,16 @@ mod tests {
     #[test]
     fn a_profile_patch_sends_only_what_changes() {
         let reset = ProfilePatch {
-            display_name: Some(None),
-            locale: None,
+            display_name: Patch::Clear,
+            locale: Patch::Keep,
         };
         assert_eq!(
             serde_json::to_string(&reset).unwrap(),
             r#"{"display_name":null}"#
         );
         let renamed = ProfilePatch {
-            display_name: Some(Some("Ada".into())),
-            locale: Some(Some("fr".into())),
+            display_name: Patch::Set("Ada".into()),
+            locale: Patch::Set("fr".into()),
         };
         assert_eq!(
             serde_json::to_string(&renamed).unwrap(),

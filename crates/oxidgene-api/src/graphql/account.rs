@@ -10,9 +10,7 @@
 
 use std::sync::Arc;
 
-use async_graphql::{
-    ComplexObject, Context, ID, InputObject, MaybeUndefined, Object, Result, SimpleObject,
-};
+use async_graphql::{ComplexObject, Context, ID, InputObject, Object, Result, SimpleObject};
 use base64::Engine as _;
 use chrono::{DateTime, Utc};
 use oxidgene_db::repo::PaginationParams;
@@ -20,11 +18,9 @@ use oxidgene_db::repo::PaginationParams;
 use super::scope::{boxed, uuid, viewer_from_ctx};
 use super::types::{db_from_ctx, media_from_ctx, reader_from_ctx};
 use crate::auth::{Auth, Principal};
-use crate::service::account::{
-    self, AvatarInfo, IdentityRebind, ManagedUser, Me, ProfilePatch, SessionView, UserPatch,
-    UserProfile,
-};
+use crate::service::account::{self, AvatarInfo, ManagedUser, Me, SessionView, UserProfile};
 use crate::service::avatar;
+use oxidgene_contract::account::{IdentityRebind, ProfilePatch, UserPatch};
 
 /// The request's principal: anonymous when none was resolved.
 fn principal<'a>(ctx: &'a Context<'_>) -> &'a Principal {
@@ -246,22 +242,6 @@ pub struct GqlAccountMembership {
     pub created_at: DateTime<Utc>,
 }
 
-/// REST `PUT /me`: an absent field is kept, `null` returns to the
-/// provider's value.
-#[derive(Debug, InputObject)]
-pub struct UpdateMeInput {
-    pub display_name: MaybeUndefined<String>,
-    pub locale: MaybeUndefined<String>,
-}
-
-fn patch<T>(value: MaybeUndefined<T>) -> Option<Option<T>> {
-    match value {
-        MaybeUndefined::Undefined => None,
-        MaybeUndefined::Null => Some(None),
-        MaybeUndefined::Value(value) => Some(Some(value)),
-    }
-}
-
 /// REST `PUT /me/avatar`: the image and the crop square, in pixels of the
 /// upright image; without the square, the centred largest one.
 #[derive(Debug, InputObject)]
@@ -277,23 +257,6 @@ fn non_negative(value: i32) -> Result<u32> {
         oxidgene_core::OxidGeneError::Validation("the crop square lies outside the image".into())
             .into()
     })
-}
-
-/// REST `PUT /admin/users/{user_id}`.
-#[derive(Debug, InputObject)]
-pub struct UpdateUserInput {
-    /// `admin` or `user`.
-    pub instance_role: Option<String>,
-    pub can_create_trees: Option<bool>,
-    /// `active` or `deactivated`.
-    pub status: Option<String>,
-}
-
-/// REST `PUT /admin/users/{user_id}/identity`.
-#[derive(Debug, InputObject)]
-pub struct RebindUserIdentityInput {
-    pub issuer: String,
-    pub subject: String,
 }
 
 /// The account queries.
@@ -422,13 +385,9 @@ pub struct AccountMutation;
 #[Object]
 impl AccountMutation {
     /// Change the signed-in user's display name or language.
-    async fn update_me(&self, ctx: &Context<'_>, input: UpdateMeInput) -> Result<GqlMe> {
+    async fn update_me(&self, ctx: &Context<'_>, input: ProfilePatch) -> Result<GqlMe> {
         boxed(async move {
-            let patch = ProfilePatch {
-                display_name: patch(input.display_name),
-                locale: patch(input.locale),
-            };
-            let user = account::update_profile(db_from_ctx(ctx), principal(ctx), patch).await?;
+            let user = account::update_profile(db_from_ctx(ctx), principal(ctx), input).await?;
             Ok(Me::from(&user).into())
         })
         .await
@@ -514,21 +473,16 @@ impl AccountMutation {
         &self,
         ctx: &Context<'_>,
         user_id: ID,
-        input: UpdateUserInput,
+        input: UserPatch,
     ) -> Result<GqlUser> {
         boxed(async move {
             let id = uuid(&user_id)?;
-            let patch = UserPatch {
-                instance_role: input.instance_role,
-                can_create_trees: input.can_create_trees,
-                status: input.status,
-            };
             let user = account::update_user(
                 db_from_ctx(ctx),
                 &auth_from_ctx(ctx),
                 principal(ctx),
                 id,
-                patch,
+                input,
             )
             .await?;
             Ok(ManagedUser::from(&user).into())
@@ -541,20 +495,16 @@ impl AccountMutation {
         &self,
         ctx: &Context<'_>,
         user_id: ID,
-        input: RebindUserIdentityInput,
+        input: IdentityRebind,
     ) -> Result<GqlUser> {
         boxed(async move {
             let id = uuid(&user_id)?;
-            let rebind = IdentityRebind {
-                issuer: input.issuer,
-                subject: input.subject,
-            };
             let user = account::rebind_identity(
                 db_from_ctx(ctx),
                 &auth_from_ctx(ctx),
                 principal(ctx),
                 id,
-                rebind,
+                input,
             )
             .await?;
             Ok(ManagedUser::from(&user).into())

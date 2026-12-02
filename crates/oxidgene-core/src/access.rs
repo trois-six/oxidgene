@@ -29,6 +29,11 @@ pub const LOCAL_IDENTITY: &str = "local";
 /// What a user may do on the instance as a whole.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlInstanceRole")
+)]
 pub enum InstanceRole {
     /// Manages users and ownerless trees; reads no tree's content by virtue
     /// of the role.
@@ -58,6 +63,11 @@ impl InstanceRole {
 /// Whether an account may be used.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlUserStatus")
+)]
 pub enum UserStatus {
     Active,
     /// Signed out everywhere and refused at sign-in; reactivation restores

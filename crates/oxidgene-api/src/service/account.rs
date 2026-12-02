@@ -11,6 +11,7 @@ use oxidgene_core::access::ViewerContext;
 use std::sync::Arc;
 
 use chrono::{DateTime, Utc};
+use oxidgene_contract::account::{IdentityRebind, ProfilePatch, UserPatch};
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::types::Connection;
 use oxidgene_db::repo::{
@@ -18,7 +19,7 @@ use oxidgene_db::repo::{
     PaginationParams, UserStatus, begin_write, db_err,
 };
 use sea_orm::DatabaseConnection;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::auth::{Auth, Identity, Principal};
@@ -569,16 +570,6 @@ pub async fn me(
 
 // ── The profile ────────────────────────────────────────────────────────
 
-/// What `PUT /me` changes; an absent field is kept, `display_name: null`
-/// returns to the provider's name and `locale: null` to the provider's.
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct ProfilePatch {
-    #[serde(default, deserialize_with = "oxidgene_contract::patch::double_option")]
-    pub display_name: Option<Option<String>>,
-    #[serde(default, deserialize_with = "oxidgene_contract::patch::double_option")]
-    pub locale: Option<Option<String>>,
-}
-
 /// The longest display name, in characters.
 pub const MAX_DISPLAY_NAME: usize = 80;
 
@@ -604,10 +595,12 @@ pub async fn update_profile(
     let identity = require_user(principal)?;
     let display_name = patch
         .display_name
+        .into_option()
         .map(|name| name.as_deref().map(display_name).transpose())
         .transpose()?;
     let locale = patch
         .locale
+        .into_option()
         .map(|locale| {
             locale
                 .as_deref()
@@ -773,20 +766,6 @@ pub async fn managed_user(
     AppUserRepo::get(db, id).await
 }
 
-/// What an administrator changes on a user: `PUT /admin/users/{user_id}`.
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct UserPatch {
-    /// `admin` or `user`; refused while the roles claim decides it.
-    #[serde(default)]
-    pub instance_role: Option<String>,
-    /// Refused while the roles claim decides it.
-    #[serde(default)]
-    pub can_create_trees: Option<bool>,
-    /// `active` or `deactivated`.
-    #[serde(default)]
-    pub status: Option<String>,
-}
-
 /// Change a user's instance role, tree creation or status. Deactivating,
 /// and changing the role, end the user's sessions at once.
 pub async fn update_user(
@@ -834,17 +813,13 @@ fn admin_changes(
     policy: Option<&SignupPolicy>,
     patch: &UserPatch,
 ) -> Result<AppUserChanges, OxidGeneError> {
-    let instance_role = match patch.instance_role.as_deref() {
+    let instance_role = patch.instance_role;
+    let status = match patch.status {
         None => None,
-        Some("admin") => Some(InstanceRole::Admin),
-        Some("user") => Some(InstanceRole::User),
-        Some(_) => return Err(invalid("instance_role must be `admin` or `user`")),
-    };
-    let status = match patch.status.as_deref() {
-        None => None,
-        Some("active") => Some(UserStatus::Active),
-        Some("deactivated") => Some(UserStatus::Deactivated),
-        Some(_) => return Err(invalid("status must be `active` or `deactivated`")),
+        Some(status @ (UserStatus::Active | UserStatus::Deactivated)) => Some(status),
+        Some(UserStatus::Erased) => {
+            return Err(invalid("status must be `active` or `deactivated`"));
+        }
     };
     let claims_decide_role = policy.is_some_and(|policy| policy.roles_claim);
     let claims_decide_creation =
@@ -864,13 +839,6 @@ fn admin_changes(
 
 fn invalid(message: &str) -> OxidGeneError {
     OxidGeneError::Validation(message.to_string())
-}
-
-/// A user's new identity at the provider: `PUT /admin/users/{user_id}/identity`.
-#[derive(Debug, Clone, Deserialize)]
-pub struct IdentityRebind {
-    pub issuer: String,
-    pub subject: String,
 }
 
 /// Bind a user to another identity, when the instance moves to another

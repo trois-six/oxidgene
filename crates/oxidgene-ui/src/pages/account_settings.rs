@@ -12,7 +12,7 @@ use dioxus::prelude::*;
 use oxidgene_core::notification::NotificationKind;
 
 use crate::account::{set_me, sign_out, use_account, use_accounts};
-use crate::api::account::{AvatarCrop, Me, ProfilePatch, SessionEntry};
+use crate::api::account::{AvatarCrop, Me, SessionEntry};
 use crate::api::notification::NotificationPreferences;
 use crate::api::{ApiClient, ApiError};
 use crate::components::avatar_cropper::AvatarCropper;
@@ -24,7 +24,9 @@ use crate::components::user_avatar::{AvatarSize, UserAvatar};
 use crate::i18n::{I18n, use_i18n};
 use crate::ui_observability::use_ui_resource;
 use crate::writes::use_write_generations;
+use oxidgene_contract::account::ProfilePatch;
 use oxidgene_contract::notification::{EmailPreference, KindPreference, PreferencesPatch};
+use oxidgene_contract::patch::Patch;
 
 /// How a card of the account settings shows its own load.
 const CARD: ResourceView = ResourceView::section(SkeletonShape::Lines);
@@ -253,8 +255,8 @@ fn DisplayNameOption(me: Me) -> Element {
             saving.set(true);
             message.set(None);
             let patch = ProfilePatch {
-                display_name: Some(display_name),
-                locale: None,
+                display_name: Patch::write(display_name),
+                locale: Patch::Keep,
             };
             match api.update_me(&patch).await {
                 Ok(me) => {

@@ -9,7 +9,6 @@ use oxidgene_core::types::QualifiedYear;
 
 use crate::account::{AccountState, set_me, use_account};
 use crate::api::ApiClient;
-use crate::api::account::ProfilePatch;
 use crate::assistant::{AssistantLauncher, use_assistant_launcher};
 use crate::components::breadcrumb::TreeBreadcrumb;
 use crate::components::copy_field::CopyField;
@@ -34,6 +33,8 @@ use crate::prefs::{
 use crate::router::Route;
 use crate::theme::{CustomThemeLoader, Theme, ThemeState, reload_custom_themes, set_theme};
 use crate::ui_observability::{UiPage, use_ui_load_trace};
+use oxidgene_contract::account::ProfilePatch;
+use oxidgene_contract::patch::Patch;
 
 /// Scrolls the settings content back to its top whenever `section`, the
 /// section on screen, changes.
@@ -465,8 +466,8 @@ pub fn LanguageSection(lang_signal: Signal<Language>) -> Element {
                                     spawn(async move {
                                         account_error.set(None);
                                         let patch = ProfilePatch {
-                                            display_name: None,
-                                            locale: Some(Some(lang.code().to_string())),
+                                            display_name: Patch::Keep,
+                                            locale: Patch::Set(lang.code().to_string()),
                                         };
                                         match api.update_me(&patch).await {
                                             Ok(me) => set_me(account, me),

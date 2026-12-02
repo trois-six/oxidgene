@@ -390,7 +390,7 @@ async fn nobody_sees_a_user_they_share_nothing_with() {
     assert_eq!(refused.json["errors"][0]["extensions"]["code"], "FORBIDDEN");
     let refused = gail
         .gql(
-            "mutation($id: ID!) { updateUser(userId: $id, input: { status: \"deactivated\" }) { id } }",
+            "mutation($id: ID!) { updateUser(userId: $id, input: { status: DEACTIVATED }) { id } }",
             json!({ "id": finn_id }),
         )
         .await;
@@ -442,7 +442,7 @@ async fn an_administrator_manages_users_on_both_surfaces() {
     // Promotion ends the user's sessions: they sign in again with the role.
     let promoted = admin
         .gql(
-            "mutation($id: ID!) { updateUser(userId: $id, input: { instanceRole: \"admin\", canCreateTrees: false }) { instanceRole canCreateTrees } }",
+            "mutation($id: ID!) { updateUser(userId: $id, input: { instanceRole: ADMIN, canCreateTrees: false }) { instanceRole canCreateTrees } }",
             json!({ "id": ida_id }),
         )
         .await;

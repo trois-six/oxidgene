@@ -13,7 +13,8 @@ use super::authorize::Viewer;
 use super::dto::PaginationQuery;
 use super::error::ApiError;
 use super::state::AppState;
-use crate::service::account::{self, IdentityRebind, ManagedUser, UserPatch};
+use crate::service::account::{self, ManagedUser};
+use oxidgene_contract::account::{IdentityRebind, UserPatch};
 
 /// GET /api/v1/admin/users
 pub async fn list_users(
