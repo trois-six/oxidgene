@@ -3,11 +3,12 @@
 
 use super::authorize::Viewer;
 use crate::service::dictionary;
-use crate::service::family_names::{self, FamilyNameChange, ParticleChange};
-use crate::service::occupations::{self, OccupationChange};
+use crate::service::family_names;
+use crate::service::occupations;
 use crate::service::surname_descent::{self, DescentRequest};
 use axum::Json;
 use axum::extract::{Path, Query, State};
+use oxidgene_contract::dictionary::{FamilyNameChange, OccupationChange, ParticleChange};
 use oxidgene_core::types::SurnameDescent;
 use uuid::Uuid;
 

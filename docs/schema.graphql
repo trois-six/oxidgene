@@ -6668,38 +6668,58 @@ type RecordDate {
 }
 
 """
-Input for the dictionary's family-name rename.
-
-Every person whose primary name carries surname `value` (as listed, matched
-exactly) gets `new_value`, stored as sent. `particle` chooses where
-`new_value` splits and must be at its head; absent, the split `new_value`
-already has in the tree is kept, or detected when it is new.
+A surname to rename: every person whose primary name carries surname
+`value` (as listed, matched exactly) gets `new_value`, stored as sent.
 """
 input RenameFamilyNameInput {
+	"""
+	The surname as the dictionary lists it.
+	"""
 	value: String!
+	"""
+	What it becomes.
+	"""
 	newValue: String!
+	"""
+	The particle the new surname starts with, if any: where `new_value`
+	splits, which must be at its head. Absent, the split `new_value`
+	already has in the tree is kept, or detected when it is new.
+	"""
 	particle: String
 }
 
 """
-Input for the dictionary's occupation rename: every occupation event
-labelled `value` (as listed, trimmed) gets `new_value`, trimmed.
+An occupation to rename: every occupation event labelled `value` (as
+listed, trimmed) gets `new_value`, trimmed.
 """
 input RenameOccupationInput {
+	"""
+	The occupation as the dictionary lists it.
+	"""
 	value: String!
+	"""
+	What it becomes.
+	"""
 	newValue: String!
 }
 
 """
-Input for the dictionary's bulk surname-particle edit.
+A surname to re-cut at a particle: the dictionary's bulk surname-particle
+edit.
 
 `value` is a surname as listed by the dictionary, particle included;
-`particle` is the new cut to apply to every occurrence of it, empty meaning
-"this name has no particle". The particle must already be at the head of
-`value` — this edit moves a boundary, it never adds a word.
+`particle` is the new cut to apply to every occurrence of it, empty
+meaning "this name has no particle". The particle must already be at the
+head of `value` — this edit moves a boundary, it never adds a word.
 """
 input SetFamilyNameParticleInput {
+	"""
+	The surname as the dictionary lists it.
+	"""
 	value: String!
+	"""
+	The particle it starts with ("de la", "van der"); empty for none.
+	"""
 	particle: String!
 }
 

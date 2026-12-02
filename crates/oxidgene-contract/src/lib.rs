@@ -12,6 +12,7 @@
 //! the GraphQL derives behind `graphql` (the standalone server's schema).
 
 pub mod citation;
+pub mod dictionary;
 pub mod event;
 pub mod family;
 pub mod geneanet;

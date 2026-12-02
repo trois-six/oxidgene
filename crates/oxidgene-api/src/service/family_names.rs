@@ -8,32 +8,13 @@ use oxidgene_core::access::ViewerContext;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_db::repo::{DictionaryRepo, FamilyNameParticleUpdate, FamilyNameRename};
 use oxidgene_db::sea_orm::DatabaseConnection;
-use serde::Deserialize;
 use uuid::Uuid;
+
+use oxidgene_contract::dictionary::{FamilyNameChange, ParticleChange};
 
 use crate::profile::{ProfileService, invalidation};
 use crate::service::history;
 use crate::service::scope::{begin_tree_write, commit_tx};
-
-/// A surname to re-cut at a particle.
-#[derive(Debug, Deserialize)]
-pub struct ParticleChange {
-    /// The surname as the dictionary lists it.
-    pub value: String,
-    /// The particle it starts with ("de la", "van der").
-    pub particle: String,
-}
-
-/// A surname to rename.
-#[derive(Debug, Deserialize)]
-pub struct FamilyNameChange {
-    /// The surname as the dictionary lists it.
-    pub value: String,
-    /// What it becomes.
-    pub new_value: String,
-    /// The particle the new surname starts with, if any.
-    pub particle: Option<String>,
-}
 
 /// Re-cut every occurrence of a surname of `tree_id` at a particle — the
 /// bulk repair for an import that guessed wrong across a whole family.

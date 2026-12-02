@@ -141,69 +141,6 @@ pub struct UploadMediaFileInput {
     pub media_id: Option<String>,
 }
 
-// ── Import Inputs ────────────────────────────────────────────────────
-
-/// Input for the dictionary's bulk surname-particle edit.
-///
-/// `value` is a surname as listed by the dictionary, particle included;
-/// `particle` is the new cut to apply to every occurrence of it, empty meaning
-/// "this name has no particle". The particle must already be at the head of
-/// `value` — this edit moves a boundary, it never adds a word.
-#[derive(Debug, InputObject)]
-pub struct SetFamilyNameParticleInput {
-    pub value: String,
-    pub particle: String,
-}
-
-impl From<SetFamilyNameParticleInput> for crate::service::family_names::ParticleChange {
-    fn from(input: SetFamilyNameParticleInput) -> Self {
-        Self {
-            value: input.value,
-            particle: input.particle,
-        }
-    }
-}
-
-/// Input for the dictionary's family-name rename.
-///
-/// Every person whose primary name carries surname `value` (as listed, matched
-/// exactly) gets `new_value`, stored as sent. `particle` chooses where
-/// `new_value` splits and must be at its head; absent, the split `new_value`
-/// already has in the tree is kept, or detected when it is new.
-#[derive(Debug, InputObject)]
-pub struct RenameFamilyNameInput {
-    pub value: String,
-    pub new_value: String,
-    pub particle: Option<String>,
-}
-
-impl From<RenameFamilyNameInput> for crate::service::family_names::FamilyNameChange {
-    fn from(input: RenameFamilyNameInput) -> Self {
-        Self {
-            value: input.value,
-            new_value: input.new_value,
-            particle: input.particle,
-        }
-    }
-}
-
-/// Input for the dictionary's occupation rename: every occupation event
-/// labelled `value` (as listed, trimmed) gets `new_value`, trimmed.
-#[derive(Debug, InputObject)]
-pub struct RenameOccupationInput {
-    pub value: String,
-    pub new_value: String,
-}
-
-impl From<RenameOccupationInput> for crate::service::occupations::OccupationChange {
-    fn from(input: RenameOccupationInput) -> Self {
-        Self {
-            value: input.value,
-            new_value: input.new_value,
-        }
-    }
-}
-
 // ── Media library ────────────────────────────────────────────────────
 
 /// Filters of `mediaList`. Every field is optional and the set ones combine

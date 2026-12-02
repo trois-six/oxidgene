@@ -13,6 +13,7 @@ use crate::service::{
 use async_graphql::{Context, ID, Object, Result};
 use base64::Engine as _;
 use oxidgene_contract::citation::{CitationPatch, NewCitation};
+use oxidgene_contract::dictionary::{FamilyNameChange, OccupationChange, ParticleChange};
 use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
 use oxidgene_contract::family::{FamilyPatch, NewChild, NewSpouse};
 use oxidgene_contract::media::{MediaUpdate, NewMediaLink, NewPage, NewVignette, VignetteUpdate};
@@ -29,10 +30,7 @@ use oxidgene_core::history::RecordType;
 use oxidgene_core::types::PersonName;
 use uuid::Uuid;
 
-use super::inputs::{
-    GeneanetSessionImportInput, MergeChoicesInput, RenameFamilyNameInput, RenameOccupationInput,
-    SetFamilyNameParticleInput, UploadMediaFileInput,
-};
+use super::inputs::{GeneanetSessionImportInput, MergeChoicesInput, UploadMediaFileInput};
 use super::scope::{boxed, job_tree, live_tree, opt_uuid, uuid, uuids, viewer_from_ctx};
 use super::types::{
     GqlBackgroundJobStarted, GqlEvent, GqlEventWitness, GqlFamily, GqlFamilyNameParticleUpdate,
@@ -1607,7 +1605,7 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        input: SetFamilyNameParticleInput,
+        input: ParticleChange,
     ) -> Result<GqlFamilyNameParticleUpdate> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -1616,7 +1614,7 @@ impl TreeMutation {
                 db_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 tree_id,
-                input.into(),
+                input,
             )
             .await?;
             Ok(update.into())
@@ -1631,7 +1629,7 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        input: RenameFamilyNameInput,
+        input: FamilyNameChange,
     ) -> Result<GqlFamilyNameRename> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -1640,7 +1638,7 @@ impl TreeMutation {
                 db_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 tree_id,
-                input.into(),
+                input,
             )
             .await?;
             Ok(renamed.into())
@@ -1655,7 +1653,7 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        input: RenameOccupationInput,
+        input: OccupationChange,
     ) -> Result<GqlOccupationRename> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -1664,7 +1662,7 @@ impl TreeMutation {
                 db_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 tree_id,
-                input.into(),
+                input,
             )
             .await?;
             Ok(renamed.into())

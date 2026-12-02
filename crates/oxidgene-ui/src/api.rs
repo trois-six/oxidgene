@@ -16,6 +16,7 @@ use opentelemetry::global;
 #[cfg(feature = "telemetry-client")]
 use opentelemetry::propagation::Injector;
 use oxidgene_contract::citation::{CitationPatch, NewCitation};
+use oxidgene_contract::dictionary::{FamilyNameChange, OccupationChange, ParticleChange};
 use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
 use oxidgene_contract::family::{NewChild, NewSpouse};
 use oxidgene_contract::geneanet::MediaFidelity;
@@ -621,14 +622,6 @@ struct DescentQuery<'a> {
     person_id: Option<Uuid>,
 }
 
-/// Body of the dictionary's bulk particle edit.
-#[derive(Debug, Serialize)]
-struct SetFamilyNameParticleBody {
-    value: String,
-    /// Empty means "this name has no particle".
-    particle: String,
-}
-
 /// Outcome of a bulk particle edit.
 #[derive(Debug, Clone, Deserialize)]
 pub struct FamilyNameParticleUpdate {
@@ -639,16 +632,6 @@ pub struct FamilyNameParticleUpdate {
     pub surname: String,
     pub names_updated: usize,
     pub persons_updated: usize,
-}
-
-/// Body of the dictionary's family-name rename.
-#[derive(Debug, Serialize)]
-struct RenameFamilyNameBody {
-    value: String,
-    new_value: String,
-    /// Absent: keep the split `new_value` already has, or detect it.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    particle: Option<String>,
 }
 
 /// Outcome of a family-name rename.
@@ -662,12 +645,6 @@ pub struct FamilyNameRename {
     pub persons_updated: usize,
     /// `new_value` was already listed: the renamed names joined it.
     pub merged: bool,
-}
-
-#[derive(Debug, Serialize)]
-struct RenameOccupationBody {
-    value: String,
-    new_value: String,
 }
 
 /// Outcome of an occupation rename.
@@ -4018,7 +3995,7 @@ impl ApiClient {
     ) -> Result<FamilyNameParticleUpdate, ApiError> {
         self.patch(
             &format!("/api/v1/trees/{tree_id}/dictionary/family-names/particle"),
-            &SetFamilyNameParticleBody {
+            &ParticleChange {
                 value: value.to_string(),
                 particle: particle.to_string(),
             },
@@ -4039,7 +4016,7 @@ impl ApiClient {
     ) -> Result<FamilyNameRename, ApiError> {
         self.patch(
             &format!("/api/v1/trees/{tree_id}/dictionary/family-names/rename"),
-            &RenameFamilyNameBody {
+            &FamilyNameChange {
                 value: value.to_string(),
                 new_value: new_value.to_string(),
                 particle: particle.map(str::to_string),
@@ -4057,7 +4034,7 @@ impl ApiClient {
     ) -> Result<OccupationRename, ApiError> {
         self.patch(
             &format!("/api/v1/trees/{tree_id}/dictionary/occupations/rename"),
-            &RenameOccupationBody {
+            &OccupationChange {
                 value: value.to_string(),
                 new_value: new_value.to_string(),
             },

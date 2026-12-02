@@ -7,21 +7,13 @@ use oxidgene_core::access::ViewerContext;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_db::repo::{DictionaryRepo, OccupationRename};
 use oxidgene_db::sea_orm::DatabaseConnection;
-use serde::Deserialize;
 use uuid::Uuid;
+
+use oxidgene_contract::dictionary::OccupationChange;
 
 use crate::profile::ProfileService;
 use crate::service::history;
 use crate::service::scope::{begin_tree_write, commit_tx};
-
-/// An occupation to rename.
-#[derive(Debug, Deserialize)]
-pub struct OccupationChange {
-    /// The occupation as the dictionary lists it.
-    pub value: String,
-    /// What it becomes.
-    pub new_value: String,
-}
 
 /// Rename an occupation of `tree_id` on every event labelled with it (see
 /// [`DictionaryRepo::rename_occupation`]), then refresh the persons holding
