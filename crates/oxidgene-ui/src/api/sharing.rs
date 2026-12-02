@@ -10,6 +10,8 @@
 //! devices.
 
 use chrono::{DateTime, Utc};
+use oxidgene_contract::member::MemberPatch;
+use oxidgene_contract::sharing::{NewShareLinkRequest, ShareRequest};
 use oxidgene_core::access::TreeRole;
 use oxidgene_core::sharing::ScopeDefinition;
 use serde::{Deserialize, Serialize};
@@ -95,34 +97,6 @@ pub struct ShareOutcome {
     pub invitation: Option<Invitation>,
 }
 
-/// A share: one of `email`, `username` and `user_id`, the role, and
-/// optionally a scope and the membership's expiry.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct ShareBody {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub email: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub username: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub user_id: Option<Uuid>,
-    pub role: Option<TreeRole>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scope: Option<ScopeDefinition>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<DateTime<Utc>>,
-}
-
-/// A member update: `None` keeps a field, `Some(None)` clears it.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct MemberPatchBody {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub role: Option<TreeRole>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scope: Option<Option<ScopeDefinition>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<Option<DateTime<Utc>>>,
-}
-
 /// A share link, never its token.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct ShareLink {
@@ -143,17 +117,6 @@ pub struct ShareLink {
 pub struct CreatedShareLink {
     pub link: ShareLink,
     pub url: String,
-}
-
-/// A link to create.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct ShareLinkBody {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub label: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub scope: Option<ScopeDefinition>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<DateTime<Utc>>,
 }
 
 /// What a scope reaches.
@@ -187,7 +150,7 @@ impl ApiClient {
     pub async fn share_tree(
         &self,
         tree_id: Uuid,
-        body: &ShareBody,
+        body: &ShareRequest,
     ) -> Result<ShareOutcome, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/members"), body)
             .await
@@ -197,7 +160,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         user_id: Uuid,
-        body: &MemberPatchBody,
+        body: &MemberPatch,
     ) -> Result<Member, ApiError> {
         self.put(&format!("/api/v1/trees/{tree_id}/members/{user_id}"), body)
             .await
@@ -283,7 +246,7 @@ impl ApiClient {
     pub async fn create_share_link(
         &self,
         tree_id: Uuid,
-        body: &ShareLinkBody,
+        body: &NewShareLinkRequest,
     ) -> Result<CreatedShareLink, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/share-links"), body)
             .await

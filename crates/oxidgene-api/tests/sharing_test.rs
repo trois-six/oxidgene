@@ -121,7 +121,7 @@ async fn users_are_shared_with_by_email_username_and_among_known_people() {
     let answer = f
         .owner
         .gql(
-            "mutation($tree: ID!, $root: ID!) { shareTree(treeId: $tree, input: { username: \"editorone\", role: \"editor\", scope: { kind: DESCENDANTS_OF, personId: $root } }) { member { role scope { kind personName personDeleted } } invitation { id } } }",
+            "mutation($tree: ID!, $root: ID!) { shareTree(treeId: $tree, input: { username: \"editorone\", role: EDITOR, scope: { kind: DESCENDANTS_OF, personId: $root } }) { member { role scope { kind personName personDeleted } } invitation { id } } }",
             json!({ "tree": f.canaries.tree, "root": f.person("Corwin") }),
         )
         .await;
@@ -437,7 +437,7 @@ async fn an_unknown_address_is_invited_and_accepts_once_signed_in() {
     let third = f
         .owner
         .gql(
-            "mutation($tree: ID!) { shareTree(treeId: $tree, input: { email: \"thirdone@example.invalid\", role: \"guest\" }) { invitation { id link } } }",
+            "mutation($tree: ID!) { shareTree(treeId: $tree, input: { email: \"thirdone@example.invalid\", role: GUEST }) { invitation { id link } } }",
             json!({ "tree": f.canaries.tree }),
         )
         .await;
@@ -1405,7 +1405,7 @@ async fn a_lapsed_membership_or_invitation_gives_way_to_a_new_share() {
     let answer = f
         .owner
         .gql(
-            "mutation($tree: ID!) { shareTree(treeId: $tree, input: { username: \"lapsedgql\", role: \"editor\" }) { member { role } } }",
+            "mutation($tree: ID!) { shareTree(treeId: $tree, input: { username: \"lapsedgql\", role: EDITOR }) { member { role } } }",
             json!({ "tree": f.canaries.tree }),
         )
         .await;
@@ -1439,7 +1439,7 @@ async fn a_lapsed_membership_or_invitation_gives_way_to_a_new_share() {
         .unwrap();
     let second = f.owner.json(Method::POST, &members, invitation).await;
     assert_eq!(second.status, StatusCode::ACCEPTED, "{}", second.json);
-    let query = "mutation($tree: ID!) { shareTree(treeId: $tree, input: { email: \"lapsed.gql@example.invalid\", role: \"guest\" }) { invitation { id } } }";
+    let query = "mutation($tree: ID!) { shareTree(treeId: $tree, input: { email: \"lapsed.gql@example.invalid\", role: GUEST }) { invitation { id } } }";
     let first = f.owner.gql(query, json!({ "tree": f.canaries.tree })).await;
     let first_id = first.json["data"]["shareTree"]["invitation"]["id"]
         .as_str()

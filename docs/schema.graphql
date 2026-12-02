@@ -522,7 +522,7 @@ input CreateRepositoryInput {
 }
 
 """
-A link to create: REST `POST /trees/{tree_id}/share-links`.
+A share link to create.
 """
 input CreateShareLinkInput {
 	label: String
@@ -5054,6 +5054,28 @@ type GqlTreeRecentPersons {
 	persons: [GqlSearchEntry!]!
 }
 
+"""
+A viewer's role on one tree (§3.1).
+"""
+enum GqlTreeRole {
+	"""
+	Derived from the tree's visibility or a share link: no membership.
+	"""
+	VISITOR
+	"""
+	Trusted with the whole tree, changes nothing.
+	"""
+	GUEST
+	"""
+	Builds the tree with the owner.
+	"""
+	EDITOR
+	"""
+	The one account the tree belongs to.
+	"""
+	OWNER
+}
+
 type GqlTreeSnapshot {
 	name: String!
 	description: String
@@ -6768,7 +6790,8 @@ type SexSummary {
 }
 
 """
-A share: REST `POST /trees/{tree_id}/members`.
+A share: one of `email`, `username` and `user_id`, the role, and
+optionally a scope, the membership's expiry and the invitation's.
 """
 input ShareTreeInput {
 	email: String
@@ -6777,9 +6800,16 @@ input ShareTreeInput {
 	"""
 	`editor` or `guest`.
 	"""
-	role: String!
+	role: GqlTreeRole!
 	scope: AccessScopeInput
+	"""
+	When the membership ends; none for never.
+	"""
 	expiresAt: DateTime
+	"""
+	When an invitation this share makes stops waiting: 14 days by
+	default, at most 90.
+	"""
 	invitationExpiresAt: DateTime
 }
 
@@ -7353,8 +7383,8 @@ input UpdateRepositoryInput {
 }
 
 """
-A link update: REST `PUT /trees/{tree_id}/share-links/{link_id}`;
-`null` clears a field, an absent one is kept.
+What a share link update changes: a field left out is kept, `null`
+clears it.
 """
 input UpdateShareLinkInput {
 	label: String
@@ -7474,14 +7504,15 @@ input UpdateTreeInput {
 }
 
 """
-REST `PUT /trees/{tree_id}/members/{user_id}`: `null` clears an optional
-field, an absent one is kept.
+What a member update changes: a field left out is kept, `null` clears an
+optional one. The role and the expiry are the owner's to change; the
+"Who am I?" person is the member's own.
 """
 input UpdateTreeMemberInput {
 	"""
 	`editor` or `guest`.
 	"""
-	role: String
+	role: GqlTreeRole
 	"""
 	The part of the tree the member is limited to; `null` for the whole
 	tree.

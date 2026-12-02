@@ -25,6 +25,7 @@ graphql = ["dep:async-graphql", "oxidgene-core/graphql"]
 oxidgene-core = { workspace = true }
 async-graphql = { workspace = true, optional = true }
 schemars = { workspace = true, optional = true }
+chrono = { workspace = true }
 serde = { workspace = true }
 
 [dev-dependencies]

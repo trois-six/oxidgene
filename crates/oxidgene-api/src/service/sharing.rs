@@ -22,18 +22,17 @@ use std::sync::{Arc, LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Utc};
-use oxidgene_contract::sharing::Delivery;
+use oxidgene_contract::sharing::{Delivery, ShareRequest};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::{Identity, Permission, Principal, TreeRole, ViewerContext};
 use oxidgene_core::history::{AuditAction, AuditEntity};
-use oxidgene_core::sharing::ScopeDefinition;
 use oxidgene_core::types::Connection;
 use oxidgene_db::repo::{
     AppUserRepo, InvitationEnd, InvitationRepo, MembershipRepo, NewInvitation, PaginationParams,
     SharedMembership, TreeInvitation, TreeRepo, UserStatus,
 };
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection, DatabaseTransaction};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::authz;
@@ -197,28 +196,6 @@ pub struct ShareOutcome {
     pub invitation: Option<InvitationView>,
 }
 
-/// A share: one of `email`, `username` and `user_id`, the role, and
-/// optionally a scope, the membership's expiry and the invitation's.
-#[derive(Debug, Clone, Deserialize)]
-pub struct ShareRequest {
-    #[serde(default)]
-    pub email: Option<String>,
-    #[serde(default)]
-    pub username: Option<String>,
-    #[serde(default)]
-    pub user_id: Option<Uuid>,
-    pub role: TreeRole,
-    #[serde(default)]
-    pub scope: Option<ScopeDefinition>,
-    /// When the membership ends; none for never.
-    #[serde(default)]
-    pub expires_at: Option<DateTime<Utc>>,
-    /// When an invitation this share makes stops waiting: 14 days by
-    /// default, at most 90.
-    #[serde(default)]
-    pub invitation_expires_at: Option<DateTime<Utc>>,
-}
-
 /// Who a share names.
 enum Target {
     Email(String),
@@ -226,26 +203,25 @@ enum Target {
     User(Uuid),
 }
 
-impl ShareRequest {
-    fn target(&self) -> Result<Target, OxidGeneError> {
-        let email = self
-            .email
-            .as_deref()
-            .map(str::trim)
-            .filter(|v| !v.is_empty());
-        let username = self
-            .username
-            .as_deref()
-            .map(str::trim)
-            .filter(|v| !v.is_empty());
-        match (email, username, self.user_id) {
-            (Some(email), None, None) => Ok(Target::Email(normalized_email(email)?)),
-            (None, Some(username), None) => Ok(Target::Username(username.to_string())),
-            (None, None, Some(user_id)) => Ok(Target::User(user_id)),
-            _ => Err(OxidGeneError::Validation(
-                "a share names exactly one of email, username or user_id".into(),
-            )),
-        }
+/// Who `request` names: exactly one of its email, username and user id.
+fn target_of(request: &ShareRequest) -> Result<Target, OxidGeneError> {
+    let email = request
+        .email
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    let username = request
+        .username
+        .as_deref()
+        .map(str::trim)
+        .filter(|v| !v.is_empty());
+    match (email, username, request.user_id) {
+        (Some(email), None, None) => Ok(Target::Email(normalized_email(email)?)),
+        (None, Some(username), None) => Ok(Target::Username(username.to_string())),
+        (None, None, Some(user_id)) => Ok(Target::User(user_id.uuid())),
+        _ => Err(OxidGeneError::Validation(
+            "a share names exactly one of email, username or user_id".into(),
+        )),
     }
 }
 
@@ -374,7 +350,7 @@ pub async fn share(
     if let Some(scope) = &request.scope {
         access_scope::check_definition(db, tree_id, scope).await?;
     }
-    let target = request.target()?;
+    let target = target_of(&request)?;
     let user = find(db, identity, tree_id, &target).await?;
     answer(viewer, db, env, tree_id, (user, target), role, &request).await
 }

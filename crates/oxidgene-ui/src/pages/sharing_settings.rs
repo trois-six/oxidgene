@@ -12,7 +12,9 @@
 
 use chrono::{DateTime, NaiveDate, Utc};
 use dioxus::prelude::*;
+use oxidgene_contract::member::MemberPatch;
 use oxidgene_contract::patch::Patch;
+use oxidgene_contract::sharing::{NewShareLinkRequest, ShareRequest};
 use oxidgene_contract::tree::TreePatch;
 use oxidgene_core::access::{Permission, TreeRole};
 use oxidgene_core::sharing::{ScopeDefinition, ScopeKind, TreeVisibility};
@@ -20,9 +22,7 @@ use uuid::Uuid;
 
 use super::home_sharing::role_key;
 use super::settings::{SettingsCheck, parse_depth, root_person_row};
-use crate::api::sharing::{
-    Invitation, Member, MemberPatchBody, ScopeView, ShareBody, ShareLink, ShareLinkBody,
-};
+use crate::api::sharing::{Invitation, Member, ScopeView, ShareLink};
 use crate::api::{ApiClient, ApiError};
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::copy_field::CopyField;
@@ -455,14 +455,17 @@ fn ShareForm(tree_id: Uuid) -> Element {
             }
         };
         let typed = target().trim().to_string();
-        let mut body = ShareBody {
-            role: Some(role()),
+        let mut body = ShareRequest {
+            email: None,
+            username: None,
+            user_id: None,
+            role: role(),
             scope,
             expires_at: expiry_of(&expiry()),
-            ..ShareBody::default()
+            invitation_expires_at: None,
         };
         match (candidate(), typed.contains('@')) {
-            (Some(user_id), _) => body.user_id = Some(user_id),
+            (Some(user_id), _) => body.user_id = Some(user_id.into()),
             (None, _) if typed.is_empty() => {
                 error.set(Some(i18n.t("sharing.share.target_required")));
                 return;
@@ -597,9 +600,9 @@ fn MemberRow(tree_id: Uuid, member: Member, error: Signal<Option<String>>) -> El
         } else {
             TreeRole::Guest
         };
-        let body = MemberPatchBody {
+        let body = MemberPatch {
             role: Some(role),
-            ..MemberPatchBody::default()
+            ..MemberPatch::default()
         };
         spawn(async move {
             if let Err(e) = api.update_member(tree_id, user_id, &body).await {
@@ -929,7 +932,7 @@ fn ShareLinksCard(tree_id: Uuid) -> Element {
                 return;
             }
         };
-        let body = ShareLinkBody {
+        let body = NewShareLinkRequest {
             label: Some(label().trim().to_string()).filter(|label| !label.is_empty()),
             scope,
             expires_at: expiry_of(&expiry()),

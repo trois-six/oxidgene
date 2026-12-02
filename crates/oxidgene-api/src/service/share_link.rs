@@ -14,13 +14,12 @@ use chrono::{DateTime, Utc};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::history::{AuditAction, AuditEntity};
-use oxidgene_core::sharing::ScopeDefinition;
 use oxidgene_core::types::{Connection, Edge};
 use oxidgene_db::repo::{
     NewShareLink, PaginationParams, ShareLink, ShareLinkChanges, ShareLinkRepo,
 };
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use uuid::Uuid;
 
 use crate::authz;
@@ -28,7 +27,7 @@ use crate::service::access_scope::{self, ScopeView};
 use crate::service::scope::{begin_tree_write, commit_tx};
 use crate::service::sharing::{SharingEnv, future, record};
 use crate::tree_cache::TreeCache;
-use oxidgene_contract::patch::double_option;
+use oxidgene_contract::sharing::{NewShareLinkRequest, ShareLinkPatch};
 
 /// The prefix of every share-link token.
 pub const TOKEN_PREFIX: &str = "ogs_";
@@ -55,29 +54,6 @@ pub struct CreatedShareLink {
     pub link: ShareLinkView,
     /// `{public_url}/auth/share/{token}`.
     pub url: String,
-}
-
-/// A link to create.
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct NewShareLinkRequest {
-    #[serde(default)]
-    pub label: Option<String>,
-    #[serde(default)]
-    pub scope: Option<ScopeDefinition>,
-    #[serde(default)]
-    pub expires_at: Option<DateTime<Utc>>,
-}
-
-/// What a link update changes: `None` keeps a field, `Some(None)` clears
-/// it.
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct ShareLinkPatch {
-    #[serde(default, deserialize_with = "double_option")]
-    pub label: Option<Option<String>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub scope: Option<Option<ScopeDefinition>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub expires_at: Option<Option<DateTime<Utc>>>,
 }
 
 /// `label`, trimmed; none when blank; refused when longer than
@@ -203,8 +179,8 @@ pub async fn update(
     link_id: Uuid,
     patch: ShareLinkPatch,
 ) -> Result<ShareLinkView, OxidGeneError> {
-    let label = patch.label.map(checked_label).transpose()?;
-    future(patch.expires_at.flatten())?;
+    let label = patch.label.into_option().map(checked_label).transpose()?;
+    future(patch.expires_at.into_option().flatten())?;
     let txn = begin_tree_write(db, tree_id).await?;
     let current = ShareLinkRepo::get(&txn, tree_id, link_id).await?;
     if current.revoked_at.is_some() {
@@ -213,7 +189,8 @@ pub async fn update(
             id: link_id,
         });
     }
-    let scope_id = access_scope::replacement(&txn, tree_id, patch.scope.as_ref()).await?;
+    let scope_id =
+        access_scope::replacement(&txn, tree_id, patch.scope.into_option().as_ref()).await?;
     let link = ShareLinkRepo::update(
         &txn,
         tree_id,
@@ -221,7 +198,7 @@ pub async fn update(
         ShareLinkChanges {
             label,
             scope_id,
-            expires_at: patch.expires_at,
+            expires_at: patch.expires_at.into_option(),
         },
     )
     .await?;

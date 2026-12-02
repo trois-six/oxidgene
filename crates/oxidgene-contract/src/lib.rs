@@ -19,6 +19,7 @@ pub mod exclusion;
 pub mod family;
 pub mod geneanet;
 pub mod media;
+pub mod member;
 pub mod note;
 pub mod notification;
 pub mod patch;

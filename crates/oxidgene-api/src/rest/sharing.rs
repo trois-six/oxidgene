@@ -16,12 +16,9 @@ use super::error::ApiError;
 use super::state::AppState;
 use crate::service::access_scope::{self, ScopePreview, ScopePreviewRequest};
 use crate::service::membership::MemberView;
-use crate::service::share_link::{
-    self, CreatedShareLink, NewShareLinkRequest, ShareLinkPatch, ShareLinkView,
-};
-use crate::service::sharing::{
-    self, InvitationView, MyInvitation, ShareCandidate, ShareOutcome, ShareRequest,
-};
+use crate::service::share_link::{self, CreatedShareLink, ShareLinkView};
+use crate::service::sharing::{self, InvitationView, MyInvitation, ShareCandidate, ShareOutcome};
+use oxidgene_contract::sharing::{NewShareLinkRequest, ShareLinkPatch, ShareRequest};
 
 fn params(query: &PaginationQuery) -> PaginationParams {
     PaginationParams {

@@ -91,6 +91,11 @@ impl UserStatus {
 /// A viewer's role on one tree (§3.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlTreeRole")
+)]
 pub enum TreeRole {
     /// Derived from the tree's visibility or a share link: no membership.
     Visitor,

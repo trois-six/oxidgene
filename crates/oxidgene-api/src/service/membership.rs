@@ -11,21 +11,22 @@
 //! stores no version (§9.1).
 
 use chrono::{DateTime, Utc};
+use oxidgene_contract::member::MemberPatch;
+use oxidgene_contract::patch::Patch;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::{Identity, Permission, Principal, TreeRole, ViewerContext};
 use oxidgene_core::history::{AuditAction, AuditEntity};
+use oxidgene_core::id::Id;
 use oxidgene_core::types::{Connection, Edge, PageInfo};
 use oxidgene_db::repo::{
     AppUserRepo, MembershipChanges, MembershipRepo, PaginationParams, PersonRepo, TreeMembership,
     TreeRepo, UserStatus,
 };
 use sea_orm::{ConnectionTrait, DatabaseConnection};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use uuid::Uuid;
 
 use std::collections::HashMap;
-
-use oxidgene_core::sharing::ScopeDefinition;
 
 use crate::authz;
 use crate::service::access_scope::{self, ScopeView};
@@ -34,7 +35,6 @@ use crate::service::history::Change;
 use crate::service::notification::{About, Mailing, Notices, NotificationKind};
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
 use crate::tree_cache::TreeCache;
-use oxidgene_contract::patch::double_option;
 
 /// A member of a tree, as the members list shows them.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -52,22 +52,6 @@ pub struct MemberView {
     pub expires_at: Option<DateTime<Utc>>,
     pub created_at: DateTime<Utc>,
     pub updated_at: DateTime<Utc>,
-}
-
-/// What a member update changes: `None` keeps a field, `Some(None)` clears
-/// an optional one. The role and the expiry are the owner's to change; the
-/// "Who am I?" person is the member's own.
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct MemberPatch {
-    pub role: Option<TreeRole>,
-    /// The part of the tree the member is limited to; `null` for the
-    /// whole tree.
-    #[serde(default, deserialize_with = "double_option")]
-    pub scope: Option<Option<ScopeDefinition>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub expires_at: Option<Option<DateTime<Utc>>>,
-    #[serde(default, deserialize_with = "double_option")]
-    pub self_person_id: Option<Option<Uuid>>,
 }
 
 /// A tree as an administrator sees it: metadata only, never its content.
@@ -193,8 +177,8 @@ pub async fn update_member(
         MembershipChanges {
             role: patch.role,
             scope_id,
-            self_person_id: patch.self_person_id,
-            expires_at: patch.expires_at,
+            self_person_id: patch.self_person_id.map(Id::uuid).into_option(),
+            expires_at: patch.expires_at.into_option(),
         },
     )
     .await?;
@@ -240,16 +224,16 @@ async fn prepare_patch(
     tree_id: Uuid,
     patch: &MemberPatch,
 ) -> Result<Option<Option<Uuid>>, OxidGeneError> {
-    if let Some(Some(person_id)) = patch.self_person_id {
-        require_tree_resource(txn, tree_id, TreeResource::Person, person_id).await?;
+    if let Patch::Set(person_id) = patch.self_person_id {
+        require_tree_resource(txn, tree_id, TreeResource::Person, person_id.uuid()).await?;
     }
-    access_scope::replacement(txn, tree_id, patch.scope.as_ref()).await
+    access_scope::replacement(txn, tree_id, patch.scope.into_option().as_ref()).await
 }
 
 /// Whether `patch` changes what the member may see: the role, the scope or
 /// the expiry, the owner's to change.
 fn changes_access(patch: &MemberPatch) -> bool {
-    patch.role.is_some() || patch.expires_at.is_some() || patch.scope.is_some()
+    patch.role.is_some() || !patch.expires_at.is_keep() || !patch.scope.is_keep()
 }
 
 /// Refuse what `patch` may not change on `current`: the role and expiry
@@ -262,9 +246,9 @@ fn check_patch(
     manages: bool,
     own: bool,
 ) -> Result<(), OxidGeneError> {
-    crate::service::sharing::future(patch.expires_at.flatten())?;
+    crate::service::sharing::future(patch.expires_at.into_option().flatten())?;
     let changes_role = changes_access(patch);
-    if (changes_role && !manages) || (patch.self_person_id.is_some() && !own) {
+    if (changes_role && !manages) || (!patch.self_person_id.is_keep() && !own) {
         return Err(OxidGeneError::Forbidden);
     }
     if changes_role && current.role == TreeRole::Owner {

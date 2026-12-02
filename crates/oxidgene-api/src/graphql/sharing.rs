@@ -3,11 +3,9 @@
 //! access scope, calling the same services as REST with the request's
 //! viewer. Web build only, and absent from the `none` mode.
 
-use async_graphql::{Context, ID, InputObject, MaybeUndefined, Object, Result, SimpleObject};
+use async_graphql::{Context, ID, Object, Result, SimpleObject};
 use chrono::{DateTime, Utc};
 use oxidgene_contract::sharing::Delivery;
-use oxidgene_core::OxidGeneError;
-use oxidgene_core::access::TreeRole;
 use oxidgene_core::sharing::{ScopeDefinition, ScopeKind};
 use oxidgene_db::repo::PaginationParams;
 
@@ -16,10 +14,9 @@ use super::member::GqlTreeMember;
 use super::scope::{boxed, live_tree, uuid, viewer_from_ctx};
 use super::types::{db_from_ctx, profiles_from_ctx, reader_from_ctx};
 use crate::service::access_scope::{self, ScopePreview, ScopePreviewRequest, ScopeView};
-use crate::service::share_link::{
-    self, CreatedShareLink, NewShareLinkRequest, ShareLinkPatch, ShareLinkView,
-};
-use crate::service::sharing::{self, InvitationView, MyInvitation, ShareCandidate, ShareRequest};
+use crate::service::share_link::{self, CreatedShareLink, ShareLinkView};
+use crate::service::sharing::{self, InvitationView, MyInvitation, ShareCandidate};
+use oxidgene_contract::sharing::{NewShareLinkRequest, ShareLinkPatch, ShareRequest};
 
 fn id(uuid: uuid::Uuid) -> ID {
     ID(uuid.to_string())
@@ -30,19 +27,6 @@ fn params(first: Option<i32>, after: Option<String>) -> PaginationParams {
         first: first.map_or(25, |first| u64::try_from(first).unwrap_or(0)),
         after,
     }
-}
-
-fn maybe<T>(value: MaybeUndefined<T>) -> Option<Option<T>> {
-    match value {
-        MaybeUndefined::Undefined => None,
-        MaybeUndefined::Null => Some(None),
-        MaybeUndefined::Value(value) => Some(Some(value)),
-    }
-}
-
-/// The role a share grants, `editor` or `guest`.
-pub(crate) fn shared_role(role: &str) -> Result<TreeRole> {
-    TreeRole::parse(role).ok_or_else(|| OxidGeneError::Validation("unknown role".into()).into())
 }
 
 /// A scope as it is shown: REST's `scope` object.
@@ -171,19 +155,6 @@ pub struct GqlShareOutcome {
     pub invitation: Option<GqlTreeInvitation>,
 }
 
-/// A share: REST `POST /trees/{tree_id}/members`.
-#[derive(Debug, InputObject)]
-pub struct ShareTreeInput {
-    pub email: Option<String>,
-    pub username: Option<String>,
-    pub user_id: Option<ID>,
-    /// `editor` or `guest`.
-    pub role: String,
-    pub scope: Option<ScopeDefinition>,
-    pub expires_at: Option<DateTime<Utc>>,
-    pub invitation_expires_at: Option<DateTime<Utc>>,
-}
-
 /// A share link: REST `GET /trees/{tree_id}/share-links`.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlShareLink {
@@ -233,23 +204,6 @@ impl From<CreatedShareLink> for GqlCreatedShareLink {
             url: created.url,
         }
     }
-}
-
-/// A link to create: REST `POST /trees/{tree_id}/share-links`.
-#[derive(Debug, InputObject)]
-pub struct CreateShareLinkInput {
-    pub label: Option<String>,
-    pub scope: Option<ScopeDefinition>,
-    pub expires_at: Option<DateTime<Utc>>,
-}
-
-/// A link update: REST `PUT /trees/{tree_id}/share-links/{link_id}`;
-/// `null` clears a field, an absent one is kept.
-#[derive(Debug, InputObject)]
-pub struct UpdateShareLinkInput {
-    pub label: MaybeUndefined<String>,
-    pub scope: MaybeUndefined<ScopeDefinition>,
-    pub expires_at: MaybeUndefined<DateTime<Utc>>,
 }
 
 /// What a scope reaches: REST `POST /trees/{tree_id}/access-scopes/preview`.
@@ -397,28 +351,14 @@ impl SharingMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        input: ShareTreeInput,
+        input: ShareRequest,
     ) -> Result<GqlShareOutcome> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let env = auth_from_ctx(ctx).sharing_env()?;
-            let request = ShareRequest {
-                email: input.email,
-                username: input.username,
-                user_id: input.user_id.as_ref().map(uuid).transpose()?,
-                role: shared_role(&input.role)?,
-                scope: input.scope,
-                expires_at: input.expires_at,
-                invitation_expires_at: input.invitation_expires_at,
-            };
-            let outcome = sharing::share(
-                viewer_from_ctx(ctx),
-                db_from_ctx(ctx),
-                &env,
-                tree_id,
-                request,
-            )
-            .await?;
+            let outcome =
+                sharing::share(viewer_from_ctx(ctx), db_from_ctx(ctx), &env, tree_id, input)
+                    .await?;
             Ok(GqlShareOutcome {
                 member: outcome.member.map(Into::into),
                 invitation: outcome.invitation.map(Into::into),
@@ -513,24 +453,14 @@ impl SharingMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        input: CreateShareLinkInput,
+        input: NewShareLinkRequest,
     ) -> Result<GqlCreatedShareLink> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let env = auth_from_ctx(ctx).sharing_env()?;
-            let request = NewShareLinkRequest {
-                label: input.label,
-                scope: input.scope,
-                expires_at: input.expires_at,
-            };
-            let created = share_link::create(
-                viewer_from_ctx(ctx),
-                db_from_ctx(ctx),
-                &env,
-                tree_id,
-                request,
-            )
-            .await?;
+            let created =
+                share_link::create(viewer_from_ctx(ctx), db_from_ctx(ctx), &env, tree_id, input)
+                    .await?;
             Ok(created.into())
         })
         .await
@@ -542,24 +472,18 @@ impl SharingMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         link_id: ID,
-        input: UpdateShareLinkInput,
+        input: ShareLinkPatch,
     ) -> Result<GqlShareLink> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             auth_from_ctx(ctx).sharing_env()?;
-            let scope = maybe(input.scope);
-            let patch = ShareLinkPatch {
-                label: maybe(input.label),
-                scope,
-                expires_at: maybe(input.expires_at),
-            };
             let link = share_link::update(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
                 profiles_from_ctx(ctx).cache(),
                 tree_id,
                 uuid(&link_id)?,
-                patch,
+                input,
             )
             .await?;
             Ok(link.into())

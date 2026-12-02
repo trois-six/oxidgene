@@ -13,7 +13,8 @@ use super::authorize::Viewer;
 use super::dto::PaginationQuery;
 use super::error::ApiError;
 use super::state::AppState;
-use crate::service::membership::{self, MemberPatch, MemberView};
+use crate::service::membership::{self, MemberView};
+use oxidgene_contract::member::MemberPatch;
 
 /// The member a tree is handed to.
 #[derive(Debug, Deserialize)]

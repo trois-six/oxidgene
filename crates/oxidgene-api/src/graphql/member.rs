@@ -2,15 +2,15 @@
 //! of the web build (docs/authorization.md §5, §9.2, §10), calling the same
 //! services as REST with the request's viewer.
 
-use async_graphql::{Context, ID, InputObject, MaybeUndefined, Object, Result, SimpleObject};
+use async_graphql::{Context, ID, Object, Result, SimpleObject};
 use chrono::{DateTime, Utc};
-use oxidgene_core::access::TreeRole;
 use oxidgene_db::repo::{AccessEvent, PaginationParams};
 
 use super::scope::{boxed, live_tree, uuid, viewer_from_ctx};
 use super::types::{db_from_ctx, profiles_from_ctx, reader_from_ctx};
 use crate::service::access_log;
-use crate::service::membership::{self, AdminTree, MemberPatch, MemberView};
+use crate::service::membership::{self, AdminTree, MemberView};
+use oxidgene_contract::member::MemberPatch;
 
 fn id(uuid: uuid::Uuid) -> ID {
     ID(uuid.to_string())
@@ -140,51 +140,6 @@ connection!(
     AccessEvent
 );
 
-/// REST `PUT /trees/{tree_id}/members/{user_id}`: `null` clears an optional
-/// field, an absent one is kept.
-#[derive(Debug, InputObject)]
-pub struct UpdateTreeMemberInput {
-    /// `editor` or `guest`.
-    pub role: Option<String>,
-    /// The part of the tree the member is limited to; `null` for the whole
-    /// tree.
-    pub scope: MaybeUndefined<oxidgene_core::sharing::ScopeDefinition>,
-    pub expires_at: MaybeUndefined<DateTime<Utc>>,
-    pub self_person_id: MaybeUndefined<ID>,
-}
-
-fn maybe<T>(value: MaybeUndefined<T>) -> Option<Option<T>> {
-    match value {
-        MaybeUndefined::Undefined => None,
-        MaybeUndefined::Null => Some(None),
-        MaybeUndefined::Value(value) => Some(Some(value)),
-    }
-}
-
-impl UpdateTreeMemberInput {
-    fn into_patch(self) -> Result<MemberPatch> {
-        let role = self
-            .role
-            .map(|role| {
-                TreeRole::parse(&role)
-                    .ok_or_else(|| oxidgene_core::OxidGeneError::Validation("unknown role".into()))
-            })
-            .transpose()?;
-        let self_person_id = match maybe(self.self_person_id) {
-            Some(Some(person)) => Some(Some(uuid(&person)?)),
-            Some(None) => Some(None),
-            None => None,
-        };
-        let scope = maybe(self.scope);
-        Ok(MemberPatch {
-            role,
-            scope,
-            expires_at: maybe(self.expires_at),
-            self_person_id,
-        })
-    }
-}
-
 /// The membership queries.
 #[derive(Default)]
 pub struct MemberQuery;
@@ -293,7 +248,7 @@ impl MemberMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         user_id: ID,
-        input: UpdateTreeMemberInput,
+        input: MemberPatch,
     ) -> Result<GqlTreeMember> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -304,7 +259,7 @@ impl MemberMutation {
                 super::account::auth_from_ctx(ctx).mailing(),
                 tree_id,
                 uuid(&user_id)?,
-                input.into_patch()?,
+                input,
             )
             .await?;
             Ok(member.into())
