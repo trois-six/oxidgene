@@ -7,12 +7,45 @@ use crate::sharing::TreeVisibility;
 
 /// A genealogical tree (project).
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "TreeFields")
+)]
 pub struct Tree {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "id", into = "crate::id::Id", owned = true))
+    )]
     pub id: Uuid,
     pub name: String,
     pub description: Option<String>,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "sosa_root_person_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub sosa_root_person_id: Option<Uuid>,
     /// The person in this tree who represents the current user.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "self_person_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub self_person_id: Option<Uuid>,
     /// What `Privacy::Default` resolves to for every person, couple and
     /// document in this tree (`docs/privacy.md` §3.1).
@@ -21,6 +54,7 @@ pub struct Tree {
     /// The contemporary rule and how hidden persons appear
     /// (`docs/privacy.md` §9), flat beside the other settings.
     #[serde(flatten)]
+    #[cfg_attr(feature = "graphql", graphql(flatten))]
     pub privacy: PrivacySettings,
     /// Who is a Visitor without a membership or a share link
     /// (`docs/authorization.md` §6.4). Web build only.
@@ -29,6 +63,18 @@ pub struct Tree {
     /// The access scope Visitors are limited to, none for the whole tree.
     /// Web build only.
     #[serde(default)]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "visitor_scope_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub visitor_scope_id: Option<Uuid>,
     /// Who the tree's GEDCOM exports say they are from (`SUBM.NAME`); when
     /// unset, the "Who am I?" person's name.

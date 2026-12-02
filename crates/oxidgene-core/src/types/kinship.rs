@@ -14,8 +14,27 @@ use crate::projection::SearchEntry;
 /// through unions reported instead. No path at all means the two persons are
 /// not connected by any recorded link.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlKinship")
+)]
 pub struct Kinship {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "from_person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub from_person_id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "to_person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub to_person_id: Uuid,
     /// Closest relationship first.
     pub paths: Vec<KinshipPath>,

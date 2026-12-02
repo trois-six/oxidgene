@@ -409,8 +409,37 @@ impl TreeAccess {
 /// The public part of a [`TreeAccess`], returned on every tree read as
 /// `viewer_access` (§4.1).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlViewerAccess")
+)]
 pub struct ViewerAccess {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "role",
+                into = "String",
+                with = "crate::graphql::role_text",
+                owned = true
+            )
+        )
+    )]
     pub role: TreeRole,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "permissions",
+                into = "Vec<String>",
+                with = "crate::graphql::permission_texts",
+                owned = true
+            )
+        )
+    )]
     pub permissions: Vec<Permission>,
     /// The viewer sees a share's scope rather than the whole tree.
     pub scoped: bool,

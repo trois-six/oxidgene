@@ -519,18 +519,70 @@ pub struct ProfileMediaRef {
 /// against the `person_denorm` projections — it is never stored. Like a
 /// profile, it leaves out a field holding nothing.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPedigree")
+)]
 pub struct Pedigree {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "tree_id", into = "crate::id::Id", owned = true))
+    )]
     pub tree_id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "root_person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub root_person_id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "nodes",
+                into = "Vec<crate::projection::PedigreeNode>",
+                with = "crate::graphql::pedigree_nodes",
+                owned = true
+            )
+        )
+    )]
     pub persons: HashMap<Uuid, PedigreeNode>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub edges: Vec<PedigreeEdge>,
     /// Family events keyed by family_id (marriage, divorce, annulment, etc.)
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "family_events",
+                into = "Vec<crate::graphql::PedigreeFamilyEventsView>",
+                with = "crate::graphql::pedigree_family_events",
+                owned = true
+            )
+        )
+    )]
     pub family_events: HashMap<Uuid, Vec<ProfileEvent>>,
     /// Family units with spouse and child membership (covers childless couples
     /// that produce no PedigreeEdge entries).
     #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "families",
+                into = "Vec<crate::projection::PedigreeFamily>",
+                with = "crate::graphql::pedigree_families",
+                owned = true
+            )
+        )
+    )]
     pub families: HashMap<Uuid, PedigreeFamily>,
     pub ancestor_depth_loaded: u32,
     pub descendant_depth_loaded: u32,
@@ -540,6 +592,7 @@ pub struct Pedigree {
     /// say how far it reaches.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub truncated: bool,
+    #[cfg_attr(feature = "graphql", graphql(skip))]
     pub built_at: DateTime<Utc>,
 }
 

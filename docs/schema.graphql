@@ -2587,6 +2587,12 @@ type GqlKindPreference {
 
 """
 Every way found to go from one person of a tree to another.
+
+Blood relationships are reported when there is at least one: each goes up
+from `from_person_id` to common ancestors and back down to
+`to_person_id`. Only when the two share no ancestor are the shortest paths
+through unions reported instead. No path at all means the two persons are
+not connected by any recorded link.
 """
 type GqlKinship {
 	fromPersonId: ID!
@@ -2600,7 +2606,8 @@ type GqlKinship {
 	"""
 	truncated: Boolean!
 	"""
-	A search row for every person the paths name.
+	A search row for every person the paths name, so the result can be
+	drawn without a request per person.
 	"""
 	persons: [GqlSearchEntry!]!
 }
@@ -3210,7 +3217,12 @@ type GqlPageInfo {
 }
 
 """
-Full windowed pedigree for a root person.
+A windowed pedigree view for a given root person, containing only
+the persons and edges visible at the requested depth levels.
+
+Built on demand by walking the family links and joining the reached persons
+against the `person_denorm` projections — it is never stored. Like a
+profile, it leaves out a field holding nothing.
 """
 type GqlPedigree {
 	treeId: ID!
@@ -3218,18 +3230,21 @@ type GqlPedigree {
 	nodes: [GqlPedigreeNode!]!
 	edges: [GqlPedigreeEdge!]!
 	"""
-	The families of the window's persons, as spouses and as children.
-	"""
-	families: [GqlPedigreeFamily!]!
-	"""
-	The events of the window's unions: marriage, divorce and the rest.
+	Family events keyed by family_id (marriage, divorce, annulment, etc.)
 	"""
 	familyEvents: [GqlPedigreeFamilyEvents!]!
+	"""
+	Family units with spouse and child membership (covers childless couples
+	that produce no PedigreeEdge entries).
+	"""
+	families: [GqlPedigreeFamily!]!
 	ancestorDepthLoaded: Int!
 	descendantDepthLoaded: Int!
 	"""
-	Whether a depth loaded is less than the one asked for, the window
-	having reached the most persons a pedigree holds.
+	Whether a depth loaded is less than the one asked for because the
+	next generation would have taken the window past the most persons a
+	pedigree holds: `ancestor_depth_loaded` and `descendant_depth_loaded`
+	say how far it reaches.
 	"""
 	truncated: Boolean!
 }
@@ -3289,7 +3304,8 @@ type GqlPedigreeFamily {
 }
 
 """
-The events of one family of the pedigree.
+The events of one family of a pedigree, as GraphQL lists a pedigree's
+map of them.
 """
 type GqlPedigreeFamilyEvents {
 	familyId: ID!
@@ -4751,9 +4767,13 @@ type GqlTree {
 	name: String!
 	description: String
 	sosaRootPersonId: ID
+	"""
+	The person in this tree who represents the current user.
+	"""
 	selfPersonId: ID
 	"""
-	What `Default` privacy resolves to for everything in this tree.
+	What `Privacy::Default` resolves to for every person, couple and
+	document in this tree (`docs/privacy.md` §3.1).
 	"""
 	defaultPrivacy: GqlTreeDefaultPrivacy!
 	"""
@@ -4783,26 +4803,36 @@ type GqlTree {
 	"""
 	guestsMayExport: Boolean!
 	"""
-	Who is a Visitor (`docs/authorization.md` §6.4). Web build only.
+	Who is a Visitor without a membership or a share link
+	(`docs/authorization.md` §6.4). Web build only.
 	"""
 	visibility: GqlTreeVisibility!
 	"""
-	The access scope Visitors are limited to; none for the whole tree.
+	The access scope Visitors are limited to, none for the whole tree.
+	Web build only.
 	"""
 	visitorScopeId: ID
 	"""
-	Who the tree's GEDCOM exports say they are from.
+	Who the tree's GEDCOM exports say they are from (`SUBM.NAME`); when
+	unset, the "Who am I?" person's name.
 	"""
 	submitterName: String
+	"""
+	The submitter's email (`SUBM.EMAIL`).
+	"""
 	submitterEmail: String
+	"""
+	The submitter's postal address, over several lines (`SUBM.ADDR`).
+	"""
 	submitterAddress: String
 	"""
-	The thresholds the tree's anomaly rules apply.
+	The thresholds the anomaly rules of this tree apply.
 	"""
 	anomalyThresholds: GqlAnomalyThresholds!
 	"""
-	The hosts whose pictures the tree's readers load without being
-	asked.
+	The hosts whose pictures every reader of the tree loads without
+	being asked (`docs/cross-cutting.md` §7.2): sorted, each once, as
+	[`crate::remote_media::trusted_hosts`] stores them.
 	"""
 	trustedMediaHosts: [String!]!
 	createdAt: DateTime!
@@ -5155,17 +5185,11 @@ type GqlVersionChangeEdge {
 }
 
 """
-What the viewer may do with a tree (docs/authorization.md §4.1): REST's
-`viewer_access`, so the frontend offers only what the server allows.
+The public part of a [`TreeAccess`], returned on every tree read as
+`viewer_access` (§4.1).
 """
 type GqlViewerAccess {
-	"""
-	`owner`, `editor`, `guest` or `visitor`.
-	"""
 	role: String!
-	"""
-	The stable identifiers of the permissions held.
-	"""
 	permissions: [String!]!
 	"""
 	The viewer sees a share's scope rather than the whole tree.

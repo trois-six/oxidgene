@@ -14,11 +14,9 @@ use chrono::{DateTime, Utc};
 use oxidgene_archives::{ArchiveTarget, ArchiveView, Renumbering};
 use oxidgene_contract::place::PlaceKind;
 use oxidgene_core::enums::{
-    Calendar, ChildType, DateQualifier, DocumentCategory, EventType, MediaFileKind, Sex,
-    SpouseRole, TreeDefaultPrivacy,
+    Calendar, ChildType, DateQualifier, DocumentCategory, EventType, MediaFileKind, Sex, SpouseRole,
 };
 use oxidgene_core::graphql::{ImageSourceView, image_source};
-use oxidgene_core::sharing::TreeVisibility;
 use oxidgene_core::types::{PersonName, RecordKind};
 use sea_orm::DatabaseConnection;
 use std::sync::Arc;
@@ -121,31 +119,8 @@ anomaly_thresholds!(
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(complex)]
 pub struct GqlTree {
-    pub id: ID,
-    pub name: String,
-    pub description: Option<String>,
-    pub sosa_root_person_id: Option<ID>,
-    pub self_person_id: Option<ID>,
-    /// What `Default` privacy resolves to for everything in this tree.
-    pub default_privacy: TreeDefaultPrivacy,
-    /// The privacy settings (`docs/privacy.md` §9).
     #[graphql(flatten)]
-    pub privacy: oxidgene_core::types::PrivacySettings,
-    /// Who is a Visitor (`docs/authorization.md` §6.4). Web build only.
-    pub visibility: TreeVisibility,
-    /// The access scope Visitors are limited to; none for the whole tree.
-    pub visitor_scope_id: Option<ID>,
-    /// Who the tree's GEDCOM exports say they are from.
-    pub submitter_name: Option<String>,
-    pub submitter_email: Option<String>,
-    pub submitter_address: Option<String>,
-    /// The thresholds the tree's anomaly rules apply.
-    pub anomaly_thresholds: oxidgene_core::types::AnomalyThresholds,
-    /// The hosts whose pictures the tree's readers load without being
-    /// asked.
-    pub trusted_media_hosts: Vec<String>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
+    pub tree: oxidgene_core::types::Tree,
     /// The import running into the tree, when the tree list already knows it:
     /// the list reads every tree's at once rather than one query per tree.
     #[graphql(skip)]
@@ -153,32 +128,6 @@ pub struct GqlTree {
     /// What the viewer may do with the tree, when the read already knows it.
     #[graphql(skip)]
     pub access: Option<oxidgene_core::access::ViewerAccess>,
-}
-
-/// What the viewer may do with a tree (docs/authorization.md §4.1): REST's
-/// `viewer_access`, so the frontend offers only what the server allows.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlViewerAccess {
-    /// `owner`, `editor`, `guest` or `visitor`.
-    pub role: String,
-    /// The stable identifiers of the permissions held.
-    pub permissions: Vec<String>,
-    /// The viewer sees a share's scope rather than the whole tree.
-    pub scoped: bool,
-}
-
-impl From<oxidgene_core::access::ViewerAccess> for GqlViewerAccess {
-    fn from(access: oxidgene_core::access::ViewerAccess) -> Self {
-        Self {
-            role: access.role.as_str().to_string(),
-            permissions: access
-                .permissions
-                .iter()
-                .map(|permission| permission.as_str().to_string())
-                .collect(),
-            scoped: access.scoped,
-        }
-    }
 }
 
 impl GqlTree {
@@ -189,9 +138,9 @@ impl GqlTree {
     ) -> Result<Option<crate::service::tree::ActiveImport>> {
         match self.import_job {
             Some(known) => Ok(known),
-            None => Ok(
-                crate::service::tree::active_import(reader_from_ctx(ctx), uuid(&self.id)?).await?,
-            ),
+            None => {
+                Ok(crate::service::tree::active_import(reader_from_ctx(ctx), self.tree.id).await?)
+            }
         }
     }
 }
@@ -222,24 +171,27 @@ impl GqlTree {
     }
 
     /// What the viewer may do with the tree.
-    async fn viewer_access(&self, ctx: &Context<'_>) -> Result<GqlViewerAccess> {
+    async fn viewer_access(
+        &self,
+        ctx: &Context<'_>,
+    ) -> Result<oxidgene_core::access::ViewerAccess> {
         let access = match &self.access {
             Some(access) => access.clone(),
             None => crate::authz::tree_access(
                 reader_from_ctx(ctx),
                 super::scope::viewer_from_ctx(ctx),
-                uuid(&self.id)?,
+                self.tree.id,
             )
             .await?
             .viewer_access(),
         };
-        Ok(access.into())
+        Ok(access)
     }
 
     /// Count of persons in this tree the viewer sees: a hidden person
     /// counts for nobody but the owner, as in the `persons` list.
     async fn person_count(&self, ctx: &Context<'_>) -> Result<i64> {
-        let tree_id = uuid(&self.id)?;
+        let tree_id = self.tree.id;
         let redaction = crate::authz::redaction::redaction(
             reader_from_ctx(ctx),
             profiles_from_ctx(ctx),
@@ -260,30 +212,15 @@ impl GqlTree {
 
     /// Count of families in this tree.
     async fn family_count(&self, ctx: &Context<'_>) -> Result<i64> {
-        let count = loaders::one(ctx, TreeFamilyCount(uuid(&self.id)?)).await?;
+        let count = loaders::one(ctx, TreeFamilyCount(self.tree.id)).await?;
         Ok(count.unwrap_or(0))
     }
 }
 
 impl From<oxidgene_core::types::Tree> for GqlTree {
-    fn from(t: oxidgene_core::types::Tree) -> Self {
+    fn from(tree: oxidgene_core::types::Tree) -> Self {
         Self {
-            id: ID(t.id.to_string()),
-            name: t.name,
-            description: t.description,
-            sosa_root_person_id: t.sosa_root_person_id.map(|id| ID(id.to_string())),
-            self_person_id: t.self_person_id.map(|id| ID(id.to_string())),
-            default_privacy: t.default_privacy,
-            privacy: t.privacy,
-            visibility: t.visibility,
-            visitor_scope_id: t.visitor_scope_id.map(|id| ID(id.to_string())),
-            submitter_name: t.submitter_name,
-            submitter_email: t.submitter_email,
-            submitter_address: t.submitter_address,
-            anomaly_thresholds: t.anomaly_thresholds,
-            trusted_media_hosts: t.trusted_media_hosts,
-            created_at: t.created_at,
-            updated_at: t.updated_at,
+            tree,
             import_job: None,
             access: None,
         }
@@ -1612,19 +1549,6 @@ impl From<crate::service::duplicates::PotentialDuplicates> for GqlPotentialDupli
     }
 }
 
-/// Every way found to go from one person of a tree to another.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlKinship {
-    pub from_person_id: ID,
-    pub to_person_id: ID,
-    /// Closest relationship first.
-    pub paths: Vec<oxidgene_core::types::KinshipPath>,
-    /// More paths exist than were enumerated.
-    pub truncated: bool,
-    /// A search row for every person the paths name.
-    pub persons: Vec<oxidgene_core::projection::SearchEntry>,
-}
-
 /// A distinct dictionary value with the number of people who use it.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlDictionaryEntry {
@@ -2293,91 +2217,25 @@ impl From<oxidgene_db::repo::OccupationRename> for GqlOccupationRename {
 
 // ── From impls for projection types ─────────────────────────────────────────
 
-impl From<oxidgene_core::types::Kinship> for GqlKinship {
-    fn from(k: oxidgene_core::types::Kinship) -> Self {
-        Self {
-            from_person_id: ID(k.from_person_id.to_string()),
-            to_person_id: ID(k.to_person_id.to_string()),
-            paths: k
-                .paths
-                .into_iter()
-                .map(|path| oxidgene_core::types::KinshipPath {
-                    segments: path.segments.into_iter().collect(),
-                })
-                .collect(),
-            truncated: k.truncated,
-            persons: k.persons.into_iter().collect(),
-        }
-    }
-}
-
 // ── Pedigree GraphQL types ────────────────────────────────────────────
-
-/// The events of one family of the pedigree.
-#[derive(SimpleObject, Debug, Clone)]
-pub struct GqlPedigreeFamilyEvents {
-    pub family_id: ID,
-    pub events: Vec<oxidgene_core::projection::ProfileEvent>,
-}
-
-/// Full windowed pedigree for a root person.
-#[derive(SimpleObject, Debug, Clone)]
-pub struct GqlPedigree {
-    pub tree_id: ID,
-    pub root_person_id: ID,
-    pub nodes: Vec<oxidgene_core::projection::PedigreeNode>,
-    pub edges: Vec<oxidgene_core::projection::PedigreeEdge>,
-    /// The families of the window's persons, as spouses and as children.
-    pub families: Vec<oxidgene_core::projection::PedigreeFamily>,
-    /// The events of the window's unions: marriage, divorce and the rest.
-    pub family_events: Vec<GqlPedigreeFamilyEvents>,
-    pub ancestor_depth_loaded: i32,
-    pub descendant_depth_loaded: i32,
-    /// Whether a depth loaded is less than the one asked for, the window
-    /// having reached the most persons a pedigree holds.
-    pub truncated: bool,
-}
 
 /// One pedigree from a batched request, paired with the root it was asked for.
 #[derive(SimpleObject, Debug, Clone)]
 pub struct GqlPedigreeEntry {
     pub root_person_id: ID,
-    pub pedigree: GqlPedigree,
+    pub pedigree: oxidgene_core::projection::Pedigree,
 }
 
 impl From<crate::service::pedigrees::PedigreeEntry> for GqlPedigreeEntry {
     fn from(entry: crate::service::pedigrees::PedigreeEntry) -> Self {
         Self {
             root_person_id: ID(entry.root_person_id.to_string()),
-            pedigree: entry.pedigree.into(),
+            pedigree: entry.pedigree,
         }
     }
 }
 
 // ── From impls for pedigree types ─────────────────────────────────────
-
-impl From<oxidgene_core::projection::Pedigree> for GqlPedigree {
-    fn from(p: oxidgene_core::projection::Pedigree) -> Self {
-        Self {
-            tree_id: ID(p.tree_id.to_string()),
-            root_person_id: ID(p.root_person_id.to_string()),
-            nodes: p.persons.into_values().collect(),
-            edges: p.edges.into_iter().collect(),
-            families: p.families.into_values().collect(),
-            family_events: p
-                .family_events
-                .into_iter()
-                .map(|(family_id, events)| GqlPedigreeFamilyEvents {
-                    family_id: ID(family_id.to_string()),
-                    events: events.into_iter().collect(),
-                })
-                .collect(),
-            ancestor_depth_loaded: p.ancestor_depth_loaded as i32,
-            descendant_depth_loaded: p.descendant_depth_loaded as i32,
-            truncated: p.truncated,
-        }
-    }
-}
 
 // ── Tags ─────────────────────────────────────────────────────────────
 

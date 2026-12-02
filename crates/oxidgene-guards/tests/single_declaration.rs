@@ -20,7 +20,7 @@
 //! derive behind the surface's feature if it lacks one), or, for a shape of
 //! one surface only, give it a name of its own.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use oxidgene_guards::{files, line_of, relative, without_test_modules};
 
@@ -217,11 +217,6 @@ fn no_graphql_input_converts_into_a_contract_type() {
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
-/// The GraphQL output objects of core or contract records still declared
-/// field by field in oxidgene-api, awaiting the pattern of docs/api.md
-/// (Contract types). The list only shrinks.
-const PENDING_OUTPUTS: &[&str] = &["GqlKinship", "GqlPedigree", "GqlTree", "GqlViewerAccess"];
-
 /// The fields of the struct `name` declares in `source`, each with whether
 /// it is `#[graphql(flatten)]`.
 fn struct_fields(source: &str, name: &str) -> Vec<(String, bool)> {
@@ -249,8 +244,8 @@ fn struct_fields(source: &str, name: &str) -> Vec<(String, bool)> {
 }
 
 /// An output object named after a core or contract record (`GqlPerson`
-/// for `Person`) flattens that record and declares no field of its own:
-/// its nested fields are resolvers. A copy of the record's fields would
+/// for `Person`) flattens that record and declares none of its fields: its
+/// nested fields are resolvers. A copy of the record's fields would
 /// drift from it, as the GraphQL types did before (docs/api.md, Contract
 /// types).
 #[test]
@@ -258,22 +253,22 @@ fn no_output_object_redeclares_a_record() {
     // Records are structs: an object shaping one of the core's enums (a
     // snapshot of one record type or another, a portrait that is a medium or
     // a crop) is a GraphQL view of its variants, not a copy of its fields.
-    let mut records = BTreeSet::new();
+    let mut records: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     for dir in ["crates/oxidgene-core/src", "crates/oxidgene-contract/src"] {
         for path in files(dir, "rs") {
             let source = std::fs::read_to_string(&path).unwrap();
-            for (at, _) in without_test_modules(&source).match_indices("pub struct ") {
+            let source = without_test_modules(&source);
+            for (at, _) in source.match_indices("pub struct ") {
                 let name: String = source[at + "pub struct ".len()..]
                     .chars()
                     .take_while(|c| c.is_alphanumeric() || *c == '_')
                     .collect();
-                records.insert(name);
+                let fields = struct_fields(source, &name).into_iter().map(|(f, _)| f);
+                records.entry(name).or_default().extend(fields);
             }
         }
     }
-    let pending: BTreeSet<&str> = PENDING_OUTPUTS.iter().copied().collect();
     let mut problems = Vec::new();
-    let mut seen = BTreeSet::new();
     for path in files("crates/oxidgene-api/src/graphql", "rs") {
         let source = std::fs::read_to_string(&path).unwrap();
         let source = without_test_modules(&source);
@@ -281,30 +276,22 @@ fn no_output_object_redeclares_a_record() {
             let Some(record) = name.strip_prefix("Gql") else {
                 continue;
             };
-            if !records.contains(record) {
+            let Some(record_fields) = records.get(record) else {
                 continue;
-            }
-            seen.insert(name.clone());
-            let fields = struct_fields(source, &name);
-            let copies = fields.iter().any(|(_, flatten)| !flatten);
-            if copies && !pending.contains(name.as_str()) {
+            };
+            // A field of its own the record does not have (the state a read
+            // already knows, kept out of the schema) is no copy.
+            let copies = struct_fields(source, &name)
+                .iter()
+                .any(|(field, flatten)| !flatten && record_fields.contains(field));
+            if copies {
                 problems.push(format!(
                     "{}:{line}: {name} declares fields of {record}: flatten the record \
                      (docs/api.md, Contract types)",
                     relative(&path)
                 ));
             }
-            if !copies && pending.contains(name.as_str()) {
-                problems.push(format!(
-                    "{name} flattens its record now: remove it from PENDING_OUTPUTS"
-                ));
-            }
         }
-    }
-    for name in pending.iter().filter(|name| !seen.contains(**name)) {
-        problems.push(format!(
-            "{name} is no longer declared: remove it from PENDING_OUTPUTS"
-        ));
     }
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }

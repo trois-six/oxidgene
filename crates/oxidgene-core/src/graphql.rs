@@ -151,3 +151,58 @@ pub fn image_source(source: crate::types::ImageSource) -> ImageSourceView {
         } => held(ImageSourceKind::CardCrop, None, Some(vignette_id), version),
     }
 }
+
+/// A role as the text GraphQL has always shown it (`owner`, `editor`,
+/// `guest`, `visitor`).
+#[must_use]
+pub fn role_text(role: crate::access::TreeRole) -> String {
+    role.as_str().to_string()
+}
+
+/// Permissions as their stable identifiers.
+#[must_use]
+pub fn permission_texts(permissions: Vec<crate::access::Permission>) -> Vec<String> {
+    permissions
+        .iter()
+        .map(|permission| permission.as_str().to_string())
+        .collect()
+}
+
+/// The persons of a pedigree as GraphQL lists them, its `nodes`.
+#[must_use]
+pub fn pedigree_nodes(
+    persons: std::collections::HashMap<Uuid, crate::projection::PedigreeNode>,
+) -> Vec<crate::projection::PedigreeNode> {
+    persons.into_values().collect()
+}
+
+/// The families of a pedigree as a list.
+#[must_use]
+pub fn pedigree_families(
+    families: std::collections::HashMap<Uuid, crate::projection::PedigreeFamily>,
+) -> Vec<crate::projection::PedigreeFamily> {
+    families.into_values().collect()
+}
+
+/// The events of one family of a pedigree, as GraphQL lists a pedigree's
+/// map of them.
+#[derive(Debug, Clone, async_graphql::SimpleObject)]
+#[graphql(name = "GqlPedigreeFamilyEvents")]
+pub struct PedigreeFamilyEventsView {
+    pub family_id: Id,
+    pub events: Vec<crate::projection::ProfileEvent>,
+}
+
+/// The events of a pedigree's families as a list.
+#[must_use]
+pub fn pedigree_family_events(
+    events: std::collections::HashMap<Uuid, Vec<crate::projection::ProfileEvent>>,
+) -> Vec<PedigreeFamilyEventsView> {
+    events
+        .into_iter()
+        .map(|(family_id, events)| PedigreeFamilyEventsView {
+            family_id: Id(family_id),
+            events,
+        })
+        .collect()
+}

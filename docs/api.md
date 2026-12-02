@@ -3,7 +3,7 @@ type: "API Specification"
 title: "API Contract"
 description: "REST and GraphQL contract for OxidGene, including endpoints, pagination, and payload conventions."
 tags: [oxidgene, specification, api, contract]
-generated: { by: human:maintainer, at: 2026-12-01T23:05:27Z }
+generated: { by: human:maintainer, at: 2026-12-02T06:39:42Z }
 ---
 
 
@@ -128,9 +128,11 @@ fields. The pattern, applied record by record:
   has that view beside the helpers, in `oxidgene_core::graphql`
   (`RecordSnapshotView`, the SDL's `GqlRecordSnapshot`).
 
-The output objects of the records not yet moved are declared in
-`crates/oxidgene-api/src/graphql/` and listed by the `single_declaration`
-guard, which refuses any other.
+An object of its own wraps a record only to add fields the record does
+not have — a tree's import state and viewer access, which a read already
+knows, are kept out of the schema beside `GqlTree`'s flattened `Tree` —,
+and the `single_declaration` guard refuses an object named after a record
+that declares one of the record's fields.
 
 Changing a contract type changes every surface that uses it at once: there
 is no copy left to drift, so the change is reviewed as one diff, with the

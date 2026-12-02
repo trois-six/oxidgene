@@ -43,12 +43,12 @@ use super::types::{
     GqlCitationConnection, GqlDictionaryEntry, GqlDownloadableExport, GqlEvent, GqlEventConnection,
     GqlExportJobStatus, GqlFamily, GqlFamilyConnection, GqlGalleryBundle, GqlGeneanetDepositSize,
     GqlGeneanetInspection, GqlGeneanetNeededMedia, GqlGeneanetPreview, GqlGeneanetSessionContents,
-    GqlGivenNameReference, GqlGivenNameReferenceMatch, GqlImportJobStatus, GqlKinship,
-    GqlMediaConnection, GqlMediaDownload, GqlMediaFacets, GqlMediaWithLink, GqlNoteConnection,
-    GqlOccupationReference, GqlOccupationReferenceMatch, GqlPedigree, GqlPedigreeEntry, GqlPerson,
-    GqlPersonConnection, GqlPersonDetailBundle, GqlPersonUsageEntry, GqlPersonWithDepth,
-    GqlPlaceConnection, GqlPlaceDictionaryEntry, GqlPlaceSuggestion, GqlPortrait, GqlPortraitImage,
-    GqlRelationLabels, GqlRepository, GqlRepositoryConnection, GqlSource, GqlSourceConnection,
+    GqlGivenNameReference, GqlGivenNameReferenceMatch, GqlImportJobStatus, GqlMediaConnection,
+    GqlMediaDownload, GqlMediaFacets, GqlMediaWithLink, GqlNoteConnection, GqlOccupationReference,
+    GqlOccupationReferenceMatch, GqlPedigreeEntry, GqlPerson, GqlPersonConnection,
+    GqlPersonDetailBundle, GqlPersonUsageEntry, GqlPersonWithDepth, GqlPlaceConnection,
+    GqlPlaceDictionaryEntry, GqlPlaceSuggestion, GqlPortrait, GqlPortraitImage, GqlRelationLabels,
+    GqlRepository, GqlRepositoryConnection, GqlSource, GqlSourceConnection,
     GqlSourceDictionaryDrill, GqlSourceDictionaryEntry, GqlSourceDictionaryGroup, GqlTag,
     GqlTagTargetCounts, GqlTaggedRecordConnection, GqlTree, GqlTreeConnection, GqlTreeMediaLink,
     GqlValueSuggestion, media_from_ctx, profiles_from_ctx, reader_from_ctx,
@@ -2308,7 +2308,7 @@ impl TreeQuery {
         tree_id: ID,
         person_id: ID,
         other_person_id: ID,
-    ) -> Result<GqlKinship> {
+    ) -> Result<oxidgene_core::types::Kinship> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let profiles = profiles_from_ctx(ctx);
@@ -2323,7 +2323,7 @@ impl TreeQuery {
                 uuid(&other_person_id)?,
             )
             .await?;
-            Ok(kinship.into())
+            Ok(kinship)
         })
         .await
     }
@@ -2342,7 +2342,7 @@ impl TreeQuery {
         root_person_id: Option<ID>,
         ancestor_depth: i32,
         descendant_depth: i32,
-    ) -> Result<GqlPedigree> {
+    ) -> Result<oxidgene_core::projection::Pedigree> {
         boxed(async move {
             let profiles = profiles_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
@@ -2363,7 +2363,7 @@ impl TreeQuery {
                 descendant_depth.into(),
             )
             .await?;
-            Ok(pedigree.into())
+            Ok(pedigree)
         })
         .await
     }
