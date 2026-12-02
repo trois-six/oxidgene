@@ -6,11 +6,12 @@
 //! field by field (the UI's event body once lacked two fields the server
 //! took). Concretely:
 //!
-//! - no crate that speaks the API (`oxidgene-api`, `oxidgene-ui`,
-//!   `oxidgene-db`) declares a type under the name of one of
+//! - no crate that speaks the API (`oxidgene-api`, `oxidgene-service`,
+//!   `oxidgene-ui`, `oxidgene-db`) declares a type under the name of one of
 //!   `oxidgene-contract`'s;
-//! - neither `oxidgene-api` nor `oxidgene-ui` declares a type under the
-//!   name of an enum `oxidgene-core` derives the GraphQL enum on;
+//! - neither `oxidgene-api`, `oxidgene-service` nor `oxidgene-ui` declares
+//!   a type under the name of an enum `oxidgene-core` derives the GraphQL
+//!   enum on;
 //! - no GraphQL enum is derived in `oxidgene-api/src/graphql/` but the
 //!   GraphQL-only ones below: every other is the derive of the one
 //!   declaration (`graphql(name = "Gql…")`), not a mirror converted both
@@ -124,6 +125,7 @@ fn no_crate_declares_a_contract_type_again() {
     let mut problems = Vec::new();
     for dir in [
         "crates/oxidgene-api/src",
+        "crates/oxidgene-service/src",
         "crates/oxidgene-ui/src",
         "crates/oxidgene-db/src",
     ] {
@@ -144,7 +146,11 @@ fn no_surface_declares_a_core_enum_again() {
         "the guard no longer finds oxidgene-core's GraphQL enums"
     );
     let mut problems = Vec::new();
-    for dir in ["crates/oxidgene-api/src", "crates/oxidgene-ui/src"] {
+    for dir in [
+        "crates/oxidgene-api/src",
+        "crates/oxidgene-service/src",
+        "crates/oxidgene-ui/src",
+    ] {
         problems.extend(redeclared(
             dir,
             &enums,

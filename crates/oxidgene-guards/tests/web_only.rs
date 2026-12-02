@@ -3,7 +3,7 @@
 //!
 //! Drift it prevents: a manifest change — the desktop's, or that of a crate
 //! it depends on — that enables `oxidgene-api`'s `auth` or `graphql`
-//! feature in the desktop's build, linking sign-in, sessions, accounts,
+//! feature, or `oxidgene-service`'s `auth`, in the desktop's build, linking sign-in, sessions, accounts,
 //! mail and their dependencies (`jsonwebtoken`, `redis`, `lettre`) into an
 //! application that must keep its one local user and its loopback guards
 //! unchanged. Cargo unifies features across a build, so the desktop's own
@@ -16,8 +16,12 @@
 
 use std::process::Command;
 
-/// The features of `oxidgene-api` the desktop must not build.
-const WEB_ONLY_FEATURES: &[&str] = &["auth", "graphql"];
+/// The features the desktop must not build, by crate.
+const WEB_ONLY_FEATURES: &[(&str, &str)] = &[
+    ("oxidgene-api", "auth"),
+    ("oxidgene-api", "graphql"),
+    ("oxidgene-service", "auth"),
+];
 
 /// Crates only those features link.
 const WEB_ONLY_CRATES: &[&str] = &["jsonwebtoken", "redis", "lettre", "async-graphql"];
@@ -58,9 +62,9 @@ fn tree(package: &str) -> String {
 fn the_desktop_builds_no_web_only_feature() {
     let desktop = tree("oxidgene-desktop");
     let mut problems = Vec::new();
-    for feature in WEB_ONLY_FEATURES {
-        if desktop.contains(&format!("oxidgene-api feature \"{feature}\"")) {
-            problems.push(format!("oxidgene-api's `{feature}` feature"));
+    for (krate, feature) in WEB_ONLY_FEATURES {
+        if desktop.contains(&format!("{krate} feature \"{feature}\"")) {
+            problems.push(format!("{krate}'s `{feature}` feature"));
         }
     }
     for krate in WEB_ONLY_CRATES {
@@ -83,10 +87,10 @@ fn the_server_builds_the_web_features() {
     // The check above means something only if the names it looks for are
     // the ones Cargo prints for the build that does enable them.
     let server = tree("oxidgene-server");
-    for feature in WEB_ONLY_FEATURES {
+    for (krate, feature) in WEB_ONLY_FEATURES {
         assert!(
-            server.contains(&format!("oxidgene-api feature \"{feature}\"")),
-            "the server's build lacks oxidgene-api's `{feature}` feature"
+            server.contains(&format!("{krate} feature \"{feature}\"")),
+            "the server's build lacks {krate}'s `{feature}` feature"
         );
     }
     assert!(

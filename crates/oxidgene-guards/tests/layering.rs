@@ -1,18 +1,45 @@
-//! Layering of `oxidgene-api`: the surfaces call services, services never
-//! call the surfaces.
+//! Layering of the backend: the surfaces of `oxidgene-api` call the
+//! services of `oxidgene-service`, which know nothing of any transport.
 //!
 //! Drift it prevents: a REST handler or a GraphQL mutation writing through a
 //! repository or opening its own transaction — the business rule (history,
 //! projection refresh, validation) then lives in one surface only, and the
-//! other drifts away from it; and a service importing `crate::rest` or
-//! `crate::graphql`, which ties the shared logic to one surface's types.
+//! other drifts away from it; and the application crate naming a transport
+//! type — an Axum extractor, a tower layer, a GraphQL context, an MCP
+//! tool — or depending on their crates, which ties the shared logic to one
+//! surface and recompiles every service when a handler changes.
 //!
 //! Fixing a failure: move the write, with its transaction, into a function
-//! of `service/` (or `profile/` for projections) that both surfaces call. A
-//! new read of a repository from a surface is fine: add its method name to
-//! `READS` when it matches none of the read prefixes.
+//! of `oxidgene-service`'s `service/` (or `profile/` for projections) that
+//! both surfaces call. A new read of a repository from a surface is fine:
+//! add its method name to `READS` when it matches none of the read
+//! prefixes. A transport type in `oxidgene-service` moves to `oxidgene-api`,
+//! the application keeping what names no transport type: an error kind, not
+//! its status; the bytes of a body, not the body (docs/architecture.md
+//! §9.1).
+
+use std::process::Command;
 
 use oxidgene_guards::{files, line_of, read, relative, without_test_modules};
+
+/// The crates of the transports: HTTP, its server framework and middleware,
+/// GraphQL and MCP. None may be a dependency of `oxidgene-service`.
+const TRANSPORT_CRATES: &[&str] = &[
+    "axum",
+    "tower",
+    "tower-http",
+    "async-graphql",
+    "async-graphql-axum",
+    "rmcp",
+    "http",
+];
+
+/// The clients through which the application layer speaks to other
+/// servers — an archive portal or the identity provider (`reqwest`), an S3
+/// bucket (`object_store`), the telemetry collector (`opentelemetry-otlp`).
+/// They bring an HTTP stack of their own, which serves no request; the
+/// graph below them is not the application's.
+const HTTP_CLIENTS: &[&str] = &["reqwest", "object_store", "opentelemetry-otlp"];
 
 /// Repository methods a surface may call: reads. Every other `…Repo::name`
 /// call from a surface is a write that belongs in a service.
@@ -42,18 +69,20 @@ const TRANSACTIONS: &[&str] = &[
 ];
 
 #[test]
-fn services_do_not_depend_on_the_surfaces() {
+fn the_application_names_no_transport() {
     let mut violations = Vec::new();
-    for dir in ["service", "profile"] {
-        for path in files(format!("crates/oxidgene-api/src/{dir}"), "rs") {
-            let source = std::fs::read_to_string(&path).unwrap();
-            for needle in [
-                "crate::rest",
-                "crate::graphql",
-                "super::rest",
-                "super::graphql",
-            ] {
-                for (at, _) in source.match_indices(needle) {
+    for path in files("crates/oxidgene-service/src", "rs") {
+        let source = std::fs::read_to_string(&path).unwrap();
+        for krate in TRANSPORT_CRATES.iter().chain(&["oxidgene-api"]) {
+            let needle = format!("{}::", krate.replace('-', "_"));
+            for (at, _) in source.match_indices(&needle) {
+                // `http::` inside another path (`oxidgene_observability::http::`)
+                // is that crate's module, not the `http` crate.
+                let preceded = source[..at]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|c| c.is_alphanumeric() || c == '_' || c == ':');
+                if !preceded {
                     violations.push(format!(
                         "{}:{}: {needle}",
                         relative(&path),
@@ -65,8 +94,80 @@ fn services_do_not_depend_on_the_surfaces() {
     }
     assert!(
         violations.is_empty(),
-        "service/ and profile/ must not import a surface:\n{}",
+        "oxidgene-service must name no transport type; move what names one to \
+         oxidgene-api:\n{}",
         violations.join("\n")
+    );
+}
+
+/// The packages of `oxidgene-service`'s graph with every feature, for every
+/// target, the HTTP clients pruned, one per line.
+fn application_graph() -> String {
+    let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
+    let mut args = vec![
+        "tree",
+        "--locked",
+        "--package",
+        "oxidgene-service",
+        "--all-features",
+        "--edges",
+        "normal,build",
+        "--target",
+        "all",
+        "--prefix",
+        "none",
+    ];
+    for client in HTTP_CLIENTS {
+        args.extend(["--prune", client]);
+    }
+    let output = Command::new(cargo)
+        .current_dir(oxidgene_guards::root())
+        .args(&args)
+        .output()
+        .expect("cargo runs");
+    assert!(
+        output.status.success(),
+        "cargo tree failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout).expect("UTF-8")
+}
+
+#[test]
+fn the_application_depends_on_no_transport() {
+    let manifest = read("crates/oxidgene-service/Cargo.toml");
+    let declared: Vec<&str> = manifest
+        .lines()
+        .filter_map(|line| line.split_once('=').map(|(name, _)| name.trim()))
+        .filter(|name| TRANSPORT_CRATES.contains(name) || *name == "oxidgene-api")
+        .collect();
+    assert!(
+        declared.is_empty(),
+        "oxidgene-service's manifest names {declared:?}: the transports are \
+         oxidgene-api's; move the code that needs them there"
+    );
+    let graph = application_graph();
+    assert!(
+        graph.lines().any(|line| line.starts_with("oxidgene-db v")),
+        "the guard no longer reads oxidgene-service's graph"
+    );
+    let reached: Vec<&str> = TRANSPORT_CRATES
+        .iter()
+        .copied()
+        .chain(["oxidgene-api"])
+        .filter(|krate| {
+            graph
+                .lines()
+                .any(|line| line.starts_with(&format!("{krate} v")))
+        })
+        .collect();
+    assert!(
+        reached.is_empty(),
+        "oxidgene-service depends on {reached:?} (`cargo tree -p oxidgene-service \
+         --all-features -i <crate>` shows through what): the transports are \
+         oxidgene-api's — move the code that needs them there, or put it \
+         behind a feature of the crate that brings them which only the \
+         binaries enable"
     );
 }
 
