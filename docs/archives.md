@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Archive Portals — Resolving a Cited Source to Its Image"
 description: "The oxidgene-archives crate, which resolves a cited source to the archive portal page showing its image: the per-country catalogue of national, regional, departmental, cantonal and municipal archives, one adapter per portal platform shared by every archive running it, citation recognition in any convention — the normalized form, the words of the source and citation read with vocabularies kept as data per language, repository records, the cited event and portal addresses — for acts, tables and other series (censuses, military registers, conscription lists, succession tables), the cited person's surname sent only to an index of persons searched by name, the "Find in the archives" dialog completing a partial citation, the resolution contract, display in the portal's own viewer for every archive — a desktop archive window or a web tab —, attaching cited views over IIIF as a remote multi-page document that can be cropped, built but not offered until the archives can be browsed freely, caching, access etiquette, testing, delivery phases, and a survey of the platforms behind French departmental portals."
 tags: [oxidgene, specification, archives, sources, integration]
-generated: { by: human:maintainer, at: 2026-11-29T16:31:46Z }
+generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
 sources:
   - id: arkotheque
     title: "Arkothèque, publishing software for archive services (1 égal 2)"
@@ -317,14 +317,15 @@ few attribute scans of the portal's result markup; no HTML parser is added.
 
 ```text
 oxidgene-archives  oxidgene-core
+oxidgene-service   … , oxidgene-archives
 oxidgene-api       … , oxidgene-archives
 oxidgene-ui        oxidgene-core, oxidgene-archives (catalogue and parser only)
 oxidgene-desktop   … , oxidgene-archives
 ```
 
-`oxidgene-api` enables the `native` feature, which provides the `reqwest`
+`oxidgene-service` enables the `native` feature, which provides the `reqwest`
 transport, for the backend endpoint (§5.3); the desktop links it through the
-API but resolves through its archive window, a second transport (§4.2). On
+services but resolves through its archive window, a second transport (§4.2). On
 Linux the desktop also uses, directly, crates already in its tree: `webkit2gtk`
 (through wry) for the window's TLS-error signal and per-host certificate
 exception, and `rustls`, `rustls-native-certs` and `reqwest` (through
@@ -507,7 +508,7 @@ request travels:
 
 | Transport | Where | Used for |
 |---|---|---|
-| `native` | `oxidgene-api`, `reqwest` | Archives whose catalogue `transport` is `any`, on web and desktop. |
+| `native` | `oxidgene-service`, `reqwest` | Archives whose catalogue `transport` is `any`, on web and desktop. |
 | `window` | The desktop archive window | Every archive on desktop, and the only one for `transport: "browser"` and `"page"`. |
 
 The `native` transport sends the identifying `User-Agent` (§8), follows at

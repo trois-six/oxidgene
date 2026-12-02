@@ -3,7 +3,7 @@ type: "Product Specification"
 title: "Messaging and Notifications"
 description: "Communication between the users of a web deployment: in-app notifications and their preferences and email sent through the operator's SMTP relay from a worker-processed outbox, with translated templates, daily digests and one-click unsubscribe, implemented; and, planned, end-to-end encrypted one-to-one and group conversations over Messaging Layer Security with per-device browser keys, a public key directory, passphrase-protected key backup and key verification, delivered by long poll, with blocking, reporting, moderation, rate limits, retention, erasure, API, interface outline, dependencies and tests."
 tags: [oxidgene, specification, messaging, notifications, email, encryption, mls, privacy, api, ui]
-generated: { by: human:maintainer, at: 2026-11-21T18:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
 ---
 
 # Messaging and Notifications
@@ -65,7 +65,7 @@ reads *A tree is no longer shared with you*, without its name.
 | `report_resolved` | The reporter | A moderator resolved their report (§7) |
 | `api_client_expiring` | The client's owner | Seven days before an API client or credential expires |
 
-The first seven exist (`oxidgene_api::service::notification`); `messages`
+The first seven exist (`oxidgene_service::service::notification`); `messages`
 and `report_resolved` arrive with the conversations, `api_client_expiring`
 with the API clients ([Roadmap §8](roadmap.md#8-security-release-and-deployment),
 phases 7 and 6). A notification is written in the transaction of the change
@@ -581,8 +581,8 @@ in the web build only.
 | MLS | `openmls` with `openmls_rust_crypto` (X25519, Ed25519, AES-GCM, HKDF, SHA-256 from RustCrypto) | `oxidgene-ui` behind a `messaging` feature that only `oxidgene-web` enables | Several hundred KB to a few MB of WASM before compression, to be measured; the web binary's budget in `scripts/budgets.json` is raised by the measured amount, no more |
 | Passphrase derivation | `argon2` (RustCrypto) | Same feature | Small |
 | Sealing to a device | HPKE as OpenMLS already provides it | Same feature | None more |
-| MLS framing on the server | The public header (group, epoch, content type) parsed with `tls_codec`, which OpenMLS uses; no decryption code | `oxidgene-api` `auth` feature | Small |
-| Mail | `lettre` 0.11 without its defaults: `smtp-transport`, `tokio1-rustls`, `builder`, `aws-lc-rs` (the provider rustls already builds) and `rustls-platform-verifier` (the verifier reqwest already uses); no native TLS, no connection pool, no `hostname` | `oxidgene-api` `auth` feature: server and worker | Measured at its landing: `lettre` and three small crates of its message builder (`email-encoding`, `email_address`, `quoted_printable`), the rest — `mime`, `httpdate`, `fastrand`, `socket2`, `url`, `rustls`, `tokio-rustls`, `rustls-platform-verifier` — already in the graph; no duplicate |
+| MLS framing on the server | The public header (group, epoch, content type) parsed with `tls_codec`, which OpenMLS uses; no decryption code | `oxidgene-service` `auth` feature | Small |
+| Mail | `lettre` 0.11 without its defaults: `smtp-transport`, `tokio1-rustls`, `builder`, `aws-lc-rs` (the provider rustls already builds) and `rustls-platform-verifier` (the verifier reqwest already uses); no native TLS, no connection pool, no `hostname` | `oxidgene-service` `auth` feature: server and worker | Measured at its landing: `lettre` and three small crates of its message builder (`email-encoding`, `email_address`, `quoted_printable`), the rest — `mime`, `httpdate`, `fastrand`, `socket2`, `url`, `rustls`, `tokio-rustls`, `rustls-platform-verifier` — already in the graph; no duplicate |
 | Long-poll wake-up across replicas | PostgreSQL's `LISTEN`/`NOTIFY` through `sqlx`, which SeaORM already links, on the process's one listening connection, as the job status reads do | Server | None more |
 
 Each crate is weighed against AGENTS.md's dependency discipline when it

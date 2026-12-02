@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Media Import — recovering the person↔photo links"
 description: "Recovering the person↔photo links a Geneanet export drops, through the media API, the GeneWeb join key, and size matching."
 tags: [oxidgene, specification, geneanet, media, import]
-generated: { by: human:maintainer, at: 2026-11-21T14:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
 ---
 
 # Geneanet Media Import — recovering the person↔photo links
@@ -666,7 +666,7 @@ cannot drift apart on the join, the key folding or the size matching:
 | `media.rs` | Choosing between a local original and a download |
 | `script.rs` | The scripts a *browser* runs — console (CLI) and IPC (app) |
 
-`crates/oxidgene-api/src/service/geneanet.rs` keeps the write step, and
+`crates/oxidgene-service/src/service/geneanet.rs` keeps the write step, and
 `apps/oxidgene-desktop/src/geneanet.rs` the login window. Nothing in this crate
 speaks HTTP any more — see §8.
 

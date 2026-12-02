@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-12-02T12:37:25Z }
+generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
 ---
 
 # Development Environment and Workflows
@@ -73,7 +73,7 @@ the repository root.
 | `just site-serve` | Build the documentation site and preview it with live reload (§7). |
 | `just fmt` | Format all Rust source files. |
 | `just fmt-check` | Check Rust formatting without changing files. |
-| `just clippy` | Run Clippy on every native build variant, warnings denied, each a recipe and a job of the CI Clippy matrix: `just clippy-workspace` (all workspace targets), `just clippy-archives` (`oxidgene-archives` with its `live` checks, a feature no workspace member enables), `just clippy-api` (`oxidgene-api` alone, without the `graphql` and `auth` features the workspace run unifies into it, so code only those features use is not hidden from the dead-code lints) and `just clippy-desktop-minimal` (the desktop without its default features, the build without telemetry). |
+| `just clippy` | Run Clippy on every native build variant, warnings denied, each a recipe and a job of the CI Clippy matrix: `just clippy-workspace` (all workspace targets), `just clippy-archives` (`oxidgene-archives` with its `live` checks, a feature no workspace member enables), `just clippy-api` (`oxidgene-service` and `oxidgene-api` each alone, without the `graphql` and `auth` features the workspace run unifies into them, so code only those features use is not hidden from the dead-code lints) and `just clippy-desktop-minimal` (the desktop without its default features, the build without telemetry). |
 | `just wasm` | Run Clippy on the browser application for the `wasm32-unknown-unknown` target and deny warnings, the check that the shared UI still compiles to WebAssembly; run it after changing `oxidgene-ui` or its dependencies. The browser binary declares its dependencies for `wasm32` only, so the native `just clippy` does not see its code. Part of `just check`. |
 | `just deps` | Check the dependency graph: no unused dependency (`cargo machete`), nothing `deny.toml` refuses (`cargo deny check`: advisories, licences, bans, sources), no known vulnerability (`cargo audit`), and no more duplicated crates than `scripts/budgets.json` allows (§2.8). |
 | `just sql-plans` | Read the query plan of every statement the API runs over a populated tree and fail on a full scan of a large table (§2.8). It is one more test of the build `just test-functional` leaves. |
@@ -97,7 +97,7 @@ the repository root.
 | `just test-postgres` | Migrate the disposable PostgreSQL database named by `OXIDGENE_TEST_DATABASE_URL` up and down, then run the repository and API functional tests on it (§2.7), and follow jobs on it across processes: a cancellation through the database, progress through notifications, a job queued by another process waking an idle worker, and a notification written by another process waking a long poll. |
 | `just test-s3` | Start the Compose stack's RustFS service with its bucket, round-trip media and crops through it, then run the stored crops' lifecycle on it: stored and read back, deleted when a rectangle moves, swept (§3). |
 | `just test-redis` | Keep, index, expire and end sessions in the Redis server `OXIDGENE_TEST_REDIS_URL` names, such as the Compose stack's ([Authentication §4.5](authentication.md#45-session-store)). |
-| `just test-desktop-api` | Run the tests of `oxidgene-api` with the features the desktop gives it, `mcp` and the telemetry context: `just test` builds the workspace, which unifies the server's features into the API, so only this recipe runs the API the desktop links (§2.7). The tests that call GraphQL are compiled only with the `graphql` feature (§2.8). |
+| `just test-desktop-api` | Run the tests of `oxidgene-service` and `oxidgene-api` with the features the desktop gives them, `mcp` and the telemetry context: `just test` builds the workspace, which unifies the server's features into the API and its services, so only this recipe runs the API the desktop links (§2.7). The tests that call GraphQL are compiled only with the `graphql` feature (§2.8). |
 | `just fuzz [SECONDS]` | Fuzz the Geneanet session decoder on synthetic inputs for SECONDS, 60 by default, on the nightly toolchain (§5.7). |
 | `just scale-large [PERSONS]` | Import a generated, fictitious tree of PERSONS persons, 100,000 by default, in release mode, time every tree-wide operation on it with its peak memory, and fail over the budgets the size has (§2.1). |
 | `just session-check` | Stream the private Geneanet session archive named by `OXIDGENE_GENEANET_SESSION` through REST (§5.7). |
@@ -272,7 +272,8 @@ callsites are disabled rather than creating spans that are later discarded.
 
 `OXIDGENE_LOG_LEVEL` configures desktop logs. `--log-level FILTER` overrides
 the environment for one invocation, and `--debug` selects
-`info,oxidgene_ui=debug,oxidgene_api=debug,oxidgene_db=debug` only when neither
+`info,oxidgene_ui=debug,oxidgene_api=debug,oxidgene_service=debug,oxidgene_db=debug`
+only when neither
 explicit setting is present. `OXIDGENE_LOG_FORMAT` (`text` by default, or
 `json`) selects the console format, and `--log-format FORMAT` overrides it for
 one invocation.
@@ -281,7 +282,7 @@ For the common local collection workflow, use `just desktop-telemetry`. It
 starts the Compose collector, waits for it, and points the desktop process to
 `http://127.0.0.1:4317`. Pass an optional filter when needed, for example
 `just desktop-telemetry debug` or
-`just desktop-telemetry 'info,oxidgene_api=debug,sea_orm=warn'`.
+`just desktop-telemetry 'info,oxidgene_service=debug,sea_orm=warn'`.
 
 For direct local OpenObserve export, set `OPENOBSERVE_BASIC_TOKEN` to the
 Base64-encoded credentials and run `just desktop-openobserve`. The recipe uses
@@ -321,7 +322,7 @@ different filter and collector, or disable OTLP independently:
 
 Native log filters use `tracing_subscriber::EnvFilter` syntax. A simple level
 such as `warn` applies globally; a directive list such as
-`info,oxidgene_api=debug,sea_orm=warn` sets per-target levels. Invalid filters
+`info,oxidgene_service=debug,sea_orm=warn` sets per-target levels. Invalid filters
 fail process initialization. `RUST_LOG` is not read, so there is no hidden
 second source of filter configuration.
 
@@ -418,7 +419,7 @@ an update, open a text PDF and a scanned PDF on the web and the desktop.
 | End-to-end | The Playwright suite of `e2e/`, driving every page and major dialog of the web application in Chromium, its request budgets and trace continuity included | `just e2e` | Nightly: E2E (chromium); Release: End-to-end tests of the images (§6) | No |
 | End-to-end, other engines | The same suite in WebKit, the engine of the desktop's window on Linux and macOS and of Safari (`webkit` project), and the touch gestures of the pedigree chart, the statistics map and the media viewer with real touches in a phone-sized Chromium (`touch` project) | `E2E_BROWSERS=webkit just e2e --project=webkit`, `just e2e --project=touch` | Weekly: E2E (webkit), E2E (touch) | No |
 | Service suites | The `#[ignore]`d and PostgreSQL-backed tests that need a service: the migrations and the functional tests on PostgreSQL, sessions on Redis, media and crops on RustFS | `just test-postgres`, `just test-redis`, `just test-s3` | Weekly: PostgreSQL suite, Redis suite, S3 suite | No |
-| Desktop feature set | The unit and functional tests of `oxidgene-api` built as the desktop builds it — `mcp` and the telemetry context, without GraphQL, authentication, PostgreSQL or S3 — a configuration the workspace build of `just test` never produces | `just test-desktop-api` | Weekly: API tests in the desktop's feature set | No |
+| Desktop feature set | The unit tests of `oxidgene-service` and the unit and functional tests of `oxidgene-api` built as the desktop builds them — `mcp` and the telemetry context, without GraphQL, authentication, PostgreSQL or S3 — a configuration the workspace build of `just test` never produces | `just test-desktop-api` | Weekly: API tests in the desktop's feature set | No |
 | Fuzzing | libFuzzer on the Geneanet session decoder (`crates/oxidgene-geneanet/fuzz`), synthetic inputs only (§5.7) | `just fuzz` | Weekly: Fuzz the session decoder | No |
 | End-to-end sign-in | The Playwright project of `e2e/playwright.auth.config.ts` against the development Compose stack and its Rauthy, which the recipe starts ([Authentication §12](authentication.md#12-tests)); every test skips itself while the server has no OpenID Connect sign-in | `just e2e-auth` | None | No |
 | Helm chart | `helm lint` with each values file of `charts/oxidgene/ci/` and the rendering tests of `scripts/chart-tests.py`: every `auth.idp.mode`, the values each requires and refuses, the Ingress paths, the Rauthy workload, and the setup it bootstraps against the development one | `just chart-test` | Validate Helm chart (Renovate); Release: Publish Helm chart | No |
@@ -737,10 +738,10 @@ failing).
 
 | Check | Tier | Command | CI job | What it guards |
 |---|---|---|---|---|
-| Layering | 1 | `just test` (`oxidgene-guards`) | Repository guards | `service/` and `profile/` import no surface; REST handlers and GraphQL mutations call no repository write and open no transaction |
-| One declaration per wire type | 1 | `just test` (`oxidgene-guards`) | Repository guards | No crate speaking the API declares a type under the name of one of `oxidgene-contract`'s, nor the API or the UI under the name of an enum `oxidgene-core` derives GraphQL on; no GraphQL enum is derived in `oxidgene-api/src/graphql/` but the GraphQL-only ones the guard lists, no GraphQL input object there is declared but the ones the guard lists (a file sent as base64, which REST takes as a multipart upload) and none converts into a contract type, and no output object named after a core or contract record (`GqlPerson`) declares any of that record's fields beside the flattened record; the UI client declares no response it deserializes, REST no response body and GraphQL no output object of fields of its own (a wrapper flattens or skips what it shows), beyond the few the guard lists with their reason: REST's error envelope, the connection envelopes, GraphQL's view of the archives crate's union and the shapes only GraphQL has ([API Contract, Contract types](api.md#contract-types)) |
+| Layering | 1 | `just test` (`oxidgene-guards`) | Repository guards | `oxidgene-service` names no transport crate (`axum`, `tower`, `tower-http`, `http`, `async-graphql`, `async-graphql-axum`, `rmcp`) nor `oxidgene-api`, in its sources and its manifest, and its resolved graph with every feature reaches none of them but below the HTTP clients it speaks to other servers through (`reqwest`, `object_store`, `opentelemetry-otlp`); REST handlers and GraphQL mutations call no repository write and open no transaction |
+| One declaration per wire type | 1 | `just test` (`oxidgene-guards`) | Repository guards | No crate speaking the API declares a type under the name of one of `oxidgene-contract`'s, nor the API, its services or the UI under the name of an enum `oxidgene-core` derives GraphQL on; no GraphQL enum is derived in `oxidgene-api/src/graphql/` but the GraphQL-only ones the guard lists, no GraphQL input object there is declared but the ones the guard lists (a file sent as base64, which REST takes as a multipart upload) and none converts into a contract type, and no output object named after a core or contract record (`GqlPerson`) declares any of that record's fields beside the flattened record; the UI client declares no response it deserializes, REST no response body and GraphQL no output object of fields of its own (a wrapper flattens or skips what it shows), beyond the few the guard lists with their reason: REST's error envelope, the connection envelopes, GraphQL's view of the archives crate's union and the shapes only GraphQL has ([API Contract, Contract types](api.md#contract-types)) |
 | Migration policy | 1 | `just test` (`oxidgene-guards`) | Repository guards | The initial migration is the only one until a release (`RELEASED` lifts it) |
-| Web-only features | 1 | `just test` (`oxidgene-guards`) | Repository guards | The desktop's resolved dependency graph enables neither `oxidgene-api`'s `auth` nor its `graphql` feature, and links neither `jsonwebtoken` nor `redis` ([Authentication §7](authentication.md#7-web-build-only-the-desktop-is-unchanged)) |
+| Web-only features | 1 | `just test` (`oxidgene-guards`) | Repository guards | The desktop's resolved dependency graph enables neither `oxidgene-api`'s `auth` nor its `graphql` feature, nor `oxidgene-service`'s `auth`, and links neither `jsonwebtoken` nor `redis` ([Authentication §7](authentication.md#7-web-build-only-the-desktop-is-unchanged)) |
 | Lint discipline | 1 | `just test` (`oxidgene-guards`), `just clippy` | Repository guards, Clippy | Every crate takes the workspace lints; no `#[allow]` (Clippy's `allow_attributes`), no crate-wide allow or cap; every `#[ignore]` names an existing `just` recipe |
 | Specification format | 1 | `just test` (`oxidgene-guards`) | Repository guards | `docs/` is a conformant OKF bundle; every link, `#anchor` and `§N` resolves; on a pull request, an edited specification carries a new `generated.at` |
 | Delivery status | 1 | `just test` (`oxidgene-guards`) | Repository guards | A specification is described as planned, in its frontmatter and so in the index, exactly while its `**Status:` line says so; the roadmap's status table and section titles call planned only what has delivered nothing, and complete nothing whose specification is planned; [Architecture §9](architecture.md#9-project-structure) and the root manifest name exactly the workspace's crates |
@@ -1200,7 +1201,7 @@ or protocol constraints and must account for existing large genealogy exports.
 
 ### 5.3 Temporary files and ownership
 
-- Stage every working file through `oxidgene_api::workdir::WorkDir`
+- Stage every working file through `oxidgene_service::workdir::WorkDir`
    (`job_scratch`, `staged_file`, `staged_directory`, `anonymous_file`),
    never `std::env::temp_dir()` or a bare `tempfile::tempfile()`: the system
    temporary directory is often a RAM-backed `tmpfs`, and an import stages

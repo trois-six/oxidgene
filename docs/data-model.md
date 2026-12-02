@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-11-28T13:44:30Z }
+generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
 ---
 
 
@@ -1349,7 +1349,7 @@ read cannot observe new domain data with an old projection.
 The affected set includes the directly changed person and any relatives whose
 display name, family link, portrait, event, aggregate count, or pedigree card
 depends on that change. The algorithm lives in
-`oxidgene-api/src/profile/invalidation.rs`; repository methods accept a generic
+`oxidgene-service/src/profile/invalidation.rs`; repository methods accept a generic
 SeaORM `ConnectionTrait` so they work on a transaction as well as a pooled
 connection.
 
@@ -1466,9 +1466,9 @@ rewrites it at once.
 | Projection types | `oxidgene-core/src/projection.rs` |
 | `person_denorm` entity and repository | `oxidgene-db` |
 | Search entity and repository | `oxidgene-db` |
-| Builder, invalidation, and service | `oxidgene-api/src/profile/` |
+| Builder, invalidation, and service | `oxidgene-service/src/profile/` |
 | SOSA ancestry: tables and triggers, repository | migration, `SosaRepo` in `oxidgene-db` |
-| SOSA ancestry: walk and numbering | `oxidgene-api/src/profile/sosa.rs` |
+| SOSA ancestry: walk and numbering | `oxidgene-service/src/profile/sosa.rs` |
 | REST and GraphQL contract | [API](api.md) |
 
 `oxidgene-ui` depends on projection types through `oxidgene-core`; it does not
@@ -1585,7 +1585,7 @@ stores the states writes replaced, and a record's current state is its live
 rows. Source of truth in code: `oxidgene-core/src/history.rs` (types),
 `oxidgene-db/src/repo/history.rs` (storage and presentation),
 `oxidgene-db/src/repo/snapshot.rs` (building and restoring snapshots), and
-`oxidgene-api/src/service/history.rs` (recording and restore).
+`oxidgene-service/src/service/history.rs` (recording and restore).
 
 ### 5.1 Audit log: `audit_entry`
 

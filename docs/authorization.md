@@ -3,7 +3,7 @@ type: "Security Specification"
 title: "Authorization and Sharing"
 description: "Authorization of the web deployment, owned by OxidGene rather than the identity provider: the Owner, Editor, Guest and Visitor roles and their permission matrix, tree visibility, the ViewerContext resolved once per request and passed to every service, the 401, 403 and 404 contract shared by REST and GraphQL, sharing with users of the instance, email invitations, share links, subtree scopes and how exclusions override them, API clients over the client credentials grant, MCP over Streamable HTTP, authors in the change history, the access log, and tests."
 tags: [oxidgene, specification, security, authorization, sharing, api, mcp, audit]
-generated: { by: human:maintainer, at: 2026-11-21T17:19:04Z }
+generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
 ---
 
 # Authorization and Sharing
@@ -142,7 +142,7 @@ steps included.
 
 Every route and GraphQL root field declares its requirement — open, signed
 in, tree creation, administrator, or a permission on the tree it names — in
-`oxidgene-api`'s `authz::operations`, where the declaration is reviewed with
+`oxidgene-service`'s `authz::operations`, where the declaration is reviewed with
 the operation; the API contract guard fails on a route or root field
 without one and on a REST route whose GraphQL twin declares another (§12).
 An undeclared operation is refused. Where the matrix leaves an operation's
@@ -255,7 +255,7 @@ never a default.
 ### 4.2 Propagation
 
 `ViewerContext` lives in `oxidgene-core` (types) and is resolved in
-`oxidgene-api`: REST's authorization middleware, after routing, builds it
+`oxidgene-api`, by `oxidgene-service`'s `authz`: REST's authorization middleware, after routing, builds it
 from the principal the authentication layer resolved, checks the route's
 requirement and hands it to the handler; the GraphQL handler puts it in the
 request's data, an extension checks each root field's requirement and the

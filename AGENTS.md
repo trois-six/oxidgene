@@ -154,7 +154,7 @@ before adding a crate or a dependency between crates.
   words, `person_search_token`) and `sosa_ancestor`; pedigrees are assembled per request from family links and
   denormalized profiles. The only cache of tree data, the UI client's answers
   aside (`architecture.md` §5.1), is the in-process tree cache
-  (`oxidgene-api::tree_cache`, `architecture.md` §4.1), which holds per tree
+  (`oxidgene-service::tree_cache`, `architecture.md` §4.1), which holds per tree
   the place dictionary's reading of each place label the tree uses — a value
   of the label alone, which no write makes wrong — and the tree's decoded
   projections, used as they are only while `projection_state.generation`,
@@ -194,9 +194,10 @@ before adding a crate or a dependency between crates.
   tree is flagged first (`tree.deleted_at`), the queue of its purge.
 - Persons exist independently; families connect spouses and children.
 - Authentication, per-tree roles, sharing and privacy enforcement exist in
-  the web build only: the `auth` feature of `oxidgene-api`, which the server
-  and the worker enable, and the capabilities the web frontend injects. The
-  desktop has one local user and none of it; a guard keeps the feature out
+  the web build only: the `auth` features of `oxidgene-service` and
+  `oxidgene-api`, which the server and the worker enable, and the
+  capabilities the web frontend injects. The desktop has one local user and
+  none of it; a guard keeps the features out
   of its dependency graph (`authentication.md` §7).
 - A year displayed alone must retain its precision. Use
   `Event::qualified_year()`, not `Event::year()`. Birth may fall back to baptism
@@ -236,8 +237,11 @@ before adding a crate or a dependency between crates.
 
 - Keep one REST handler module per resource under `oxidgene-api/src/rest/`.
 - Mirror every REST operation in `oxidgene-api/src/graphql/` and test both.
-- Keep business workflows in `oxidgene-api/src/service/` and durable read-model
-  logic in `oxidgene-api/src/profile/`.
+- Keep business workflows in `oxidgene-service/src/service/` and durable
+  read-model logic in `oxidgene-service/src/profile/`. `oxidgene-service`
+  names no HTTP, Axum, tower, async-graphql or rmcp type: what names one is
+  `oxidgene-api`'s, a thin adapter over the service call
+  (`architecture.md` §9.2).
 - Keep storage concerns behind the existing media and repository traits.
 - Refresh affected projections in the same transaction as each mutation.
 

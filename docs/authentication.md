@@ -3,7 +3,7 @@ type: "Security Specification"
 title: "Authentication and Sessions"
 description: "Authentication of the web deployment against any OpenID Connect provider, OxidGene never holding a password: the Backend-for-Frontend sign-in with server-side tokens and a session cookie, bearer access tokens validated on every request, the client application named on every request and job, users provisioned from claims, how the web-only code stays out of the unchanged desktop, the Helm chart's external and Rauthy modes with the setup Rauthy is bootstrapped with, the development identity provider, security baselines, threat model, and tests."
 tags: [oxidgene, specification, security, authentication, oidc, oauth, sessions, rauthy, deployment]
-generated: { by: human:maintainer, at: 2026-11-28T15:56:17Z }
+generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
 ---
 
 # Authentication and Sessions
@@ -672,14 +672,17 @@ describe is compiled and active only in the web build — `oxidgene-server`,
 `oxidgene-worker` and `oxidgene-web` — the way GraphQL already is:
 
 - **Backend.** The code lives behind an optional `auth` feature of
-  `oxidgene-api` (sessions, token validation, users, memberships, sharing,
-  exclusions, viewer redaction, notifications, mail, messaging, API clients),
-  enabled by `oxidgene-server` and `oxidgene-worker` only. Without it the
+  `oxidgene-service` (sessions, token validation, users, memberships,
+  sharing, exclusions, viewer redaction, notifications, mail, messaging, API
+  clients), enabled by `oxidgene-server` and `oxidgene-worker` only, and of
+  `oxidgene-api` for its HTTP side (the authentication layer, the cookies,
+  the `/auth/*` routes and the account endpoints), enabled by
+  `oxidgene-server` only. Without it the
   services receive the full-access viewer the desktop has today, the routes
   of these specifications are not mounted (`404 not_found`), and none of
   their dependencies is linked. The tables exist in the one schema both
   backends share, and stay empty on the desktop. The authorization itself
-  (`oxidgene-api`'s `authz`) is compiled everywhere: without the feature the
+  (`oxidgene-service`'s `authz`) is compiled everywhere: without the feature the
   viewer is always the local owner, who passes every requirement on every
   live tree.
 - **Frontend.** `oxidgene-ui` stays platform-independent: the sign-in,
@@ -687,7 +690,7 @@ describe is compiled and active only in the web build — `oxidgene-server`,
   appear only when the web entry point injects their capability, as desktop-
   only capabilities are injected today in the other direction; the desktop
   injects none, so it renders exactly what it renders now.
-- **A guard** keeps the `auth` feature out of `oxidgene-desktop`'s
+- **A guard** keeps both `auth` features out of `oxidgene-desktop`'s
   dependency graph, as one does for `graphql`.
 
 The desktop keeps its one local user with full access to every tree, no

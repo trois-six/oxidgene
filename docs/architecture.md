@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-12-02T12:37:25Z }
+generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
 ---
 
 
@@ -64,16 +64,33 @@ For full entity definitions, see [Data Model](data-model.md).
 
 - Rust core crate (`oxidgene-core`) with domain types, shared across all binaries.
 - SeaORM entities crate (`oxidgene-db`) with migrations.
-- API crate (`oxidgene-api`) with Axum handlers (REST) and async-graphql resolvers.
-  Every operation lives once in its `service` module, which REST handlers and
-  GraphQL resolvers call as thin adapters: they parse their transport's input
-  into the service's own types, call it, and map its result and its
+- Application crate (`oxidgene-service`) with the business layer: the
+  services (`service`), the read models (`profile`), authorization and
+  redaction (`authz`), the tree cache, media storage and ingestion, the
+  reference data, accounts, sessions and mail, and the process's start. It
+  knows nothing of HTTP, Axum, tower, async-graphql or rmcp: a guard keeps
+  their crates out of its manifest and of its resolved graph, the HTTP
+  clients it speaks to other servers through (`reqwest`, `object_store`,
+  the OTLP exporter) aside
+  ([Development §2.8](development.md#28-guards)).
+- Transport crate (`oxidgene-api`) with Axum handlers (REST), async-graphql
+  resolvers and the MCP tools over `oxidgene-service`. Every operation lives
+  once in its `service` module, which REST handlers, GraphQL resolvers and
+  MCP tools call as thin adapters: they parse their transport's input into
+  the service's own types, call it, and map its result and its
   `OxidGeneError` (one shared error contract, see
   [Cross-cutting Rules §4](cross-cutting.md)). A write's service opens the
   transaction and does everything inside it — the tree-membership and
   ownership checks, validation, the repository write, the projection refresh
-  and the audit record — so the two surfaces cannot drift. Services never
-  depend on `rest` or `graphql`.
+  and the audit record — so the surfaces cannot drift. The split also bounds
+  rebuilds: editing a handler or a resolver recompiles `oxidgene-api` and
+  what links it, never the services, and the transport features (`graphql`,
+  `mcp`) do not change how `oxidgene-service` compiles. Where a module named
+  a transport type, it was cut along that line: the error codes
+  (`error_contract`) and a database file's refusal (`backup::Unservable`)
+  are the application's, their HTTP status the transport's; a session's
+  resolution is the application's, its cookies, CSRF check and refused
+  answer the transport's.
 - Every operation fits well inside a tokio worker's 2 MiB stack, in a debug
   build too, where each awaited future takes a slot of its own in the frame
   that polls it, so an operation's stack is the sum of its futures along the
@@ -86,7 +103,7 @@ For full entity definitions, see [Data Model](data-model.md).
   ([Development §2.8](development.md#28-guards)).
 - GEDCOM crate (`oxidgene-gedcom`) wrapping `oxidged` with domain conversion logic, and `geneweb` for reading GeneWeb `.gw` files — the `.gw` reader emits an `oxidged` model, so both formats share one conversion into the domain.
 - Denormalized read projections materialized in the database and maintained by
-    `oxidgene-api::profile`. See [Data Model §4](data-model.md).
+    `oxidgene-service::profile`. See [Data Model §4](data-model.md).
 - Application crates provide the web server, its background-job worker, the
     browser frontend, and the desktop application. There is no CLI.
 
@@ -97,7 +114,8 @@ messaging and API clients ([Authentication](authentication.md),
 [Authorization](authorization.md), [Privacy](privacy.md),
 [Messaging and Notifications](messaging.md)). It is compiled and active only
 in the web build, the way GraphQL is: an optional `auth` feature of
-`oxidgene-api` that `oxidgene-server` and `oxidgene-worker` enable, and UI
+`oxidgene-service` that `oxidgene-server` and `oxidgene-worker` enable — and
+of `oxidgene-api`, for its HTTP side, which the server enables — and UI
 capabilities that only `oxidgene-web` injects into `oxidgene-ui`: the
 account UI's `account::Accounts` since phase 1, and a `messaging` feature for
 the MLS client to come. The desktop enables neither and keeps its single
@@ -109,16 +127,17 @@ GraphQL routers and the media reads resolves each request's identity from a
 validated access token, and every service takes the resulting `ViewerContext`
 ([Authorization §4](authorization.md#4-viewercontext)); the Axum server is the
 browser's OAuth client (Backend-for-Frontend) and keeps the tokens. The
-feature's code lives in `oxidgene-api::auth` (configuration, provider,
-token validation, session store, the layer and the `/auth/*` routes), the
-account workflows in `service::account` and `service::avatar`, and their
-REST and GraphQL handlers beside the others. The layer resolves each
+feature's code lives in `oxidgene-service::auth` (configuration, provider,
+token validation, session store, sessions and rate limits) and
+`oxidgene-api::auth` (the layer, the cookies, the CSRF check and the
+`/auth/*` routes), the account workflows in `service::account` and
+`service::avatar`, and their REST and GraphQL handlers beside the others. The layer resolves each
 request's `Principal`; REST, GraphQL and MCP build the request's
 `ViewerContext` (`oxidgene-core::access`) from it.
 
 API endpoints are documented in [API Contract](api.md).
 
-**Media ingest.** An upload is identified by its magic bytes, stored under its content hash, then derived on a blocking thread (`oxidgene-api::media::ingest`): its page count, its pixel size and a thumbnail. A raster image is decoded and scaled by `image`. A PDF is parsed once by `hayro-syntax` for its page count and for the largest image its first page paints, which becomes the thumbnail: a JPEG as stored, a CCITT fax, JBIG2 or JPEG 2000 image decoded, each refused before decoding when its declared size exceeds the decode ceiling. OxidGene ships no PDF renderer — `hayro`, `pdfium` and MuPDF were weighed against their binary size and native dependencies — so a text or vector PDF gets no thumbnail from the server, and drawing and viewing a PDF is the frontend's work (**PDF viewer** below). A thumbnail that cannot be made costs an icon, never the upload. Crops are cut from raster originals only ([API Contract](api.md), Media).
+**Media ingest.** An upload is identified by its magic bytes, stored under its content hash, then derived on a blocking thread (`oxidgene-service::media::ingest`): its page count, its pixel size and a thumbnail. A raster image is decoded and scaled by `image`. A PDF is parsed once by `hayro-syntax` for its page count and for the largest image its first page paints, which becomes the thumbnail: a JPEG as stored, a CCITT fax, JBIG2 or JPEG 2000 image decoded, each refused before decoding when its declared size exceeds the decode ceiling. OxidGene ships no PDF renderer — `hayro`, `pdfium` and MuPDF were weighed against their binary size and native dependencies — so a text or vector PDF gets no thumbnail from the server, and drawing and viewing a PDF is the frontend's work (**PDF viewer** below). A thumbnail that cannot be made costs an icon, never the upload. Crops are cut from raster originals only ([API Contract](api.md), Media).
 
 **PDF viewer.** The PDF viewer draws with Mozilla pdf.js (`pdfjs-dist`, Apache-2.0; JPEG 2000 and JBIG2 decoders under BSD licences), vendored as files rather than a Cargo dependency: the legacy build's library, worker, viewer components, stylesheet and two wasm decoders in `assets/public/pdfjs/{release}/` (about 2.9 MB, 0.67 MB brotli), beside the `VERSION` that names the release. The web bundle serves them as static files (`public_dir`), and the desktop brotli-compresses them into its binary at build time and serves them from an asset handler at the same `/pdfjs/{release}/` path; the directory's name versions them ([§4.3](#43-versioned-assets)). They are loaded on first use only, never from the network. `oxidgene-ui` drives them through `document::eval` (`components/pdf_viewer.js`) and keeps no JS or web-sys dependency, so it still compiles to WASM. `scripts/pdfjs.sh` (`just pdfjs`) updates them against the npm integrity, and a guard keeps them one release of the legacy build. The same library draws, client-side, the gallery preview of a PDF the server could not thumbnail.
 
@@ -226,7 +245,7 @@ migrate it.
 
 The durable read models are database tables. What an API process keeps in
 memory between two requests is one cache, the tree cache
-(`oxidgene_api::tree_cache`, held by the projection service): work a
+(`oxidgene_service::tree_cache`, held by the projection service): work a
 tree-wide read would otherwise redo on every request, and nothing the
 database does not hold, so dropping any of it at any time changes no
 answer, only the time of the next one.
@@ -407,7 +426,7 @@ generation at a time.
 
 **Tree-wide reads.** The statistics, the anomalies and the potential
 duplicates read a tree through one path
-(`oxidgene_api::service::tree_read`), whatever its size: they fold over
+(`oxidgene_service::service::tree_read`), whatever its size: they fold over
 pages of the projections of the persons their viewer sees, in person
 order. The set the cache keeps is one page, shared, never copied. When
 nothing is kept, the sum of the tree's stored payload lengths — read from
@@ -487,7 +506,8 @@ redaction found stale or revoked — is freed
 on the blocking pool and the allocator's free pages are then handed back to
 the system (`malloc_trim`, [§6](#6-asynchronous-processing)); what a
 request still in flight holds is freed when it ends, and the release after a
-burst of requests (`oxidgene_api::memory::release_when_idle`) hands it back.
+burst of requests (`oxidgene_api::memory::release_when_idle`, over
+`oxidgene_service::memory`) hands it back.
 
 **Concurrency.** Requests arriving together for the same tree's missing
 readings, its projections, or its redactions, wait on one another and read
@@ -936,7 +956,7 @@ it.
     that large — a photograph's file, its decoded pixels — is unmapped when
     freed instead of staying in a thread's arena, and the worker returns the
     arenas' free pages (`malloc_trim`) after each job
-    (`oxidgene_api::memory`). Other platforms' allocators already return
+    (`oxidgene_service::memory`). Other platforms' allocators already return
     large blocks. Images are decoded at most eight at a time whatever the
     machine (`oxidgene_core::resources::decode_worker_limit`), each held only
     while it is processed.
@@ -1079,7 +1099,7 @@ both): a tree whose projections the cache keeps, or whose stored payloads
 estimate decoded projections within the cache's budget, is read whole —
 every table at once — and written whole, as exports always were; any
 larger tree is read by pages, so that the export's memory does not follow
-the tree's size (`oxidgene-api::service::gedcom::export_read`,
+the tree's size (`oxidgene-service::service::gedcom::export_read`,
 `export_pages`, `export_write`):
 
 1. **One read.** Every table of the tree is read once, 2,000 rows at a time
@@ -1206,7 +1226,7 @@ Clients follow a job by a long poll, the same on REST and GraphQL
 ([API Contract](api.md#waiting-for-a-job)) — no WebSocket or event stream,
 which only one of the two surfaces could carry. A status read with `since`,
 the `version` it last read, waits up to 25 seconds for the job to change
-(`oxidgene_api::service::job_watch`). The waiting reads nothing: the read
+(`oxidgene_service::service::job_watch`). The waiting reads nothing: the read
 subscribes to a `tokio::sync::watch` channel of its job, reads the job's
 state once, and reads it again only when the channel signals a change.
 
@@ -1229,7 +1249,7 @@ active jobs only and reads the tree list again once one ends.
 ### 6.5 Waking the worker
 
 An idle worker reads nothing while there is nothing to do: it sleeps until
-there may be work (`oxidgene_api::service::job_queue`), then claims as
+there may be work (`oxidgene_service::service::job_queue`), then claims as
 before, and keeps claiming until the queue is empty.
 
 - *Same process.* Queuing a job — an uploaded file's import, a Geneanet
@@ -1275,7 +1295,7 @@ until it is woken.
 **One listener per process.** The four channels — `oxidgene_job`,
 `oxidgene_job_queue`, `oxidgene_updates`, `oxidgene_mail` — are listened
 to by one task per process on one connection
-(`oxidgene_api::service::pg_notifications`, a `PgListener`), opened beside
+(`oxidgene_service::service::pg_notifications`, a `PgListener`), opened beside
 the pool with the pool's own connection settings and kept for the life of
 the process: a server and a worker each hold one connection more than
 their pool, and none of the pool's. It listens to all four whatever the
@@ -1355,9 +1375,9 @@ lookup decompresses the file of the sheets it returns for its own use
 its first search only, and the index released once idle
 ([Place dictionary §2.1](place-dictionary.md)):
 
-- the reference sheets (`assets/reference/*.json`) and the
-    OpenAPI document, compressed by `oxidgene-api`'s build script so the JSON
-    sources stay plain in git;
+- the reference sheets (`assets/reference/*.json`), compressed by
+    `oxidgene-service`'s build script, and the OpenAPI document, by
+    `oxidgene-api`'s, so the JSON sources stay plain in git;
 - the [place dictionary](place-dictionary.md), committed already compressed
     as `assets/places/places.csv.br` because it is generated from online
     sources by `just places`, never by a build, and likewise the country
@@ -1596,7 +1616,7 @@ but authenticated session storage is not implemented yet.
 ### 8.3 Local Files
 
 Every file a process writes on the machine it runs on goes to one of four
-directories, by kind, which one module resolves (`oxidgene_api::app_dirs`)
+directories, by kind, which one module resolves (`oxidgene_service::app_dirs`)
 following the XDG Base Directory convention: the `XDG_DATA_HOME`,
 `XDG_CONFIG_HOME`, `XDG_STATE_HOME` and `XDG_CACHE_HOME` variables when set,
 their defaults otherwise. macOS and Windows get their platform's equivalents;
@@ -1651,7 +1671,7 @@ so a Geneanet import asks for it as it always did; the old
 
 `oxidgene.db` is the only copy of its user's genealogy, on a machine nobody
 administers. Three things keep it safe to open and possible to recover
-(`oxidgene_db::repo::safety`, `oxidgene_api::backup`,
+(`oxidgene_db::repo::safety`, `oxidgene_service::backup`,
 `startup::open_local_database`). None of them runs on a web deployment:
 its database is PostgreSQL's, which its operator backs up and restores
 with PostgreSQL's own tools (dumps, base backups and write-ahead log
@@ -1787,7 +1807,8 @@ oxidgene/
 │   ├── oxidgene-core/      # Domain types, enums, error types
 │   ├── oxidgene-contract/  # Wire shapes of the operations, declared once
 │   ├── oxidgene-db/        # SeaORM entities + migrations
-│   ├── oxidgene-api/       # Axum handlers + GraphQL resolvers
+│   ├── oxidgene-service/   # Application layer: services, profiles, authz, media
+│   ├── oxidgene-api/       # Transport: Axum handlers, GraphQL resolvers, MCP tools
 │   ├── oxidgene-gedcom/    # GEDCOM import/export + GeneWeb .gw import
 │   ├── oxidgene-geneanet/  # Geneanet person↔photo recovery (join, key, archives)
 │   ├── oxidgene-archives/  # Archive catalogue, citation recognition, portal adapters
@@ -1817,15 +1838,17 @@ oxidgene-db               oxidgene-core, oxidgene-contract,
 oxidgene-gedcom           oxidgene-core, oxidgene-contract
 oxidgene-geneanet         oxidgene-core
 oxidgene-archives         oxidgene-core
-oxidgene-api              oxidgene-core, oxidgene-contract, oxidgene-db,
+oxidgene-service          oxidgene-core, oxidgene-contract, oxidgene-db,
                           oxidgene-gedcom, oxidgene-geneanet,
                           oxidgene-archives, oxidgene-observability?
+oxidgene-api              oxidgene-service, oxidgene-core, oxidgene-contract,
+                          oxidgene-db, oxidgene-geneanet, oxidgene-archives
 oxidgene-ui               oxidgene-core, oxidgene-contract, oxidgene-archives
 
-oxidgene-server           oxidgene-api, oxidgene-observability
-oxidgene-worker           oxidgene-server, oxidgene-api, oxidgene-observability
+oxidgene-server           oxidgene-api, oxidgene-service, oxidgene-observability
+oxidgene-worker           oxidgene-server, oxidgene-service, oxidgene-observability
 oxidgene-web              oxidgene-ui
-oxidgene-desktop          oxidgene-api, oxidgene-db, oxidgene-ui,
+oxidgene-desktop          oxidgene-api, oxidgene-service, oxidgene-db, oxidgene-ui,
                           oxidgene-geneanet, oxidgene-archives,
                           oxidgene-observability?
 oxidgene-place-dictionary oxidgene-core
@@ -1833,9 +1856,30 @@ oxidgene-guards           (no deps: tests that read the repository's files)
 ```
 
 `oxidgene-observability` is reached through the `telemetry-context` feature
-of `oxidgene-api` and `oxidgene-db`, which the server and the worker enable,
-and through the desktop's default `telemetry` feature. The worker links the
-server crate to reuse its configuration and shutdown handling.
+of `oxidgene-service` and `oxidgene-db`, which the server and the worker
+enable, and through the desktop's default `telemetry` feature. Its `http`
+feature — the spans and the request-duration metric of an HTTP server,
+over Axum — is enabled by the binaries that serve HTTP only, so that the
+trace context `oxidgene-service` carries through its jobs brings no web
+framework into it. The worker links the server crate to reuse its
+configuration and shutdown handling; it calls `oxidgene-service` alone, and
+reaches `oxidgene-api` only through that crate's configuration types (the
+allowed hosts, the trusted proxies).
+
+**Application and transport.** `oxidgene-service` is the application
+layer: every service, read model, authorization rule, the tree cache,
+media, the reference data, accounts, sessions, mail and the process's
+start. `oxidgene-api` is the transport: the REST handlers, the GraphQL
+schema, the MCP tools, the router and its middleware (the desktop's access
+token, authentication's cookies and session layer, the time limits, the
+memory release, the request context), the Backend-for-Frontend's routes and
+the OpenAPI document. A module belongs to the transport when it names an
+HTTP, Axum, tower, async-graphql or rmcp type, and to the application
+otherwise; a guard keeps those crates out of `oxidgene-service`'s manifest
+and resolved graph ([Development §2.8](development.md#28-guards)). The
+transport features (`graphql`, `mcp`) are `oxidgene-api`'s alone; `auth`,
+`postgres`, `s3` and `telemetry-context` are `oxidgene-service`'s, which
+`oxidgene-api`'s features of the same names forward to.
 
 **One declaration per wire type.** A shape the API exchanges is declared
 once, and every surface that speaks it — REST, GraphQL, the MCP tools and
@@ -1887,7 +1931,7 @@ build, finding none, asks the backend for the target and opens it in a new
 tab ([Archive Portals §6](archives.md#6-display)). `oxidgene-ui` uses
 `oxidgene-archives` for its catalogue and citation recognizer only, without
 the crate's `native` transport, which links `reqwest`'s native client;
-`oxidgene-api` enables that transport for the archive-target endpoint
+`oxidgene-service` enables that transport for the archive-target endpoint
 ([Archive Portals §3.3](archives.md#33-dependencies)), and the desktop
 resolves through its archive window instead.
 

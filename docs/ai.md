@@ -3,7 +3,7 @@ type: "Product Specification"
 title: "AI Features (Bring Your Own LLM)"
 description: "Planned AI features on media — transcript, record and photo analysis, enhancement, colorization — run with LLM providers and keys each user brings, never the host's: provider presets and protocols, where keys live, the backend relay, privacy and consent, API contract, and delivery phases."
 tags: [oxidgene, specification, ai, llm, privacy, api, ui]
-generated: { by: human:maintainer, at: 2026-11-21T17:19:04Z }
+generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
 ---
 
 # AI Features (Bring Your Own LLM)
@@ -377,7 +377,7 @@ release build:
 
 | Approach | New crates | Size impact |
 |---|---|---|
-| Hand-written OpenAI-compatible and Anthropic clients over the existing `reqwest`, `serde_json`, `base64` | none (`oxidgene-api` adds `reqwest` from the workspace) | about 60–150 KB |
+| Hand-written OpenAI-compatible and Anthropic clients over the existing `reqwest`, `serde_json`, `base64` | none (`oxidgene-service` already has `reqwest`) | about 60–150 KB |
 | Gemini and Bedrock (API key) | none | about 40–80 KB more |
 | Bedrock SigV4 | `hmac`, or a few lines over `sha2` | a few KB |
 | Provider SDK crates (async-openai, genai…) | 10–60 crates | 1–3 MB — **not used** |

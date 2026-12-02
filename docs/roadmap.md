@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-12-02T12:37:25Z }
+generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -666,7 +666,12 @@ of the whole application called for, ticked once delivered:
   repository consumes it yet. Every enum, write input and read payload is
   declared once ([API Contract, Contract types](api.md#contract-types)),
   and the `single_declaration` guard refuses a second declaration.
-- [ ] Split `oxidgene-api` into an application crate and a transport crate.
+- [x] Split `oxidgene-api` into an application crate and a transport crate:
+  `oxidgene-service` holds the services, read models, authorization,
+  tree cache, media, reference data, accounts, sessions and mail, and
+  depends on no transport crate (a guard checks its resolved graph);
+  `oxidgene-api` keeps REST, GraphQL, MCP, the router and its middleware
+  ([Architecture §9.2](architecture.md#92-crate-dependency-graph)).
 - [x] One typed person-search table for both database backends: typed
   rows and a table of their words, matched by key ranges, the same
   statements on SQLite and PostgreSQL ([Data Model §4.3](data-model.md)).
