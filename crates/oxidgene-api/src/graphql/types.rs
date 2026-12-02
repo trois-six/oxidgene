@@ -3,10 +3,6 @@
 //! Each domain type is wrapped in a GraphQL object with resolvers for
 //! nested relationships (e.g., Person -> names, events, families).
 
-use crate::media::MediaStore;
-use crate::profile::ProfileService;
-use crate::service::archive::ArchivePortals;
-use crate::service::purge::PurgeQueue;
 use async_graphql::{ComplexObject, Context, Enum, ID, QueryPathSegment, Result, SimpleObject};
 use oxidgene_archives::{ArchiveTarget, ArchiveView, Renumbering};
 use oxidgene_contract::dictionary::{SourceDictionaryDrill, SourceDictionaryEntry};
@@ -16,6 +12,10 @@ use oxidgene_contract::person::PersonDetailBundle;
 use oxidgene_contract::tag::TaggedRecord;
 use oxidgene_core::enums::{ChildType, SpouseRole};
 use oxidgene_core::types::{PersonName, RecordKind};
+use oxidgene_service::media::MediaStore;
+use oxidgene_service::profile::ProfileService;
+use oxidgene_service::service::archive::ArchivePortals;
+use oxidgene_service::service::purge::PurgeQueue;
 use sea_orm::DatabaseConnection;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -60,13 +60,15 @@ pub(crate) fn media_from_ctx<'a>(ctx: &'a Context<'_>) -> &'a Arc<dyn MediaStore
     ctx.data_unchecked::<Arc<dyn MediaStore>>()
 }
 
-pub(crate) fn work_dir_from_ctx<'a>(ctx: &'a Context<'_>) -> &'a crate::workdir::WorkDir {
-    ctx.data_unchecked::<crate::workdir::WorkDir>()
+pub(crate) fn work_dir_from_ctx<'a>(
+    ctx: &'a Context<'_>,
+) -> &'a oxidgene_service::workdir::WorkDir {
+    ctx.data_unchecked::<oxidgene_service::workdir::WorkDir>()
 }
 
 /// How much the backend takes in.
-pub(crate) fn limits_from_ctx(ctx: &Context<'_>) -> crate::limits::IntakeLimits {
-    *ctx.data_unchecked::<crate::limits::IntakeLimits>()
+pub(crate) fn limits_from_ctx(ctx: &Context<'_>) -> oxidgene_service::limits::IntakeLimits {
+    *ctx.data_unchecked::<oxidgene_service::limits::IntakeLimits>()
 }
 
 // ── PageInfo ─────────────────────────────────────────────────────────
@@ -82,7 +84,7 @@ pub struct GqlTree {
     /// The import running into the tree, when the tree list already knows it:
     /// the list reads every tree's at once rather than one query per tree.
     #[graphql(skip)]
-    pub import_job: Option<Option<crate::service::tree::ActiveImport>>,
+    pub import_job: Option<Option<oxidgene_service::service::tree::ActiveImport>>,
     /// What the viewer may do with the tree, when the read already knows it.
     #[graphql(skip)]
     pub access: Option<oxidgene_core::access::ViewerAccess>,
@@ -93,12 +95,14 @@ impl GqlTree {
     async fn active_import(
         &self,
         ctx: &Context<'_>,
-    ) -> Result<Option<crate::service::tree::ActiveImport>> {
+    ) -> Result<Option<oxidgene_service::service::tree::ActiveImport>> {
         match self.import_job {
             Some(known) => Ok(known),
-            None => {
-                Ok(crate::service::tree::active_import(reader_from_ctx(ctx), self.tree.id).await?)
-            }
+            None => Ok(oxidgene_service::service::tree::active_import(
+                reader_from_ctx(ctx),
+                self.tree.id,
+            )
+            .await?),
         }
     }
 }
@@ -135,7 +139,7 @@ impl GqlTree {
     ) -> Result<oxidgene_core::access::ViewerAccess> {
         let access = match &self.access {
             Some(access) => access.clone(),
-            None => crate::authz::tree_access(
+            None => oxidgene_service::authz::tree_access(
                 reader_from_ctx(ctx),
                 super::scope::viewer_from_ctx(ctx),
                 self.tree.id,
@@ -150,7 +154,7 @@ impl GqlTree {
     /// counts for nobody but the owner, as in the `persons` list.
     async fn person_count(&self, ctx: &Context<'_>) -> Result<i64> {
         let tree_id = self.tree.id;
-        let redaction = crate::authz::redaction::redaction(
+        let redaction = oxidgene_service::authz::redaction::redaction(
             reader_from_ctx(ctx),
             profiles_from_ctx(ctx),
             super::scope::viewer_from_ctx(ctx),
@@ -185,16 +189,15 @@ impl From<oxidgene_core::types::Tree> for GqlTree {
     }
 }
 
-impl From<crate::service::tree::TreeListItem> for GqlTree {
-    fn from(item: crate::service::tree::TreeListItem) -> Self {
+impl From<oxidgene_service::service::tree::TreeListItem> for GqlTree {
+    fn from(item: oxidgene_service::service::tree::TreeListItem) -> Self {
         Self {
-            import_job: Some(
-                item.import_job_id
-                    .map(|job_id| crate::service::tree::ActiveImport {
-                        job_id,
-                        cancelling: item.import_cancelling,
-                    }),
-            ),
+            import_job: Some(item.import_job_id.map(|job_id| {
+                oxidgene_service::service::tree::ActiveImport {
+                    job_id,
+                    cancelling: item.import_cancelling,
+                }
+            })),
             access: Some(item.viewer_access),
             ..item.tree.into()
         }
@@ -207,7 +210,7 @@ connection!(
     GqlTreeEdge,
     GqlTreeConnection,
     GqlTree,
-    crate::service::tree::TreeListItem
+    oxidgene_service::service::tree::TreeListItem
 );
 
 // ── Person ───────────────────────────────────────────────────────────
@@ -513,7 +516,7 @@ impl GqlEvent {
     async fn witnesses(&self, ctx: &Context<'_>) -> Result<Vec<GqlEventWitness>> {
         let witnesses = loaders::list(ctx, EventWitnesses(self.event.id)).await?;
         let records = records(ctx, self.event.tree_id).await?;
-        let witnesses = crate::service::event::visible_witnesses(&records, witnesses);
+        let witnesses = oxidgene_service::service::event::visible_witnesses(&records, witnesses);
         Ok(witnesses.into_iter().map(GqlEventWitness::from).collect())
     }
 }
@@ -623,7 +626,7 @@ impl GqlSource {
         }
         let citation_id = citation_id.map(uuid).transpose()?;
         let records = records(ctx, self.source.tree_id).await?;
-        let target = crate::service::archive::archive_target(
+        let target = oxidgene_service::service::archive::archive_target(
             reader_from_ctx(ctx),
             ctx.data_unchecked::<Arc<ArchivePortals>>(),
             &records,
@@ -949,7 +952,7 @@ pub struct GqlMediaConnection {
 }
 
 type MediaListConnection =
-    oxidgene_core::types::Connection<crate::service::media_library::MediaListItem>;
+    oxidgene_core::types::Connection<oxidgene_service::service::media_library::MediaListItem>;
 
 impl From<MediaListConnection> for GqlMediaConnection {
     fn from(c: MediaListConnection) -> Self {

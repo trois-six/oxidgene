@@ -9,8 +9,8 @@ use axum::extract::State;
 use axum::http::header;
 use axum::response::IntoResponse;
 
-use super::state::AppState;
-use crate::embedded;
+use crate::AppState;
+use oxidgene_service::embedded;
 
 static SPEC: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/openapi.json.br"));
 static LOCAL_FILES_SPEC: &[u8] =

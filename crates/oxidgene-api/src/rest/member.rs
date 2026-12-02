@@ -12,9 +12,9 @@ use uuid::Uuid;
 use super::authorize::Viewer;
 use super::dto::PaginationQuery;
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::membership::{self, MemberView};
+use crate::AppState;
 use oxidgene_contract::member::MemberPatch;
+use oxidgene_service::service::membership::{self, MemberView};
 
 /// The member a tree is handed to.
 #[derive(Debug, Deserialize)]

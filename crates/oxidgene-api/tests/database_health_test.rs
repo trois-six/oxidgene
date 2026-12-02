@@ -2,8 +2,8 @@
 //! (docs/architecture.md §8.4). All data is fictitious.
 
 use axum::http::{Method, StatusCode};
-use oxidgene_api::backup::DatabaseHealth;
 use oxidgene_api::{AppState, build_router};
+use oxidgene_service::backup::DatabaseHealth;
 use serde_json::json;
 
 use crate::common::{new_person, new_tree, offline, ok, send, setup_db, test_media_root};

@@ -15,9 +15,9 @@ use common::{
     family_blocks_gedcom, family_blocks_tree, import_gedcom, new_person, new_tree, offline, ok,
     setup_db, test_media_root,
 };
-use oxidgene_api::tree_cache::CacheSettings;
 use oxidgene_api::{AppState, build_router};
 use oxidgene_db::sea_orm::{ConnectionTrait as _, DatabaseConnection, Statement};
+use oxidgene_service::tree_cache::CacheSettings;
 use serde_json::{Value, json};
 
 /// Two API processes over one database: their states, each with its own
@@ -306,7 +306,7 @@ async fn kept_projections_are_patched_to_what_the_table_holds_after_each_write()
     let [(keeping, app), (reading, other)] = two_processes(&db);
     reading.profiles.cache().configure(CacheSettings::shared(
         0,
-        oxidgene_api::tree_cache::DEFAULT_IDLE,
+        oxidgene_service::tree_cache::DEFAULT_IDLE,
     ));
     let (tree, anchor) = family_blocks_tree(&app, &db, BLOCKS).await;
     let tree_id: uuid::Uuid = tree.parse().unwrap();
@@ -472,7 +472,7 @@ async fn reads_patching_while_writes_commit_end_on_what_the_table_holds() {
     let state = offline(AppState::new(connections.clone(), test_media_root()))
         .with_cache(CacheSettings::default());
     let reading = offline(AppState::new(connections, test_media_root())).with_cache(
-        CacheSettings::shared(0, oxidgene_api::tree_cache::DEFAULT_IDLE),
+        CacheSettings::shared(0, oxidgene_service::tree_cache::DEFAULT_IDLE),
     );
     let app = build_router(state.clone());
     let (tree, _anchor) = family_blocks_tree(&app, &state.db, 10).await;

@@ -14,12 +14,12 @@ use serde::Deserialize;
 use super::authorize::Viewer;
 use super::dto::PaginationQuery;
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::notification::{
+use crate::AppState;
+use oxidgene_contract::notification::PreferencesPatch;
+use oxidgene_service::service::notification::{
     self, MarkRead, NotificationPage, NotificationPreferences, UnreadCount, Unsubscribed,
 };
-use crate::service::updates::{self, Updates};
-use oxidgene_contract::notification::PreferencesPatch;
+use oxidgene_service::service::updates::{self, Updates};
 
 /// GET /api/v1/me/notifications?first=&after=
 pub async fn list_notifications(

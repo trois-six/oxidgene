@@ -7,9 +7,9 @@ use uuid::Uuid;
 
 use super::authorize::Viewer;
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::statistics::growth::TreeGrowth;
-use crate::service::statistics::{self, TreeStatistics};
+use crate::AppState;
+use oxidgene_service::service::statistics::growth::TreeGrowth;
+use oxidgene_service::service::statistics::{self, TreeStatistics};
 
 #[derive(Debug, Deserialize)]
 pub struct StatisticsQuery {

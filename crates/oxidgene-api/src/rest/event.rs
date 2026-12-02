@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use super::dto::EventListQuery;
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::event;
+use crate::AppState;
+use oxidgene_service::service::event;
 
 /// GET /api/v1/trees/:tree_id/events
 pub async fn list_events(

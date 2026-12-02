@@ -12,7 +12,6 @@
 //! that delete a record or remove a link are annotated `destructiveHint:
 //! true`, so a client asks before running them, and come last.
 
-use crate::service::{citation, event, family, note, person, person_name, place, source, tag};
 use oxidgene_contract::citation::{CitationPatch, NewCitation};
 use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
 use oxidgene_contract::family::{FamilyPatch, NewChild, NewSpouse};
@@ -22,6 +21,9 @@ use oxidgene_contract::place::{NewPlace, PlacePatch};
 use oxidgene_contract::source::{NewSource, SourcePatch};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::types::RecordKind;
+use oxidgene_service::service::{
+    citation, event, family, note, person, person_name, place, source, tag,
+};
 use rmcp::handler::server::wrapper::Parameters;
 use rmcp::model::CallToolResult;
 use rmcp::{tool, tool_router};

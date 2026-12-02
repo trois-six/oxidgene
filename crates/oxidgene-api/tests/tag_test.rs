@@ -12,13 +12,13 @@ use common::populated::{png, upload_page};
 use common::{all_profiles, app_on, new_person, new_tree, ok, send, setup_db};
 #[cfg(feature = "graphql")]
 use common::{gql, gql_error_code, gql_ok};
-use oxidgene_api::authz::records::Records;
-use oxidgene_api::profile::ProfileService;
-use oxidgene_api::service::tag;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::types::RecordKind;
 use oxidgene_db::repo::{RecordTagRepo, TagRepo};
 use oxidgene_db::sea_orm::DatabaseConnection;
+use oxidgene_service::authz::records::Records;
+use oxidgene_service::profile::ProfileService;
+use oxidgene_service::service::tag;
 use serde_json::{Value, json};
 use uuid::Uuid;
 

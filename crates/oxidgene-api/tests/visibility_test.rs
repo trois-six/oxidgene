@@ -9,11 +9,11 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::http::Method;
-use oxidgene_api::profile::ProfileService;
 use oxidgene_api::{AppState, build_router};
 use oxidgene_core::privacy::{PersonVisibility, derive_records};
 use oxidgene_db::repo::{EventRepo, FamilyChildRepo, FamilyRepo, FamilySpouseRepo, PersonRepo};
 use oxidgene_db::sea_orm::DatabaseConnection;
+use oxidgene_service::profile::ProfileService;
 use serde_json::{Value, json};
 use uuid::Uuid;
 

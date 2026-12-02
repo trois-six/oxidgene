@@ -29,7 +29,6 @@ use axum::body::{Body, Bytes};
 use axum::http::{Method, Request, StatusCode, header};
 use base64::Engine as _;
 use http_body_util::BodyExt;
-use oxidgene_api::service::background_job::BackgroundJobWorker;
 use oxidgene_api::{AppState, build_router};
 use oxidgene_db::entities::{
     citation, event, family, media, media_link, note, person, place, record_version, source,
@@ -39,6 +38,7 @@ use oxidgene_db::repo::{PersonDenormRepo, PersonSearchRepo, connect, run_migrati
 use oxidgene_db::sea_orm::{
     ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter, QuerySelect,
 };
+use oxidgene_service::service::background_job::BackgroundJobWorker;
 use serde_json::{Value, json};
 use tokio::io::AsyncReadExt as _;
 use tower::ServiceExt as _;
@@ -77,7 +77,7 @@ struct Backend {
 impl Backend {
     async fn start(name: &str) -> Self {
         // As the desktop's `main` does first.
-        oxidgene_api::memory::tune();
+        oxidgene_service::memory::tune();
         let base = path_var("OXIDGENE_REAL_WORKDIR").unwrap_or_else(|| {
             PathBuf::from(concat!(
                 env!("CARGO_MANIFEST_DIR"),
@@ -516,7 +516,7 @@ async fn count_media(
 
     counts.insert("media", rows.len() as u64);
     // The receipt's own definition, applied to what is stored.
-    let records = oxidgene_api::service::gedcom::MediaCounts::of_rows(
+    let records = oxidgene_service::service::gedcom::MediaCounts::of_rows(
         rows.iter().map(|row| (row.id, row.parent_media_id)),
     );
     counts.insert("images", records.images_count as u64);

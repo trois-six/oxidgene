@@ -9,8 +9,8 @@ use oxidgene_core::types::{FamilyChild, FamilySpouse};
 use uuid::Uuid;
 
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::family;
+use crate::AppState;
+use oxidgene_service::service::family;
 
 // ── Spouses ──────────────────────────────────────────────────────────
 

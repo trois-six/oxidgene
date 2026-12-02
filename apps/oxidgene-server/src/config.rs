@@ -28,7 +28,7 @@
 //! | `OXIDGENE_CACHE_MIB`             | `256`                                      | Tree cache budget, MiB      |
 //! | `OXIDGENE_CACHE_IDLE_SECS`       | `300`                                      | Tree cache idle delay, s    |
 //!
-//! The tree cache (see `oxidgene_api::tree_cache`) keeps the trees in use
+//! The tree cache (see `oxidgene_service::tree_cache`) keeps the trees in use
 //! within `OXIDGENE_CACHE_MIB` mebibytes of estimated memory, the least
 //! recently used dropped first, and drops a tree no request has used for
 //! `OXIDGENE_CACHE_IDLE_SECS` seconds. A budget of `0` keeps nothing.
@@ -46,7 +46,7 @@
 //! visitor counts as one.
 //!
 //! What the server and the worker take in is bounded
-//! (`oxidgene_api::limits::IntakeLimits`): a genealogy text by
+//! (`oxidgene_service::limits::IntakeLimits`): a genealogy text by
 //! `OXIDGENE_IMPORT_GEDCOM_MAX`, the media a tree holds — and so the
 //! archive it can import — by `OXIDGENE_MEDIA_QUOTA`, an archive's files by
 //! `OXIDGENE_IMPORT_ARCHIVE_ENTRIES`. Sizes are bytes or a number with a
@@ -64,7 +64,7 @@
 //! normally overrides it with the mount point of a persistent volume.
 //!
 //! `OXIDGENE_WORK_DIR` holds the disposable working files of jobs and
-//! uploads (see `oxidgene_api::workdir`). It defaults to the user's cache
+//! uploads (see `oxidgene_service::workdir`). It defaults to the user's cache
 //! directory — `~/.cache/oxidgene` on Linux — and to the system's temporary
 //! directory only without one. It must be on disk: an import stages files
 //! as large as the archives it reads, which a RAM-backed `/tmp` cannot hold.
@@ -79,15 +79,15 @@ use std::time::Duration;
 use config::builder::DefaultState;
 use config::{Config, ConfigBuilder, Environment, File};
 use oxidgene_api::access::AllowedHosts;
-use oxidgene_api::auth::AuthSettings;
 use oxidgene_api::auth::client::{InvalidTrustedProxies, TrustedProxies};
-use oxidgene_api::limits::{IntakeLimits, parse_size};
-use oxidgene_api::mail::MailSettings;
-use oxidgene_api::media::{FsStore, MediaStore, S3Store, S3StoreConfig};
-use oxidgene_api::startup::DatabaseSettings;
-use oxidgene_api::tree_cache::CacheSettings;
-use oxidgene_api::workdir::WorkDir;
 use oxidgene_observability::{InvalidLogFormat, LogFormat};
+use oxidgene_service::auth::AuthSettings;
+use oxidgene_service::limits::{IntakeLimits, parse_size};
+use oxidgene_service::mail::MailSettings;
+use oxidgene_service::media::{FsStore, MediaStore, S3Store, S3StoreConfig};
+use oxidgene_service::startup::DatabaseSettings;
+use oxidgene_service::tree_cache::CacheSettings;
+use oxidgene_service::workdir::WorkDir;
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
@@ -335,11 +335,11 @@ fn default_import_archive_entries() -> usize {
 }
 
 fn default_cache_mib() -> usize {
-    oxidgene_api::tree_cache::DEFAULT_BUDGET / (1024 * 1024)
+    oxidgene_service::tree_cache::DEFAULT_BUDGET / (1024 * 1024)
 }
 
 fn default_cache_idle_secs() -> u64 {
-    oxidgene_api::tree_cache::DEFAULT_IDLE.as_secs()
+    oxidgene_service::tree_cache::DEFAULT_IDLE.as_secs()
 }
 
 /// Ten seconds less than the 30 seconds Kubernetes leaves a pod between
@@ -370,7 +370,7 @@ fn default_cors_origin() -> String {
 }
 
 fn default_media_root() -> PathBuf {
-    oxidgene_api::media::default_root()
+    oxidgene_service::media::default_root()
 }
 
 fn default_s3_bucket() -> String {

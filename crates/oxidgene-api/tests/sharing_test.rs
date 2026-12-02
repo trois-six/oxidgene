@@ -816,7 +816,7 @@ async fn scopes_are_materialized_kept_current_and_follow_a_merge() {
         .unwrap()
         .unwrap();
     assert_ne!(Some(generation), built, "the link moved the generation");
-    let persons = oxidgene_api::service::access_scope::scope_persons(&f.db, scope)
+    let persons = oxidgene_service::service::access_scope::scope_persons(&f.db, scope)
         .await
         .unwrap();
     assert!(persons.contains(&child.parse().unwrap()));
@@ -849,7 +849,7 @@ async fn scopes_are_materialized_kept_current_and_follow_a_merge() {
         None,
     )
     .await;
-    let persons = oxidgene_api::service::access_scope::scope_persons(&f.db, scope)
+    let persons = oxidgene_service::service::access_scope::scope_persons(&f.db, scope)
         .await
         .unwrap();
     assert!(persons.is_empty(), "{persons:?}");
@@ -1483,8 +1483,8 @@ async fn a_lapsed_membership_or_invitation_gives_way_to_a_new_share() {
 async fn scope_cost_on_ten_thousand_persons() {
     use std::time::Instant;
 
-    use oxidgene_api::service::access_scope;
     use oxidgene_core::sharing::{ScopeDefinition, ScopeKind};
+    use oxidgene_service::service::access_scope;
 
     let db = setup_db().await;
     let app = app_on(db.clone());
@@ -1539,7 +1539,7 @@ async fn scope_cost_on_ten_thousand_persons() {
     access_scope::scope_persons(&db, scope.id).await.unwrap();
     let current = started.elapsed();
 
-    let profiles = std::sync::Arc::new(oxidgene_api::profile::ProfileService::new(db.clone()));
+    let profiles = std::sync::Arc::new(oxidgene_service::profile::ProfileService::new(db.clone()));
     let started = Instant::now();
     let preview = access_scope::preview(&db, &profiles, tree_id, &Default::default())
         .await

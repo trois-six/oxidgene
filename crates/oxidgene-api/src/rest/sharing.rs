@@ -14,11 +14,13 @@ use uuid::Uuid;
 use super::authorize::Viewer;
 use super::dto::PaginationQuery;
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::access_scope::{self, ScopePreview, ScopePreviewRequest};
-use crate::service::share_link::{self, CreatedShareLink, ShareLinkView};
-use crate::service::sharing::{self, InvitationView, MyInvitation, ShareCandidate, ShareOutcome};
+use crate::AppState;
 use oxidgene_contract::sharing::{NewShareLinkRequest, ShareLinkPatch, ShareRequest};
+use oxidgene_service::service::access_scope::{self, ScopePreview, ScopePreviewRequest};
+use oxidgene_service::service::share_link::{self, CreatedShareLink, ShareLinkView};
+use oxidgene_service::service::sharing::{
+    self, InvitationView, MyInvitation, ShareCandidate, ShareOutcome,
+};
 
 fn params(query: &PaginationQuery) -> PaginationParams {
     PaginationParams {

@@ -57,18 +57,18 @@ pub mod sharing;
 mod tracing;
 pub mod types;
 
-use crate::media::MediaStore;
-use crate::profile::ProfileService;
-use crate::service::archive::ArchivePortals;
-use crate::service::purge::PurgeQueue;
 use async_graphql::{EmptySubscription, Schema, http::GraphiQLSource};
 use async_graphql_axum::{GraphQLRequest, GraphQLResponse};
 use axum::extract::State;
 use axum::response::{Html, IntoResponse};
 use oxidgene_db::repo::Connections;
+use oxidgene_service::media::MediaStore;
+use oxidgene_service::profile::ProfileService;
+use oxidgene_service::service::archive::ArchivePortals;
+use oxidgene_service::service::purge::PurgeQueue;
 use std::sync::Arc;
 
-use crate::workdir::WorkDir;
+use oxidgene_service::workdir::WorkDir;
 
 use self::authorize::Authorize;
 use self::error::SafeErrors;
@@ -161,7 +161,7 @@ pub fn build_schema(
         media,
         WorkDir::temporary(),
         Arc::new(ArchivePortals::native()),
-        crate::limits::IntakeLimits::default(),
+        oxidgene_service::limits::IntakeLimits::default(),
     )
 }
 
@@ -178,7 +178,7 @@ pub(crate) fn build_schema_on(
     media: Arc<dyn MediaStore>,
     work_dir: WorkDir,
     archives: Arc<ArchivePortals>,
-    limits: crate::limits::IntakeLimits,
+    limits: oxidgene_service::limits::IntakeLimits,
 ) -> OxidGeneSchema {
     Schema::build(
         QueryRoot::default(),
@@ -212,7 +212,7 @@ pub(crate) fn build_schema_on(
 /// REST would.
 pub async fn graphql_handler(
     State(schema): State<OxidGeneSchema>,
-    #[cfg(feature = "auth")] auth: Option<axum::Extension<Arc<crate::auth::Auth>>>,
+    #[cfg(feature = "auth")] auth: Option<axum::Extension<Arc<oxidgene_service::auth::Auth>>>,
     extensions: axum::http::Extensions,
     req: GraphQLRequest,
 ) -> GraphQLResponse {
@@ -242,7 +242,7 @@ pub struct GraphiQl;
 /// everywhere else.
 pub async fn graphql_playground(
     enabled: Option<axum::Extension<GraphiQl>>,
-    #[cfg(feature = "auth")] auth: Option<axum::Extension<Arc<crate::auth::Auth>>>,
+    #[cfg(feature = "auth")] auth: Option<axum::Extension<Arc<oxidgene_service::auth::Auth>>>,
 ) -> axum::response::Response {
     #[cfg(feature = "auth")]
     let signing_in = auth.is_some_and(|axum::Extension(auth)| auth.oidc().is_some());

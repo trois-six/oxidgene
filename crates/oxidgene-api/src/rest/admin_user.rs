@@ -12,9 +12,9 @@ use uuid::Uuid;
 use super::authorize::Viewer;
 use super::dto::PaginationQuery;
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::account::{self, ManagedUser};
+use crate::AppState;
 use oxidgene_contract::account::{IdentityRebind, UserPatch};
+use oxidgene_service::service::account::{self, ManagedUser};
 
 /// GET /api/v1/admin/users
 pub async fn list_users(

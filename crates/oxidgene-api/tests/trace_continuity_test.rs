@@ -119,8 +119,8 @@ impl Harness {
     }
 
     /// A background job worker over this harness's state.
-    fn worker(&self) -> oxidgene_api::service::background_job::BackgroundJobWorker {
-        oxidgene_api::service::background_job::BackgroundJobWorker::new(
+    fn worker(&self) -> oxidgene_service::service::background_job::BackgroundJobWorker {
+        oxidgene_service::service::background_job::BackgroundJobWorker::new(
             self.state.db.clone(),
             Arc::clone(&self.state.profiles),
             Arc::clone(&self.state.media),

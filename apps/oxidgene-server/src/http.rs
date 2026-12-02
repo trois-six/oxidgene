@@ -257,8 +257,8 @@ mod tests {
     /// that needs an identity.
     #[tokio::test]
     async fn the_none_mode_needs_no_other_setting_and_serves_the_whole_api() {
-        use oxidgene_api::auth::{Auth, AuthSettings};
         use oxidgene_api::{AppState, build_router};
+        use oxidgene_service::auth::{Auth, AuthSettings};
 
         let settings: AuthSettings = config::Config::builder()
             .set_override("auth_mode", "none")
@@ -269,9 +269,9 @@ mod tests {
             .await
             .expect("no store to reach");
         assert_eq!(auth.mode_name(), "none");
-        let db = oxidgene_api::startup::connect_and_migrate(
+        let db = oxidgene_service::startup::connect_and_migrate(
             "sqlite::memory:",
-            &oxidgene_api::startup::DatabaseSettings::server(),
+            &oxidgene_service::startup::DatabaseSettings::server(),
         )
         .await;
         let media = std::env::temp_dir().join("oxidgene-server-none-mode-test");

@@ -16,10 +16,12 @@ use oxidgene_db::repo::PaginationParams;
 
 use super::scope::{boxed, uuid, viewer_from_ctx};
 use super::types::{db_from_ctx, media_from_ctx, reader_from_ctx};
-use crate::auth::{Auth, Principal};
-use crate::service::account::{self, AccountData, ManagedUser, Me, SessionView, UserProfile};
-use crate::service::avatar;
 use oxidgene_contract::account::{IdentityRebind, ProfilePatch, UserPatch};
+use oxidgene_service::auth::{Auth, Principal};
+use oxidgene_service::service::account::{
+    self, AccountData, ManagedUser, Me, SessionView, UserProfile,
+};
+use oxidgene_service::service::avatar;
 
 /// The request's principal: anonymous when none was resolved.
 fn principal<'a>(ctx: &'a Context<'_>) -> &'a Principal {

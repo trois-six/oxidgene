@@ -756,7 +756,7 @@ async fn the_base_map_is_immutable_at_its_version() {
     let version = current
         .strip_prefix("/api/v1/reference/basemap?v=")
         .unwrap();
-    assert_eq!(version, oxidgene_api::reference::basemap_version());
+    assert_eq!(version, oxidgene_service::reference::basemap_version());
     assert_eq!(version.len(), 16);
     let response = app.oneshot(request(&current)).await.unwrap();
     assert_eq!(response.status(), StatusCode::OK);

@@ -12,8 +12,8 @@ use uuid::Uuid;
 use super::authorize::Viewer;
 use super::dto::PaginationQuery;
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::membership::{self, AdminTree, MemberView};
+use crate::AppState;
+use oxidgene_service::service::membership::{self, AdminTree, MemberView};
 
 /// The user an ownerless tree is given to.
 #[derive(Debug, Deserialize)]

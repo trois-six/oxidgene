@@ -18,11 +18,11 @@ use std::time::Duration;
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
-use oxidgene_api::profile::ProfileService;
-use oxidgene_api::tree_cache::{CacheSettings, DEFAULT_BUDGET};
 use oxidgene_core::access::TreeRole;
 use oxidgene_db::repo::{AppUserRepo, MembershipRepo};
 use oxidgene_db::sea_orm::DatabaseConnection;
+use oxidgene_service::profile::ProfileService;
+use oxidgene_service::tree_cache::{CacheSettings, DEFAULT_BUDGET};
 use serde_json::{Value, json};
 use uuid::Uuid;
 
@@ -715,7 +715,7 @@ async fn redaction_cost_on_ten_thousand_persons() {
     let (app, profiles) = provider.app_with_profiles(&db);
     let definition: ScopeDefinition =
         serde_json::from_value(json!({ "kind": "descendants_of", "person_id": anchor })).unwrap();
-    let scope = oxidgene_api::service::access_scope::create(&db, tree_id, &definition)
+    let scope = oxidgene_service::service::access_scope::create(&db, tree_id, &definition)
         .await
         .unwrap();
     let mut viewers = Vec::new();
@@ -784,7 +784,7 @@ async fn redaction_cost_on_ten_thousand_persons() {
                 cache.forget_redactions(tree_id);
                 settle().await;
             }
-            let before = oxidgene_api::memory::allocated_bytes();
+            let before = oxidgene_service::memory::allocated_bytes();
             counter.store(0, Ordering::Relaxed);
             let started = Instant::now();
             for uri in &page {
@@ -801,7 +801,7 @@ async fn redaction_cost_on_ten_thousand_persons() {
                 cold.push(cost);
                 settle().await;
                 if let (Some(before), Some(after)) =
-                    (before, oxidgene_api::memory::allocated_bytes())
+                    (before, oxidgene_service::memory::allocated_bytes())
                 {
                     retained.push(after.saturating_sub(before));
                 }

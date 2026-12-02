@@ -11,12 +11,12 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::tag;
-use crate::service::tag_bulk;
+use crate::AppState;
 use oxidgene_contract::tag::{
     BulkTagAction, BulkTagCount, NewTag, TagPatch, TagTarget, TagView, TaggedRecord, TargetCounts,
 };
+use oxidgene_service::service::tag;
+use oxidgene_service::service::tag_bulk;
 
 /// Body of `POST /trees/:tree_id/tags/:tag_id/merge`.
 #[derive(Debug, Deserialize)]

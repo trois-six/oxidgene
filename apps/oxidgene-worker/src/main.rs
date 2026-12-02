@@ -2,19 +2,19 @@
 
 use std::sync::Arc;
 
-use oxidgene_api::profile::ProfileService;
-use oxidgene_api::service::background_job::BackgroundJobWorker;
-use oxidgene_api::startup::{DatabaseSettings, MailSetup, connect_and_migrate};
 use oxidgene_observability::init;
 use oxidgene_server::config::ServerConfig;
 use oxidgene_server::shutdown::shutdown_signal;
+use oxidgene_service::profile::ProfileService;
+use oxidgene_service::service::background_job::BackgroundJobWorker;
+use oxidgene_service::startup::{DatabaseSettings, MailSetup, connect_and_migrate};
 use tracing::{error, info};
 
 #[tokio::main]
 async fn main() {
     // First, so that every buffer after it is allocated under the setting:
-    // see `oxidgene_api::memory`.
-    oxidgene_api::memory::tune();
+    // see `oxidgene_service::memory`.
+    oxidgene_service::memory::tune();
 
     let config = ServerConfig::load().unwrap_or_else(|_| {
         eprintln!("Failed to load configuration");
@@ -102,7 +102,7 @@ async fn main() {
 /// The relay this worker mails through, in `oidc` when one is configured.
 /// An invalid setting ends the process with its category and variable,
 /// never its value.
-fn mail_setup(auth: &oxidgene_api::auth::AuthSettings) -> Option<MailSetup> {
+fn mail_setup(auth: &oxidgene_service::auth::AuthSettings) -> Option<MailSetup> {
     let settings = ServerConfig::load_mail().unwrap_or_else(|_| {
         error!(
             error = "mail_config_invalid",

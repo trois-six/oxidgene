@@ -1,10 +1,6 @@
 //! REST handlers for Person CRUD operations.
 
 use super::authorize::Viewer;
-use crate::profile::service::SEARCH_DEFAULT_LIMIT;
-use crate::service::person::{self, Lineage};
-use crate::service::portrait::{self, PortraitChoice, PortraitImage};
-use crate::service::{duplicates, history, kinship};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -16,6 +12,10 @@ use oxidgene_core::id::Id;
 use oxidgene_core::projection::{SearchEntry, SearchResult};
 use oxidgene_core::types::{AncestryLink, Connection, Kinship, Person};
 use oxidgene_db::repo::{PaginationParams, PersonRepo};
+use oxidgene_service::profile::service::SEARCH_DEFAULT_LIMIT;
+use oxidgene_service::service::person::{self, Lineage};
+use oxidgene_service::service::portrait::{self, PortraitChoice, PortraitImage};
+use oxidgene_service::service::{duplicates, history, kinship};
 use uuid::Uuid;
 
 use super::dto::{
@@ -23,7 +23,7 @@ use super::dto::{
     PersonSearchQuery, PortraitImagesRequest, RecentlyModifiedQuery,
 };
 use super::error::ApiError;
-use super::state::AppState;
+use crate::AppState;
 
 /// GET /api/v1/trees/:tree_id/persons
 ///
@@ -75,8 +75,8 @@ pub async fn get_person(
 ) -> Result<Json<PersonDetail>, ApiError> {
     let redaction = viewer.redaction(&state, tree_id).await?;
     let person = PersonRepo::get_in_tree(&state.reader, tree_id, person_id).await?;
-    let person = crate::profile::person_record(&redaction, person)?;
-    let sosa_number = crate::profile::sosa_shown(
+    let person = oxidgene_service::profile::person_record(&redaction, person)?;
+    let sosa_number = oxidgene_service::profile::sosa_shown(
         &redaction,
         person_id,
         state.profiles.sosa_number(tree_id, person_id).await?,

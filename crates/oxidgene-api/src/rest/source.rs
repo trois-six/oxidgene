@@ -1,7 +1,6 @@
 //! REST handlers for Source CRUD operations.
 
 use super::authorize::Viewer;
-use crate::service::{archive, source};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
@@ -9,12 +8,13 @@ use oxidgene_archives::ArchiveTarget;
 use oxidgene_contract::source::{NewSource, SourcePatch};
 use oxidgene_core::types::{Connection, Source};
 use oxidgene_db::repo::{PaginationParams, SourceFilter, SourceRepo};
+use oxidgene_service::service::{archive, source};
 use uuid::Uuid;
 
 use super::dto::{ArchiveTargetBody, DeleteSourceQuery, SourceListQuery};
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::scope::{TreeResource, require_tree_resource};
+use crate::AppState;
+use oxidgene_service::service::scope::{TreeResource, require_tree_resource};
 
 /// GET /api/v1/trees/:tree_id/sources
 pub async fn list_sources(

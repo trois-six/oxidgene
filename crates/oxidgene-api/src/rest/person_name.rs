@@ -10,9 +10,9 @@ use uuid::Uuid;
 
 use super::dto::RelationLabelsRequest;
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::person_name;
-use crate::service::relation_labels::{RelationLabels, load_relation_labels};
+use crate::AppState;
+use oxidgene_service::service::person_name;
+use oxidgene_service::service::relation_labels::{RelationLabels, load_relation_labels};
 
 /// GET /api/v1/trees/:tree_id/persons/:person_id/names
 pub async fn list_person_names(

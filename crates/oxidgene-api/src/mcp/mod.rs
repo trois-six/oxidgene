@@ -53,19 +53,19 @@ use serde_json::Value;
 use tracing::{Instrument as _, info};
 use uuid::Uuid;
 
-use crate::error_contract::classify;
-use crate::profile::ProfileService;
-use crate::profile::service::SEARCH_DEFAULT_LIMIT;
 use crate::rest::dto::PersonDetail;
 use crate::rest::error::ErrorBody;
-use crate::service::dictionary;
-use crate::service::relation_labels::load_relation_labels;
-use crate::service::scope::{TreeResource, require_tree_resource};
 use oxidgene_contract::dictionary::PersonUsageEntry;
 use oxidgene_contract::tag::TagView;
 use oxidgene_core::access::{Principal, ViewerContext};
+use oxidgene_service::error_contract::classify;
+use oxidgene_service::profile::ProfileService;
+use oxidgene_service::profile::service::SEARCH_DEFAULT_LIMIT;
+use oxidgene_service::service::dictionary;
+use oxidgene_service::service::relation_labels::load_relation_labels;
+use oxidgene_service::service::scope::{TreeResource, require_tree_resource};
 
-pub use crate::service::pedigrees::MAX_PEDIGREE_DEPTH;
+pub use oxidgene_service::service::pedigrees::MAX_PEDIGREE_DEPTH;
 
 /// Page size of a connection when the caller names none, as on REST.
 const DEFAULT_PAGE_SIZE: u64 = 25;
@@ -415,8 +415,13 @@ impl OxidGeneMcp {
         respond("list_trees", async {
             let viewer = self.viewer();
             let page = params.0.params();
-            let trees =
-                crate::service::tree::list_trees(&viewer, &self.db, &self.profiles, &page).await?;
+            let trees = oxidgene_service::service::tree::list_trees(
+                &viewer,
+                &self.db,
+                &self.profiles,
+                &page,
+            )
+            .await?;
             Ok::<_, OxidGeneError>(trees.map(|item| item.tree))
         })
         .await
@@ -429,7 +434,7 @@ impl OxidGeneMcp {
         respond("get_tree", async {
             let redaction = self.seen(tree_id).await?;
             let mut tree = TreeRepo::get(&self.db, tree_id).await?;
-            crate::profile::redact_tree(&redaction, &mut tree);
+            oxidgene_service::profile::redact_tree(&redaction, &mut tree);
             Ok(tree)
         })
         .await
@@ -467,7 +472,8 @@ impl OxidGeneMcp {
         respond("list_tags", async {
             self.tree(p.tree_id).await?;
             let records = self.records(p.tree_id).await?;
-            let usages = crate::service::tag::list(&self.db, &records, p.tree_id).await?;
+            let usages =
+                oxidgene_service::service::tag::list(&self.db, &records, p.tree_id).await?;
             Ok::<_, OxidGeneError>(usages.into_iter().map(TagView::from).collect::<Vec<_>>())
         })
         .await
@@ -495,13 +501,14 @@ impl OxidGeneMcp {
         respond("get_person_by_sosa", async {
             self.tree(p.tree_id).await?;
             let redaction = self.seen(p.tree_id).await?;
-            let person = crate::service::person::person_by_sosa(&self.db, p.tree_id, p.number)
-                .await?
-                .filter(|person| redaction.shows(person.id))
-                .ok_or(OxidGeneError::NotFound {
-                    entity: "Person (by SOSA number)",
-                    id: p.tree_id,
-                })?;
+            let person =
+                oxidgene_service::service::person::person_by_sosa(&self.db, p.tree_id, p.number)
+                    .await?
+                    .filter(|person| redaction.shows(person.id))
+                    .ok_or(OxidGeneError::NotFound {
+                        entity: "Person (by SOSA number)",
+                        id: p.tree_id,
+                    })?;
             Ok(PersonDetail {
                 person,
                 sosa_number: Some(p.number),
@@ -518,7 +525,7 @@ impl OxidGeneMcp {
         respond("get_pedigree", async {
             self.tree(p.tree_id).await?;
             let redaction = self.seen(p.tree_id).await?;
-            crate::service::pedigrees::pedigree(
+            oxidgene_service::service::pedigrees::pedigree(
                 &self.profiles,
                 &redaction,
                 p.tree_id,
@@ -566,7 +573,7 @@ impl OxidGeneMcp {
         respond("get_kinship", async {
             self.tree(p.tree_id).await?;
             let redaction = self.seen(p.tree_id).await?;
-            crate::service::kinship::find_kinship(
+            oxidgene_service::service::kinship::find_kinship(
                 &self.db,
                 &self.profiles,
                 &redaction,
@@ -588,12 +595,20 @@ impl OxidGeneMcp {
         respond("get_family", async {
             self.tree(p.tree_id).await?;
             let records = self.records(p.tree_id).await?;
-            let spouses =
-                crate::service::family::list_spouses(&self.db, &records, p.tree_id, p.family_id)
-                    .await?;
-            let children =
-                crate::service::family::list_children(&self.db, &records, p.tree_id, p.family_id)
-                    .await?;
+            let spouses = oxidgene_service::service::family::list_spouses(
+                &self.db,
+                &records,
+                p.tree_id,
+                p.family_id,
+            )
+            .await?;
+            let children = oxidgene_service::service::family::list_children(
+                &self.db,
+                &records,
+                p.tree_id,
+                p.family_id,
+            )
+            .await?;
             Ok::<_, OxidGeneError>(FamilyWithMembers {
                 family: records.family(FamilyRepo::get(&self.db, p.family_id).await?),
                 spouses,
@@ -616,8 +631,10 @@ impl OxidGeneMcp {
             };
             let records = self.records(p.tree_id).await?;
             let params = p.page.params();
-            crate::service::event::list_events(&self.db, &records, p.tree_id, &filter, &params)
-                .await
+            oxidgene_service::service::event::list_events(
+                &self.db, &records, p.tree_id, &filter, &params,
+            )
+            .await
         })
         .await
     }
@@ -630,7 +647,10 @@ impl OxidGeneMcp {
         respond("list_event_witnesses", async {
             self.tree(p.tree_id).await?;
             let records = self.records(p.tree_id).await?;
-            crate::service::event::list_witnesses(&self.db, &records, p.tree_id, p.event_id).await
+            oxidgene_service::service::event::list_witnesses(
+                &self.db, &records, p.tree_id, p.event_id,
+            )
+            .await
         })
         .await
     }
@@ -656,7 +676,7 @@ impl OxidGeneMcp {
         respond("get_source", async {
             self.tree(p.tree_id).await?;
             let records = self.records(p.tree_id).await?;
-            let links = crate::service::repository::list_source_repositories(
+            let links = oxidgene_service::service::repository::list_source_repositories(
                 &self.db,
                 &records,
                 p.tree_id,
@@ -704,7 +724,7 @@ impl OxidGeneMcp {
             };
             let records = self.records(p.tree_id).await?;
             let params = p.page.params();
-            crate::service::citation::list_citations(
+            oxidgene_service::service::citation::list_citations(
                 &self.db, &records, p.tree_id, &filter, &params,
             )
             .await
@@ -729,7 +749,10 @@ impl OxidGeneMcp {
             };
             let records = self.records(p.tree_id).await?;
             let params = p.page.params();
-            crate::service::note::list_notes(&self.db, &records, p.tree_id, &filter, &params).await
+            oxidgene_service::service::note::list_notes(
+                &self.db, &records, p.tree_id, &filter, &params,
+            )
+            .await
         })
         .await
     }
@@ -756,7 +779,7 @@ impl OxidGeneMcp {
                     to_value(dictionary::places(db, &seen, p.tree_id).await?)?
                 }
                 DictionaryKind::Sources => to_value(
-                    crate::service::source::dictionary_sources(
+                    oxidgene_service::service::source::dictionary_sources(
                         db,
                         &seen,
                         p.tree_id,
@@ -998,10 +1021,10 @@ const TOOL_OPERATIONS: &[(&str, &str, &str)] = &[
 
 /// The REST operation tool `tool` maps to: its route template, `/api/v1`
 /// included, and its requirement.
-fn operation_of(tool: &str) -> Option<(String, crate::authz::Requirement)> {
+fn operation_of(tool: &str) -> Option<(String, oxidgene_service::authz::Requirement)> {
     let (_, method, path) = TOOL_OPERATIONS.iter().find(|(name, ..)| *name == tool)?;
     let route = format!("/api/v1{path}");
-    let requirement = crate::authz::operations::rest(method, &route)?;
+    let requirement = oxidgene_service::authz::operations::rest(method, &route)?;
     Some((route, requirement))
 }
 
@@ -1044,7 +1067,14 @@ impl OxidGeneMcp {
             .checked(viewer, requirement, &route, tree_id, arguments)
             .await;
         if let Err(error) = &outcome {
-            crate::authz::log::refusal(&self.db, viewer, tree_id, &route, requirement, error);
+            oxidgene_service::authz::log::refusal(
+                &self.db,
+                viewer,
+                tree_id,
+                &route,
+                requirement,
+                error,
+            );
         }
         outcome
     }
@@ -1052,35 +1082,39 @@ impl OxidGeneMcp {
     async fn checked(
         &self,
         viewer: &ViewerContext,
-        requirement: crate::authz::Requirement,
+        requirement: oxidgene_service::authz::Requirement,
         route: &str,
         tree_id: Option<Uuid>,
         arguments: Option<&rmcp::model::JsonObject>,
     ) -> Result<(), OxidGeneError> {
         let named = match requirement {
-            crate::authz::Requirement::Tree(_) => tree_id,
+            oxidgene_service::authz::Requirement::Tree(_) => tree_id,
             _ => None,
         };
-        if matches!(requirement, crate::authz::Requirement::Tree(_)) && named.is_none() {
+        if matches!(requirement, oxidgene_service::authz::Requirement::Tree(_)) && named.is_none() {
             requirement.check_viewer(viewer)?;
             return Ok(());
         }
-        crate::authz::check(&self.db, viewer, requirement, named).await?;
+        oxidgene_service::authz::check(&self.db, viewer, requirement, named).await?;
         #[cfg(feature = "auth")]
-        if let (crate::authz::Requirement::Tree(permission), Some(tree_id)) = (requirement, named)
+        if let (oxidgene_service::authz::Requirement::Tree(permission), Some(tree_id)) =
+            (requirement, named)
             && let Some(access) = viewer.cached(tree_id)
-            && crate::authz::scoped::applies(&access, permission)
+            && oxidgene_service::authz::scoped::applies(&access, permission)
         {
-            if crate::authz::scoped::refuses_shared(&access)
-                && crate::authz::scoped::refuses_route(route)
+            if oxidgene_service::authz::scoped::refuses_shared(&access)
+                && oxidgene_service::authz::scoped::refuses_route(route)
             {
                 return Err(OxidGeneError::Forbidden);
             }
             let mut ids = std::collections::HashSet::new();
             if let Some(arguments) = arguments {
-                crate::authz::scoped::ids_in_json(&Value::Object(arguments.clone()), &mut ids);
+                oxidgene_service::authz::scoped::ids_in_json(
+                    &Value::Object(arguments.clone()),
+                    &mut ids,
+                );
             }
-            crate::authz::scoped::check_named(&self.db, &access, tree_id, &ids).await?;
+            oxidgene_service::authz::scoped::check_named(&self.db, &access, tree_id, &ids).await?;
         }
         #[cfg(not(feature = "auth"))]
         let _ = (route, arguments);
@@ -1098,7 +1132,13 @@ impl OxidGeneMcp {
         &self,
         tree_id: Uuid,
     ) -> Result<Arc<oxidgene_core::redaction::Redaction>, OxidGeneError> {
-        crate::authz::redaction::redaction(&self.db, &self.profiles, &self.viewer(), tree_id).await
+        oxidgene_service::authz::redaction::redaction(
+            &self.db,
+            &self.profiles,
+            &self.viewer(),
+            tree_id,
+        )
+        .await
     }
 
     /// What the server's viewer sees of the records of tree `tree_id`
@@ -1106,8 +1146,14 @@ impl OxidGeneMcp {
     async fn records(
         &self,
         tree_id: Uuid,
-    ) -> Result<crate::authz::records::Records, OxidGeneError> {
-        crate::authz::records::Records::of(&self.db, &self.profiles, &self.viewer(), tree_id).await
+    ) -> Result<oxidgene_service::authz::records::Records, OxidGeneError> {
+        oxidgene_service::authz::records::Records::of(
+            &self.db,
+            &self.profiles,
+            &self.viewer(),
+            tree_id,
+        )
+        .await
     }
 }
 

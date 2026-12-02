@@ -13,8 +13,8 @@ use uuid::Uuid;
 
 use super::dto::{DeleteRepositoryQuery, HeldSource, PaginationQuery};
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::repository;
+use crate::AppState;
+use oxidgene_service::service::repository;
 
 /// GET /api/v1/trees/:tree_id/repositories
 pub async fn list_repositories(

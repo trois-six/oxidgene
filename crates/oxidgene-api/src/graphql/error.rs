@@ -6,8 +6,8 @@ use oxidgene_core::OxidGeneError;
 use tracing::error;
 use uuid::Uuid;
 
-use crate::error_contract::{ErrorContract, classify, error_kind};
 use crate::request_context::RequestContext;
+use oxidgene_service::error_contract::{ErrorContract, classify, error_kind};
 
 pub struct SafeErrors;
 

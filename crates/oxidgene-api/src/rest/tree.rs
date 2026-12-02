@@ -10,9 +10,9 @@ use uuid::Uuid;
 use super::authorize::Viewer;
 use super::dto::{DuplicateTreeRequest, PaginationQuery};
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::tree::{self, TreeListItem, TreeView, TrustedMediaHost};
+use crate::AppState;
 use oxidgene_contract::tree::{NewTree, TreePatch};
+use oxidgene_service::service::tree::{self, TreeListItem, TreeView, TrustedMediaHost};
 
 /// GET /api/v1/trees
 pub async fn list_trees(
@@ -126,7 +126,7 @@ pub async fn recent_persons(
     State(state): State<AppState>,
     viewer: Viewer,
     Query(query): Query<super::dto::RecentPersonsQuery>,
-) -> Result<Json<Vec<crate::service::history::TreeRecentPersons>>, ApiError> {
+) -> Result<Json<Vec<oxidgene_service::service::history::TreeRecentPersons>>, ApiError> {
     let tree_ids = query
         .tree_ids
         .split(',')
@@ -138,7 +138,7 @@ pub async fn recent_persons(
                 "tree_ids must be comma-separated UUIDs".into(),
             ))
         })?;
-    let tree_ids = crate::authz::permitted_trees(
+    let tree_ids = oxidgene_service::authz::permitted_trees(
         &state.reader,
         &viewer,
         &tree_ids,
@@ -146,14 +146,14 @@ pub async fn recent_persons(
     )
     .await?;
     Ok(Json(
-        crate::service::history::recently_modified_persons_of_trees(
+        oxidgene_service::service::history::recently_modified_persons_of_trees(
             &state.reader,
             &state.profiles,
             &viewer,
             &tree_ids,
             query
                 .limit
-                .unwrap_or(crate::service::history::RECENT_PERSONS_DEFAULT_LIMIT),
+                .unwrap_or(oxidgene_service::service::history::RECENT_PERSONS_DEFAULT_LIMIT),
         )
         .await?,
     ))

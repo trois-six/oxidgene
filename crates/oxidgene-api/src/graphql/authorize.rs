@@ -18,7 +18,7 @@ use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use sea_orm::DatabaseConnection;
 
-use crate::authz::{self, operations};
+use oxidgene_service::authz::{self, operations};
 
 pub struct Authorize;
 

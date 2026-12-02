@@ -5970,7 +5970,7 @@ type MutationRoot {
 	
 	Flags it as deleted and returns straight away; the rows it owns and its
 	projections are removed by the background purge worker. See
-	[`crate::service::purge`].
+	[`oxidgene_service::service::purge`].
 	"""
 	deleteTree(id: ID!): Boolean!
 	"""

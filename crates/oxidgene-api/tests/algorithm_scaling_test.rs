@@ -31,9 +31,9 @@ use chrono::{Datelike, NaiveDate};
 use common::{
     app_on, family_blocks_gedcom, family_blocks_tree, import_job, ok, setup_db, worker_on,
 };
-use oxidgene_api::service::{ancestry, anomalies, duplicates, statistics};
 use oxidgene_core::projection::PersonProfile;
 use oxidgene_db::sea_orm::DatabaseConnection;
+use oxidgene_service::service::{ancestry, anomalies, duplicates, statistics};
 use serde_json::{Value, json};
 use uuid::Uuid;
 

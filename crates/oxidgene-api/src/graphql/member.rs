@@ -7,9 +7,9 @@ use oxidgene_db::repo::{AccessEvent, PaginationParams};
 
 use super::scope::{boxed, live_tree, uuid, viewer_from_ctx};
 use super::types::{db_from_ctx, profiles_from_ctx, reader_from_ctx};
-use crate::service::access_log;
-use crate::service::membership::{self, AdminTree, MemberView};
 use oxidgene_contract::member::MemberPatch;
+use oxidgene_service::service::access_log;
+use oxidgene_service::service::membership::{self, AdminTree, MemberView};
 
 fn params(first: Option<i32>, after: Option<String>) -> PaginationParams {
     PaginationParams {

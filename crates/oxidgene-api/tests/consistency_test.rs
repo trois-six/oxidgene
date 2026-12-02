@@ -2476,7 +2476,7 @@ const DOCUMENTED_GEDCOM: &str = "\
 /// it.
 async fn exported_archive(
     app: &axum::Router,
-    worker: &oxidgene_api::service::background_job::BackgroundJobWorker,
+    worker: &oxidgene_service::service::background_job::BackgroundJobWorker,
     tree_id: &str,
     job_id: &str,
 ) -> String {
@@ -2647,7 +2647,7 @@ fn every_export_destination_is_described() {
         serde_json::from_str(&std::fs::read_to_string(tables).expect("reads en.json")).unwrap();
     let translations = english["translations"].as_object().expect("translations");
     let mut missing = Vec::new();
-    for destination in oxidgene_api::service::gedcom::export_destinations() {
+    for destination in oxidgene_service::service::gedcom::export_destinations() {
         let key = destination.id.replace('-', "_");
         let mut wanted = vec![format!("export_destination.desc.{key}")];
         if destination.standard {

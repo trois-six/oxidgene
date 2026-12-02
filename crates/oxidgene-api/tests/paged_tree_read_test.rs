@@ -11,9 +11,9 @@ use crate::common;
 use axum::Router;
 use axum::http::Method;
 use common::{import_gedcom, new_tree, offline, ok, setup_db, test_media_root};
-use oxidgene_api::profile::TreeProjections;
-use oxidgene_api::tree_cache::{CacheSettings, DEFAULT_IDLE};
 use oxidgene_api::{AppState, build_router};
+use oxidgene_service::profile::TreeProjections;
+use oxidgene_service::tree_cache::{CacheSettings, DEFAULT_IDLE};
 
 /// A fictitious tree with something for every figure: unions, a divorce,
 /// a remarriage, occupations, dated and undated persons, places; anomalies

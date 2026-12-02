@@ -11,9 +11,9 @@ use axum::http::{Method, StatusCode};
 #[cfg(feature = "graphql")]
 use common::gql_ok;
 use common::{all_profiles, app_on, new_person, new_tree, ok, send, setup_db};
-use oxidgene_api::profile::ProfileService;
-use oxidgene_api::service::tag;
 use oxidgene_db::sea_orm::DatabaseConnection;
+use oxidgene_service::profile::ProfileService;
+use oxidgene_service::service::tag;
 use serde_json::{Value, json};
 use uuid::Uuid;
 

@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use super::dto::NoteListQuery;
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::note;
+use crate::AppState;
+use oxidgene_service::service::note;
 
 /// GET /api/v1/trees/:tree_id/notes
 pub async fn list_notes(

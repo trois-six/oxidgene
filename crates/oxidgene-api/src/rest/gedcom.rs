@@ -5,7 +5,7 @@
 
 use axum::Json;
 
-use crate::service::gedcom;
+use oxidgene_service::service::gedcom;
 
 /// GET /api/v1/gedcom/export-destinations
 ///

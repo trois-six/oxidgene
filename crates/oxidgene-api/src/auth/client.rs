@@ -18,29 +18,10 @@ use axum::extract::{ConnectInfo, Request, State};
 use axum::http::HeaderMap;
 use axum::middleware::{self, Next};
 use axum::response::Response;
+pub use oxidgene_service::auth::client::ClientAddress;
 
 /// The header reverse proxies list the addresses a request came through in.
 const FORWARDED_FOR: &str = "x-forwarded-for";
-
-/// The address of the client of a request, as far as the trusted proxies
-/// tell: a request extension, absent when the server was given no peer
-/// address.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ClientAddress(pub IpAddr);
-
-impl ClientAddress {
-    /// What the address is counted under: itself for IPv4, its /64 for
-    /// IPv6, where one subscriber holds a whole prefix.
-    pub(crate) fn bucket(self) -> String {
-        match self.0 {
-            IpAddr::V4(address) => address.to_string(),
-            IpAddr::V6(address) => {
-                let [a, b, c, d, ..] = address.segments();
-                format!("{a:x}:{b:x}:{c:x}:{d:x}::/64")
-            }
-        }
-    }
-}
 
 /// An address range, as `OXIDGENE_TRUSTED_PROXIES` writes one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -315,21 +296,5 @@ mod tests {
                 "{refused}"
             );
         }
-    }
-
-    #[test]
-    fn an_ipv6_client_is_counted_by_its_prefix() {
-        assert_eq!(
-            ClientAddress(address("203.0.113.9")).bucket(),
-            "203.0.113.9"
-        );
-        assert_eq!(
-            ClientAddress(address("2001:db8:1:2:3:4:5:6")).bucket(),
-            ClientAddress(address("2001:db8:1:2::1")).bucket()
-        );
-        assert_ne!(
-            ClientAddress(address("2001:db8:1:2::1")).bucket(),
-            ClientAddress(address("2001:db8:1:3::1")).bucket()
-        );
     }
 }

@@ -2,7 +2,7 @@
 //!
 //! Wraps a span of text (an occupation label, a given name) and — only when
 //! a matching fiche exists in `/api/v1/reference` (backend module
-//! `oxidgene-api::reference`) — shows it on hover. The fiches are asked for
+//! `oxidgene-service::reference`) — shows it on hover. The fiches are asked for
 //! the first time the pointer enters the field, not when the page opens: a
 //! profile's reader rarely hovers them, and asking at mount put two requests
 //! (and their preflights) on every profile. Until then, and for a term with

@@ -14,9 +14,9 @@ use uuid::Uuid;
 use super::authorize::Viewer;
 use super::caching::{IMMUTABLE, versioned};
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::account::{self, UserProfile};
-use crate::service::avatar;
+use crate::AppState;
+use oxidgene_service::service::account::{self, UserProfile};
+use oxidgene_service::service::avatar;
 
 /// GET /api/v1/users/{user_id}
 pub async fn get_user_profile(

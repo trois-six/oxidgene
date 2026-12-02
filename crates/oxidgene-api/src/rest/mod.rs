@@ -43,13 +43,11 @@ pub mod repository;
 #[cfg(feature = "auth")]
 pub mod sharing;
 pub mod source;
-pub mod state;
 pub mod statistics;
 pub mod suggestion;
 pub mod tag;
 pub mod tools;
 pub mod tree;
-
 #[cfg(feature = "auth")]
 pub mod user;
 pub mod vignette;

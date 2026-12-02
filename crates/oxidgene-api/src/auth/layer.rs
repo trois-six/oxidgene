@@ -19,13 +19,14 @@ use std::sync::Arc;
 use axum::extract::{Request, State};
 use axum::http::{HeaderMap, Method, header};
 use axum::middleware::Next;
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 
-use super::Auth;
-use super::client::ClientAddress;
+use oxidgene_service::auth::client::ClientAddress;
+use oxidgene_service::auth::crypto::digest;
+use oxidgene_service::auth::{Auth, Principal};
+
 use super::cookie;
-use super::identity::Principal;
-use super::session::Refusal;
+use super::session::{Refusal, refusal_response, resolve_session};
 use crate::AppState;
 
 /// Resolve the request's principal and hand it on, or refuse it.
@@ -43,7 +44,7 @@ pub(crate) async fn authenticate(
     let mut request = Request::from_parts(head, body);
     let principal = match principal {
         Ok(principal) => principal,
-        Err(refusal) => return refusal.into_response(),
+        Err(refusal) => return refusal_response(refusal),
     };
     if let Some(client_id) = principal.client_id() {
         tracing::Span::current().record("oxidgene.client_id", client_id);
@@ -72,7 +73,7 @@ async fn share_grants(auth: &Auth, headers: &HeaderMap) -> Vec<uuid::Uuid> {
     let (Some(oidc), Some(value)) = (auth.oidc(), cookie::read(headers, cookie::SHARE)) else {
         return Vec::new();
     };
-    match oidc.store.get_grants(&super::crypto::digest(&value)).await {
+    match oidc.store.get_grants(&digest(&value)).await {
         Ok(Some(grants)) => grants.links,
         _ => Vec::new(),
     }
@@ -96,9 +97,14 @@ async fn principal(
         return Ok(Principal::Anonymous);
     };
     let writes = !matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS);
-    oidc.resolve_session(&state.connections(), &cookie, writes.then_some(headers))
-        .await
-        .map(|resolved| resolved.principal)
+    resolve_session(
+        oidc,
+        &state.connections(),
+        &cookie,
+        writes.then_some(headers),
+    )
+    .await
+    .map(|resolved| resolved.principal)
 }
 
 /// The token of an `Authorization: Bearer` header.

@@ -10,9 +10,9 @@ use uuid::Uuid;
 
 use super::dto::{AuditQuery, PaginationQuery, RevertRecordRequest};
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::history;
-use crate::service::history_reads;
+use crate::AppState;
+use oxidgene_service::service::history;
+use oxidgene_service::service::history_reads;
 
 /// What the request's viewer sees of tree `tree_id`.
 async fn seen(
@@ -20,7 +20,13 @@ async fn seen(
     viewer: &Viewer,
     tree_id: Uuid,
 ) -> Result<std::sync::Arc<oxidgene_core::redaction::Redaction>, ApiError> {
-    Ok(crate::authz::redaction::redaction(&state.reader, &state.profiles, viewer, tree_id).await?)
+    Ok(oxidgene_service::authz::redaction::redaction(
+        &state.reader,
+        &state.profiles,
+        viewer,
+        tree_id,
+    )
+    .await?)
 }
 
 /// GET /api/v1/trees/:tree_id/audit

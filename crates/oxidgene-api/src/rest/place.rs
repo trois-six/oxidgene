@@ -11,9 +11,9 @@ use uuid::Uuid;
 
 use super::dto::PlaceListQuery;
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::place;
-use crate::service::scope::{TreeResource, require_tree_resource};
+use crate::AppState;
+use oxidgene_service::service::place;
+use oxidgene_service::service::scope::{TreeResource, require_tree_resource};
 
 /// GET /api/v1/trees/:tree_id/places
 pub async fn list_places(

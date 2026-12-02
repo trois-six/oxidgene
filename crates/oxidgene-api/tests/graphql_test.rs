@@ -3443,7 +3443,7 @@ async fn test_graphql_export_gedzip() {
     )
     .await;
     let job_id = data(&response)["startExportJob"]["jobId"].as_str().unwrap();
-    let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+    let worker = oxidgene_service::service::background_job::BackgroundJobWorker::new(
         state.db.clone(),
         state.profiles.clone(),
         state.media.clone(),
@@ -3521,7 +3521,7 @@ async fn test_graphql_file_import_job() {
     let body = response.into_body().collect().await.unwrap().to_bytes();
     let started: Value = serde_json::from_slice(&body).unwrap();
     let job_id = started["job_id"].as_str().unwrap();
-    let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+    let worker = oxidgene_service::service::background_job::BackgroundJobWorker::new(
         state.db.clone(),
         state.profiles.clone(),
         state.media.clone(),
@@ -3594,7 +3594,7 @@ async fn test_graphql_geneanet_import_job() {
     let job_id = data(&response)["importGeneanetSession"]["jobId"]
         .as_str()
         .expect("job id");
-    let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+    let worker = oxidgene_service::service::background_job::BackgroundJobWorker::new(
         state.db.clone(),
         state.profiles.clone(),
         state.media.clone(),
@@ -5606,7 +5606,7 @@ async fn a_job_is_cancelled_and_waited_on_over_graphql() {
         db,
         std::env::temp_dir().join(format!("oxidgene-gql-cancel-{}", uuid::Uuid::now_v7())),
     );
-    let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+    let worker = oxidgene_service::service::background_job::BackgroundJobWorker::new(
         state.db.clone(),
         state.profiles.clone(),
         state.media.clone(),
@@ -5630,7 +5630,7 @@ async fn a_job_is_cancelled_and_waited_on_over_graphql() {
         "0 HEAD\n0 @I1@ INDI\n1 NAME Ada /SAMPLE/\n0 TRLR\n",
     )
     .unwrap();
-    let job_id = oxidgene_api::service::background_job::stage_import(
+    let job_id = oxidgene_service::service::background_job::stage_import(
         &oxidgene_core::access::ViewerContext::local(),
         &state.db,
         &*state.media,

@@ -214,9 +214,11 @@ clippy-archives:
     cargo clippy --locked -p oxidgene-archives --features native,live --all-targets -- -D warnings
 
 # The workspace run unifies the server's `graphql` and `auth` features into
-# the API, so code only those features use looks used there and dead here.
-# Run Clippy on the API alone, as the desktop links it
+# the API and its services, so code only those features use looks used there
+# and dead here. Run Clippy on the API and the services alone, as the
+# desktop links them
 clippy-api:
+    cargo clippy --locked -p oxidgene-service --all-targets -- -D warnings
     cargo clippy --locked -p oxidgene-api --all-targets -- -D warnings
 
 # Run Clippy on the desktop without telemetry, the build whose `cfg`s differ most
@@ -253,7 +255,7 @@ cyclomatic:
 # broken or private intra-doc link fails here rather than in the Pages job
 # (scripts/site.py documents the same crates).
 doc-check:
-    RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps -p oxidgene-core -p oxidgene-contract -p oxidgene-db -p oxidgene-gedcom -p oxidgene-geneanet -p oxidgene-archives -p oxidgene-observability -p oxidgene-api -p oxidgene-ui
+    RUSTDOCFLAGS="-D warnings" cargo doc --locked --no-deps -p oxidgene-core -p oxidgene-contract -p oxidgene-db -p oxidgene-gedcom -p oxidgene-geneanet -p oxidgene-archives -p oxidgene-observability -p oxidgene-service -p oxidgene-api -p oxidgene-ui
 
 # The gate: every check the `CI` status of a pull request or of a push to
 # `main` gathers (.github/workflows/ci.yml, a job per recipe), in one
@@ -408,7 +410,7 @@ bench:
 test-postgres:
     cargo nextest run --locked -p oxidgene-db --features postgres --test integration --run-ignored only -E 'test(/^migration_test::/)'
     OXIDGENE_TEST_POSTGRES_URL="${OXIDGENE_TEST_DATABASE_URL:?set OXIDGENE_TEST_DATABASE_URL}" cargo nextest run --locked -p oxidgene-db -p oxidgene-api --features oxidgene-api/postgres,oxidgene-api/graphql,oxidgene-api/auth --test integration --no-fail-fast
-    cargo nextest run --locked -p oxidgene-api --features postgres,auth --lib --run-ignored only --test-threads 1 -E 'test(/on_postgres_/)'
+    cargo nextest run --locked -p oxidgene-service --features postgres,auth --lib --run-ignored only --test-threads 1 -E 'test(/on_postgres_/)'
 
 # Round-trip media and crops through the RustFS service of docker/docker-compose.yml,
 # then run the stored crops' lifecycle on it. The recipe starts the service
@@ -416,7 +418,7 @@ test-postgres:
 # (`docker compose -f docker/docker-compose.yml stop rustfs` stops it).
 test-s3:
     docker compose -f docker/docker-compose.yml run --rm -T rustfs-init
-    cargo nextest run --locked -p oxidgene-api --features s3 --lib --run-ignored only -E 'test(s3_round_trip_deduplication_and_tree_deletion)'
+    cargo nextest run --locked -p oxidgene-service --features s3 --lib --run-ignored only -E 'test(s3_round_trip_deduplication_and_tree_deletion)'
     cargo nextest run --locked -p oxidgene-api --features s3 --test integration --run-ignored only -E 'test(crops_live_and_die_on_the_s3_store_as_on_disk)'
 
 # Keep, index, expire and end sessions in the Redis server named by
@@ -424,15 +426,16 @@ test-s3:
 # (`docker compose -f docker/docker-compose.yml up -d redis`, then
 # `OXIDGENE_TEST_REDIS_URL=redis://127.0.0.1:6379`).
 test-redis:
-    cargo nextest run --locked -p oxidgene-api --features auth --lib --run-ignored only -E 'test(/on_redis_/)'
+    cargo nextest run --locked -p oxidgene-service --features auth --lib --run-ignored only -E 'test(/on_redis_/)'
 
 # `just test` builds the whole workspace, which unifies the server's
-# `graphql`, `auth`, `postgres` and `s3` features into the API: the API the
-# desktop links — `mcp` and the telemetry context, nothing else — is linted
-# by `just clippy-api` and tested only here. The tests that call GraphQL are
-# compiled only with the `graphql` feature.
-# Run the API's tests in the desktop's feature set
+# `graphql`, `auth`, `postgres` and `s3` features into the API and its
+# services: the API the desktop links — `mcp` and the telemetry context,
+# nothing else — is linted by `just clippy-api` and tested only here. The
+# tests that call GraphQL are compiled only with the `graphql` feature.
+# Run the API's and the services' tests in the desktop's feature set
 test-desktop-api:
+    cargo nextest run --locked -p oxidgene-service --features telemetry-context --no-fail-fast
     cargo nextest run --locked -p oxidgene-api --features mcp,telemetry-context --no-fail-fast
 
 # libFuzzer on synthetic inputs, for SECONDS; needs the nightly toolchain and
@@ -595,7 +598,7 @@ desktop:
     cargo run --package oxidgene-desktop
 
 # Start the local collector and run the desktop app with telemetry enabled
-# examples: `just desktop-telemetry debug` or `just desktop-telemetry 'info,oxidgene_api=debug,sea_orm=warn'`
+# examples: `just desktop-telemetry debug` or `just desktop-telemetry 'info,oxidgene_service=debug,sea_orm=warn'`
 desktop-telemetry log_level="info":
     docker compose -f docker/docker-compose.yml up -d --wait otel-collector
     OXIDGENE_LOG_LEVEL="{{ log_level }}" OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4317" cargo run --package oxidgene-desktop

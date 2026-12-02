@@ -15,11 +15,33 @@ use uuid::Uuid;
 
 use super::dto::{FileImportFormat, JobStatusQuery, StartFileImportQuery};
 use super::error::ApiError;
-use super::state::AppState;
-use crate::limits::IntakeLimits;
-use crate::service::background_job::{self, ImportJobStatus};
-use crate::workdir::WorkDir;
+use crate::AppState;
 use oxidgene_contract::job::JobStarted;
+use oxidgene_service::limits::IntakeLimits;
+use oxidgene_service::service::background_job::{self, ImportJobStatus};
+use oxidgene_service::workdir::WorkDir;
+
+/// The stream of an uploaded `body` once its first bytes arrived, with
+/// them: what a handler waits for before it takes a slot.
+///
+/// # Errors
+///
+/// `Validation` for a body that holds nothing or cannot be read.
+pub(super) async fn first_chunk(body: Body) -> Result<(Bytes, BodyDataStream), OxidGeneError> {
+    let mut chunks = body.into_data_stream();
+    loop {
+        match chunks.next().await {
+            Some(Ok(chunk)) if chunk.is_empty() => {}
+            Some(Ok(chunk)) => return Ok((chunk, chunks)),
+            Some(Err(_)) => {
+                return Err(OxidGeneError::Validation(
+                    "the upload was interrupted".into(),
+                ));
+            }
+            None => return Err(OxidGeneError::Validation("uploaded file is empty".into())),
+        }
+    }
+}
 
 /// An upload staged in the working directory, removed when dropped.
 struct TemporaryUpload(tempfile::NamedTempFile);
@@ -50,8 +72,8 @@ pub async fn start(
     // The slot is taken once the file arrives — a request that sends
     // nothing waits on its own connection, and a waiting upload holds no
     // spool file — and held until the source is in job storage.
-    let (first, rest) = crate::service::intake::first_chunk(body).await?;
-    let _intake = crate::service::intake::slot(&viewer).await?;
+    let (first, rest) = first_chunk(body).await?;
+    let _intake = oxidgene_service::service::intake::slot(&viewer).await?;
 
     let upload = TemporaryUpload::new(&state.work_dir).map_err(OxidGeneError::Io)?;
     let within = Bound {
@@ -203,5 +225,15 @@ mod tests {
         drop(upload);
 
         assert!(!path.exists());
+    }
+
+    #[tokio::test]
+    async fn an_upload_is_known_by_its_first_bytes() {
+        let (first, _) = first_chunk(Body::from("gedcom")).await.expect("bytes");
+        assert_eq!(&first[..], b"gedcom");
+        assert!(matches!(
+            first_chunk(Body::empty()).await,
+            Err(OxidGeneError::Validation(_))
+        ));
     }
 }

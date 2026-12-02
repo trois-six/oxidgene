@@ -19,11 +19,11 @@ use std::collections::BTreeMap;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt as _;
-use oxidgene_api::authz::Requirement;
-use oxidgene_api::authz::operations;
 use oxidgene_core::access::{InstanceRole, Permission, TreeRole};
 use oxidgene_db::repo::{AppUserRepo, MembershipRepo, NewAppUser};
 use oxidgene_db::sea_orm::DatabaseConnection;
+use oxidgene_service::authz::Requirement;
+use oxidgene_service::authz::operations;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use uuid::Uuid;
@@ -177,10 +177,10 @@ fn narrowed(operation: &str, who: Who, requirement: Requirement, public: bool) -
     );
     if who == Who::ScopedEditor && writes {
         let shared = match operation.split_once(' ') {
-            Some((_, route)) => oxidgene_api::authz::scoped::refuses_route(route),
+            Some((_, route)) => oxidgene_service::authz::scoped::refuses_route(route),
             None => operation
                 .split_once('.')
-                .is_some_and(|(_, field)| oxidgene_api::authz::scoped::refuses_field(field)),
+                .is_some_and(|(_, field)| oxidgene_service::authz::scoped::refuses_field(field)),
         };
         if shared {
             return Some(Outcome::Forbidden);
@@ -1275,11 +1275,11 @@ async fn a_members_access_is_the_same_however_the_request_resolves_it() {
         can_create_trees: false,
     }));
     let listed =
-        oxidgene_api::authz::permitted_trees(&fixture.db, &viewer, &[tree], Permission::Read)
+        oxidgene_service::authz::permitted_trees(&fixture.db, &viewer, &[tree], Permission::Read)
             .await
             .expect("lists the trees");
     assert_eq!(listed, [tree]);
-    oxidgene_api::authz::authorize(&fixture.db, &viewer, tree, Permission::Export)
+    oxidgene_service::authz::authorize(&fixture.db, &viewer, tree, Permission::Export)
         .await
         .expect("the Guest still exports");
 }

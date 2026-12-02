@@ -25,14 +25,14 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt as _;
-use oxidgene_api::profile::ProfileService;
-use oxidgene_api::service::background_job::BackgroundJobWorker;
-use oxidgene_api::service::duplicates::DuplicateIndex;
-use oxidgene_api::service::tree_read::TreeRead;
-use oxidgene_api::tree_cache::{CacheSettings, DEFAULT_IDLE, TreeCache};
 use oxidgene_api::{AppState, build_router};
 use oxidgene_db::repo::Connections;
 use oxidgene_db::sea_orm::{ConnectionTrait as _, DatabaseConnection, DbBackend, Statement};
+use oxidgene_service::profile::ProfileService;
+use oxidgene_service::service::background_job::BackgroundJobWorker;
+use oxidgene_service::service::duplicates::DuplicateIndex;
+use oxidgene_service::service::tree_read::TreeRead;
+use oxidgene_service::tree_cache::{CacheSettings, DEFAULT_IDLE, TreeCache};
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use tracing_subscriber::layer::SubscriberExt as _;
@@ -412,7 +412,7 @@ async fn a_large_tree_stays_within_its_budgets() {
         return;
     };
     // As every binary's `main` does first.
-    oxidgene_api::memory::tune();
+    oxidgene_service::memory::tune();
     tracing_subscriber::registry()
         .with(PhaseMemory::new("large-tree", PHASES))
         .init();
@@ -452,7 +452,7 @@ async fn a_large_tree_stays_within_its_budgets() {
         persons,
         costs: Vec::new(),
     };
-    oxidgene_api::memory::release_free_memory();
+    oxidgene_service::memory::release_free_memory();
     eprintln!(
         "[large-tree] before the import: RSS {} MiB",
         measure::status_mib("VmRSS:")

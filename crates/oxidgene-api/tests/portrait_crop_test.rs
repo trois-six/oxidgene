@@ -16,14 +16,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::body::{Body, Bytes};
 use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
-use oxidgene_api::media::store::{BlobStream, StoredCrop, StoredObject};
-use oxidgene_api::media::thumbnail::{self, Rendition};
-use oxidgene_api::media::{FsStore, MediaStore};
-use oxidgene_api::profile::ProfileService;
-use oxidgene_api::service::background_job::BackgroundJobWorker;
 use oxidgene_api::{AppState, build_router};
 use oxidgene_core::OxidGeneError;
 use oxidgene_db::sea_orm::DatabaseConnection;
+use oxidgene_service::media::store::{BlobStream, StoredCrop, StoredObject};
+use oxidgene_service::media::thumbnail::{self, Rendition};
+use oxidgene_service::media::{FsStore, MediaStore};
+use oxidgene_service::profile::ProfileService;
+use oxidgene_service::service::background_job::BackgroundJobWorker;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;
@@ -573,9 +573,9 @@ async fn an_export_never_carries_a_crop() {
     .await;
     assert_eq!(status, StatusCode::CREATED, "{link}");
 
-    let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+    let worker = oxidgene_service::service::background_job::BackgroundJobWorker::new(
         h.db.clone(),
-        Arc::new(oxidgene_api::profile::ProfileService::new(h.db.clone())),
+        Arc::new(oxidgene_service::profile::ProfileService::new(h.db.clone())),
         Arc::clone(&h.store),
         "test-worker",
     );
@@ -620,7 +620,7 @@ async fn the_maintenance_sweep_deletes_every_crop_no_read_reaches() {
         .unwrap();
     // A crop cut for a rectangle the vignette no longer has.
     let tree_id = Uuid::parse_str(&h.tree_id).unwrap();
-    let stale = oxidgene_api::media::store::crop_key(
+    let stale = oxidgene_service::media::store::crop_key(
         tree_id,
         Uuid::parse_str(&current).unwrap(),
         &"0".repeat(64),
@@ -644,7 +644,9 @@ async fn the_maintenance_sweep_deletes_every_crop_no_read_reaches() {
     )
     // Its own working directory: a day ahead, its sweep would take the
     // scratch files of the jobs other tests run meanwhile.
-    .with_work_dir(oxidgene_api::workdir::WorkDir::new(h.root.0.join("work")));
+    .with_work_dir(oxidgene_service::workdir::WorkDir::new(
+        h.root.0.join("work"),
+    ));
     let now = chrono::Utc::now();
     worker.maintain(now).await;
     assert_eq!(h.crops(&current), current_files, "current crops stay");
@@ -783,7 +785,7 @@ async fn concurrent_first_views_cut_and_write_once() {
 #[tokio::test]
 #[ignore = "needs the RustFS service of docker/docker-compose.yml: run by `just test-s3`"]
 async fn crops_live_and_die_on_the_s3_store_as_on_disk() {
-    use oxidgene_api::media::{S3Store, S3StoreConfig};
+    use oxidgene_service::media::{S3Store, S3StoreConfig};
 
     let s3 = S3Store::new(S3StoreConfig {
         bucket: "oxidgene-media".to_string(),
@@ -862,7 +864,7 @@ async fn crops_live_and_die_on_the_s3_store_as_on_disk() {
     oxidgene_db::repo::VignetteRepo::delete(&h.db, Uuid::parse_str(&vanished).unwrap())
         .await
         .unwrap();
-    let stale = oxidgene_api::media::store::crop_key(
+    let stale = oxidgene_service::media::store::crop_key(
         tree_id,
         Uuid::parse_str(&vignette).unwrap(),
         &"0".repeat(64),

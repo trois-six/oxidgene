@@ -13,18 +13,20 @@ use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 
-use super::Oidc;
-use super::client::ClientAddress;
+use oxidgene_service::auth::Oidc;
+use oxidgene_service::auth::client::ClientAddress;
+use oxidgene_service::auth::crypto::{self, csrf_token, digest, pkce_challenge};
+use oxidgene_service::auth::provider::{ProviderError, with_query};
+use oxidgene_service::auth::rate_limit;
+use oxidgene_service::auth::session::{NewSession, browser_family};
+use oxidgene_service::auth::store::{LoginTransaction, Session, now};
+use oxidgene_service::auth::token::Purpose;
+
 use super::cookie;
-use super::crypto::{self, csrf_token, digest, pkce_challenge};
-use super::provider::{ProviderError, with_query};
-use super::rate_limit;
-use super::session::{NewSession, browser_family};
-use super::store::{LoginTransaction, Session, now};
-use super::token::Purpose;
+use super::session::{Refusal, check_write, rate_limited_response, refusal_response};
 use crate::AppState;
-use crate::service::account::{self, interface_language};
 use oxidgene_contract::account::{AuthSession, LogoutAnswer, SessionUser};
+use oxidgene_service::service::account::{self, interface_language};
 
 /// How long a sign-in may take between `/auth/login` and its callback.
 const LOGIN_LIFETIME: std::time::Duration = std::time::Duration::from_secs(600);
@@ -132,7 +134,7 @@ async fn login(
         return redirect(&canonical, &[]);
     }
     if let Err(limited) = oidc.admit(rate_limit::LOGIN, client(address)).await {
-        return limited.into_response();
+        return rate_limited_response(limited);
     }
     let Ok(metadata) = oidc.provider.metadata().await else {
         log_failure("auth_unavailable", &oidc.config.client_id);
@@ -181,7 +183,7 @@ async fn login(
 /// The same sign-in on the public URL's host, when `headers` name another:
 /// `return_to` and `lang` carried over, the first one made safe.
 fn canonical_login(
-    config: &super::config::OidcConfig,
+    config: &oxidgene_service::auth::config::OidcConfig,
     headers: &HeaderMap,
     query: &LoginQuery,
 ) -> Option<String> {
@@ -238,7 +240,7 @@ async fn callback(
 ) -> Response {
     let oidc = oidc(&state);
     if let Err(limited) = oidc.admit(rate_limit::CALLBACK, client(address)).await {
-        return limited.into_response();
+        return rate_limited_response(limited);
     }
     match complete(&state, oidc, &query, &headers).await {
         Ok((cookie_value, return_to, user_id)) => {
@@ -304,9 +306,9 @@ fn access_event(
     // signature: it is the provider's, however many it sends.
     let provider = kind == "backchannel_logout" && outcome == "ended";
     if user_id.is_some() || provider {
-        crate::authz::log::record(&state.db, event);
+        oxidgene_service::authz::log::record(&state.db, event);
     } else {
-        crate::authz::log::record_anonymous(&state.db, event);
+        oxidgene_service::authz::log::record_anonymous(&state.db, event);
     }
 }
 
@@ -378,9 +380,9 @@ async fn bound_transaction(
 
 /// The validated tokens of a sign-in.
 struct Signed {
-    tokens: super::provider::TokenResponse,
+    tokens: oxidgene_service::auth::provider::TokenResponse,
     id_claims: serde_json::Map<String, Value>,
-    access: super::token::AccessIdentity,
+    access: oxidgene_service::auth::token::AccessIdentity,
 }
 
 /// Exchange the code and validate what the provider answers: the issuer of
@@ -442,7 +444,7 @@ async fn exchange(
 fn check_id_token(
     oidc: &Oidc,
     id_claims: &serde_json::Map<String, Value>,
-    access: &super::token::AccessIdentity,
+    access: &oxidgene_service::auth::token::AccessIdentity,
     transaction: &LoginTransaction,
 ) -> Result<(), Failure> {
     let text = |name: &str| id_claims.get(name).and_then(Value::as_str);
@@ -536,7 +538,7 @@ async fn session_state(State(state): State<AppState>, headers: HeaderMap) -> Res
         return Json(answer).into_response();
     };
     match oidc
-        .resolve_session(&state.connections(), &cookie_value, None)
+        .resolve_session(&state.connections(), &cookie_value)
         .await
     {
         Ok(resolved) => {
@@ -585,11 +587,11 @@ async fn open_share_link(
 ) -> Response {
     let oidc = oidc(&state);
     if let Err(limited) = oidc.admit(rate_limit::SHARE_LINK, client(address)).await {
-        return limited.into_response();
+        return rate_limited_response(limited);
     }
     let principal = match cookie::read(&headers, cookie::SESSION) {
         Some(value) => oidc
-            .resolve_session(&state.connections(), &value, None)
+            .resolve_session(&state.connections(), &value)
             .await
             .map_or(oxidgene_core::access::Principal::Anonymous, |resolved| {
                 resolved.principal
@@ -597,7 +599,8 @@ async fn open_share_link(
         None => oxidgene_core::access::Principal::Anonymous,
     };
     let viewer = oxidgene_core::access::ViewerContext::new(principal);
-    let link = match crate::service::share_link::redeem(&state.db, &viewer, &token).await {
+    let link = match oxidgene_service::service::share_link::redeem(&state.db, &viewer, &token).await
+    {
         Ok(Some(link)) => link,
         Ok(None) => return redirect("/?auth_error=share_link_invalid", &[]),
         Err(_) => return redirect("/?auth_error=auth_unavailable", &[]),
@@ -617,7 +620,7 @@ async fn open_share_link(
     let (value, mut grants) = held.unwrap_or_else(|| {
         (
             crypto::random_token(),
-            super::store::LinkGrants {
+            oxidgene_service::auth::store::LinkGrants {
                 links: Vec::new(),
                 expires_at: at,
             },
@@ -647,17 +650,14 @@ async fn open_share_link(
 
 /// The session a sign-out names, once its CSRF token and origin are
 /// checked; `Ok(None)` when the cookie names none.
-async fn signing_out(
-    oidc: &Oidc,
-    headers: &HeaderMap,
-) -> Result<Option<Session>, super::session::Refusal> {
+async fn signing_out(oidc: &Oidc, headers: &HeaderMap) -> Result<Option<Session>, Refusal> {
     let Some(cookie_value) = cookie::read(headers, cookie::SESSION) else {
         return Ok(None);
     };
     let Some(session) = oidc.store.get(&digest(&cookie_value)).await? else {
         return Ok(None);
     };
-    oidc.check_write(headers, &session)?;
+    check_write(oidc, headers, &session)?;
     Ok(Some(session))
 }
 
@@ -665,7 +665,7 @@ async fn sign_out(state: &AppState, headers: &HeaderMap, everywhere: bool) -> Re
     let oidc = oidc(state);
     let session = match signing_out(oidc, headers).await {
         Ok(session) => session,
-        Err(refused) => return refused.into_response(),
+        Err(refused) => return refusal_response(refused),
     };
     let mut logout_url = None;
     if let Some(session) = session {
@@ -676,7 +676,7 @@ async fn sign_out(state: &AppState, headers: &HeaderMap, everywhere: bool) -> Re
             oidc.end_session(&session, "logout").await
         };
         if ended.is_err() {
-            return super::session::Refusal::unavailable().into_response();
+            return refusal_response(Refusal::unavailable());
         }
         access_event(
             state,
@@ -698,7 +698,7 @@ async fn sign_out(state: &AppState, headers: &HeaderMap, everywhere: bool) -> Re
     if let Some(value) = cookie::read(headers, cookie::SHARE)
         && oidc.store.delete_grants(&digest(&value)).await.is_err()
     {
-        return super::session::Refusal::unavailable().into_response();
+        return refusal_response(Refusal::unavailable());
     }
     let mut response = Json(LogoutAnswer { logout_url }).into_response();
     let cleared = response.headers_mut();
@@ -802,7 +802,7 @@ async fn end_by_logout_token(state: &AppState, oidc: &Oidc, token: &str) -> Resu
         // token naming its user too ends the user's sessions without one,
         // rather than nothing.
         if !keys.is_empty() || sub.is_none() {
-            super::store::delete_all(oidc.store.as_ref(), keys)
+            oxidgene_service::auth::store::delete_all(oidc.store.as_ref(), keys)
                 .await
                 .map_err(unavailable)?;
             return Ok(());
@@ -829,7 +829,7 @@ async fn end_by_logout_token(state: &AppState, oidc: &Oidc, token: &str) -> Resu
             .filter(|session| session.sid.is_none())
             .map(|session| session.id_hash)
             .collect();
-        super::store::delete_all(oidc.store.as_ref(), keys)
+        oxidgene_service::auth::store::delete_all(oidc.store.as_ref(), keys)
             .await
             .map_err(unavailable)?;
         return Ok(());

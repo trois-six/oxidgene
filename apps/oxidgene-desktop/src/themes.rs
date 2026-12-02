@@ -1,5 +1,5 @@
 //! Reading the themes a user wrote, from a folder in the configuration
-//! directory (see `oxidgene_api::app_dirs`).
+//! directory (see `oxidgene_service::app_dirs`).
 //!
 //! `oxidgene-ui` compiles to WebAssembly and cannot touch a filesystem, so it
 //! declares [`CustomThemeSource`] and this module supplies it — the same seam

@@ -9,10 +9,10 @@ use axum::body::Body;
 use axum::http::{Method, Request, StatusCode};
 use base64::Engine as _;
 use http_body_util::BodyExt;
-use oxidgene_api::media::store::{job_blob_key, job_input_blob_key};
-use oxidgene_api::service::background_job::BackgroundJobWorker;
 use oxidgene_api::{AppState, build_router};
 use oxidgene_db::repo::{BackgroundJobKind, BackgroundJobRepo, NewBackgroundJob};
+use oxidgene_service::media::store::{job_blob_key, job_input_blob_key};
+use oxidgene_service::service::background_job::BackgroundJobWorker;
 use serde_json::Value;
 use tower::ServiceExt;
 
@@ -3352,7 +3352,7 @@ async fn an_interrupted_geneanet_import_runs_again_whole() {
         .await
         .parse::<uuid::Uuid>()
         .expect("valid tree id");
-    let job_id = oxidgene_api::service::background_job::stage_geneanet_import(
+    let job_id = oxidgene_service::service::background_job::stage_geneanet_import(
         &oxidgene_core::access::ViewerContext::local(),
         &state.db,
         &*state.media,
@@ -3581,7 +3581,9 @@ async fn job_maintenance_bounds_what_ended_jobs_leave_behind() {
         std::sync::Arc::clone(&state.media),
         "rest-test-maintenance-worker",
     )
-    .with_work_dir(oxidgene_api::workdir::WorkDir::new(media_root.join("work")));
+    .with_work_dir(oxidgene_service::workdir::WorkDir::new(
+        media_root.join("work"),
+    ));
     let app = build_router(state.clone());
     let tree_id = create_tree_via_api(&app).await;
     let (_, started) = send(

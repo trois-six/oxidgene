@@ -5,12 +5,12 @@ use axum::extract::{Path, Query, State};
 use serde::Deserialize;
 use uuid::Uuid;
 
-use crate::service::suggestions::{self, NameScope};
 use oxidgene_contract::suggestion::{SuggestionField, ValueSuggestion};
+use oxidgene_service::service::suggestions::{self, NameScope};
 
 use super::authorize::Viewer;
 use super::error::ApiError;
-use super::state::AppState;
+use crate::AppState;
 
 #[derive(Debug, Deserialize)]
 pub struct ValueSuggestionQuery {

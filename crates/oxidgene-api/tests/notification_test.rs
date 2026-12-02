@@ -11,17 +11,17 @@ use std::time::{Duration, Instant};
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
-use oxidgene_api::mail::sender::Outcome;
-use oxidgene_api::mail::{
-    MailContext, MailSender, Outgoing, Relay, RelayFailure, SmtpConfig, SmtpRelay, SmtpTls,
-    UnsubscribeKeys,
-};
 use oxidgene_core::access::TreeRole;
 use oxidgene_db::entities::{mail_outbox, notification, notification_preference};
 use oxidgene_db::repo::{AppUserRepo, MailOutboxRepo, MembershipRepo};
 use oxidgene_db::sea_orm::sea_query::Expr;
 use oxidgene_db::sea_orm::{
     ColumnTrait, DatabaseConnection, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
+};
+use oxidgene_service::mail::sender::Outcome;
+use oxidgene_service::mail::{
+    MailContext, MailSender, Outgoing, Relay, RelayFailure, SmtpConfig, SmtpRelay, SmtpTls,
+    UnsubscribeKeys,
 };
 use serde_json::{Value, json};
 use uuid::Uuid;
@@ -642,7 +642,7 @@ async fn resending_an_invitation_mail_counts_against_the_hourly_lookups() {
     let resend = format!("/api/v1/trees/{}/invitations/{invitation}/resend", f.tree);
     let query = "mutation($tree: ID!, $id: ID!) { resendTreeInvitation(treeId: $tree, invitationId: $id) { delivery } }";
     let variables = json!({ "tree": f.tree, "id": invitation });
-    for _ in 1..oxidgene_api::service::sharing::LOOKUPS_PER_HOUR - 1 {
+    for _ in 1..oxidgene_service::service::sharing::LOOKUPS_PER_HOUR - 1 {
         let resent = f.owner.send(Method::POST, &resend, None, None).await;
         assert_eq!(resent.status, StatusCode::OK, "{}", resent.json);
     }
@@ -654,7 +654,7 @@ async fn resending_an_invitation_mail_counts_against_the_hourly_lookups() {
     );
     // The hour's budget is spent, on both surfaces, and no mail is queued.
     let queued = outbox(&f.db).await.len();
-    assert_eq!(queued, oxidgene_api::service::sharing::LOOKUPS_PER_HOUR);
+    assert_eq!(queued, oxidgene_service::service::sharing::LOOKUPS_PER_HOUR);
     let refused = f.owner.send(Method::POST, &resend, None, None).await;
     assert_eq!(
         refused.status,

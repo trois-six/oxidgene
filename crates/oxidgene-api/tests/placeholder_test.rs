@@ -78,7 +78,7 @@ async fn fixture() -> Fixture {
         "include_spouses": false,
     }))
     .unwrap();
-    let scope = oxidgene_api::service::access_scope::create(&db, tree_id, &definition)
+    let scope = oxidgene_service::service::access_scope::create(&db, tree_id, &definition)
         .await
         .expect("creates the scope");
     let mut tokens = Vec::new();

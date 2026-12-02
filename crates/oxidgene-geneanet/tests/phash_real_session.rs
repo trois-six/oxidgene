@@ -53,7 +53,7 @@ use oxidgene_geneanet::model::{ManifestDeposit, ManifestView};
 /// Rendition preference for the perceptual sample.
 ///
 /// Mirrors the import's own order (`rendition_url` in
-/// `oxidgene-api/src/service/geneanet.rs`): the smallest rendition that is
+/// `oxidgene-service/src/service/geneanet.rs`): the smallest rendition that is
 /// still a faithful reduction, because it is what gets hashed.
 const SAMPLE_ORDER: [&str; 4] = ["medium", "normal", "screen", "thumbnail"];
 

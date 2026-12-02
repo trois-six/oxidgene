@@ -12,7 +12,7 @@ use oxidgene_core::access::{Permission, ViewerContext};
 use uuid::Uuid;
 
 use super::types::{db_from_ctx, reader_from_ctx};
-use crate::authz::{self, Requirement, operations};
+use oxidgene_service::authz::{self, Requirement, operations};
 
 /// Parse an identifier. A malformed one is a validation error, as it is on
 /// REST.
@@ -143,8 +143,8 @@ async fn editor_write(
 pub(crate) async fn records(
     ctx: &Context<'_>,
     tree_id: Uuid,
-) -> Result<crate::authz::records::Records> {
-    Ok(crate::authz::records::Records::of(
+) -> Result<oxidgene_service::authz::records::Records> {
+    Ok(oxidgene_service::authz::records::Records::of(
         reader_from_ctx(ctx),
         super::types::profiles_from_ctx(ctx),
         viewer_from_ctx(ctx),

@@ -15,14 +15,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::Router;
 use axum::http::{Method, StatusCode};
 use common::{app_on, new_person, new_tree, ok, send, setup_db};
-use oxidgene_api::authz::records::Records;
-use oxidgene_api::service::tag;
 use oxidgene_core::types::RecordKind;
 use oxidgene_db::repo::{
     DictionaryRepo, LeaveOut, NoteRepo, PaginationParams, PlaceFilter, PlaceRepo, RepositoryRepo,
     Unseen,
 };
 use oxidgene_db::sea_orm::DatabaseConnection;
+use oxidgene_service::authz::records::Records;
+use oxidgene_service::service::tag;
 use serde_json::json;
 use tracing::Subscriber;
 use tracing::span::{Attributes, Id};

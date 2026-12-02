@@ -10,9 +10,9 @@ use uuid::Uuid;
 
 use super::dto::{JobStatusQuery, StartExportJobQuery};
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::background_job::{self, DownloadableExport, ExportJobStatus};
+use crate::AppState;
 use oxidgene_contract::job::JobStarted;
+use oxidgene_service::service::background_job::{self, DownloadableExport, ExportJobStatus};
 
 /// POST /api/v1/trees/:tree_id/export-jobs
 pub async fn start(

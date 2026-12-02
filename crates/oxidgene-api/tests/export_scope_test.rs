@@ -18,12 +18,12 @@ use common::{all_profiles, app_on, import_gedcom, new_tree, ok, send, setup_db, 
 #[cfg(feature = "graphql")]
 use common::{gql, gql_error_code, gql_ok};
 use http_body_util::BodyExt;
-use oxidgene_api::service::gedcom::{ExportChoices, ExportPrivacy, load_and_export};
-#[cfg(feature = "graphql")]
-use oxidgene_api::service::tag;
 use oxidgene_contract::tag::TagTarget;
 use oxidgene_db::entities::tag as tag_entity;
 use oxidgene_db::sea_orm::{ColumnTrait, DatabaseConnection, EntityTrait, QueryFilter};
+use oxidgene_service::service::gedcom::{ExportChoices, ExportPrivacy, load_and_export};
+#[cfg(feature = "graphql")]
+use oxidgene_service::service::tag;
 use serde_json::{Value, json};
 use tower::ServiceExt;
 use uuid::Uuid;

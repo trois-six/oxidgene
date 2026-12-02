@@ -18,7 +18,7 @@ use uuid::Uuid;
 
 use super::dto::{PlaceSuggestionQuery, ReferenceTermQuery};
 use super::error::ApiError;
-use crate::reference;
+use oxidgene_service::reference;
 
 #[derive(Debug, Deserialize)]
 pub struct ReferenceTermsRequest {

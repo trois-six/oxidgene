@@ -1321,7 +1321,7 @@ async fn a_server_without_local_file_access_has_no_path_taking_route() {
 /// two surfaces refuse alike; no declaration outlives its operation.
 #[test]
 fn every_operation_declares_the_same_requirement_on_both_surfaces() {
-    use oxidgene_api::authz::operations;
+    use oxidgene_service::authz::operations;
     let mut problems = Vec::new();
     for (method, path, twin) in parity() {
         let Some(rest) = operations::rest(method, path) else {
@@ -1580,7 +1580,7 @@ mod graphql_side {
                     .get(*root)
                     .into_iter()
                     .flatten()
-                    .filter(|field| oxidgene_api::authz::operations::graphql(field).is_none())
+                    .filter(|field| oxidgene_service::authz::operations::graphql(field).is_none())
                     .map(move |field| format!("{root}.{field}"))
             })
             .collect();

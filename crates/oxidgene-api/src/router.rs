@@ -48,6 +48,7 @@ fn compressible() -> impl Predicate {
         .and(NotForContentType::const_new("audio/"))
 }
 
+use crate::AppState;
 #[cfg(feature = "graphql")]
 use crate::graphql::{graphql_handler, graphql_playground};
 #[cfg(feature = "auth")]
@@ -87,7 +88,6 @@ use crate::rest::repository;
 #[cfg(feature = "auth")]
 use crate::rest::sharing;
 use crate::rest::source;
-use crate::rest::state::AppState;
 use crate::rest::tag;
 use crate::rest::tree;
 #[cfg(feature = "auth")]

@@ -13,12 +13,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
-use oxidgene_api::service::archive::ArchivePortals;
 use oxidgene_api::{AppState, build_router};
 use oxidgene_archives::platform::BoxFuture;
 use oxidgene_archives::{
     ArchiveRegistry, FetchError, PortalEndpoint, PortalFetch, PortalRequest, PortalTransport,
 };
+use oxidgene_service::service::archive::ArchivePortals;
 use serde_json::{Value, json};
 
 use common::{gql, gql_error_code, new_person, new_tree, ok, send, setup_db, test_media_root};

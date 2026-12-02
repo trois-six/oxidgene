@@ -3,16 +3,19 @@
 
 pub mod canary;
 pub mod capture;
-// Shared with the unit tests of `media`.
+// Shared with the unit tests of `oxidgene-service`'s `media`.
+#[path = "../../../oxidgene-service/src/media/test_jxl.rs"]
 pub mod jxl;
 pub mod measure;
 #[cfg(feature = "auth")]
 pub mod oidc;
-// Shared with the unit tests of `media`, which alone write a locked PDF.
+// Shared with the unit tests of `oxidgene-service`'s `media`, which alone
+// write a locked PDF.
 #[expect(
     dead_code,
     reason = "`pdf::locked` serves the unit tests of `media` only"
 )]
+#[path = "../../../oxidgene-service/src/media/test_pdf.rs"]
 pub mod pdf;
 pub mod populated;
 pub mod population;
@@ -23,15 +26,15 @@ use axum::http::{Method, Request, StatusCode, header};
 use http_body_util::BodyExt;
 use std::sync::Arc;
 
-use oxidgene_api::media::FsStore;
-use oxidgene_api::profile::ProfileService;
-use oxidgene_api::service::archive::ArchivePortals;
-use oxidgene_api::service::background_job::BackgroundJobWorker;
 use oxidgene_api::{AppState, build_router};
 use oxidgene_archives::platform::BoxFuture;
 use oxidgene_archives::{FetchError, PortalEndpoint, PortalFetch, PortalTransport};
 use oxidgene_db::repo::{Connections, connect, run_migrations};
 use oxidgene_db::sea_orm::DatabaseConnection;
+use oxidgene_service::media::FsStore;
+use oxidgene_service::profile::ProfileService;
+use oxidgene_service::service::archive::ArchivePortals;
+use oxidgene_service::service::background_job::BackgroundJobWorker;
 use serde_json::Value;
 use tower::ServiceExt;
 

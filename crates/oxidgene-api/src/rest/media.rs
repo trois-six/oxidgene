@@ -15,12 +15,12 @@ use oxidgene_core::types::{Connection, Media, RecordKind, last_path_segment};
 use oxidgene_db::repo::{MediaRepo, PaginationParams};
 use uuid::Uuid;
 
-use crate::media::MAX_UPLOAD_BYTES;
-use crate::service::media::{
+use oxidgene_contract::media::{MediaUpdate, NewPage};
+use oxidgene_service::media::MAX_UPLOAD_BYTES;
+use oxidgene_service::service::media::{
     self as media_service, NewUpload, UploadTarget, archive_pages, download_record, stored_key,
 };
-use crate::service::media_library::{self, MediaListItem};
-use oxidgene_contract::media::{MediaUpdate, NewPage};
+use oxidgene_service::service::media_library::{self, MediaListItem};
 
 use super::caching::{IMMUTABLE, VersionQuery, versioned};
 use super::dto::{
@@ -28,8 +28,8 @@ use super::dto::{
     MediaListQuery, MediaViewerQuery, ReorderPagesRequest,
 };
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::scope::{TreeResource, require_tree_resource};
+use crate::AppState;
+use oxidgene_service::service::scope::{TreeResource, require_tree_resource};
 
 /// POST /api/v1/trees/:tree_id/gallery-bundle
 pub async fn gallery_bundle(
@@ -37,9 +37,9 @@ pub async fn gallery_bundle(
     viewer: Viewer,
     Path(tree_id): Path<Uuid>,
     Json(body): Json<GalleryBundleRequest>,
-) -> Result<Json<crate::service::gallery::GalleryBundle>, ApiError> {
+) -> Result<Json<oxidgene_service::service::gallery::GalleryBundle>, ApiError> {
     let records = state.records(&viewer, tree_id).await?;
-    let bundle = crate::service::gallery::load_visible_gallery_bundle(
+    let bundle = oxidgene_service::service::gallery::load_visible_gallery_bundle(
         &state.reader,
         &records,
         tree_id,
@@ -179,10 +179,10 @@ pub async fn get_media_viewer_bundle(
     viewer: Viewer,
     Path((tree_id, media_id)): Path<(Uuid, Uuid)>,
     Query(query): Query<MediaViewerQuery>,
-) -> Result<Json<crate::service::media_viewer::MediaViewerBundle>, ApiError> {
+) -> Result<Json<oxidgene_service::service::media_viewer::MediaViewerBundle>, ApiError> {
     let records = state.records(&viewer, tree_id).await?;
     Ok(Json(
-        crate::service::media_viewer::load_media_viewer_bundle(
+        oxidgene_service::service::media_viewer::load_media_viewer_bundle(
             &state.reader,
             &records,
             tree_id,
@@ -315,7 +315,7 @@ pub async fn upload_media(
 ) -> Result<(StatusCode, Json<Media>), ApiError> {
     // Before the body is read: a waiting upload holds a connection, not the
     // file. The slot, the viewer's one, is held until the bytes are stored.
-    let _intake = crate::service::intake::slot(&viewer).await?;
+    let _intake = oxidgene_service::service::intake::slot(&viewer).await?;
     let form = read_upload_form(multipart).await?;
     let Some((file_name, bytes)) = form.file else {
         return Err(ApiError(OxidGeneError::Validation(
@@ -331,7 +331,7 @@ pub async fn upload_media(
             )));
         }
     };
-    let within_quota = crate::media::quota::QuotaStore::open(
+    let within_quota = oxidgene_service::media::quota::QuotaStore::open(
         &*state.media,
         &state.reader,
         tree_id,
@@ -383,30 +383,31 @@ pub async fn download_media(
         requested: version.v.as_deref(),
         media: &media,
     };
-    if media.mime_type != crate::media::jxl::MIME {
+    if media.mime_type != oxidgene_service::media::jxl::MIME {
         return serve(&state, &at, key, &media.mime_type, Some(&media.file_name)).await;
     }
     let accept = request_headers
         .get(ACCEPT)
         .and_then(|value| value.to_str().ok());
-    let mut response = if crate::media::accepts(accept, crate::media::jxl::MIME) {
-        serve(&state, &at, key, &media.mime_type, Some(&media.file_name)).await?
-    } else {
-        serve_for_display(&state, &at, key).await?
-    };
+    let mut response =
+        if oxidgene_service::media::accepts(accept, oxidgene_service::media::jxl::MIME) {
+            serve(&state, &at, key, &media.mime_type, Some(&media.file_name)).await?
+        } else {
+            serve_for_display(&state, &at, key).await?
+        };
     response.headers_mut().append(VARY, header_value("Accept"));
     Ok(response)
 }
 
 /// [`serve`] for a JPEG XL whose client cannot decode one: the picture
-/// re-encoded ([`crate::media::jxl_for_display`]), named after the original
+/// re-encoded ([`oxidgene_service::media::jxl_for_display`]), named after the original
 /// with the extension of what it now is.
 async fn serve_for_display(state: &AppState, at: &At<'_>, key: &str) -> Result<Response, ApiError> {
     let mut headers = match current_version(at)? {
         Ok(headers) => headers,
         Err(moved) => return Ok(moved),
     };
-    let shown = crate::media::jxl_for_display(state.media.get(key).await?).await?;
+    let shown = oxidgene_service::media::jxl_for_display(state.media.get(key).await?).await?;
     let name = format!("{}.{}", archive_stem(&at.media.file_name), shown.extension);
     headers.insert(CONTENT_DISPOSITION, header_value(&disposition(&name)));
     Ok(content(headers, shown.bytes, shown.mime_type))
@@ -441,8 +442,9 @@ pub async fn download_archive(
     let runtime = tokio::runtime::Handle::current();
     let (_alive, mut cancelled) = tokio::sync::oneshot::channel::<()>();
     let archive_span = tracing::info_span!("media.archive", page.count = pages.len());
-    let (file, permit) =
-        crate::service::blocking::spawn_in(archive_span, move || -> Result<_, OxidGeneError> {
+    let (file, permit) = oxidgene_service::service::blocking::spawn_in(
+        archive_span,
+        move || -> Result<_, OxidGeneError> {
             let file = write_page_archive(
                 &pages,
                 &*state.media,
@@ -451,9 +453,10 @@ pub async fn download_archive(
                 &mut cancelled,
             )?;
             Ok((file, permit))
-        })
-        .await
-        .map_err(|_| ApiError(OxidGeneError::Internal("archive worker failed".into())))??;
+        },
+    )
+    .await
+    .map_err(|_| ApiError(OxidGeneError::Internal("archive worker failed".into())))??;
 
     let name = format!("{}.zip", archive_stem(&document.file_name));
     let file = tokio::fs::File::from_std(file);
@@ -485,8 +488,8 @@ pub async fn download_archive(
 /// header is sent, so a failed page cannot become a partial ZIP.
 fn write_page_archive(
     pages: &[Media],
-    media: &dyn crate::media::MediaStore,
-    work_dir: &crate::workdir::WorkDir,
+    media: &dyn oxidgene_service::media::MediaStore,
+    work_dir: &oxidgene_service::workdir::WorkDir,
     runtime: &tokio::runtime::Handle,
     cancelled: &mut tokio::sync::oneshot::Receiver<()>,
 ) -> Result<std::fs::File, OxidGeneError> {

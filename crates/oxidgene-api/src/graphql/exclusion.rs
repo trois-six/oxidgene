@@ -5,8 +5,8 @@ use async_graphql::{Context, ID, Object, Result};
 
 use super::scope::{boxed, live_tree, uuid, viewer_from_ctx};
 use super::types::db_from_ctx;
-use crate::service::exclusion::{self, ExclusionView};
 use oxidgene_contract::exclusion::NewExclusion;
+use oxidgene_service::service::exclusion::{self, ExclusionView};
 
 /// The exclusion queries.
 #[derive(Default)]

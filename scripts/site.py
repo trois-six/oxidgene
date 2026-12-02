@@ -57,7 +57,8 @@ CRATES = [
     ("oxidgene_geneanet", "Geneanet join, key folding, archive indexing and hashing."),
     ("oxidgene_archives", "Archive catalogue, citation parsing and portal adapters."),
     ("oxidgene_observability", "Shared OpenTelemetry initialization."),
-    ("oxidgene_api", "Axum REST, GraphQL, MCP, services, media and profiles."),
+    ("oxidgene_service", "Services, profiles, authorization, media and the tree cache."),
+    ("oxidgene_api", "Axum REST, GraphQL and MCP over the services."),
     ("oxidgene_ui", "Dioxus components and pages."),
 ]
 

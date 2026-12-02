@@ -6,7 +6,7 @@
 //! launch and known to this process alone.
 //!
 //! Every file it writes goes to one of four directories, by kind, resolved
-//! once by `oxidgene_api::app_dirs::AppDirs` (the XDG Base Directory
+//! once by `oxidgene_service::app_dirs::AppDirs` (the XDG Base Directory
 //! convention on Linux, the platform's equivalents elsewhere):
 //!
 //! - **data** (`~/.local/share/oxidgene`): `oxidgene.db` and `media/`, the
@@ -19,7 +19,7 @@
 //!   profile — cookies, local storage holding the UI preferences such as the
 //!   language, media keys. Not a cache: clearing it resets the preferences.
 //! - **cache** (`~/.cache/oxidgene`): the working directory of jobs and
-//!   staged inputs (`jobs/`, `staging/`, see `oxidgene_api::workdir`), and
+//!   staged inputs (`jobs/`, `staging/`, see `oxidgene_service::workdir`), and
 //!   WebKitGTK's HTTP cache.
 //!
 //! The WebView data directory (`Config::with_data_directory`, set to the
@@ -70,18 +70,17 @@ use std::sync::{Arc, Mutex};
 use dioxus::desktop::tao::event::Event;
 use dioxus::desktop::{Config, WindowBuilder, icon_from_memory};
 use oxidgene_api::access::{AllowedHosts, LocalToken, allowed_hosts, require_local_token};
-use oxidgene_api::app_dirs::AppDirs;
-use oxidgene_api::backup::{DatabaseHealth, SnapshotPolicy};
-use oxidgene_api::startup::{
-    ReferenceWarmup, open_local_database, spawn_background_worker, with_health_check,
-};
-use oxidgene_api::tree_cache::{CacheSettings, DEFAULT_IDLE};
-use oxidgene_api::workdir::WorkDir;
+use oxidgene_api::startup::with_health_check;
 use oxidgene_api::{AppState, build_router, request_context};
 #[cfg(feature = "telemetry")]
 use oxidgene_observability::{
     LogFormat, TelemetryGuard, init, init_to_stderr, make_http_span, on_http_response,
 };
+use oxidgene_service::app_dirs::AppDirs;
+use oxidgene_service::backup::{DatabaseHealth, SnapshotPolicy};
+use oxidgene_service::startup::{ReferenceWarmup, open_local_database, spawn_background_worker};
+use oxidgene_service::tree_cache::{CacheSettings, DEFAULT_IDLE};
+use oxidgene_service::workdir::WorkDir;
 use oxidgene_ui::api::ApiClient;
 use oxidgene_ui::assistant::AssistantLauncher;
 use oxidgene_ui::database_check::{DatabaseCheck, DatabaseCheckBridge};
@@ -285,8 +284,8 @@ impl Cli {
 
 fn main() {
     // First, so that every buffer after it is allocated under the setting:
-    // see `oxidgene_api::memory`.
-    oxidgene_api::memory::tune();
+    // see `oxidgene_service::memory`.
+    oxidgene_service::memory::tune();
 
     // A panic that ends the application says so in a dialog of the
     // operating system (docs/cross-cutting.md §6.5).
@@ -381,7 +380,7 @@ fn main() {
                 .with_cache(CacheSettings::one_tree(cache_idle()))
                 // The disk is the user's: no quota, and an archive of any
                 // size is read where it lies.
-                .with_intake_limits(oxidgene_api::limits::IntakeLimits::local())
+                .with_intake_limits(oxidgene_service::limits::IntakeLimits::local())
                 .with_local_file_access();
             // This process is the only worker of its SQLite database. An
             // import still running when the window closes is interrupted at
@@ -602,7 +601,8 @@ fn init_telemetry(cli: &Cli) -> TelemetryGuard {
         .or_else(|| std::env::var("OXIDGENE_LOG_LEVEL").ok())
         .unwrap_or_else(|| {
             if cli.debug {
-                "info,oxidgene_ui=debug,oxidgene_api=debug,oxidgene_db=debug".to_string()
+                "info,oxidgene_ui=debug,oxidgene_api=debug,oxidgene_service=debug,oxidgene_db=debug"
+                    .to_string()
             } else {
                 "info".to_string()
             }

@@ -5,7 +5,7 @@
 //!   authentication layer resolved — the local owner on the desktop and in
 //!   the `none` mode;
 //! - finds the route's declared [`Requirement`]
-//!   ([`crate::authz::operations`]) and checks it, the tree the path names
+//!   ([`oxidgene_service::authz::operations`]) and checks it, the tree the path names
 //!   included, answering `401`, `403` or `404` before any handler runs;
 //! - hands the viewer to the handler ([`Viewer`]).
 //!
@@ -30,8 +30,8 @@
 use std::sync::Arc;
 
 use axum::extract::{FromRequestParts, MatchedPath, Request, State};
-use axum::http::Method;
 use axum::http::request::Parts;
+use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use oxidgene_core::OxidGeneError;
@@ -40,9 +40,9 @@ use oxidgene_db::repo::BackgroundJobKind;
 use uuid::Uuid;
 
 use super::error::ApiError;
-use super::state::AppState;
-use crate::authz::{self, Requirement, operations};
-use crate::service::background_job::live_state;
+use crate::AppState;
+use oxidgene_service::authz::{self, Requirement, operations};
+use oxidgene_service::service::background_job::live_state;
 
 /// The viewer of a REST request, which the authorization middleware hands
 /// every handler. A request it did not see is anonymous: absent means no
@@ -128,8 +128,15 @@ pub async fn authorize(
         return ApiError(OxidGeneError::Forbidden).into_response();
     };
     // Before anything reads it: a database file that cannot be used.
-    if let Some(refused) = state.database_health.refusal(request.method(), requirement) {
-        return refused;
+    if let Some(refused) = state
+        .database_health
+        .refusal(is_safe(request.method()), requirement)
+    {
+        return crate::access::refusal(
+            StatusCode::SERVICE_UNAVAILABLE,
+            refused.code(),
+            refused.message(),
+        );
     }
     let tree_id = match tree_in_path(route, request.uri().path()) {
         Ok(tree_id) => tree_id,
@@ -258,6 +265,12 @@ fn tree_in_path(route: &str, path: &str) -> Result<Option<Uuid>, OxidGeneError> 
 /// this process knows in memory, `GET …/import-jobs/{id}` or
 /// `GET …/export-jobs/{id}`, or cancels it, the same paths followed by
 /// `/cancel` with `POST`.
+/// Whether `method` only reads: what a damaged database file still serves
+/// ([`DatabaseHealth::refusal`](oxidgene_service::backup::DatabaseHealth::refusal)).
+fn is_safe(method: &Method) -> bool {
+    matches!(*method, Method::GET | Method::HEAD | Method::OPTIONS)
+}
+
 fn is_live_job_request(method: &Method, tree_id: Uuid, path: &str) -> bool {
     let tree = tree_id.to_string();
     let Some(rest) = path
@@ -294,9 +307,17 @@ mod tests {
     use tower::ServiceExt;
     use uuid::Uuid;
 
-    use super::tree_in_path;
-    use crate::service::background_job::LiveJobGuard;
+    use super::{Method, is_safe, tree_in_path};
     use crate::{AppState, build_router};
+    use oxidgene_service::service::background_job::LiveJobGuard;
+
+    /// A damaged database file still serves what only reads; a `DELETE`,
+    /// like a `POST`, may change it.
+    #[test]
+    fn only_reading_methods_are_safe() {
+        assert!(is_safe(&Method::GET) && is_safe(&Method::HEAD) && is_safe(&Method::OPTIONS));
+        assert!(!is_safe(&Method::POST) && !is_safe(&Method::DELETE) && !is_safe(&Method::PATCH));
+    }
 
     #[test]
     fn the_tree_is_read_where_the_template_names_it() {

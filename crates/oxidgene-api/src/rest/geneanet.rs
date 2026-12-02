@@ -35,13 +35,13 @@ use super::dto::{
     IndexArchivesRequest, ReleaseSessionMediaRequest,
 };
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::geneanet;
+use crate::AppState;
 use oxidgene_contract::geneanet::{
     ArchiveIndex, GeneanetPlan, GeneanetPreview, GeneanetSession, GeneanetSessionContents,
     GwInspection,
 };
 use oxidgene_contract::job::JobStarted;
+use oxidgene_service::service::geneanet;
 
 /// Default `origin_file` when the client sends no `?filename=`.
 const DEFAULT_ORIGIN_FILE: &str = "import.gw";
@@ -118,7 +118,7 @@ pub async fn encode_session_handler(
     state.local_file_access.require()?;
     // The wizard holds paths; the archive holds bytes. Each file is streamed
     // into the archive as it is read rather than carried through the UI.
-    let archive = crate::service::session_media::encode(
+    let archive = oxidgene_service::service::session_media::encode(
         session::Session {
             collection: body.collection,
             deposit_sizes: body.deposit_sizes,
@@ -154,13 +154,13 @@ pub async fn decode_session_handler(
     body: Body,
 ) -> Result<Json<GeneanetSession>, ApiError> {
     state.local_file_access.require()?;
-    let (first, rest) = crate::service::intake::first_chunk(body).await?;
-    let permit = crate::service::intake::slot(&viewer).await?;
+    let (first, rest) = super::file_import::first_chunk(body).await?;
+    let permit = oxidgene_service::service::intake::slot(&viewer).await?;
     let upload = spool(&state, first, rest).await?;
     let work_dir = state.work_dir.clone();
-    let restored = crate::service::blocking::spawn(move || {
+    let restored = oxidgene_service::service::blocking::spawn(move || {
         let _permit = permit;
-        crate::service::session_media::decode(upload, &work_dir)
+        oxidgene_service::service::session_media::decode(upload, &work_dir)
     })
     .await
     .map_err(|_| OxidGeneError::Internal("session decoding failed".into()))??;
@@ -190,7 +190,7 @@ pub async fn release_session_media_handler(
     Json(body): Json<ReleaseSessionMediaRequest>,
 ) -> Result<StatusCode, ApiError> {
     state.local_file_access.require()?;
-    crate::service::session_media::remove_owned(body.paths.iter().map(String::as_str));
+    oxidgene_service::service::session_media::remove_owned(body.paths.iter().map(String::as_str));
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -223,8 +223,8 @@ pub async fn import_handler(
 ) -> Result<(StatusCode, Json<JobStarted>), ApiError> {
     state.local_file_access.require()?;
     let gw = decode_gw(&body.gw_base64)?;
-    let _intake = crate::service::intake::slot(&viewer).await?;
-    let job_id = crate::service::background_job::stage_geneanet_import(
+    let _intake = oxidgene_service::service::intake::slot(&viewer).await?;
+    let job_id = oxidgene_service::service::background_job::stage_geneanet_import(
         &viewer,
         &state.db,
         &*state.media,
@@ -255,12 +255,12 @@ pub async fn read_session_handler(
 ) -> Result<Json<GeneanetSessionContents>, ApiError> {
     // The slot is taken once the file arrives, never by a request that
     // sends nothing, and it is the viewer's one slot.
-    let (first, rest) = crate::service::intake::first_chunk(body).await?;
-    let permit = crate::service::intake::slot(&viewer).await?;
+    let (first, rest) = super::file_import::first_chunk(body).await?;
+    let permit = oxidgene_service::service::intake::slot(&viewer).await?;
     let upload = spool(&state, first, rest).await?;
-    let session = crate::service::blocking::spawn(move || {
+    let session = oxidgene_service::service::blocking::spawn(move || {
         let _permit = permit;
-        crate::service::session_media::read(upload)
+        oxidgene_service::service::session_media::read(upload)
     })
     .await
     .map_err(|_| OxidGeneError::Internal("session reading failed".into()))??;
@@ -296,7 +296,7 @@ pub async fn session_import_handler(
     // The slot is taken with the first part, once the upload has started,
     // and held until the media are in job storage.
     let (import, _intake) = read_session_import_form(&state, &viewer, multipart).await?;
-    let job_id = crate::service::background_job::stage_geneanet_session_import(
+    let job_id = oxidgene_service::service::background_job::stage_geneanet_session_import(
         &viewer,
         &state.db,
         &*state.media,
@@ -322,8 +322,8 @@ async fn read_session_import_form(
     mut multipart: Multipart,
 ) -> Result<
     (
-        crate::service::background_job::GeneanetSessionImport,
-        crate::service::intake::Slot,
+        oxidgene_service::service::background_job::GeneanetSessionImport,
+        oxidgene_service::service::intake::Slot,
     ),
     ApiError,
 > {
@@ -333,7 +333,7 @@ async fn read_session_import_form(
     let mut intake = None;
     while let Some(field) = multipart.next_field().await.map_err(malformed_part)? {
         if intake.is_none() {
-            intake = Some(crate::service::intake::slot(viewer).await?);
+            intake = Some(oxidgene_service::service::intake::slot(viewer).await?);
         }
         match field.name().unwrap_or_default() {
             "gw" => gw = Some(read_gw_part(field).await?),
@@ -362,7 +362,7 @@ async fn read_session_import_form(
         .into());
     };
     Ok((
-        crate::service::background_job::GeneanetSessionImport {
+        oxidgene_service::service::background_job::GeneanetSessionImport {
             gw,
             file_name,
             session,
@@ -426,7 +426,7 @@ async fn spool_session_part(
 /// archive's size as they are read, so this bounds what a session spools
 /// and what it expands to.
 fn within_session_limit(
-    limits: crate::limits::IntakeLimits,
+    limits: oxidgene_service::limits::IntakeLimits,
     received: u64,
     more: usize,
 ) -> Result<u64, OxidGeneError> {
@@ -507,7 +507,7 @@ mod tests {
     /// has no quota, takes any.
     #[test]
     fn a_session_is_spooled_within_what_a_tree_can_hold() {
-        let server = crate::limits::IntakeLimits::default();
+        let server = oxidgene_service::limits::IntakeLimits::default();
         let limit = server.archive_bytes().expect("the server's quota");
         assert_eq!(within_session_limit(server, 0, 4096).ok(), Some(4096));
         assert_eq!(within_session_limit(server, limit - 1, 1).ok(), Some(limit));
@@ -517,7 +517,7 @@ mod tests {
                 Err(OxidGeneError::TooLarge(_))
             ));
         }
-        let desktop = crate::limits::IntakeLimits::local();
+        let desktop = oxidgene_service::limits::IntakeLimits::local();
         assert!(within_session_limit(desktop, limit, 1).is_ok());
     }
 

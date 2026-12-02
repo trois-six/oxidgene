@@ -2,10 +2,6 @@
 //! (family names, sources, places, occupations) and usage drill-downs.
 
 use super::authorize::Viewer;
-use crate::service::dictionary;
-use crate::service::family_names;
-use crate::service::occupations;
-use crate::service::surname_descent::{self, DescentRequest};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use oxidgene_contract::dictionary::{
@@ -14,13 +10,17 @@ use oxidgene_contract::dictionary::{
     SourceDictionaryDrill, SourceDictionaryEntry,
 };
 use oxidgene_core::types::SurnameDescent;
+use oxidgene_service::service::dictionary;
+use oxidgene_service::service::family_names;
+use oxidgene_service::service::occupations;
+use oxidgene_service::service::surname_descent::{self, DescentRequest};
 use uuid::Uuid;
 
 use super::dto::{
     DictionarySourcesQuery, DictionaryUsageQuery, FamilyNameDescentQuery, SourcePrefixQuery,
 };
 use super::error::ApiError;
-use super::state::AppState;
+use crate::AppState;
 
 /// GET /api/v1/trees/:tree_id/dictionary/family-names
 pub async fn family_names(
@@ -61,7 +61,7 @@ pub async fn sources(
     let prefix = query.prefix.unwrap_or_default();
     let seen = viewer.redaction(&state, tree_id).await?;
     Ok(Json(
-        crate::service::source::dictionary_sources(
+        oxidgene_service::service::source::dictionary_sources(
             &state.reader,
             &seen,
             tree_id,

@@ -8,11 +8,11 @@ use uuid::Uuid;
 
 use super::authorize::Viewer;
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::ancestry::{self, AncestryCompleteness};
-use crate::service::anomalies::{self, TreeAnomalies};
-use crate::service::duplicates::{self, PotentialDuplicates};
-use crate::service::statistics::PlaceUsage;
+use crate::AppState;
+use oxidgene_service::service::ancestry::{self, AncestryCompleteness};
+use oxidgene_service::service::anomalies::{self, TreeAnomalies};
+use oxidgene_service::service::duplicates::{self, PotentialDuplicates};
+use oxidgene_service::service::statistics::PlaceUsage;
 
 #[derive(Debug, Deserialize)]
 pub struct AnomaliesQuery {
@@ -85,5 +85,11 @@ async fn seen(
     viewer: &Viewer,
     tree_id: Uuid,
 ) -> Result<std::sync::Arc<oxidgene_core::redaction::Redaction>, ApiError> {
-    Ok(crate::authz::redaction::redaction(&state.reader, &state.profiles, viewer, tree_id).await?)
+    Ok(oxidgene_service::authz::redaction::redaction(
+        &state.reader,
+        &state.profiles,
+        viewer,
+        tree_id,
+    )
+    .await?)
 }

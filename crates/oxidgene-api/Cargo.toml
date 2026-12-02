@@ -1,6 +1,6 @@
 [package]
 name = "oxidgene-api"
-description = "OxidGene REST and GraphQL API layer"
+description = "OxidGene transport layer: REST, GraphQL and MCP over oxidgene-service"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -14,29 +14,28 @@ workspace = true
 
 [features]
 default = []
-postgres = ["oxidgene-db/postgres"]
+postgres = ["oxidgene-service/postgres"]
 # GraphQL endpoint — opt in for the server binary; desktop skips async-graphql entirely.
 graphql = ["dep:async-graphql", "dep:async-graphql-axum", "oxidgene-contract/graphql", "oxidgene-archives/graphql"]
 # S3-compatible media storage — the standalone server opts in; desktop stays local.
-s3 = ["dep:object_store"]
-telemetry-context = ["dep:oxidgene-observability", "oxidgene-db/telemetry-context"]
+s3 = ["oxidgene-service/s3"]
+telemetry-context = ["oxidgene-service/telemetry-context"]
 # MCP server over stdio — only the desktop binary opts in.
 mcp = ["dep:rmcp", "dep:schemars", "oxidgene-contract/schema"]
-# Authentication, sessions and accounts of the web build — the server and the
-# worker opt in; the desktop never does, and a guard keeps it so
+# The sign-in routes, cookies, session layer and account endpoints of the
+# web build, over `oxidgene-service`'s accounts and sessions — the server
+# opts in; the desktop never does, and a guard keeps it so
 # (docs/authentication.md §7).
-auth = ["dep:jsonwebtoken", "dep:aws-lc-rs", "dep:lettre", "dep:redis", "dep:reqwest"]
+auth = ["oxidgene-service/auth"]
 
 [dependencies]
+# The application layer every handler, resolver and tool calls.
+oxidgene-service = { workspace = true }
 oxidgene-core = { workspace = true }
 oxidgene-contract = { workspace = true }
 oxidgene-db = { workspace = true }
-oxidgene-gedcom = { workspace = true }
 oxidgene-geneanet = { workspace = true }
-# Resolves a cited source to its archive portal page, reaching portals whose
-# access is `any` over the native transport.
-oxidgene-archives = { workspace = true, features = ["native"] }
-oxidgene-observability = { workspace = true, optional = true }
+oxidgene-archives = { workspace = true }
 axum = { workspace = true }
 tower-http = { workspace = true }
 async-graphql = { workspace = true, optional = true }
@@ -53,48 +52,16 @@ uuid = { workspace = true, features = ["v4"] }
 chrono = { workspace = true }
 tokio = { workspace = true, features = ["fs", "io-util", "sync", "time"] }
 tracing = { workspace = true }
-# Decodes the embedded data (see `embedded`); `build.rs` compresses it.
-brotli-decompressor = { workspace = true }
 # Packing a multi-page document's pages into one download. Same crate the
 # Geneanet session container uses.
 zip = { workspace = true }
-# Media storage (Sprint F.1)
-async-trait = "0.1"
-# Ingesting several media at once: decoding and thumbnailing is what an import
-# spends its minutes on, and each medium is independent of the others.
-futures-util = { version = "0.3", default-features = false, features = ["std"] }
-dirs = { workspace = true }
-image = { workspace = true }
-# A vignette of a JPEG too large to decode whole is cut from a reduced-scale
-# decode, which `image` does not offer (see `media::thumbnail::crop`).
-jpeg-decoder = { workspace = true }
-# JPEG XL uploads: their size, thumbnail, crops and the rendition a client
-# that cannot decode one is sent (see `media::jxl`).
-jxl-oxide = { workspace = true }
-# Counts a PDF's pages and finds the scan its first page paints, for the
-# thumbnail (see `media::pages` and `media::thumbnail`).
-hayro-syntax = { workspace = true }
-sha2 = { workspace = true }
+# An upload staged in the working directory before its import job starts.
 tempfile = { workspace = true }
-object_store = { workspace = true, optional = true }
+# The GraphQL guards and extensions.
+async-trait = "0.1"
+futures-util = { version = "0.3", default-features = false, features = ["std"] }
 rmcp = { workspace = true, optional = true }
 schemars = { workspace = true, optional = true }
-# The `auth` feature: token validation, session sealing, the Redis session
-# store, and the provider's discovery, JWKS and token endpoints — whose
-# requests are form-encoded, hence `form`.
-jsonwebtoken = { workspace = true, optional = true }
-aws-lc-rs = { workspace = true, optional = true }
-redis = { workspace = true, optional = true }
-reqwest = { workspace = true, optional = true, features = ["form"] }
-# The `auth` feature's mail: the worker hands OxidGene's mail to the SMTP
-# relay (docs/messaging.md §3).
-lettre = { workspace = true, optional = true }
-
-# The allocator settings of `memory` (glibc's `mallopt` and `malloc_trim`)
-# and the free space `backup` asks for before a snapshot (`statvfs`).
-# Already in the graph through tokio; no other target needs it.
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
 
 [build-dependencies]
 brotli = { workspace = true }
@@ -102,8 +69,6 @@ serde_json = { workspace = true }
 syn = { version = "3", features = ["full"] }
 
 [dev-dependencies]
-# Round-trips the embedded-data decoder.
-brotli = { workspace = true }
 image = { workspace = true }
 # Builds the JPEG XL pictures the tests upload.
 zune-jpegxl = { workspace = true }
@@ -113,17 +78,22 @@ rmcp = { workspace = true, features = ["client"] }
 tokio = { workspace = true, features = ["net", "time"] }
 tower = { workspace = true }
 # The mock identity provider of the authentication tests signs its tokens
-# with keys generated in the test.
+# with keys generated in the test, and digests a PKCE verifier.
 jsonwebtoken = { workspace = true }
+sha2 = { workspace = true }
 aws-lc-rs = { workspace = true }
 uuid = { workspace = true }
 http-body-util = "0.1"
 tracing-subscriber = { workspace = true }
 # The trace-continuity test runs the native span pipeline over the SDK's
 # in-memory exporter.
-oxidgene-observability = { workspace = true }
+oxidgene-observability = { workspace = true, features = ["http"] }
 opentelemetry = { workspace = true }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }
+
+# The processor time the crop benchmark measures (`getrusage`).
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"
 
 # One integration test binary, linked once: `tests/integration.rs` declares
 # the other files of `tests/` as its modules (`autotests` is off).

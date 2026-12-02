@@ -10,8 +10,6 @@ use crate::common;
 
 use std::time::Instant;
 
-use oxidgene_api::profile::ProfileService;
-use oxidgene_api::profile::invalidation::affected_persons;
 use oxidgene_core::enums::{
     Calendar, ChildType, DateQualifier, EventType, NameType, Sex, SpouseRole,
 };
@@ -20,6 +18,8 @@ use oxidgene_db::repo::{
     PersonNamePiecesPatch, PersonNameRepo, PersonRepo, PersonSearchRepo, TreeRepo,
 };
 use oxidgene_db::sea_orm::DatabaseConnection;
+use oxidgene_service::profile::ProfileService;
+use oxidgene_service::profile::invalidation::affected_persons;
 use uuid::Uuid;
 
 use common::setup_db;
@@ -412,7 +412,7 @@ async fn person_delete_removes_projection_and_search_row() {
         1
     );
 
-    let affected = oxidgene_api::profile::invalidation::affected_persons(&db, mother)
+    let affected = oxidgene_service::profile::invalidation::affected_persons(&db, mother)
         .await
         .unwrap();
     PersonRepo::delete(&db, mother).await.unwrap();
@@ -499,7 +499,7 @@ async fn renaming_a_spouse_refreshes_the_other_search_row() {
     .await
     .unwrap();
 
-    let affected = oxidgene_api::profile::invalidation::affected_persons(&db, mother)
+    let affected = oxidgene_service::profile::invalidation::affected_persons(&db, mother)
         .await
         .unwrap();
     service
@@ -529,7 +529,7 @@ async fn deleting_a_family_clears_the_children_parent_names() {
     service.rebuild_tree_full(&db, tree_id).await.unwrap();
 
     let affected =
-        oxidgene_api::profile::invalidation::affected_persons_for_family_delete(&db, family)
+        oxidgene_service::profile::invalidation::affected_persons_for_family_delete(&db, family)
             .await
             .unwrap();
     assert!(
@@ -2008,7 +2008,7 @@ async fn a_whole_tree_rebuild_writes_what_each_person_rebuilt_alone_would() {
 #[tokio::test]
 async fn a_pedigree_past_the_most_persons_stops_at_a_generation_and_says_so() {
     use axum::http::Method;
-    use oxidgene_api::service::pedigrees::MAX_PEDIGREE_PERSONS;
+    use oxidgene_service::service::pedigrees::MAX_PEDIGREE_PERSONS;
 
     // A root with 70 children, each with 60: 4,200 grandchildren.
     const CHILDREN: usize = 70;

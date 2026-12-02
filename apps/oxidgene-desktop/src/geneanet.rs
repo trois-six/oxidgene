@@ -42,8 +42,8 @@ use dioxus::desktop::tao::window::Window;
 use dioxus::desktop::wry::{WebView, WebViewBuilder};
 use dioxus::desktop::{LogicalSize, WindowBuilder};
 use futures_channel::mpsc::UnboundedSender;
-use oxidgene_api::workdir::WorkDir;
 use oxidgene_geneanet::{is_geneanet_host, script};
+use oxidgene_service::workdir::WorkDir;
 use oxidgene_ui::geneanet::{
     Collect, GeneanetBridge, GeneanetCollector, GeneanetEvent, GeneanetFailure, WindowStrings,
 };

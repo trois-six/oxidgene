@@ -50,10 +50,12 @@ impl Harness {
     /// `query` (`format=…` among them) writes, run by a worker over the
     /// harness's store.
     async fn exported(&self, query: &str) -> Vec<u8> {
-        let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+        let worker = oxidgene_service::service::background_job::BackgroundJobWorker::new(
             self.db.clone(),
-            std::sync::Arc::new(oxidgene_api::profile::ProfileService::new(self.db.clone())),
-            std::sync::Arc::new(oxidgene_api::media::FsStore::new(&self.root.0)),
+            std::sync::Arc::new(oxidgene_service::profile::ProfileService::new(
+                self.db.clone(),
+            )),
+            std::sync::Arc::new(oxidgene_service::media::FsStore::new(&self.root.0)),
             "media-export-worker",
         );
         let (status, file) =
@@ -3406,10 +3408,10 @@ async fn a_gedzip_round_trip_carries_photographs_and_identifications_into_the_ne
     assert_eq!(status, StatusCode::CREATED, "{imported}");
     let new_tree = imported["id"].as_str().unwrap().to_string();
 
-    let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+    let worker = oxidgene_service::service::background_job::BackgroundJobWorker::new(
         h.db.clone(),
-        std::sync::Arc::new(oxidgene_api::profile::ProfileService::new(h.db.clone())),
-        std::sync::Arc::new(oxidgene_api::media::FsStore::new(&h.root.0)),
+        std::sync::Arc::new(oxidgene_service::profile::ProfileService::new(h.db.clone())),
+        std::sync::Arc::new(oxidgene_service::media::FsStore::new(&h.root.0)),
         "media-test-worker",
     );
     let job = common::import_job(&h.app, &worker, &new_tree, "format=gedzip", archive).await;
@@ -3513,10 +3515,10 @@ async fn a_gedzip_without_media_packs_no_file_and_still_imports() {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{vignette}");
-    let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+    let worker = oxidgene_service::service::background_job::BackgroundJobWorker::new(
         h.db.clone(),
-        std::sync::Arc::new(oxidgene_api::profile::ProfileService::new(h.db.clone())),
-        std::sync::Arc::new(oxidgene_api::media::FsStore::new(&h.root.0)),
+        std::sync::Arc::new(oxidgene_service::profile::ProfileService::new(h.db.clone())),
+        std::sync::Arc::new(oxidgene_service::media::FsStore::new(&h.root.0)),
         "media-test-worker",
     );
 
@@ -4051,7 +4053,7 @@ fn facet_counts(facets: &Value) -> Vec<(String, i64)> {
 async fn stored_media_counts(
     db: &sea_orm::DatabaseConnection,
     tree_id: &str,
-) -> oxidgene_api::service::gedcom::MediaCounts {
+) -> oxidgene_service::service::gedcom::MediaCounts {
     use oxidgene_db::entities::media;
     use sea_orm::{ColumnTrait as _, EntityTrait as _, QueryFilter as _};
 
@@ -4060,7 +4062,7 @@ async fn stored_media_counts(
         .all(db)
         .await
         .expect("lists the stored media");
-    oxidgene_api::service::gedcom::MediaCounts::of_rows(
+    oxidgene_service::service::gedcom::MediaCounts::of_rows(
         rows.iter().map(|row| (row.id, row.parent_media_id)),
     )
 }
@@ -4082,10 +4084,10 @@ async fn every_import_receipt_counts_the_media_records_it_stored() {
     let gedcom = h.exported("format=gedcom").await;
     let geneweb = b"encoding: utf-8\n\nfam BRANCH_A person_a.0 #image https://example.invalid/portrait.jpg + BRANCH_B person_b.0\n".to_vec();
 
-    let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+    let worker = oxidgene_service::service::background_job::BackgroundJobWorker::new(
         h.db.clone(),
-        std::sync::Arc::new(oxidgene_api::profile::ProfileService::new(h.db.clone())),
-        std::sync::Arc::new(oxidgene_api::media::FsStore::new(&h.root.0)),
+        std::sync::Arc::new(oxidgene_service::profile::ProfileService::new(h.db.clone())),
+        std::sync::Arc::new(oxidgene_service::media::FsStore::new(&h.root.0)),
         "media-test-worker",
     );
     for (format, bytes) in [("gedzip", gedzip), ("gedcom", gedcom), ("geneweb", geneweb)] {
@@ -4110,7 +4112,7 @@ async fn every_import_receipt_counts_the_media_records_it_stored() {
 
         let stored = stored_media_counts(&h.db, &tree_id).await;
         assert_ne!(stored, Default::default(), "{format} stores media");
-        let receipt: oxidgene_api::service::gedcom::MediaCounts =
+        let receipt: oxidgene_service::service::gedcom::MediaCounts =
             serde_json::from_value(job["result"].clone()).expect("a receipt");
         assert_eq!(receipt, stored, "{format}: {job}");
 
@@ -4391,16 +4393,16 @@ async fn a_region_cut_for_an_event_reaches_the_persons_page_with_its_document() 
 fn bounded(
     db: &sea_orm::DatabaseConnection,
     root: &TempRoot,
-    limits: oxidgene_api::limits::IntakeLimits,
+    limits: oxidgene_service::limits::IntakeLimits,
 ) -> (
     axum::Router,
-    oxidgene_api::service::background_job::BackgroundJobWorker,
+    oxidgene_service::service::background_job::BackgroundJobWorker,
 ) {
     let app = build_router(AppState::new(db.clone(), &root.0).with_intake_limits(limits));
-    let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+    let worker = oxidgene_service::service::background_job::BackgroundJobWorker::new(
         db.clone(),
-        std::sync::Arc::new(oxidgene_api::profile::ProfileService::new(db.clone())),
-        std::sync::Arc::new(oxidgene_api::media::FsStore::new(&root.0)),
+        std::sync::Arc::new(oxidgene_service::profile::ProfileService::new(db.clone())),
+        std::sync::Arc::new(oxidgene_service::media::FsStore::new(&root.0)),
         "intake-limits-test-worker",
     )
     .with_intake_limits(limits);
@@ -4484,7 +4486,7 @@ async fn a_tree_past_its_media_quota_refuses_uploads_on_both_surfaces() {
     let db = setup_db().await;
     let root = TempRoot::new();
     let (first, second, small) = (png(96, 96), png(97, 97), png(8, 8));
-    let limits = oxidgene_api::limits::IntakeLimits {
+    let limits = oxidgene_service::limits::IntakeLimits {
         // Room for the first picture and the small one, not for two.
         tree_media_bytes: Some((first.len() + small.len()) as u64),
         ..Default::default()
@@ -4542,7 +4544,7 @@ async fn an_import_past_the_trees_media_quota_fails_and_keeps_nothing() {
     let root = TempRoot::new();
     let pictures = vec![png(96, 96), png(97, 97), png(98, 98)];
     let two = (pictures[0].len() + pictures[1].len()) as u64;
-    let limits = oxidgene_api::limits::IntakeLimits {
+    let limits = oxidgene_service::limits::IntakeLimits {
         tree_media_bytes: Some(two),
         ..Default::default()
     };
@@ -4594,7 +4596,7 @@ async fn import_sources_are_bounded_by_what_they_are() {
 
     let db = setup_db().await;
     let root = TempRoot::new();
-    let limits = oxidgene_api::limits::IntakeLimits {
+    let limits = oxidgene_service::limits::IntakeLimits {
         genealogy_bytes: 64 * 1024,
         archive_entries: 4,
         ..Default::default()
@@ -5109,10 +5111,10 @@ async fn a_jpeg_xl_round_trips_through_a_gedzip() {
     )
     .await;
     let new_tree = imported["id"].as_str().unwrap().to_string();
-    let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+    let worker = oxidgene_service::service::background_job::BackgroundJobWorker::new(
         h.db.clone(),
-        std::sync::Arc::new(oxidgene_api::profile::ProfileService::new(h.db.clone())),
-        std::sync::Arc::new(oxidgene_api::media::FsStore::new(&h.root.0)),
+        std::sync::Arc::new(oxidgene_service::profile::ProfileService::new(h.db.clone())),
+        std::sync::Arc::new(oxidgene_service::media::FsStore::new(&h.root.0)),
         "media-test-worker",
     );
     let job = common::import_job(&h.app, &worker, &new_tree, "format=gedzip", archive).await;

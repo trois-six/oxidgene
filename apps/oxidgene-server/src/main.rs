@@ -13,14 +13,14 @@
 
 use std::sync::Arc;
 
-use axum::http::HeaderValue;
-use oxidgene_api::auth::Auth;
-use oxidgene_api::mail::MailOutbox;
-use oxidgene_api::startup::{
-    DatabaseSettings, MailSetup, ReferenceWarmup, open_database, or_exit, spawn_background_worker,
-};
+use oxidgene_api::startup::header_value_or_exit;
 use oxidgene_api::{AppState, build_router};
 use oxidgene_observability::init;
+use oxidgene_service::auth::Auth;
+use oxidgene_service::mail::MailOutbox;
+use oxidgene_service::startup::{
+    DatabaseSettings, MailSetup, ReferenceWarmup, open_database, or_exit, spawn_background_worker,
+};
 use tokio::net::TcpListener;
 use tracing::{error, info, warn};
 
@@ -31,8 +31,8 @@ use oxidgene_server::shutdown::shutdown_signal;
 #[tokio::main]
 async fn main() {
     // First, so that every buffer after it is allocated under the setting:
-    // see `oxidgene_api::memory`.
-    oxidgene_api::memory::tune();
+    // see `oxidgene_service::memory`.
+    oxidgene_service::memory::tune();
 
     // ── Load configuration ───────────────────────────────────────────
     let cfg = ServerConfig::load().unwrap_or_else(|_| {
@@ -131,8 +131,8 @@ async fn main() {
     // Under PostgreSQL the workers may run in other processes: their writes
     // reach this one's waiting job status reads as notifications, and the
     // notifications they and the other replicas write reach its long polls.
-    oxidgene_api::service::job_watch::listen(&state.db);
-    oxidgene_api::service::updates::listen(&state.db);
+    oxidgene_service::service::job_watch::listen(&state.db);
+    oxidgene_service::service::updates::listen(&state.db);
     let mut api_router = build_router(state);
     if cfg.graphiql && auth.mode_name() == "none" {
         api_router = api_router.layer(axum::Extension(oxidgene_api::graphql::GraphiQl));
@@ -223,7 +223,7 @@ async fn start_auth() -> (Arc<Auth>, std::time::Duration, Option<MailSetup>) {
 
 /// End the process over an invalid authentication setting, named by its
 /// category and variable, never its value.
-fn invalid_auth(failure: oxidgene_api::auth::AuthConfigError) -> ! {
+fn invalid_auth(failure: oxidgene_service::auth::AuthConfigError) -> ! {
     error!(
         error = failure.category,
         variable = failure.variable,
@@ -297,11 +297,7 @@ fn exposure(cfg: &ServerConfig, auth: &Auth) -> Exposure {
         return Exposure {
             proxies,
             cors: None,
-            origin: or_exit(
-                origin.parse::<HeaderValue>(),
-                "auth_config_invalid",
-                "Invalid public URL",
-            ),
+            origin: header_value_or_exit(origin, "auth_config_invalid", "Invalid public URL"),
             hosts: cfg.allowed_hosts(Some(origin)),
             hsts: auth.uses_https(),
         };
@@ -310,11 +306,7 @@ fn exposure(cfg: &ServerConfig, auth: &Auth) -> Exposure {
         error!(error = "cors_origin", "Wildcard CORS origin is not allowed");
         std::process::exit(1);
     }
-    let cors_origin = or_exit(
-        cfg.cors_origin.parse::<HeaderValue>(),
-        "cors_origin",
-        "Invalid CORS origin",
-    );
+    let cors_origin = header_value_or_exit(&cfg.cors_origin, "cors_origin", "Invalid CORS origin");
     Exposure {
         proxies,
         ..Exposure::cors(cors_origin, cfg.allowed_hosts(None))

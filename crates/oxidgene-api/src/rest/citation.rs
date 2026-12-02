@@ -11,8 +11,8 @@ use uuid::Uuid;
 
 use super::dto::CitationListQuery;
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::citation;
+use crate::AppState;
+use oxidgene_service::service::citation;
 
 /// GET /api/v1/trees/:tree_id/citations
 pub async fn list_citations(

@@ -19,7 +19,7 @@ use super::dto::{
     ProfileRebuild,
 };
 use super::error::ApiError;
-use super::state::AppState;
+use crate::AppState;
 
 /// `GET /api/v1/trees/{tree_id}/persons/{person_id}/detail-bundle`
 ///
@@ -29,9 +29,9 @@ pub async fn get_person_detail_bundle(
     State(state): State<AppState>,
     viewer: Viewer,
     Path((tree_id, person_id)): Path<(Uuid, Uuid)>,
-) -> Result<Json<crate::service::person_detail::PersonDetailBundle>, ApiError> {
+) -> Result<Json<oxidgene_service::service::person_detail::PersonDetailBundle>, ApiError> {
     let records = state.records(&viewer, tree_id).await?;
-    let bundle = crate::service::person_detail::load_person_detail_bundle(
+    let bundle = oxidgene_service::service::person_detail::load_person_detail_bundle(
         &state.reader,
         &state.profiles,
         &records,
@@ -138,7 +138,7 @@ pub async fn get_pedigree(
     Query(params): Query<PedigreeQuery>,
 ) -> Result<Json<Pedigree>, ApiError> {
     let redaction = viewer.redaction(&state, tree_id).await?;
-    let pedigree = crate::service::pedigrees::pedigree(
+    let pedigree = oxidgene_service::service::pedigrees::pedigree(
         &state.profiles,
         &redaction,
         tree_id,
@@ -162,8 +162,10 @@ pub async fn get_default_pedigree(
     Query(params): Query<PedigreeQuery>,
 ) -> Result<Json<Pedigree>, ApiError> {
     let redaction = viewer.redaction(&state, tree_id).await?;
-    let root = crate::service::pedigrees::default_root(&state.reader, &redaction, tree_id).await?;
-    let pedigree = crate::service::pedigrees::pedigree(
+    let root =
+        oxidgene_service::service::pedigrees::default_root(&state.reader, &redaction, tree_id)
+            .await?;
+    let pedigree = oxidgene_service::service::pedigrees::pedigree(
         &state.profiles,
         &redaction,
         tree_id,
@@ -185,9 +187,9 @@ pub async fn load_pedigrees(
     viewer: Viewer,
     Path(tree_id): Path<Uuid>,
     Json(body): Json<PedigreesRequest>,
-) -> Result<Json<Vec<crate::service::pedigrees::PedigreeEntry>>, ApiError> {
+) -> Result<Json<Vec<oxidgene_service::service::pedigrees::PedigreeEntry>>, ApiError> {
     let redaction = viewer.redaction(&state, tree_id).await?;
-    let entries = crate::service::pedigrees::load_pedigrees(
+    let entries = oxidgene_service::service::pedigrees::load_pedigrees(
         &state.profiles,
         &redaction,
         tree_id,
@@ -210,8 +212,8 @@ pub async fn expand_pedigree(
     Path((tree_id, root_person_id)): Path<(Uuid, Uuid)>,
     Query(params): Query<PedigreeExpandQuery>,
 ) -> Result<Json<PedigreeDelta>, ApiError> {
-    use crate::service::pedigrees::Expansion;
     use oxidgene_core::projection::PedigreeDirection;
+    use oxidgene_service::service::pedigrees::Expansion;
 
     let direction = match params.direction.as_str() {
         "ancestors" => PedigreeDirection::Ancestors,
@@ -227,7 +229,7 @@ pub async fn expand_pedigree(
     };
 
     let redaction = viewer.redaction(&state, tree_id).await?;
-    let delta = crate::service::pedigrees::expand_pedigree(
+    let delta = oxidgene_service::service::pedigrees::expand_pedigree(
         &state.profiles,
         &redaction,
         tree_id,

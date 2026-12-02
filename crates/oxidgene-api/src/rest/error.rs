@@ -8,8 +8,8 @@ use serde::Serialize;
 use tracing::error;
 use uuid::Uuid;
 
-use crate::error_contract::{BUSY_RETRY_AFTER_SECS, classify, error_kind, is_busy};
 use crate::request_context::RequestContext;
+use oxidgene_service::error_contract::{BUSY_RETRY_AFTER_SECS, classify, error_kind, is_busy};
 
 /// JSON error body returned to clients.
 #[derive(Debug, Serialize)]

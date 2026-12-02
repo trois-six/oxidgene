@@ -12,9 +12,9 @@ use uuid::Uuid;
 
 use super::dto::PaginationQuery;
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::family;
-use crate::service::scope::{TreeResource, require_tree_resource};
+use crate::AppState;
+use oxidgene_service::service::family;
+use oxidgene_service::service::scope::{TreeResource, require_tree_resource};
 
 /// GET /api/v1/trees/:tree_id/families
 pub async fn list_families(
@@ -97,10 +97,10 @@ pub async fn get_couple_detail_bundle(
     State(state): State<AppState>,
     viewer: Viewer,
     Path((tree_id, family_id)): Path<(Uuid, Uuid)>,
-) -> Result<Json<crate::service::couple_detail::CoupleDetailBundle>, ApiError> {
+) -> Result<Json<oxidgene_service::service::couple_detail::CoupleDetailBundle>, ApiError> {
     let records = state.records(&viewer, tree_id).await?;
     Ok(Json(
-        crate::service::couple_detail::load_couple_detail_bundle(
+        oxidgene_service::service::couple_detail::load_couple_detail_bundle(
             &state.reader,
             &state.profiles,
             &records,

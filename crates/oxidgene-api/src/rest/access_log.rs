@@ -10,8 +10,8 @@ use uuid::Uuid;
 use super::authorize::Viewer;
 use super::dto::PaginationQuery;
 use super::error::ApiError;
-use super::state::AppState;
-use crate::service::access_log;
+use crate::AppState;
+use oxidgene_service::service::access_log;
 
 fn params(query: PaginationQuery) -> PaginationParams {
     PaginationParams {

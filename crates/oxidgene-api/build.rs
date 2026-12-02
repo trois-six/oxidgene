@@ -1,8 +1,8 @@
-//! Brotli-compresses the data embedded into the binary: the reference-data
-//! JSON files (occupation sheets, given name meanings), which stay plain and
-//! diffable in git, and the OpenAPI document generated from the router. Only
-//! the compressed bytes are embedded via `include_bytes!` (see
-//! `src/embedded.rs`).
+//! Generates the OpenAPI documents the router serves from the router and
+//! the types its handlers exchange, and Brotli-compresses them. Only the
+//! compressed bytes are embedded via `include_bytes!` (see
+//! `src/rest/openapi.rs`). The reference data is compressed by
+//! `oxidgene-service`'s build script.
 
 use std::collections::HashMap;
 use std::io::Write;
@@ -11,54 +11,15 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 use syn::{Block, Expr, Item, Pat, Stmt};
 
-/// The settings every embedded data file is compressed with; the place
-/// dictionary generator uses the same. Quality 11 with a 16 MiB window gives
-/// the best ratio Brotli has, and decoding stays as fast whatever the quality.
+/// The settings `oxidgene-service` compresses its embedded data with.
+/// Quality 11 with a 16 MiB window gives the best ratio Brotli has, and
+/// decoding stays as fast whatever the quality.
 const BROTLI_QUALITY: u32 = 11;
 const BROTLI_WINDOW_BITS: u32 = 24;
-
-const DATA_FILES: &[&str] = &[
-    "occupations.fr.json",
-    "occupations.en.json",
-    "occupations.de.json",
-    "occupations.es.json",
-    "occupations.it.json",
-    "occupations.nl.json",
-    "occupations.pl.json",
-    "occupations.pt.json",
-    "given_names.fr.json",
-    "given_names.en.json",
-    "given_names.de.json",
-    "given_names.es.json",
-    "given_names.it.json",
-    "given_names.nl.json",
-    "given_names.pl.json",
-    "given_names.pt.json",
-];
 
 fn main() {
     let manifest_dir = std::env::var("CARGO_MANIFEST_DIR").unwrap();
     let out_dir = std::env::var("OUT_DIR").unwrap();
-    let data_dir = Path::new(&manifest_dir).join("../../assets/reference");
-
-    for file_name in DATA_FILES {
-        let src_path = data_dir.join(file_name);
-        println!("cargo:rerun-if-changed={}", src_path.display());
-
-        // The script reruns whenever a source the OpenAPI document is read
-        // from changes; a data file older than its compressed copy is left be.
-        let out_path = Path::new(&out_dir).join(format!("{file_name}.br"));
-        let modified = |path: &Path| std::fs::metadata(path).and_then(|m| m.modified()).ok();
-        if let (Some(source), Some(compressed)) = (modified(&src_path), modified(&out_path))
-            && compressed >= source
-        {
-            continue;
-        }
-        let json = std::fs::read(&src_path)
-            .unwrap_or_else(|e| panic!("failed to read {}: {e}", src_path.display()));
-        write_compressed(&out_path, &json);
-    }
-
     generate_openapi(Path::new(&manifest_dir), Path::new(&out_dir));
 }
 
@@ -492,9 +453,11 @@ impl TypeIndex {
             shapes: HashMap::new(),
             handlers: HashMap::new(),
         };
-        // The API's own types win over a namesake in the contract, core or db.
+        // The API's own types, then its services', win over a namesake in
+        // the contract, core or db.
         for dir in [
             manifest_dir.join("src"),
+            manifest_dir.join("../oxidgene-service/src"),
             manifest_dir.join("../oxidgene-contract/src"),
             manifest_dir.join("../oxidgene-core/src"),
             manifest_dir.join("../oxidgene-archives/src"),

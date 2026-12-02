@@ -11,8 +11,15 @@ publish.workspace = true
 [lints]
 workspace = true
 
+# The spans and the request-duration metric of an HTTP server: the server
+# and the desktop opt in. The application layer carries trace context through
+# its jobs without it, and so without a web framework.
+[features]
+default = []
+http = ["dep:axum"]
+
 [dependencies]
-axum = { workspace = true }
+axum = { workspace = true, optional = true }
 opentelemetry = { workspace = true }
 opentelemetry-appender-tracing = { workspace = true }
 opentelemetry-otlp = { workspace = true }

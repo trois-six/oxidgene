@@ -28,9 +28,9 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use http_body_util::BodyExt;
 use jsonwebtoken::{Algorithm, EncodingKey, Header};
 use oxidgene_api::AppState;
-use oxidgene_api::auth::client::ClientAddress;
-use oxidgene_api::auth::{Auth, AuthConfig, AuthSettings, MemoryStore};
 use oxidgene_db::sea_orm::DatabaseConnection;
+use oxidgene_service::auth::client::ClientAddress;
+use oxidgene_service::auth::{Auth, AuthConfig, AuthSettings, MemoryStore};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt as _;
@@ -319,7 +319,7 @@ impl MockProvider {
     pub fn app_with_profiles(
         &self,
         db: &DatabaseConnection,
-    ) -> (Router, Arc<oxidgene_api::profile::ProfileService>) {
+    ) -> (Router, Arc<oxidgene_service::profile::ProfileService>) {
         let AuthConfig::Oidc(config) = self.settings(&[]).resolve().expect("valid") else {
             panic!("oidc expected");
         };
@@ -343,7 +343,7 @@ impl MockProvider {
         };
         let auth = Arc::new(
             Auth::with_store(*config, Arc::new(MemoryStore::default()))
-                .with_invitation_outbox(Arc::new(oxidgene_api::mail::MailOutbox::new(mailing))),
+                .with_invitation_outbox(Arc::new(oxidgene_service::mail::MailOutbox::new(mailing))),
         );
         let state =
             offline(AppState::new(db.clone(), test_media_root())).with_auth(Arc::clone(&auth));

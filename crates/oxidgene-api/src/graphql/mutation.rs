@@ -4,12 +4,6 @@
 //! from the heap through [`boxed`] so the dispatch over every mutation stays
 //! small on the stack.
 
-use crate::service::history::{self};
-use crate::service::media::{NewUpload, UploadTarget};
-use crate::service::{
-    citation, duplicates, event, family, family_names, media, media_link, note, occupations,
-    person, person_name, place, repository, source, tag, tag_bulk, tree, vignette,
-};
 use async_graphql::{Context, ID, Object, Result};
 use base64::Engine as _;
 use oxidgene_contract::citation::{CitationPatch, NewCitation};
@@ -31,6 +25,12 @@ use oxidgene_contract::tree::ProfileRebuild;
 use oxidgene_contract::tree::{NewTree, TreePatch};
 use oxidgene_core::history::RecordType;
 use oxidgene_core::types::PersonName;
+use oxidgene_service::service::history::{self};
+use oxidgene_service::service::media::{NewUpload, UploadTarget};
+use oxidgene_service::service::{
+    citation, duplicates, event, family, family_names, media, media_link, note, occupations,
+    person, person_name, place, repository, source, tag, tag_bulk, tree, vignette,
+};
 
 use super::inputs::{GeneanetSessionImportInput, UploadMediaFileInput};
 use super::scope::{boxed, job_tree, live_tree, opt_uuid, uuid, uuids, viewer_from_ctx};
@@ -127,7 +127,7 @@ impl TreeMutation {
     ///
     /// Flags it as deleted and returns straight away; the rows it owns and its
     /// projections are removed by the background purge worker. See
-    /// [`crate::service::purge`].
+    /// [`oxidgene_service::service::purge`].
     async fn delete_tree(&self, ctx: &Context<'_>, id: ID) -> Result<bool> {
         boxed(async move {
             let id = live_tree(ctx, &id).await?;
@@ -1037,7 +1037,7 @@ impl TreeMutation {
     ) -> Result<oxidgene_core::types::Media> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            let _intake = crate::service::intake::slot(viewer_from_ctx(ctx)).await?;
+            let _intake = oxidgene_service::service::intake::slot(viewer_from_ctx(ctx)).await?;
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(&input.content_base64)
                 .map_err(|_| {
@@ -1054,7 +1054,7 @@ impl TreeMutation {
                 }
             };
             // Within the tree's quota, as the REST upload is.
-            let within_quota = crate::media::quota::QuotaStore::open(
+            let within_quota = oxidgene_service::media::quota::QuotaStore::open(
                 &**media_from_ctx(ctx),
                 reader_from_ctx(ctx),
                 tree_id,
@@ -1160,11 +1160,11 @@ impl TreeMutation {
         vignette_id: Option<ID>,
     ) -> Result<GqlPerson> {
         boxed(async move {
-            let choice = crate::service::portrait::PortraitChoice {
+            let choice = oxidgene_service::service::portrait::PortraitChoice {
                 media_id: opt_uuid(media_id)?,
                 vignette_id: opt_uuid(vignette_id)?,
             };
-            let person = crate::service::portrait::set_person_portrait(
+            let person = oxidgene_service::service::portrait::set_person_portrait(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
                 profiles_from_ctx(ctx),
@@ -1709,13 +1709,13 @@ impl TreeMutation {
     ) -> Result<JobStarted> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            let job_id = crate::service::background_job::start_export_job(
+            let job_id = oxidgene_service::service::background_job::start_export_job(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
                 tree_id,
-                crate::service::background_job::ExportFormat::parse(format.as_deref())?,
+                oxidgene_service::service::background_job::ExportFormat::parse(format.as_deref())?,
                 destination.as_deref(),
-                crate::service::background_job::ArchiveChoices::from_options(
+                oxidgene_service::service::background_job::ArchiveChoices::from_options(
                     include_notes_and_sources,
                     include_media,
                     crate::rest::dto::export_privacy(
@@ -1747,7 +1747,7 @@ impl TreeMutation {
             // `job_tree`: the local owner's running job answers from memory,
             // without the database; the service checks the tree when it has
             // to read. Anyone else's request is authorized first.
-            let status = crate::service::background_job::cancel_import_job(
+            let status = oxidgene_service::service::background_job::cancel_import_job(
                 db_from_ctx(ctx),
                 reader_from_ctx(ctx),
                 &**media_from_ctx(ctx),
@@ -1772,7 +1772,7 @@ impl TreeMutation {
     ) -> Result<ExportJobStatus> {
         boxed(async move {
             // `job_tree`, as for `cancelImportJob`.
-            let status = crate::service::background_job::cancel_export_job(
+            let status = oxidgene_service::service::background_job::cancel_export_job(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
                 reader_from_ctx(ctx),
@@ -1810,7 +1810,7 @@ impl TreeMutation {
                     })
             };
             let gw = decode(&input.gw_base64, ".gw")?;
-            let _intake = crate::service::intake::slot(viewer_from_ctx(ctx)).await?;
+            let _intake = oxidgene_service::service::intake::slot(viewer_from_ctx(ctx)).await?;
             let work_dir = super::types::work_dir_from_ctx(ctx);
             let mut session = work_dir.anonymous_file()?;
             std::io::copy(
@@ -1824,13 +1824,13 @@ impl TreeMutation {
                 oxidgene_core::OxidGeneError::Validation(format!("invalid session base64: {error}"))
             })?;
             std::io::Seek::rewind(&mut session)?;
-            let job_id = crate::service::background_job::stage_geneanet_session_import(
+            let job_id = oxidgene_service::service::background_job::stage_geneanet_session_import(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
                 &**media_from_ctx(ctx),
                 work_dir,
                 tree_id,
-                crate::service::background_job::GeneanetSessionImport {
+                oxidgene_service::service::background_job::GeneanetSessionImport {
                     gw,
                     file_name: input.file_name,
                     session,
@@ -1861,14 +1861,14 @@ impl TreeMutation {
             let profiles = profiles_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
             let rid = uuid(&record_id)?;
-            let seen = crate::authz::redaction::redaction(
+            let seen = oxidgene_service::authz::redaction::redaction(
                 reader_from_ctx(ctx),
                 profiles,
                 viewer_from_ctx(ctx),
                 tid,
             )
             .await?;
-            crate::service::history_reads::require_restorable(
+            oxidgene_service::service::history_reads::require_restorable(
                 reader_from_ctx(ctx),
                 &seen,
                 tid,

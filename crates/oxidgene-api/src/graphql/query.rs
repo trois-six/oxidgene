@@ -3,7 +3,6 @@
 //! Every resolver runs its body from the heap through [`boxed`], so the
 //! dispatch over every query stays small on the stack.
 
-use crate::service::{dictionary, repository, tag_bulk};
 use oxidgene_contract::media::MediaListFilters;
 use oxidgene_contract::search::PersonSearchSort;
 use oxidgene_contract::suggestion::SuggestionField;
@@ -12,6 +11,7 @@ use oxidgene_core::enums::{EventType, Sex};
 use oxidgene_core::history::{AuditCategory, RecordType};
 use oxidgene_core::id::Id;
 use oxidgene_core::projection::PedigreeDirection;
+use oxidgene_service::service::{dictionary, repository, tag_bulk};
 use std::collections::HashMap;
 
 use async_graphql::{Context, ID, Object, Result};
@@ -22,9 +22,9 @@ use oxidgene_core::types::RecordKind;
 use sea_orm::DatabaseConnection;
 use uuid::Uuid;
 
-use crate::service::person::Lineage;
-use crate::service::scope::{TreeResource, require_tree_resource};
-use crate::service::surname_descent::{self, DescentRequest};
+use oxidgene_service::service::person::Lineage;
+use oxidgene_service::service::scope::{TreeResource, require_tree_resource};
+use oxidgene_service::service::surname_descent::{self, DescentRequest};
 
 use oxidgene_contract::search::PersonSearchFilters;
 use oxidgene_db::repo::{
@@ -67,8 +67,11 @@ use oxidgene_contract::tree::TreeRecentPersons;
 
 /// How a job status query waits: REST's `since` and `wait`, a negative wait
 /// being none.
-fn job_wait(since: Option<String>, wait: Option<i32>) -> crate::service::job_watch::JobWait {
-    crate::service::job_watch::JobWait {
+fn job_wait(
+    since: Option<String>,
+    wait: Option<i32>,
+) -> oxidgene_service::service::job_watch::JobWait {
+    oxidgene_service::service::job_watch::JobWait {
         since,
         wait: std::time::Duration::from_secs(
             wait.and_then(|seconds| u64::try_from(seconds).ok())
@@ -115,7 +118,7 @@ async fn lineage(
     let db = reader_from_ctx(ctx);
     let tree_id = live_tree(ctx, tree_id).await?;
     let redaction = seen(ctx, tree_id).await?;
-    let links = crate::service::person::lineage_as(
+    let links = oxidgene_service::service::person::lineage_as(
         &redaction,
         db,
         tree_id,
@@ -146,7 +149,7 @@ async fn lineage(
 /// What the request's viewer sees of tree `tree_id` (docs/privacy.md §5),
 /// once the root field has checked the tree.
 async fn seen(ctx: &Context<'_>, tree_id: Uuid) -> Result<std::sync::Arc<Redaction>> {
-    Ok(crate::authz::redaction::redaction(
+    Ok(oxidgene_service::authz::redaction::redaction(
         reader_from_ctx(ctx),
         profiles_from_ctx(ctx),
         viewer_from_ctx(ctx),
@@ -158,11 +161,13 @@ async fn seen(ctx: &Context<'_>, tree_id: Uuid) -> Result<std::sync::Arc<Redacti
 /// What a Geneanet preview or plan joins, its `.gw` decoded. It names no
 /// archive: a path of the server's own disk is the desktop's to give, and
 /// the desktop serves REST alone.
-fn join_inputs(input: GeneanetPreviewInput) -> Result<crate::service::geneanet::JoinInputs> {
+fn join_inputs(
+    input: GeneanetPreviewInput,
+) -> Result<oxidgene_service::service::geneanet::JoinInputs> {
     let gw = base64::engine::general_purpose::STANDARD
         .decode(&input.gw_base64)
         .map_err(|error| OxidGeneError::Validation(format!("invalid .gw base64: {error}")))?;
-    Ok(crate::service::geneanet::JoinInputs {
+    Ok(oxidgene_service::service::geneanet::JoinInputs {
         gw,
         deposit_sizes: geneanet_deposit_sizes(&input.deposit_sizes)?,
         file_name: input.file_name,
@@ -187,15 +192,17 @@ impl TreeQuery {
     ) -> Result<GqlPersonDetailBundle> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            Ok(crate::service::person_detail::load_person_detail_bundle(
-                reader_from_ctx(ctx),
-                profiles_from_ctx(ctx),
-                &records(ctx, tree_id).await?,
-                tree_id,
-                uuid(&person_id)?,
+            Ok(
+                oxidgene_service::service::person_detail::load_person_detail_bundle(
+                    reader_from_ctx(ctx),
+                    profiles_from_ctx(ctx),
+                    &records(ctx, tree_id).await?,
+                    tree_id,
+                    uuid(&person_id)?,
+                )
+                .await?
+                .into(),
             )
-            .await?
-            .into())
         })
         .await
     }
@@ -211,15 +218,17 @@ impl TreeQuery {
     ) -> Result<super::types::GqlCoupleDetailBundle> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            Ok(crate::service::couple_detail::load_couple_detail_bundle(
-                reader_from_ctx(ctx),
-                profiles_from_ctx(ctx),
-                &records(ctx, tree_id).await?,
-                tree_id,
-                uuid(&family_id)?,
+            Ok(
+                oxidgene_service::service::couple_detail::load_couple_detail_bundle(
+                    reader_from_ctx(ctx),
+                    profiles_from_ctx(ctx),
+                    &records(ctx, tree_id).await?,
+                    tree_id,
+                    uuid(&family_id)?,
+                )
+                .await?
+                .into(),
             )
-            .await?
-            .into())
         })
         .await
     }
@@ -237,14 +246,16 @@ impl TreeQuery {
     ) -> Result<MediaViewerBundle> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            Ok(crate::service::media_viewer::load_media_viewer_bundle(
-                reader_from_ctx(ctx),
-                &records(ctx, tree_id).await?,
-                tree_id,
-                uuid(&media_id)?,
-                page.map(|page| usize::try_from(page).unwrap_or(usize::MAX)),
+            Ok(
+                oxidgene_service::service::media_viewer::load_media_viewer_bundle(
+                    reader_from_ctx(ctx),
+                    &records(ctx, tree_id).await?,
+                    tree_id,
+                    uuid(&media_id)?,
+                    page.map(|page| usize::try_from(page).unwrap_or(usize::MAX)),
+                )
+                .await?,
             )
-            .await?)
         })
         .await
     }
@@ -265,7 +276,7 @@ impl TreeQuery {
                 first: first.unwrap_or(25),
                 after,
             };
-            Ok(crate::service::tree::list_trees(
+            Ok(oxidgene_service::service::tree::list_trees(
                 viewer_from_ctx(ctx),
                 db,
                 profiles_from_ctx(ctx),
@@ -304,11 +315,11 @@ impl TreeQuery {
                 after,
             };
             let seen = seen(ctx, tid).await?;
-            Ok(
-                crate::service::history_reads::list_entries(db, &seen, tid, filter, &params)
-                    .await?
-                    .into(),
+            Ok(oxidgene_service::service::history_reads::list_entries(
+                db, &seen, tid, filter, &params,
             )
+            .await?
+            .into())
         })
         .await
     }
@@ -325,7 +336,10 @@ impl TreeQuery {
             let tid = live_tree(ctx, &tree_id).await?;
             let entry_id = uuid(&id)?;
             let seen = seen(ctx, tid).await?;
-            Ok(crate::service::history_reads::get_entry(db, &seen, tid, entry_id).await?)
+            Ok(
+                oxidgene_service::service::history_reads::get_entry(db, &seen, tid, entry_id)
+                    .await?,
+            )
         })
         .await
     }
@@ -351,7 +365,7 @@ impl TreeQuery {
                 after,
             };
             Ok(
-                crate::service::history_reads::list_entry_changes(
+                oxidgene_service::service::history_reads::list_entry_changes(
                     db, &seen, tid, entry_id, &params,
                 )
                 .await?
@@ -382,7 +396,7 @@ impl TreeQuery {
                 after,
             };
             let seen = seen(ctx, tid).await?;
-            Ok(crate::service::history_reads::list_versions(
+            Ok(oxidgene_service::service::history_reads::list_versions(
                 db,
                 &seen,
                 tid,
@@ -411,7 +425,7 @@ impl TreeQuery {
             let tid = live_tree(ctx, &tree_id).await?;
             let rid = uuid(&record_id)?;
             let seen = seen(ctx, tid).await?;
-            Ok(crate::service::history_reads::get_version(
+            Ok(oxidgene_service::service::history_reads::get_version(
                 db,
                 &seen,
                 tid,
@@ -430,7 +444,7 @@ impl TreeQuery {
             let Some(id) = visible_tree(ctx, &id).await? else {
                 return Ok(None);
             };
-            let view = crate::service::tree::get_tree(
+            let view = oxidgene_service::service::tree::get_tree(
                 viewer_from_ctx(ctx),
                 reader_from_ctx(ctx),
                 profiles_from_ctx(ctx),
@@ -487,7 +501,9 @@ impl TreeQuery {
             found(
                 PersonRepo::get_in_tree(db, tid, id)
                     .await
-                    .and_then(|person| crate::profile::person_record(&redaction, person)),
+                    .and_then(|person| {
+                        oxidgene_service::profile::person_record(&redaction, person)
+                    }),
             )
         })
         .await
@@ -506,14 +522,16 @@ impl TreeQuery {
             let person_ids = uuids(&person_ids)?;
             let family_ids = uuids(&family_ids)?;
             let redaction = seen(ctx, tree_id).await?;
-            Ok(crate::service::relation_labels::load_relation_labels(
-                reader_from_ctx(ctx),
-                &redaction,
-                tree_id,
-                &person_ids,
-                &family_ids,
+            Ok(
+                oxidgene_service::service::relation_labels::load_relation_labels(
+                    reader_from_ctx(ctx),
+                    &redaction,
+                    tree_id,
+                    &person_ids,
+                    &family_ids,
+                )
+                .await?,
             )
-            .await?)
         })
         .await
     }
@@ -531,10 +549,13 @@ impl TreeQuery {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let redaction = seen(ctx, tree_id).await?;
-            let person =
-                crate::service::person::person_by_sosa(reader_from_ctx(ctx), tree_id, number)
-                    .await?
-                    .filter(|person| redaction.shows(person.id));
+            let person = oxidgene_service::service::person::person_by_sosa(
+                reader_from_ctx(ctx),
+                tree_id,
+                number,
+            )
+            .await?
+            .filter(|person| redaction.shows(person.id));
             Ok(person.map(Into::into))
         })
         .await
@@ -547,7 +568,7 @@ impl TreeQuery {
             let db = reader_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
             let redaction = seen(ctx, tid).await?;
-            let portraits = crate::service::portrait::portraits_as(
+            let portraits = oxidgene_service::service::portrait::portraits_as(
                 &redaction,
                 PersonRepo::list_portraits(db, tid).await?,
             );
@@ -570,7 +591,7 @@ impl TreeQuery {
                 .into_iter()
                 .filter(|id| redaction.shows(*id))
                 .collect();
-            let images = crate::service::portrait::load_portrait_images(
+            let images = oxidgene_service::service::portrait::load_portrait_images(
                 reader_from_ctx(ctx),
                 &redaction,
                 tid,
@@ -594,14 +615,16 @@ impl TreeQuery {
             let media_ids = uuids(&media_ids)?;
             let vignette_ids = uuids(&vignette_ids)?;
             let tree_id = live_tree(ctx, &tree_id).await?;
-            Ok(crate::service::gallery::load_visible_gallery_bundle(
-                reader_from_ctx(ctx),
-                &records(ctx, tree_id).await?,
-                tree_id,
-                &media_ids,
-                &vignette_ids,
+            Ok(
+                oxidgene_service::service::gallery::load_visible_gallery_bundle(
+                    reader_from_ctx(ctx),
+                    &records(ctx, tree_id).await?,
+                    tree_id,
+                    &media_ids,
+                    &vignette_ids,
+                )
+                .await?,
             )
-            .await?)
         })
         .await
     }
@@ -705,7 +728,8 @@ impl TreeQuery {
             };
             let records = records(ctx, tid).await?;
             let conn =
-                crate::service::event::list_events(db, &records, tid, &filter, &params).await?;
+                oxidgene_service::service::event::list_events(db, &records, tid, &filter, &params)
+                    .await?;
             Ok(conn.into())
         })
         .await
@@ -718,7 +742,7 @@ impl TreeQuery {
             let tid = live_tree(ctx, &tree_id).await?;
             let id = uuid(&id)?;
             let records = records(ctx, tid).await?;
-            found(crate::service::event::get_event(db, &records, tid, id).await)
+            found(oxidgene_service::service::event::get_event(db, &records, tid, id).await)
         })
         .await
     }
@@ -903,11 +927,11 @@ impl TreeQuery {
                 after,
             };
             let records = records(ctx, tree_id).await?;
-            Ok(
-                crate::service::citation::list_citations(db, &records, tree_id, &filter, &params)
-                    .await?
-                    .into(),
+            Ok(oxidgene_service::service::citation::list_citations(
+                db, &records, tree_id, &filter, &params,
             )
+            .await?
+            .into())
         })
         .await
     }
@@ -923,8 +947,13 @@ impl TreeQuery {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let records = records(ctx, tree_id).await?;
             found(
-                crate::service::note::get_note(reader_from_ctx(ctx), &records, tree_id, uuid(&id)?)
-                    .await,
+                oxidgene_service::service::note::get_note(
+                    reader_from_ctx(ctx),
+                    &records,
+                    tree_id,
+                    uuid(&id)?,
+                )
+                .await,
             )
         })
         .await
@@ -966,9 +995,11 @@ impl TreeQuery {
             };
             let records = records(ctx, tree_id).await?;
             Ok(
-                crate::service::note::list_notes(db, &records, tree_id, &filter, &params)
-                    .await?
-                    .into(),
+                oxidgene_service::service::note::list_notes(
+                    db, &records, tree_id, &filter, &params,
+                )
+                .await?
+                .into(),
             )
         })
         .await
@@ -1030,7 +1061,7 @@ impl TreeQuery {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let seen = seen(ctx, tree_id).await?;
-            let entries = crate::service::source::dictionary_sources(
+            let entries = oxidgene_service::service::source::dictionary_sources(
                 reader_from_ctx(ctx),
                 &seen,
                 tree_id,
@@ -1069,8 +1100,8 @@ impl TreeQuery {
     }
 
     /// The country outlines the statistics heat map is drawn over.
-    async fn basemap(&self) -> Vec<crate::reference::BasemapCountry> {
-        boxed(async move { crate::reference::basemap().to_vec() }).await
+    async fn basemap(&self) -> Vec<oxidgene_service::reference::BasemapCountry> {
+        boxed(async move { oxidgene_service::reference::basemap().to_vec() }).await
     }
 
     /// A tree's statistics, time series filed by year. `approximate` lets
@@ -1085,12 +1116,12 @@ impl TreeQuery {
         approximate: Option<bool>,
         language: Option<String>,
         tag: Option<ID>,
-    ) -> Result<crate::service::statistics::TreeStatistics> {
+    ) -> Result<oxidgene_service::service::statistics::TreeStatistics> {
         boxed(async move {
-            let lang = crate::service::statistics::language(language.as_deref())?;
+            let lang = oxidgene_service::service::statistics::language(language.as_deref())?;
             let tag = tag.as_ref().map(uuid).transpose()?;
             let tree_id = live_tree(ctx, &tree_id).await?;
-            Ok(crate::service::statistics::load(
+            Ok(oxidgene_service::service::statistics::load(
                 reader_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 &seen(ctx, tree_id).await?,
@@ -1110,10 +1141,10 @@ impl TreeQuery {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-    ) -> Result<crate::service::statistics::growth::TreeGrowth> {
+    ) -> Result<oxidgene_service::service::statistics::growth::TreeGrowth> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            Ok(crate::service::statistics::growth::load(
+            Ok(oxidgene_service::service::statistics::growth::load(
                 reader_from_ctx(ctx),
                 &*seen(ctx, tree_id).await?,
                 tree_id,
@@ -1131,11 +1162,11 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         generations: Option<i64>,
-    ) -> Result<crate::service::ancestry::AncestryCompleteness> {
+    ) -> Result<oxidgene_service::service::ancestry::AncestryCompleteness> {
         boxed(async move {
-            let generations = crate::service::ancestry::generations(generations)?;
+            let generations = oxidgene_service::service::ancestry::generations(generations)?;
             let tree_id = live_tree(ctx, &tree_id).await?;
-            Ok(crate::service::ancestry::load(
+            Ok(oxidgene_service::service::ancestry::load(
                 reader_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 &*seen(ctx, tree_id).await?,
@@ -1159,7 +1190,7 @@ impl TreeQuery {
         boxed(async move {
             let tag = tag.as_ref().map(uuid).transpose()?;
             let tree_id = live_tree(ctx, &tree_id).await?;
-            Ok(crate::service::anomalies::load(
+            Ok(oxidgene_service::service::anomalies::load(
                 reader_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 &seen(ctx, tree_id).await?,
@@ -1179,13 +1210,15 @@ impl TreeQuery {
     ) -> Result<oxidgene_contract::duplicates::PotentialDuplicates> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            Ok(crate::service::duplicates::load_potential_duplicates(
-                reader_from_ctx(ctx),
-                profiles_from_ctx(ctx),
-                &seen(ctx, tree_id).await?,
-                tree_id,
+            Ok(
+                oxidgene_service::service::duplicates::load_potential_duplicates(
+                    reader_from_ctx(ctx),
+                    profiles_from_ctx(ctx),
+                    &seen(ctx, tree_id).await?,
+                    tree_id,
+                )
+                .await?,
             )
-            .await?)
         })
         .await
     }
@@ -1196,10 +1229,10 @@ impl TreeQuery {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-    ) -> Result<Vec<crate::service::statistics::PlaceUsage>> {
+    ) -> Result<Vec<oxidgene_service::service::statistics::PlaceUsage>> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            Ok(crate::service::anomalies::load_unlocated_places(
+            Ok(oxidgene_service::service::anomalies::load_unlocated_places(
                 reader_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 &*seen(ctx, tree_id).await?,
@@ -1345,8 +1378,8 @@ impl TreeQuery {
         term: String,
     ) -> Result<Option<OccupationReference>> {
         boxed(async move {
-            let language = crate::reference::language(&language)?;
-            Ok(crate::reference::lookup_occupation(language, &term).map(Into::into))
+            let language = oxidgene_service::reference::language(&language)?;
+            Ok(oxidgene_service::reference::lookup_occupation(language, &term).map(Into::into))
         })
         .await
     }
@@ -1359,11 +1392,13 @@ impl TreeQuery {
         terms: Vec<String>,
     ) -> Result<Vec<OccupationReferenceMatch>> {
         boxed(async move {
-            let language = crate::reference::language(&language)?;
-            crate::reference::check_terms(&terms)?;
-            Ok(crate::reference::lookup_occupations(language, &terms)
-                .into_iter()
-                .collect())
+            let language = oxidgene_service::reference::language(&language)?;
+            oxidgene_service::reference::check_terms(&terms)?;
+            Ok(
+                oxidgene_service::reference::lookup_occupations(language, &terms)
+                    .into_iter()
+                    .collect(),
+            )
         })
         .await
     }
@@ -1376,8 +1411,8 @@ impl TreeQuery {
         term: String,
     ) -> Result<Option<GivenNameReference>> {
         boxed(async move {
-            let language = crate::reference::language(&language)?;
-            Ok(crate::reference::lookup_given_name(language, &term).map(Into::into))
+            let language = oxidgene_service::reference::language(&language)?;
+            Ok(oxidgene_service::reference::lookup_given_name(language, &term).map(Into::into))
         })
         .await
     }
@@ -1390,11 +1425,13 @@ impl TreeQuery {
         terms: Vec<String>,
     ) -> Result<Vec<GivenNameReferenceMatch>> {
         boxed(async move {
-            let language = crate::reference::language(&language)?;
-            crate::reference::check_terms(&terms)?;
-            Ok(crate::reference::lookup_given_names(language, &terms)
-                .into_iter()
-                .collect())
+            let language = oxidgene_service::reference::language(&language)?;
+            oxidgene_service::reference::check_terms(&terms)?;
+            Ok(
+                oxidgene_service::reference::lookup_given_names(language, &terms)
+                    .into_iter()
+                    .collect(),
+            )
         })
         .await
     }
@@ -1411,11 +1448,13 @@ impl TreeQuery {
         limit: Option<usize>,
     ) -> Result<Vec<PlaceSuggestion>> {
         boxed(async move {
-            let language = crate::reference::language(&language)?;
-            let limit = crate::reference::place_limit(limit)?;
+            let language = oxidgene_service::reference::language(&language)?;
+            let limit = oxidgene_service::reference::place_limit(limit)?;
             // The first search decompresses and indexes the dictionary, and
             // every search scans it: kept off the async workers.
-            let places = crate::reference::search_places_off_thread(language, query, limit).await?;
+            let places =
+                oxidgene_service::reference::search_places_off_thread(language, query, limit)
+                    .await?;
             Ok(places.into_iter().collect())
         })
         .await
@@ -1445,7 +1484,7 @@ impl TreeQuery {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let seen = seen(ctx, tree_id).await?;
-            Ok(crate::service::suggestions::suggest(
+            Ok(oxidgene_service::service::suggestions::suggest(
                 reader_from_ctx(ctx),
                 &seen,
                 tree_id,
@@ -1453,7 +1492,7 @@ impl TreeQuery {
                 &language,
                 &query,
                 limit,
-                &crate::service::suggestions::NameScope {
+                &oxidgene_service::service::suggestions::NameScope {
                     surname,
                     given_names,
                 },
@@ -1487,7 +1526,7 @@ impl TreeQuery {
                 first: first.unwrap_or(25),
                 after,
             };
-            let conn = crate::service::media_library::list(
+            let conn = oxidgene_service::service::media_library::list(
                 db,
                 &records(ctx, tid).await?,
                 tid,
@@ -1507,7 +1546,8 @@ impl TreeQuery {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let records = records(ctx, tid).await?;
-            let usages = crate::service::tag::list(reader_from_ctx(ctx), &records, tid).await?;
+            let usages =
+                oxidgene_service::service::tag::list(reader_from_ctx(ctx), &records, tid).await?;
             Ok(usages.into_iter().map(TagView::from).collect())
         })
         .await
@@ -1549,12 +1589,12 @@ impl TreeQuery {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let tag_id = uuid(&tag_id)?;
-            let kind = crate::service::tag::parse_kind(&kind)?;
+            let kind = oxidgene_service::service::tag::parse_kind(&kind)?;
             let params = PaginationParams {
                 first: first.unwrap_or(25),
                 after,
             };
-            let page = crate::service::tag::tagged_records(
+            let page = oxidgene_service::service::tag::tagged_records(
                 reader_from_ctx(ctx),
                 &records(ctx, tid).await?,
                 tid,
@@ -1581,10 +1621,13 @@ impl TreeQuery {
             let tid = live_tree(ctx, &tree_id).await?;
             let tags = tags.iter().map(uuid).collect::<Result<Vec<_>>>()?;
             let records = records(ctx, tid).await?;
-            Ok(
-                crate::service::media_library::facets(reader_from_ctx(ctx), &records, tid, tags)
-                    .await?,
+            Ok(oxidgene_service::service::media_library::facets(
+                reader_from_ctx(ctx),
+                &records,
+                tid,
+                tags,
             )
+            .await?)
         })
         .await
     }
@@ -1619,8 +1662,10 @@ impl TreeQuery {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let id = uuid(&id)?;
             let records = records(ctx, tree_id).await?;
-            let media = crate::service::media::download_record(db, &records, tree_id, id).await?;
-            let key = crate::service::media::stored_key(&media)?;
+            let media =
+                oxidgene_service::service::media::download_record(db, &records, tree_id, id)
+                    .await?;
+            let key = oxidgene_service::service::media::stored_key(&media)?;
             // Open without collecting the body, preserving storage errors and bounded memory.
             let _stream = media_from_ctx(ctx).get_stream(key).await?;
             Ok(GqlMediaDownload {
@@ -1641,16 +1686,20 @@ impl TreeQuery {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let id = uuid(&id)?;
             let records = records(ctx, tree_id).await?;
-            let (_, pages) =
-                crate::service::media::archive_pages(reader_from_ctx(ctx), &records, tree_id, id)
-                    .await?;
+            let (_, pages) = oxidgene_service::service::media::archive_pages(
+                reader_from_ctx(ctx),
+                &records,
+                tree_id,
+                id,
+            )
+            .await?;
             for page in &pages {
                 // A remote page contributes a shortcut, not bytes: there is no
                 // stored file to check before promising the archive.
                 if oxidgene_core::types::is_remote_url(&page.file_path) {
                     continue;
                 }
-                let key = crate::service::media::stored_key(page)?;
+                let key = oxidgene_service::service::media::stored_key(page)?;
                 let _stream = media_from_ctx(ctx).get_stream(key).await?;
             }
             Ok(GqlMediaDownload {
@@ -1671,7 +1720,7 @@ impl TreeQuery {
     ) -> Result<bool> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            Ok(crate::service::media::can_delete_media(
+            Ok(oxidgene_service::service::media::can_delete_media(
                 reader_from_ctx(ctx),
                 &records(ctx, tree_id).await?,
                 tree_id,
@@ -1704,9 +1753,10 @@ impl TreeQuery {
             })?;
             let entity_id = uuid(&entity_id)?;
             let records = records(ctx, tid).await?;
-            let rows =
-                crate::service::media_link::entity_media(db, &records, tid, target, entity_id)
-                    .await?;
+            let rows = oxidgene_service::service::media_link::entity_media(
+                db, &records, tid, target, entity_id,
+            )
+            .await?;
             Ok(rows
                 .into_iter()
                 .map(|(link, media)| MediaWithLink {
@@ -1736,7 +1786,8 @@ impl TreeQuery {
             let media_id = uuid(&media_id)?;
             let records = records(ctx, tid).await?;
             let links =
-                crate::service::media_link::links_of_media(db, &records, tid, media_id).await?;
+                oxidgene_service::service::media_link::links_of_media(db, &records, tid, media_id)
+                    .await?;
             Ok(links)
         })
         .await
@@ -1749,7 +1800,8 @@ impl TreeQuery {
             let tree_id = live_tree(ctx, &tree_id).await?;
             TreeRepo::get(db, tree_id).await?;
             let records = records(ctx, tree_id).await?;
-            let links = crate::service::media_link::tree_links(db, &records, tree_id).await?;
+            let links =
+                oxidgene_service::service::media_link::tree_links(db, &records, tree_id).await?;
             Ok(links.into_iter().collect())
         })
         .await
@@ -1858,8 +1910,10 @@ impl TreeQuery {
     /// The programs a GEDCOM export can be written for, as REST's `GET
     /// /gedcom/export-destinations` lists them: the standard versions first,
     /// then the programs by name.
-    async fn export_destinations(&self) -> Vec<crate::service::gedcom::ExportDestination> {
-        boxed(async move { crate::service::gedcom::export_destinations() }).await
+    async fn export_destinations(
+        &self,
+    ) -> Vec<oxidgene_service::service::gedcom::ExportDestination> {
+        boxed(async move { oxidgene_service::service::gedcom::export_destinations() }).await
     }
 
     /// Poll an export created by `startExportJob`. With
@@ -1879,7 +1933,7 @@ impl TreeQuery {
             // without the database; the service checks the tree when it has
             // to read. Anyone else's request is authorized first.
             let tree_id = job_tree(ctx, &tree_id).await?;
-            let status = crate::service::background_job::wait_export_job_status(
+            let status = oxidgene_service::service::background_job::wait_export_job_status(
                 viewer_from_ctx(ctx),
                 reader_from_ctx(ctx),
                 tree_id,
@@ -1901,7 +1955,7 @@ impl TreeQuery {
     ) -> Result<Option<DownloadableExport>> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            let export = crate::service::background_job::downloadable_export(
+            let export = oxidgene_service::service::background_job::downloadable_export(
                 viewer_from_ctx(ctx),
                 reader_from_ctx(ctx),
                 &**media_from_ctx(ctx),
@@ -1930,7 +1984,7 @@ impl TreeQuery {
             // without the database; the service checks the tree when it has
             // to read. Anyone else's request is authorized first.
             let tree_id = job_tree(ctx, &tree_id).await?;
-            let status = crate::service::background_job::wait_import_job_status(
+            let status = oxidgene_service::service::background_job::wait_import_job_status(
                 reader_from_ctx(ctx),
                 tree_id,
                 uuid(&job_id)?,
@@ -1962,7 +2016,8 @@ impl TreeQuery {
                     OxidGeneError::Validation(format!("invalid .gw base64: {error}"))
                 })?;
             let inspection =
-                crate::service::geneanet::inspect_gw_off_thread(bytes, file_name).await?;
+                oxidgene_service::service::geneanet::inspect_gw_off_thread(bytes, file_name)
+                    .await?;
             Ok(inspection)
         })
         .await
@@ -1979,9 +2034,9 @@ impl TreeQuery {
     ) -> Result<GqlGeneanetSessionContents> {
         boxed(async move {
             live_tree(ctx, &tree_id).await?;
-            let permit = crate::service::intake::slot(viewer_from_ctx(ctx)).await?;
+            let permit = oxidgene_service::service::intake::slot(viewer_from_ctx(ctx)).await?;
             let work_dir = super::types::work_dir_from_ctx(ctx).clone();
-            let session = crate::service::blocking::spawn(move || {
+            let session = oxidgene_service::service::blocking::spawn(move || {
                 let _permit = permit;
                 let mut reader = base64::read::DecoderReader::new(
                     archive_base64.as_bytes(),
@@ -1990,7 +2045,7 @@ impl TreeQuery {
                 let mut upload = work_dir.anonymous_file()?;
                 std::io::copy(&mut reader, &mut upload)?;
                 std::io::Seek::rewind(&mut upload)?;
-                crate::service::session_media::read(upload)
+                oxidgene_service::service::session_media::read(upload)
             })
             .await
             .map_err(|_| OxidGeneError::Internal("session reading failed".into()))??;
@@ -2021,7 +2076,10 @@ impl TreeQuery {
     ) -> Result<GeneanetPreview> {
         boxed(async move {
             live_tree(ctx, &tree_id).await?;
-            Ok(crate::service::geneanet::preview_off_thread(join_inputs(input)?).await?)
+            Ok(
+                oxidgene_service::service::geneanet::preview_off_thread(join_inputs(input)?)
+                    .await?,
+            )
         })
         .await
     }
@@ -2037,7 +2095,7 @@ impl TreeQuery {
         boxed(async move {
             live_tree(ctx, &tree_id).await?;
             Ok(
-                crate::service::geneanet::plan_off_thread(join_inputs(input)?)
+                oxidgene_service::service::geneanet::plan_off_thread(join_inputs(input)?)
                     .await?
                     .into_iter()
                     .collect(),
@@ -2111,7 +2169,7 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         query: String,
-        #[graphql(default_with = "crate::profile::service::SEARCH_DEFAULT_LIMIT")] limit: usize,
+        #[graphql(default_with = "oxidgene_service::profile::service::SEARCH_DEFAULT_LIMIT")] limit: usize,
         #[graphql(default = 0)] offset: usize,
         sex: Option<Sex>,
         surname: Option<String>,
@@ -2206,7 +2264,9 @@ impl TreeQuery {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        #[graphql(default_with = "crate::service::history::RECENT_PERSONS_DEFAULT_LIMIT")]
+        #[graphql(
+            default_with = "oxidgene_service::service::history::RECENT_PERSONS_DEFAULT_LIMIT"
+        )]
         limit: usize,
     ) -> Result<Vec<oxidgene_core::projection::SearchEntry>> {
         boxed(async move {
@@ -2214,7 +2274,7 @@ impl TreeQuery {
             let profiles = profiles_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
             let redaction = seen(ctx, tid).await?;
-            let persons = crate::service::history::recently_modified_persons(
+            let persons = oxidgene_service::service::history::recently_modified_persons(
                 db, profiles, &redaction, tid, limit,
             )
             .await?;
@@ -2231,18 +2291,20 @@ impl TreeQuery {
         &self,
         ctx: &Context<'_>,
         tree_ids: Vec<ID>,
-        #[graphql(default_with = "crate::service::history::RECENT_PERSONS_DEFAULT_LIMIT")]
+        #[graphql(
+            default_with = "oxidgene_service::service::history::RECENT_PERSONS_DEFAULT_LIMIT"
+        )]
         limit: usize,
     ) -> Result<Vec<TreeRecentPersons>> {
         boxed(async move {
-            let tree_ids = crate::authz::permitted_trees(
+            let tree_ids = oxidgene_service::authz::permitted_trees(
                 reader_from_ctx(ctx),
                 viewer_from_ctx(ctx),
                 &uuids(&tree_ids)?,
                 oxidgene_core::access::Permission::Read,
             )
             .await?;
-            let trees = crate::service::history::recently_modified_persons_of_trees(
+            let trees = oxidgene_service::service::history::recently_modified_persons_of_trees(
                 reader_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 viewer_from_ctx(ctx),
@@ -2270,7 +2332,7 @@ impl TreeQuery {
             let profiles = profiles_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
             let redaction = seen(ctx, tid).await?;
-            let kinship = crate::service::kinship::find_kinship(
+            let kinship = oxidgene_service::service::kinship::find_kinship(
                 db,
                 profiles,
                 &redaction,
@@ -2306,11 +2368,15 @@ impl TreeQuery {
             let rid = match root_person_id {
                 Some(root) => uuid(&root)?,
                 None => {
-                    crate::service::pedigrees::default_root(reader_from_ctx(ctx), &redaction, tid)
-                        .await?
+                    oxidgene_service::service::pedigrees::default_root(
+                        reader_from_ctx(ctx),
+                        &redaction,
+                        tid,
+                    )
+                    .await?
                 }
             };
-            let pedigree = crate::service::pedigrees::pedigree(
+            let pedigree = oxidgene_service::service::pedigrees::pedigree(
                 profiles,
                 &redaction,
                 tid,
@@ -2338,7 +2404,7 @@ impl TreeQuery {
             let root_person_ids = uuids(&root_person_ids)?;
             let tid = live_tree(ctx, &tree_id).await?;
             let redaction = seen(ctx, tid).await?;
-            Ok(crate::service::pedigrees::load_pedigrees(
+            Ok(oxidgene_service::service::pedigrees::load_pedigrees(
                 profiles_from_ctx(ctx),
                 &redaction,
                 tid,
@@ -2382,12 +2448,12 @@ impl TreeQuery {
             // Boxed: the expansion assembles two pedigrees, and inlining that
             // future into the root's pushed the compiler's Send check past its
             // recursion limit (rust-lang/rust#159228).
-            let delta = Box::pin(crate::service::pedigrees::expand_pedigree(
+            let delta = Box::pin(oxidgene_service::service::pedigrees::expand_pedigree(
                 profiles,
                 &redaction,
                 tid,
                 rid,
-                crate::service::pedigrees::Expansion {
+                oxidgene_service::service::pedigrees::Expansion {
                     direction,
                     from_depth: from_depth.into(),
                     to_depth: to_depth.into(),

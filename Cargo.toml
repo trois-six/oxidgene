@@ -5,6 +5,7 @@ members = [
     "crates/oxidgene-contract",
     "crates/oxidgene-archives",
     "crates/oxidgene-db",
+    "crates/oxidgene-service",
     "crates/oxidgene-api",
     "crates/oxidgene-gedcom",
     "crates/oxidgene-geneanet",
@@ -52,6 +53,7 @@ oxidgene-contract = { path = "crates/oxidgene-contract" }
 oxidgene-archives = { path = "crates/oxidgene-archives" }
 oxidgene-db = { path = "crates/oxidgene-db" }
 oxidgene-api = { path = "crates/oxidgene-api" }
+oxidgene-service = { path = "crates/oxidgene-service" }
 oxidgene-gedcom = { path = "crates/oxidgene-gedcom" }
 oxidgene-geneanet = { path = "crates/oxidgene-geneanet" }
 oxidgene-observability = { path = "crates/oxidgene-observability" }
@@ -65,6 +67,9 @@ tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }
 axum = { version = "0.8", features = ["multipart"] }
 tower = "0.5"
 tower-http = { version = "0.7", features = ["catch-panic", "cors", "trace", "compression-gzip", "timeout"] }
+# The byte buffers media and uploads travel in: Axum's body type is this
+# crate's, which the application layer names without depending on Axum.
+bytes = "1"
 
 # Compression of the data embedded into the binaries (reference sheets, the
 # place dictionary, the OpenAPI document). Brotli at its best quality beats
@@ -234,10 +239,10 @@ schemars = { version = "1", default-features = false, features = ["derive", "std
 # Native file dialogs
 rfd = "0.17"
 
-# Authentication of the web build (`oxidgene-api`'s `auth` feature, which the
-# server and the worker alone enable; docs/authentication.md §11). No OpenID
-# Connect client crate: discovery, the code flow and refresh are plain
-# `reqwest` calls, and those crates bring HTTP and crypto stacks of their own.
+# Authentication of the web build (`oxidgene-service`'s and `oxidgene-api`'s
+# `auth` features, which the server and the worker alone enable;
+# docs/authentication.md §11). No OpenID Connect client crate: discovery, the
+# code flow and refresh are plain `reqwest` calls, and those crates bring HTTP and crypto stacks of their own.
 #
 # JWS verification and client assertions on the `aws-lc-rs` backend rustls,
 # reqwest and object_store already build; `use_pem` reads the PEM key of
@@ -383,7 +388,7 @@ opt-level = 3
 
 # Build scripts compile unoptimised in release, and at that level Brotli's
 # best quality takes tens of seconds per reference file. The compressor only
-# ever runs inside build scripts (`oxidgene-api`'s reference files, the
+# ever runs inside build scripts (`oxidgene-service`'s reference files, the
 # desktop's vendored pdf.js), so this costs no binary size.
 [profile.release.package.brotli]
 opt-level = 3

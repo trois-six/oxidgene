@@ -11,11 +11,13 @@ use super::account::auth_from_ctx;
 
 use super::scope::{boxed, live_tree, uuid, viewer_from_ctx};
 use super::types::{db_from_ctx, profiles_from_ctx, reader_from_ctx};
-use crate::service::access_scope::{self, ScopePreview, ScopePreviewRequest, ScopeView};
-use crate::service::share_link::{self, CreatedShareLink, ShareLinkView};
-use crate::service::sharing::{self, InvitationView, MyInvitation, ShareCandidate, ShareOutcome};
 use oxidgene_contract::member::MemberView;
 use oxidgene_contract::sharing::{NewShareLinkRequest, ShareLinkPatch, ShareRequest};
+use oxidgene_service::service::access_scope::{self, ScopePreview, ScopePreviewRequest, ScopeView};
+use oxidgene_service::service::share_link::{self, CreatedShareLink, ShareLinkView};
+use oxidgene_service::service::sharing::{
+    self, InvitationView, MyInvitation, ShareCandidate, ShareOutcome,
+};
 
 fn params(first: Option<i32>, after: Option<String>) -> PaginationParams {
     PaginationParams {

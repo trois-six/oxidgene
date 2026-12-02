@@ -622,7 +622,7 @@ async fn a_session_import_runs_without_local_files(graphql: bool) {
     let db = setup_db().await;
     let root = tempfile::tempdir().unwrap();
     let state = AppState::new(db, root.path());
-    let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+    let worker = oxidgene_service::service::background_job::BackgroundJobWorker::new(
         state.db.clone(),
         std::sync::Arc::clone(&state.profiles),
         std::sync::Arc::clone(&state.media),
@@ -644,7 +644,7 @@ async fn a_session_import_runs_without_local_files(graphql: bool) {
     assert!(
         state
             .media
-            .exists(&oxidgene_api::media::store::job_input_blob_key(job, 0))
+            .exists(&oxidgene_service::media::store::job_input_blob_key(job, 0))
             .await
     );
     assert_no_extracted_media(root.path());
@@ -662,7 +662,7 @@ async fn a_session_import_runs_without_local_files(graphql: bool) {
     assert!(
         !state
             .media
-            .exists(&oxidgene_api::media::store::job_input_blob_key(job, 0))
+            .exists(&oxidgene_service::media::store::job_input_blob_key(job, 0))
             .await
     );
 }
@@ -762,7 +762,7 @@ async fn a_session_saved_with_archives_brings_their_originals(graphql: bool) {
 
     let root = tempfile::tempdir().unwrap();
     let state = AppState::new(setup_db().await, root.path());
-    let worker = oxidgene_api::service::background_job::BackgroundJobWorker::new(
+    let worker = oxidgene_service::service::background_job::BackgroundJobWorker::new(
         state.db.clone(),
         std::sync::Arc::clone(&state.profiles),
         std::sync::Arc::clone(&state.media),

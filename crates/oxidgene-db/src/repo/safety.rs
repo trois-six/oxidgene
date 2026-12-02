@@ -14,7 +14,7 @@
 //! **Copies and checks.** [`snapshot_into`] writes a consistent copy of the
 //! database with `VACUUM INTO`, and [`check_integrity`] runs `PRAGMA
 //! quick_check` and `PRAGMA foreign_key_check`. When and where is the
-//! caller's policy (`oxidgene_api::backup`).
+//! caller's policy (`oxidgene_service::backup`).
 
 use std::path::Path;
 

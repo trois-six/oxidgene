@@ -83,7 +83,7 @@ pub struct PersonSearchQuery {
     /// Free-text query.
     pub q: Option<String>,
     /// Maximum results to return (default and ceiling: see
-    /// [`crate::profile::service::SEARCH_DEFAULT_LIMIT`]).
+    /// [`oxidgene_service::profile::service::SEARCH_DEFAULT_LIMIT`]).
     pub limit: Option<usize>,
     /// Offset for pagination (default: 0).
     pub offset: Option<usize>,
@@ -95,7 +95,7 @@ pub struct PersonSearchQuery {
 #[derive(Debug, Deserialize)]
 pub struct RecentlyModifiedQuery {
     /// Maximum persons to return (default and ceiling: see
-    /// [`crate::service::history::RECENT_PERSONS_DEFAULT_LIMIT`]).
+    /// [`oxidgene_service::service::history::RECENT_PERSONS_DEFAULT_LIMIT`]).
     pub limit: Option<usize>,
 }
 
@@ -412,7 +412,7 @@ pub struct StartFileImportQuery {
 }
 
 /// How a job status read waits for the job to change (see
-/// [`crate::service::job_watch`]).
+/// [`oxidgene_service::service::job_watch`]).
 #[derive(Debug, Deserialize)]
 pub struct JobStatusQuery {
     /// The `version` last read: the read answers once the job's state
@@ -424,8 +424,8 @@ pub struct JobStatusQuery {
 
 impl JobStatusQuery {
     /// The wait these parameters ask for.
-    pub fn wait(&self) -> crate::service::job_watch::JobWait {
-        crate::service::job_watch::JobWait {
+    pub fn wait(&self) -> oxidgene_service::service::job_watch::JobWait {
+        oxidgene_service::service::job_watch::JobWait {
             since: self.since.clone(),
             wait: std::time::Duration::from_secs(self.wait.unwrap_or(0)),
         }
@@ -479,14 +479,15 @@ impl StartExportJobQuery {
     /// A validation error for a format other than `gedcom` and `gedzip`.
     pub fn format(
         &self,
-    ) -> Result<crate::service::background_job::ExportFormat, oxidgene_core::OxidGeneError> {
-        crate::service::background_job::ExportFormat::parse(self.format.as_deref())
+    ) -> Result<oxidgene_service::service::background_job::ExportFormat, oxidgene_core::OxidGeneError>
+    {
+        oxidgene_service::service::background_job::ExportFormat::parse(self.format.as_deref())
     }
 
     /// The choices these options make; an option left out keeps the
     /// complete export.
-    pub fn choices(&self) -> crate::service::background_job::ArchiveChoices {
-        crate::service::background_job::ArchiveChoices::from_options(
+    pub fn choices(&self) -> oxidgene_service::service::background_job::ArchiveChoices {
+        oxidgene_service::service::background_job::ArchiveChoices::from_options(
             self.include_notes_and_sources,
             self.include_media,
             export_privacy(
@@ -507,7 +508,7 @@ impl StartExportJobQuery {
     ) -> Result<Option<oxidgene_contract::tag::TagTarget>, oxidgene_core::OxidGeneError> {
         self.scope
             .as_deref()
-            .map(crate::service::tag_bulk::parse_scope)
+            .map(oxidgene_service::service::tag_bulk::parse_scope)
             .transpose()
     }
 }
@@ -520,8 +521,8 @@ pub fn export_privacy(
     leave_out_private: Option<bool>,
     leave_out_excluded: Option<bool>,
     apply_visitor_rules: Option<bool>,
-) -> crate::service::gedcom::ExportPrivacy {
-    crate::service::gedcom::ExportPrivacy {
+) -> oxidgene_service::service::gedcom::ExportPrivacy {
+    oxidgene_service::service::gedcom::ExportPrivacy {
         leave_out_private: leave_out_private.unwrap_or(false),
         leave_out_excluded: leave_out_excluded.unwrap_or(false),
         leave_out_confidential: false,

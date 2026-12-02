@@ -105,7 +105,7 @@ struct Fixture {
     _provider: MockProvider,
     /// The application's projection service, whose tree cache keeps the
     /// viewers' redactions.
-    profiles: std::sync::Arc<oxidgene_api::profile::ProfileService>,
+    profiles: std::sync::Arc<oxidgene_service::profile::ProfileService>,
 }
 
 async fn user(db: &DatabaseConnection, provider: &MockProvider, subject: &str) -> Uuid {
@@ -170,7 +170,7 @@ async fn fixture() -> Fixture {
         json!({ "kind": "ancestors_of", "person_id": tree.id("other_person_id") }),
     )
     .unwrap();
-    let scope = oxidgene_api::service::access_scope::create(&db, tree_id, &definition)
+    let scope = oxidgene_service::service::access_scope::create(&db, tree_id, &definition)
         .await
         .expect("creates the scope");
     let mut tokens = BTreeMap::new();
@@ -475,9 +475,10 @@ async fn counts_leave_the_hidden_persons_out() {
             Who::ScopedGuest => {
                 let scope = AccessScopeRepo::persons(&f.db, f.scope).await.unwrap();
                 let tree_id = f.tree.tree_id.parse().unwrap();
-                let excluded = oxidgene_api::service::exclusion::excluded_persons(&f.db, tree_id)
-                    .await
-                    .unwrap();
+                let excluded =
+                    oxidgene_service::service::exclusion::excluded_persons(&f.db, tree_id)
+                        .await
+                        .unwrap();
                 let shown = scope.difference(&excluded).count() as u64;
                 assert!(shown > 0);
                 assert_eq!(profiles, shown, "{who:?}");

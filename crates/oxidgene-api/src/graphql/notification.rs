@@ -12,10 +12,10 @@ use oxidgene_db::repo::PaginationParams;
 use super::account::auth_from_ctx;
 use super::scope::{boxed, uuids, viewer_from_ctx};
 use super::types::{db_from_ctx, reader_from_ctx};
-use crate::service::notification::{
+use oxidgene_service::service::notification::{
     self, MarkRead, NotificationPage, NotificationPreferences, NotificationView,
 };
-use crate::service::updates::{self, Updates};
+use oxidgene_service::service::updates::{self, Updates};
 
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlNotificationEdge {

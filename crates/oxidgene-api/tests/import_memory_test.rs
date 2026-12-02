@@ -23,9 +23,9 @@ use axum::http::{Method, Request, StatusCode, header};
 use base64::Engine as _;
 use http_body_util::BodyExt;
 use image::{Rgb, RgbImage};
-use oxidgene_api::service::background_job::BackgroundJobWorker;
 use oxidgene_api::{AppState, build_router};
 use oxidgene_db::repo::{connect, run_migrations};
+use oxidgene_service::service::background_job::BackgroundJobWorker;
 use serde_json::{Value, json};
 use tower::ServiceExt as _;
 use tracing_subscriber::layer::SubscriberExt as _;
@@ -399,7 +399,7 @@ impl Drop for WorkDir {
 #[ignore = "generates a large fixture and measures memory: run by `just import-memory`"]
 async fn a_geneanet_import_stays_within_its_memory_budget() {
     // As the desktop's `main` does first.
-    oxidgene_api::memory::tune();
+    oxidgene_service::memory::tune();
     tracing_subscriber::registry()
         .with(PhaseMemory::new("import-memory", PHASES))
         .init();
@@ -440,7 +440,7 @@ async fn a_geneanet_import_stays_within_its_memory_budget() {
     let tree_id = tree["id"].as_str().expect("creates the tree").to_owned();
 
     // What the fixture's drawing left behind is not the import's.
-    oxidgene_api::memory::release_free_memory();
+    oxidgene_service::memory::release_free_memory();
     report(&format!("before the job: RSS {} MiB", status_mib("VmRSS:")));
     let (status, started) = send(
         &app,

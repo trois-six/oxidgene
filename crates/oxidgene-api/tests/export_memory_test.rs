@@ -18,12 +18,12 @@ use std::sync::Arc;
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
-use oxidgene_api::service::background_job::BackgroundJobWorker;
-use oxidgene_api::service::gedcom::{
+use oxidgene_api::{AppState, build_router};
+use oxidgene_service::service::background_job::BackgroundJobWorker;
+use oxidgene_service::service::gedcom::{
     ExportOutput, ExportPaging, ExportPrivacy, ExportReading, export_choices, plan_export,
     write_export,
 };
-use oxidgene_api::{AppState, build_router};
 use serde_json::json;
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::SubscriberInitExt as _;
@@ -72,7 +72,7 @@ async fn an_export_holds_a_page_of_the_tree_at_a_time() {
         return;
     };
     // As every binary's `main` does first.
-    oxidgene_api::memory::tune();
+    oxidgene_service::memory::tune();
     tracing_subscriber::registry()
         .with(PhaseMemory::new(
             "export-memory",
@@ -150,7 +150,7 @@ async fn an_export_holds_a_page_of_the_tree_at_a_time() {
     })
     .await;
     report("ged, the tree read whole", &cost);
-    oxidgene_api::memory::release_free_memory();
+    oxidgene_service::memory::release_free_memory();
 
     // A tree a tenth of the size, which a tree-wide read takes whole.
     let small = persons / 10;
@@ -169,7 +169,7 @@ async fn import(app: &Router, worker: &BackgroundJobWorker, tree: &str, source: 
     let gedcom = std::fs::read(source).unwrap();
     let imported = import_job(app, worker, tree, "format=gedcom", gedcom).await;
     assert_eq!(imported["phase"], "completed", "{imported}");
-    oxidgene_api::memory::release_free_memory();
+    oxidgene_service::memory::release_free_memory();
 }
 
 /// Run the export of `tree` with the options of `query` as a job, measured
@@ -204,7 +204,7 @@ async fn export_job(
     .await;
     assert_eq!(done["phase"], "completed", "{done}");
     report(name, &cost);
-    oxidgene_api::memory::release_free_memory();
+    oxidgene_service::memory::release_free_memory();
     cost
 }
 

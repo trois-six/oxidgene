@@ -16,11 +16,11 @@ use uuid::Uuid;
 use super::caching::{IMMUTABLE, VersionQuery, versioned};
 use super::dto::VignetteListQuery;
 use super::error::ApiError;
-use super::state::AppState;
-use crate::media::thumbnail::Rendition;
-use crate::service::scope::{TreeResource, require_tree_resource};
-use crate::service::vignette;
+use crate::AppState;
 use oxidgene_contract::media::{NewVignette, VignetteUpdate};
+use oxidgene_service::media::thumbnail::Rendition;
+use oxidgene_service::service::scope::{TreeResource, require_tree_resource};
+use oxidgene_service::service::vignette;
 
 /// GET /api/v1/trees/:tree_id/media/:media_id/vignettes
 pub async fn list_media_vignettes(
@@ -198,7 +198,7 @@ async fn cropped_image(
     }
     // A PDF's thumbnail shows one image of its first page, not the page a
     // region was drawn on: crops are raster-only.
-    if !crate::media::thumbnail::can_crop(&media.mime_type) {
+    if !oxidgene_service::media::thumbnail::can_crop(&media.mime_type) {
         return Err(ApiError(OxidGeneError::Validation(format!(
             "cannot crop a {} — crops are raster-only",
             media.mime_type
@@ -208,21 +208,26 @@ async fn cropped_image(
     // Compared only once the viewer has been allowed to see the vignette,
     // so one who lost access is answered 404, never the redirect. A
     // redirect reads and cuts nothing.
-    let current = crate::media::crops::vignette_version(&media, &vignette).ok_or(ApiError(
-        OxidGeneError::NotFound {
+    let current = oxidgene_service::media::crops::vignette_version(&media, &vignette).ok_or(
+        ApiError(OxidGeneError::NotFound {
             entity: "Media file",
             id: media.id,
-        },
-    ))?;
+        }),
+    )?;
     let mut headers = match versioned(asked.uri, asked.version, &current, IMMUTABLE) {
         Ok(headers) => headers,
         Err(moved) => return Ok(moved.into_response()),
     };
 
-    let (cropped, written) =
-        crate::media::crops::read_or_cut(&*state.media, &media, &vignette, asked.rendition).await?;
+    let (cropped, written) = oxidgene_service::media::crops::read_or_cut(
+        &*state.media,
+        &media,
+        &vignette,
+        asked.rendition,
+    )
+    .await?;
     if let Some(written) = written {
-        crate::media::crops::confirm(&state.reader, &*state.media, &[written]).await;
+        oxidgene_service::media::crops::confirm(&state.reader, &*state.media, &[written]).await;
     }
 
     headers.insert(CONTENT_TYPE, super::media::header_value("image/jpeg"));
