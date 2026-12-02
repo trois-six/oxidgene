@@ -10,9 +10,8 @@ use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Form, Json, Router};
 use chrono::{DateTime, Utc};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::Value;
-use uuid::Uuid;
 
 use super::Oidc;
 use super::client::ClientAddress;
@@ -25,6 +24,7 @@ use super::store::{LoginTransaction, Session, now};
 use super::token::Purpose;
 use crate::AppState;
 use crate::service::account::{self, interface_language};
+use oxidgene_contract::account::{AuthSession, LogoutAnswer, SessionUser};
 
 /// How long a sign-in may take between `/auth/login` and its callback.
 const LOGIN_LIFETIME: std::time::Duration = std::time::Duration::from_secs(600);
@@ -503,33 +503,6 @@ async fn open_session(
     Ok(cookie_value)
 }
 
-/// What `/auth/session` answers.
-#[derive(Debug, Serialize)]
-pub(crate) struct SessionState {
-    /// `oidc` or `none`.
-    mode: &'static str,
-    authenticated: bool,
-    user: Option<SessionUser>,
-    /// The web client the user signs in through; none in `none` mode.
-    client_id: Option<String>,
-    csrf_token: Option<String>,
-    expires_at: Option<DateTime<Utc>>,
-    idle_expires_at: Option<DateTime<Utc>>,
-    /// The provider's account page, for the password and second factor.
-    account_url: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct SessionUser {
-    id: Uuid,
-    display_name: Option<String>,
-    email: Option<String>,
-    email_verified: bool,
-    locale: Option<String>,
-    instance_role: &'static str,
-    can_create_trees: bool,
-}
-
 fn timestamp(seconds: i64) -> Option<DateTime<Utc>> {
     DateTime::from_timestamp(seconds, 0)
 }
@@ -537,8 +510,8 @@ fn timestamp(seconds: i64) -> Option<DateTime<Utc>> {
 /// `GET /auth/session`: always `200`, whether anyone is signed in or not.
 async fn session_state(State(state): State<AppState>, headers: HeaderMap) -> Response {
     let Some(oidc) = state.auth.oidc() else {
-        return Json(SessionState {
-            mode: "none",
+        return Json(AuthSession {
+            mode: "none".to_string(),
             authenticated: false,
             user: None,
             client_id: None,
@@ -549,8 +522,8 @@ async fn session_state(State(state): State<AppState>, headers: HeaderMap) -> Res
         })
         .into_response();
     };
-    let mut answer = SessionState {
-        mode: "oidc",
+    let mut answer = AuthSession {
+        mode: "oidc".to_string(),
         authenticated: false,
         user: None,
         client_id: Some(oidc.config.client_id.clone()),
@@ -578,7 +551,7 @@ async fn session_state(State(state): State<AppState>, headers: HeaderMap) -> Res
                 email: user.email.clone(),
                 email_verified: user.email_verified,
                 locale: user.locale.clone(),
-                instance_role: user.instance_role.as_str(),
+                instance_role: user.instance_role,
                 can_create_trees: user.can_create_trees,
             });
             Json(answer).into_response()
@@ -670,12 +643,6 @@ async fn open_share_link(
         &format!("/trees/{}", link.tree_id),
         &[cookie::share(&value, max_age)],
     )
-}
-
-#[derive(Debug, Serialize)]
-pub(crate) struct LogoutAnswer {
-    /// The provider's end-session address to navigate to, or `null`.
-    logout_url: Option<String>,
 }
 
 /// The session a sign-out names, once its CSRF token and origin are

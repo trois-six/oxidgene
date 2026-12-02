@@ -31,14 +31,17 @@ use uuid::Uuid;
 use oxidgene_geneanet::session;
 
 use super::dto::{
-    DecodeSessionResponse, EncodeSessionRequest, FileImportStartedResponse, GeneanetImportRequest,
-    GeneanetPlanResponse, GeneanetPreviewRequest, GeneanetPreviewResponse, ImportGenewebQuery,
-    IndexArchivesRequest, IndexArchivesResponse, IndexedArchive, InspectGenewebResponse,
-    NeededMedia, ReadSessionResponse, ReleaseSessionMediaRequest,
+    EncodeSessionRequest, GeneanetImportRequest, GeneanetPreviewRequest, ImportGenewebQuery,
+    IndexArchivesRequest, ReleaseSessionMediaRequest,
 };
 use super::error::ApiError;
 use super::state::AppState;
 use crate::service::geneanet;
+use oxidgene_contract::geneanet::{
+    ArchiveIndex, GeneanetPlan, GeneanetPreview, GeneanetSession, GeneanetSessionContents,
+    GwInspection,
+};
+use oxidgene_contract::job::JobStarted;
 
 /// Default `origin_file` when the client sends no `?filename=`.
 const DEFAULT_ORIGIN_FILE: &str = "import.gw";
@@ -56,18 +59,14 @@ const DEFAULT_ORIGIN_FILE: &str = "import.gw";
 pub async fn inspect_geneweb_handler(
     Query(query): Query<ImportGenewebQuery>,
     body: Bytes,
-) -> Result<Json<InspectGenewebResponse>, ApiError> {
+) -> Result<Json<GwInspection>, ApiError> {
     let file_name = query
         .filename
         .unwrap_or_else(|| DEFAULT_ORIGIN_FILE.to_string());
 
     let inspection = geneanet::inspect_gw_off_thread(body, file_name).await?;
 
-    Ok(Json(InspectGenewebResponse {
-        person_count: inspection.person_count,
-        family_count: inspection.family_count,
-        skipped_blocks: inspection.skipped_blocks,
-    }))
+    Ok(Json(inspection))
 }
 
 /// POST /api/v1/trees/:tree_id/geneanet/archives
@@ -80,22 +79,13 @@ pub async fn inspect_geneweb_handler(
 pub async fn index_archives_handler(
     State(state): State<AppState>,
     Json(body): Json<IndexArchivesRequest>,
-) -> Result<Json<IndexArchivesResponse>, ApiError> {
+) -> Result<Json<ArchiveIndex>, ApiError> {
     state.local_file_access.require()?;
     let (set, reports) = geneanet::index_archives_off_thread(body.paths).await?;
 
-    Ok(Json(IndexArchivesResponse {
+    Ok(Json(ArchiveIndex {
         file_count: <_ as oxidgene_geneanet::archive::LocalOriginals>::file_count(&set),
-        archives: reports
-            .into_iter()
-            .map(|report| IndexedArchive {
-                path: report.path,
-                file_name: report.file_name,
-                file_count: report.file_count,
-                image_count: report.image_count,
-                error: report.error,
-            })
-            .collect(),
+        archives: reports,
     }))
 }
 
@@ -107,30 +97,11 @@ pub async fn index_archives_handler(
 pub async fn preview_handler(
     State(state): State<AppState>,
     Json(body): Json<GeneanetPreviewRequest>,
-) -> Result<Json<GeneanetPreviewResponse>, ApiError> {
+) -> Result<Json<GeneanetPreview>, ApiError> {
     require_paths_access(&state, &body.archive_paths)?;
     let preview = geneanet::preview_off_thread(join_inputs(body)?).await?;
 
-    Ok(Json(GeneanetPreviewResponse {
-        person_count: preview.person_count,
-        photo_count: preview.photo_count,
-        persons_with_photo: preview.persons_with_photo,
-        attachment_count: preview.attachment_count,
-        in_archives: preview.in_archives,
-        to_match: preview.to_match,
-        to_download: preview.to_download,
-        group_photos: preview.group_photos,
-        unlinked_views: preview.unlinked_views,
-        documents: preview.documents,
-        document_pages: preview.document_pages,
-        unlinked_names: preview.unlinked_names,
-        outside_tree: preview.outside_tree,
-        ambiguous: preview.ambiguous,
-        unlinked_names_sample: preview.unlinked_names_sample,
-        outside_tree_names: preview.outside_tree_names,
-        ambiguous_names: preview.ambiguous_names,
-        mismatch: preview.mismatch,
-    }))
+    Ok(Json(preview))
 }
 
 /// POST /api/v1/trees/:tree_id/geneanet/session/encode
@@ -181,7 +152,7 @@ pub async fn decode_session_handler(
     State(state): State<AppState>,
     viewer: Viewer,
     body: Body,
-) -> Result<Json<DecodeSessionResponse>, ApiError> {
+) -> Result<Json<GeneanetSession>, ApiError> {
     state.local_file_access.require()?;
     let (first, rest) = crate::service::intake::first_chunk(body).await?;
     let permit = crate::service::intake::slot(&viewer).await?;
@@ -200,7 +171,7 @@ pub async fn decode_session_handler(
         .map(|manifest| manifest.view_count)
         .unwrap_or(0);
 
-    Ok(Json(DecodeSessionResponse {
+    Ok(Json(GeneanetSession {
         collection: restored.collection,
         deposit_sizes: restored.deposit_sizes,
         account: restored.account,
@@ -234,22 +205,11 @@ pub async fn release_session_media_handler(
 pub async fn plan_handler(
     State(state): State<AppState>,
     Json(body): Json<GeneanetPreviewRequest>,
-) -> Result<Json<GeneanetPlanResponse>, ApiError> {
+) -> Result<Json<GeneanetPlan>, ApiError> {
     require_paths_access(&state, &body.archive_paths)?;
     let needed = geneanet::plan_off_thread(join_inputs(body)?).await?;
 
-    Ok(Json(GeneanetPlanResponse {
-        needed: needed
-            .into_iter()
-            .map(|item| NeededMedia {
-                deposit_id: item.deposit_id,
-                view_id: item.view_id,
-                page: item.page,
-                url: item.url,
-                original: item.original,
-            })
-            .collect(),
-    }))
+    Ok(Json(GeneanetPlan { needed }))
 }
 
 /// POST /api/v1/trees/:tree_id/geneanet/import
@@ -260,7 +220,7 @@ pub async fn import_handler(
     viewer: Viewer,
     Path(tree_id): Path<Uuid>,
     Json(body): Json<GeneanetImportRequest>,
-) -> Result<(StatusCode, Json<FileImportStartedResponse>), ApiError> {
+) -> Result<(StatusCode, Json<JobStarted>), ApiError> {
     state.local_file_access.require()?;
     let gw = decode_gw(&body.gw_base64)?;
     let _intake = crate::service::intake::slot(&viewer).await?;
@@ -280,10 +240,7 @@ pub async fn import_handler(
     )
     .await?;
 
-    Ok((
-        StatusCode::ACCEPTED,
-        Json(FileImportStartedResponse { job_id }),
-    ))
+    Ok((StatusCode::ACCEPTED, Json(JobStarted { job_id })))
 }
 
 /// POST /api/v1/trees/:tree_id/geneanet/session/read
@@ -295,7 +252,7 @@ pub async fn read_session_handler(
     State(state): State<AppState>,
     viewer: Viewer,
     body: Body,
-) -> Result<Json<ReadSessionResponse>, ApiError> {
+) -> Result<Json<GeneanetSessionContents>, ApiError> {
     // The slot is taken once the file arrives, never by a request that
     // sends nothing, and it is the viewer's one slot.
     let (first, rest) = crate::service::intake::first_chunk(body).await?;
@@ -313,7 +270,7 @@ pub async fn read_session_handler(
         .unwrap_or(0);
     let mut media_urls: Vec<String> = session.media.into_keys().collect();
     media_urls.sort_unstable();
-    Ok(Json(ReadSessionResponse {
+    Ok(Json(GeneanetSessionContents {
         collection: session.collection,
         deposit_sizes: session.deposit_sizes,
         account: session.account,
@@ -335,7 +292,7 @@ pub async fn session_import_handler(
     viewer: Viewer,
     Path(tree_id): Path<Uuid>,
     multipart: Multipart,
-) -> Result<(StatusCode, Json<FileImportStartedResponse>), ApiError> {
+) -> Result<(StatusCode, Json<JobStarted>), ApiError> {
     // The slot is taken with the first part, once the upload has started,
     // and held until the media are in job storage.
     let (import, _intake) = read_session_import_form(&state, &viewer, multipart).await?;
@@ -349,10 +306,7 @@ pub async fn session_import_handler(
     )
     .await?;
 
-    Ok((
-        StatusCode::ACCEPTED,
-        Json(FileImportStartedResponse { job_id }),
-    ))
+    Ok((StatusCode::ACCEPTED, Json(JobStarted { job_id })))
 }
 
 /// The largest `.gw` a session import takes: the JSON bodies' limit, which

@@ -10,7 +10,7 @@ use oxidgene_core::projection::SearchEntry;
 use uuid::Uuid;
 
 use super::home_sharing::{HomeInvitations, Ownership, OwnershipFilter, RoleBadge};
-use crate::api::{ApiClient, DuplicateTreeBody, FileImportJobStatus, follow_job};
+use crate::api::{ApiClient, DuplicateTreeBody, ImportJobStatus, follow_job};
 use crate::browser::Module;
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::context_menu::{MenuButton, MenuClose};
@@ -998,7 +998,7 @@ fn ImportOverlay(
                 // A failed read leaves the end to the list, read below.
                 let _ = follow_job(
                     |wait| api.file_import_status(tree_id, job_id, wait),
-                    |status: &FileImportJobStatus| phase.set(Some(status.phase.clone())),
+                    |status: &ImportJobStatus| phase.set(Some(status.phase.clone())),
                 )
                 .await;
             }

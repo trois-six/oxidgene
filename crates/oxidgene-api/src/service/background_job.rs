@@ -29,6 +29,7 @@ use crate::media::quota::QuotaStore;
 use crate::media::store::{job_blob_key, job_input_blob_key};
 use crate::profile::ProfileService;
 use crate::workdir::WorkDir;
+pub use oxidgene_contract::job::{DownloadableExport, ExportJobStatus, ImportJobStatus};
 use oxidgene_contract::tag::TagTarget;
 
 pub const DEFAULT_LEASE_DURATION: Duration = Duration::from_secs(30);
@@ -2189,57 +2190,6 @@ pub async fn stage_geneanet_session_import(
 
 // ── Job status, as both surfaces report it ─────────────────────────────
 
-/// Where an export job stands.
-#[derive(Debug, Clone, Serialize)]
-pub struct ExportJobStatus {
-    pub phase: String,
-    /// Identifies this state, to wait for the next one with: see
-    /// [`job_watch`].
-    pub version: String,
-    pub done: i64,
-    pub total: i64,
-    /// Where to download the archive, once it is complete and until
-    /// `expires_at`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub download_url: Option<String>,
-    /// When the archive stops being downloadable: [`EXPORT_ARTIFACT_TTL`]
-    /// after the export completed, whatever the downloads meanwhile. Set
-    /// exactly when `download_url` is.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
-    /// The archive's size in bytes, once the export has completed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub size_bytes: Option<i64>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub warnings: Vec<String>,
-    /// What writing a `.ged` for its destination lost, once it is written.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub report: Option<oxidgene_gedcom::DestinationReport>,
-    /// A stable error code, once the job has failed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
-/// Where an import job stands, with its receipt once it has completed.
-#[derive(Debug, Clone, Serialize)]
-pub struct ImportJobStatus {
-    pub phase: String,
-    /// Identifies this state, to wait for the next one with: see
-    /// [`job_watch`].
-    pub version: String,
-    pub done: i64,
-    pub total: i64,
-    /// The receipt of a completed file import.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub result: Option<gedcom::ImportSummary>,
-    /// The receipt of a completed Geneanet import.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub geneanet_result: Option<geneanet::GeneanetImportSummary>,
-    /// A stable error code, once the job has failed.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
-}
-
 /// What a GEDZIP export holds. It has no merge: a GEDZIP is the complete
 /// export, and the merges serve the importers of a plain GEDCOM.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -2680,24 +2630,6 @@ impl Versioned for ExportJobStatus {
     fn has_ended(&self) -> bool {
         has_ended(&self.phase)
     }
-}
-
-/// A completed export of a tree whose archive can still be downloaded.
-#[derive(Debug, Clone, Serialize)]
-pub struct DownloadableExport {
-    pub job_id: Uuid,
-    /// The file's format: `gedcom` (a `.ged`) or `gedzip`.
-    pub format: String,
-    /// Where to download the archive, until `expires_at`.
-    pub download_url: String,
-    /// When the archive stops being downloadable: [`EXPORT_ARTIFACT_TTL`]
-    /// after the export completed.
-    pub expires_at: chrono::DateTime<chrono::Utc>,
-    /// The archive's size in bytes.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub size_bytes: Option<i64>,
-    pub include_notes_and_sources: bool,
-    pub include_media: bool,
 }
 
 /// The most recent completed export of tree `tree_id` that `viewer` made

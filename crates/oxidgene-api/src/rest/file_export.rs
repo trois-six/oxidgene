@@ -8,10 +8,11 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use uuid::Uuid;
 
-use super::dto::{ExportJobStartedResponse, JobStatusQuery, StartExportJobQuery};
+use super::dto::{JobStatusQuery, StartExportJobQuery};
 use super::error::ApiError;
 use super::state::AppState;
 use crate::service::background_job::{self, DownloadableExport, ExportJobStatus};
+use oxidgene_contract::job::JobStarted;
 
 /// POST /api/v1/trees/:tree_id/export-jobs
 pub async fn start(
@@ -19,7 +20,7 @@ pub async fn start(
     viewer: Viewer,
     Path(tree_id): Path<Uuid>,
     Query(query): Query<StartExportJobQuery>,
-) -> Result<(StatusCode, Json<ExportJobStartedResponse>), ApiError> {
+) -> Result<(StatusCode, Json<JobStarted>), ApiError> {
     let scope = query.scope()?;
     let job_id = background_job::start_export_job(
         &viewer,
@@ -31,10 +32,7 @@ pub async fn start(
         scope.as_ref(),
     )
     .await?;
-    Ok((
-        StatusCode::ACCEPTED,
-        Json(ExportJobStartedResponse { job_id }),
-    ))
+    Ok((StatusCode::ACCEPTED, Json(JobStarted { job_id })))
 }
 
 /// GET /api/v1/trees/:tree_id/export-jobs/downloadable

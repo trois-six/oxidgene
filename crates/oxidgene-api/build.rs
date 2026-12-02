@@ -497,6 +497,7 @@ impl TypeIndex {
             manifest_dir.join("src"),
             manifest_dir.join("../oxidgene-contract/src"),
             manifest_dir.join("../oxidgene-core/src"),
+            manifest_dir.join("../oxidgene-archives/src"),
             manifest_dir.join("../oxidgene-db/src"),
         ] {
             println!("cargo:rerun-if-changed={}", dir.display());
@@ -695,6 +696,9 @@ impl TypeIndex {
                 json!({ "type": "integer", "format": "int64" })
             }
             ("f32" | "f64", _) => json!({ "type": "number" }),
+            // A document kind is written as its code: `N`, `BMS`, `TD`, `RP`
+            // (`oxidgene_archives::Act`).
+            ("Act", _) => json!({ "type": "string" }),
             ("NaiveDate", _) => json!({ "type": "string", "format": "date" }),
             ("DateTime", _) => json!({ "type": "string", "format": "date-time" }),
             _ => self.named_schema(&name, schemas),

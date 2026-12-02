@@ -29,6 +29,11 @@ input AccessScopeInput {
 }
 
 """
+GraphQL reads a document kind as its code, `N`, `BMS`, `TD` or `RP`.
+"""
+scalar ActCode
+
+"""
 A child to add to a family.
 """
 input AddChildInput {
@@ -306,15 +311,11 @@ input AnomalyThresholdsInput {
 }
 
 """
-The parts of a citation a reader supplies in the "Find in the archives"
-dialog (docs/archives.md §5.3).
+What a reader completes in the "Find in the archives" dialog.
 """
 input ArchivePartsInput {
 	locality: String
-	"""
-	The document kind's code: `N`, `BMS`, `TD`, `RP`.
-	"""
-	act: String
+	act: ActCode
 	year: Int
 	view: Int
 }
@@ -1268,7 +1269,7 @@ enum GqlAuthorKind {
 }
 
 """
-Identifier returned after queuing a background job.
+Operation identifier returned once the upload has reached durable storage.
 """
 type GqlBackgroundJobStarted {
 	jobId: ID!
@@ -1575,11 +1576,14 @@ type GqlDescentPerson {
 }
 
 """
-What writing a GEDCOM file for its destination lost: REST's `report`.
+What writing a `.ged` for its destination lost: the folds of the
+destination's export profile that lost something, and the limits of the
+destination program the file exceeds. Empty for the standard
+destinations, which fold nothing.
 """
 type GqlDestinationReport {
 	"""
-	The destination's export profile id.
+	The destination's export profile id (`generic-551`, `geneanet`, …).
 	"""
 	destination: String!
 	"""
@@ -1686,9 +1690,13 @@ type GqlDownloadableExport {
 	The file's format: `gedcom` (a `.ged`) or `gedzip`.
 	"""
 	format: String!
+	"""
+	Where to download the archive, until `expires_at`.
+	"""
 	downloadUrl: String!
 	"""
-	When the archive stops being downloadable.
+	When the archive stops being downloadable: a fixed time
+	after the export completed.
 	"""
 	expiresAt: DateTime!
 	"""
@@ -2209,24 +2217,29 @@ enum GqlExclusionKind {
 }
 
 """
-Pollable state of a durable export, of a `.ged` or a GEDZIP.
+Where an export job stands.
 """
 type GqlExportJobStatus {
 	phase: String!
 	"""
-	Identifies this state: pass it as `since` to wait for the next.
+	Identifies this state: pass it as `since` to wait for the next one.
 	"""
 	version: String!
 	done: Int!
 	total: Int!
+	"""
+	Where to download the archive, once it is complete and until
+	`expires_at`.
+	"""
 	downloadUrl: String
 	"""
-	When the archive stops being downloadable, set exactly when
-	`download_url` is.
+	When the archive stops being downloadable: a fixed time
+	after the export completed, whatever the downloads meanwhile. Set
+	exactly when `download_url` is.
 	"""
 	expiresAt: DateTime
 	"""
-	The file's size in bytes, once the export has completed.
+	The archive's size in bytes, once the export has completed.
 	"""
 	sizeBytes: Int
 	warnings: [String!]!
@@ -2234,11 +2247,14 @@ type GqlExportJobStatus {
 	What writing a `.ged` for its destination lost, once it is written.
 	"""
 	report: GqlDestinationReport
+	"""
+	A stable error code, once the job has failed.
+	"""
 	error: String
 }
 
 """
-A limit of the destination program an export exceeds.
+A limit of the destination program the file exceeds.
 """
 type GqlExportLimit {
 	"""
@@ -2246,26 +2262,27 @@ type GqlExportLimit {
 	"""
 	record: String
 	"""
-	The limit and what exceeds it (English, from oxidged).
+	The limit and what exceeds it, in `oxidged`'s words (English).
 	"""
 	detail: String!
 }
 
 """
-A fold of an export that lost something.
+A fold that lost something: several occupations made one, a structure
+written as a note, a link left out, ….
 """
 type GqlExportLoss {
 	"""
-	`merged`, `moved`, `relabelled`, `added`, `as_text`, `omitted`,
-	`reordered`, `recoded` or `other`.
+	What kind of change: `merged`, `moved`, `relabelled`, `added`,
+	`as_text`, `omitted`, `reordered`, `recoded`, or `other`.
 	"""
 	kind: String!
 	"""
-	The cross-reference of the record it was in, if one.
+	The cross-reference of the record it was in (`@I12@`), if one.
 	"""
 	record: String
 	"""
-	What was changed (English, from oxidged).
+	What was changed, in `oxidged`'s words (English).
 	"""
 	detail: String!
 }
@@ -2494,51 +2511,83 @@ type GqlGalleryVignette {
 	crop: GqlImageCrop
 }
 
+"""
+The size of a single-page deposit, as a pair: GraphQL has no map, which
+REST writes the sizes as.
+"""
 type GqlGeneanetDepositSize {
 	depositId: Int!
 	size: Int!
 }
 
+"""
+What an import actually did.
+"""
 type GqlGeneanetImportResult {
 	personsCount: Int!
 	familiesCount: Int!
 	eventsCount: Int!
 	sourcesCount: Int!
-	placesCount: Int!
-	notesCount: Int!
 	"""
-	As `ImportResult.imagesCount`.
+	Records of a single page.
 	"""
 	imagesCount: Int!
 	"""
-	As `ImportResult.documentsCount`.
+	Records of any other number of pages.
 	"""
 	documentsCount: Int!
 	"""
-	As `ImportResult.documentPagesCount`.
+	The pages of those documents.
 	"""
 	documentPagesCount: Int!
+	placesCount: Int!
+	notesCount: Int!
+	warnings: [String!]!
+	"""
+	Media links written, to people, couples and events; higher than the
+	records when a photo shows several people.
+	"""
 	linksCount: Int!
+	"""
+	Links marked as the person's profile photo, from the `.gw`'s `#image`.
+	"""
 	portraitsCount: Int!
+	"""
+	People created for Geneanet identifications marked "hors de l'arbre".
+	"""
 	isolatedCount: Int!
 	"""
-	The people counted by `isolatedCount`, in creation order.
+	Those people, in creation order. The receipt offers each one that
+	bears the name of somebody else in the tree to be merged into them.
 	"""
 	isolatedPeople: [GqlGeneanetIsolatedPerson!]!
+	"""
+	Regions drawn round a person on a picture, from Geneanet's own boxes.
+	"""
 	vignettesCount: Int!
+	"""
+	Photos that could not be fetched, one line each. A failure here skips
+	that photo and no more: losing one scan is not a reason to throw away
+	ten thousand people.
+	"""
 	skipped: [String!]!
-	warnings: [String!]!
 }
 
+"""
+What a `.gw` file turned out to hold. The `.gw` step of the wizard.
+"""
 type GqlGeneanetInspection {
 	personCount: Int!
 	familyCount: Int!
+	"""
+	Blocks the lenient reader skipped. Reported, not fatal: a real export
+	routinely carries a handful and losing them loses those blocks only.
+	"""
 	skippedBlocks: Int!
 }
 
 """
-A person the Geneanet import created for an identification outside the
-tree.
+A person created for an identification outside the tree.
 """
 type GqlGeneanetIsolatedPerson {
 	personId: ID!
@@ -2574,48 +2623,122 @@ enum GqlGeneanetMediaFidelity {
 	ORIGINALS
 }
 
+"""
+One medium the server cannot produce on its own.
+"""
 type GqlGeneanetNeededMedia {
 	depositId: Int!
 	viewId: Int!
 	page: Int
+	"""
+	Where the login window should fetch it from.
+	"""
 	url: String!
+	"""
+	`true` when this is the deposit's original rather than a rendition —
+	exact bytes, but only available for a single-page deposit.
+	"""
 	original: Boolean!
 }
 
+"""
+Everything the preview step shows, computed with no further network access.
+"""
 type GqlGeneanetPreview {
 	personCount: Int!
+	"""
+	Distinct views the account holds.
+	"""
 	photoCount: Int!
 	personsWithPhoto: Int!
+	"""
+	One per person a photo lands on, so a group photo counts several times.
+	"""
 	attachmentCount: Int!
+	"""
+	Photos found in the archives by exact byte length. Nothing is fetched
+	for these at all.
+	"""
 	inArchives: Int!
+	"""
+	Document pages recognised in the archives *by content*.
+	
+	A page has no byte length to match on — its deposit downloads as a ZIP
+	that Geneanet streams without a `Content-Length`, and there is no
+	per-page original URL — so a small rendition of each is fetched, hashed
+	and matched against the archives. The page that gets stored is the
+	archive's original wherever that match lands, which on the reference
+	archive is 97 % of them. Counting these as downloads would call the
+	mechanism that *avoids* downloading a download.
+	"""
 	toMatch: Int!
+	"""
+	Media with no archive candidate at all, which really are downloaded.
+	"""
 	toDownload: Int!
+	"""
+	Views showing several people.
+	"""
 	groupPhotos: Int!
+	"""
+	Views in deposits nobody attached to anyone; skipped, not imported.
+	
+	Counted per *deposit*, not per view: a page of a document whose cover
+	is linked is imported with it, so it is not skipped and must not be
+	reported as though it were.
+	"""
 	unlinkedViews: Int!
+	"""
+	Multi-page deposits that will be imported as documents.
+	"""
 	documents: Int!
+	"""
+	Pages those documents hold, every one of which is imported.
+	"""
 	documentPages: Int!
+	"""
+	References Geneanet recorded no tree person for at all — named on the
+	medium, never linked to somebody in the GeneWeb tree.
+	"""
 	unlinkedNames: Int!
+	"""
+	References carrying a key that matches nobody in the `.gw`. Different
+	thing entirely: Geneanet *did* link these to a person, and the export
+	does not have them — usually a partial export, or one taken before they
+	were added.
+	"""
 	outsideTree: Int!
+	"""
+	Keys matching more than one person, so attaching would be a coin toss.
+	"""
 	ambiguous: Int!
 	unlinkedNamesSample: [String!]!
 	outsideTreeNames: [String!]!
 	ambiguousNames: [String!]!
+	"""
+	`true` when the `.gw` and the account look like different trees.
+	"""
 	mismatch: Boolean!
 }
 
 """
 What a saved session holds, read without keeping its media, as
-`POST /trees/{treeId}/geneanet/session/read` answers it.
+`POST /trees/{treeId}/geneanet/session/read` answers it. The deposit
+sizes are a resolver, as pairs.
 """
 type GqlGeneanetSessionContents {
 	collection: String!
-	depositSizes: [GqlGeneanetDepositSize!]!
 	account: String
 	photoCount: Int!
 	"""
-	The addresses of the media the file carries, sorted.
+	The addresses of the media the file carries, sorted. Empty means it
+	holds the collection alone.
 	"""
 	mediaUrls: [String!]!
+	"""
+	The byte length of each single-page deposit.
+	"""
+	depositSizes: [GqlGeneanetDepositSize!]!
 }
 
 """
@@ -2740,23 +2863,34 @@ enum GqlImageSourceKind {
 }
 
 """
-Pollable state of a durable genealogy file import.
+Where an import job stands, with its receipt once it has completed.
 """
 type GqlImportJobStatus {
 	phase: String!
 	"""
-	Identifies this state: pass it as `since` to wait for the next.
+	Identifies this state: pass it as `since` to wait for the next one.
 	"""
 	version: String!
 	done: Int!
 	total: Int!
+	"""
+	The receipt of a completed file import.
+	"""
 	result: GqlImportResult
+	"""
+	The receipt of a completed Geneanet import.
+	"""
 	geneanetResult: GqlGeneanetImportResult
+	"""
+	A stable error code, once the job has failed.
+	"""
 	error: String
 }
 
 """
-Result of an import operation, whatever the source format.
+The receipt of an import, whatever its source: GEDCOM, GEDZIP, GeneWeb,
+or the tree half of a Geneanet import, which adds its own counts beside
+it.
 """
 type GqlImportResult {
 	personsCount: Int!
@@ -2764,11 +2898,11 @@ type GqlImportResult {
 	eventsCount: Int!
 	sourcesCount: Int!
 	"""
-	Media records of a single page: photographs, single scans.
+	Records of a single page.
 	"""
 	imagesCount: Int!
 	"""
-	Media records of any other number of pages.
+	Records of any other number of pages.
 	"""
 	documentsCount: Int!
 	"""
@@ -4075,12 +4209,17 @@ enum GqlPlaceholder {
 }
 
 """
-The media or vignette selected to represent one person.
+One person's portrait, flat: which medium or region draws it, and what a
+caller needs to tell whether there is a picture to draw.
 """
 type GqlPortrait {
 	personId: ID!
 	mediaId: ID
 	vignetteId: ID
+	"""
+	The producer's own path. Only useful when it is an `http(s)` URL: a
+	remote media we recorded and never fetched.
+	"""
 	filePath: String!
 	hasThumbnail: Boolean!
 }

@@ -25,8 +25,8 @@ use crate::repo::{GedcomKeptRepo, VignetteRepo, db_err, lower_contains};
 /// Repository for person CRUD operations.
 pub struct PersonRepo;
 
-/// One person's portrait, flat, with what a caller needs to draw it.
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+/// One person's portrait, flat, with what the API needs to draw it.
+#[derive(Debug, Clone)]
 pub struct PortraitRow {
     pub person_id: Uuid,
     pub media_id: Option<Uuid>,
@@ -36,32 +36,25 @@ pub struct PortraitRow {
     pub file_path: String,
     pub has_thumbnail: bool,
     #[doc(hidden)]
-    #[serde(skip)]
     pub thumbnail_key: Option<String>,
     #[doc(hidden)]
-    #[serde(skip)]
     pub storage_key: Option<String>,
     #[doc(hidden)]
-    #[serde(skip)]
     pub mime_type: String,
     /// The content digest of the medium drawn whole, which versions its
     /// picture addresses.
     #[doc(hidden)]
-    #[serde(skip)]
     pub sha256: Option<String>,
     /// The page the vignette is drawn on, and its content digest: with the
     /// rectangle, what the crop's version is made of.
     #[doc(hidden)]
-    #[serde(skip)]
     pub vignette_page: Option<(Uuid, String)>,
     #[doc(hidden)]
-    #[serde(skip)]
     pub crop: Option<(i32, i32, i32, i32)>,
     /// The pixel size of the image the crop was measured against, when it is
     /// known. Absent for a remote file nobody has measured yet, which is why
     /// it is two options and not a pair.
     #[doc(hidden)]
-    #[serde(skip)]
     pub source_size: (Option<i32>, Option<i32>),
 }
 
@@ -688,4 +681,17 @@ async fn find_row(
     id: Uuid,
 ) -> Result<<Entity as EntityTrait>::Model, OxidGeneError> {
     crate::repo::find_row::<Entity>(db, id, "Person").await
+}
+
+/// The part of a portrait row the API shows.
+impl From<PortraitRow> for oxidgene_contract::media::PortraitEntry {
+    fn from(row: PortraitRow) -> Self {
+        Self {
+            person_id: row.person_id,
+            media_id: row.media_id,
+            vignette_id: row.vignette_id,
+            file_path: row.file_path,
+            has_thumbnail: row.has_thumbnail,
+        }
+    }
 }

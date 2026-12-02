@@ -243,31 +243,6 @@ pub async fn archive_target(
         })
 }
 
-/// The parts a reader supplied, as both surfaces receive them: the
-/// document kind as its code (`N`, `BMS`, `TD`, `RP`). An unknown code is a
-/// validation error; whether the archive holds it is checked once the
-/// archive is recognized.
-pub fn supplied_parts(
-    locality: Option<String>,
-    act: Option<&str>,
-    year: Option<u16>,
-    view: Option<u16>,
-) -> Result<SuppliedParts, OxidGeneError> {
-    let act = act
-        .map(|code| {
-            oxidgene_archives::Act::from_code(code.trim()).ok_or_else(|| {
-                OxidGeneError::Validation(format!("`{code}` is not a document kind"))
-            })
-        })
-        .transpose()?;
-    Ok(SuppliedParts {
-        locality,
-        act,
-        year,
-        view,
-    })
-}
-
 /// Source `source_id` of tree `tree_id`, and its citation `citation_id`
 /// when given: `NotFound` for one absent, deleted or of another tree, and
 /// for a citation of another source.

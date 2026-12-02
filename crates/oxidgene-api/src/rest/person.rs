@@ -8,13 +8,14 @@ use crate::service::{duplicates, history, kinship};
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
+use oxidgene_contract::media::PortraitEntry;
 use oxidgene_contract::person::{NewPerson, PersonPatch};
 use oxidgene_contract::search::PersonSearchFilters;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::id::Id;
 use oxidgene_core::projection::{SearchEntry, SearchResult};
 use oxidgene_core::types::{AncestryLink, Connection, Kinship, Person};
-use oxidgene_db::repo::{PaginationParams, PersonRepo, PortraitRow};
+use oxidgene_db::repo::{PaginationParams, PersonRepo};
 use uuid::Uuid;
 
 use super::dto::{
@@ -348,12 +349,13 @@ pub async fn list_portraits(
     State(state): State<AppState>,
     viewer: Viewer,
     Path(tree_id): Path<Uuid>,
-) -> Result<Json<Vec<PortraitRow>>, ApiError> {
+) -> Result<Json<Vec<PortraitEntry>>, ApiError> {
     let redaction = viewer.redaction(&state, tree_id).await?;
-    Ok(Json(portrait::portraits_as(
+    let rows = portrait::portraits_as(
         &redaction,
         PersonRepo::list_portraits(&state.reader, tree_id).await?,
-    )))
+    );
+    Ok(Json(rows.into_iter().map(PortraitEntry::from).collect()))
 }
 
 /// POST /api/v1/trees/:tree_id/portrait-images

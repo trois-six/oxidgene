@@ -49,9 +49,20 @@ pub use oxidgene_contract::dictionary::{
 };
 pub use oxidgene_contract::duplicates::{DuplicatePair, LifeDates, PotentialDuplicates};
 pub use oxidgene_contract::exclusion::ExclusionView;
+pub use oxidgene_contract::export::{
+    DestinationReport, ExportDestination, ExportLimit, ExportLoss,
+};
 pub use oxidgene_contract::family::CoupleDetailBundle;
 pub use oxidgene_contract::gallery::{
     GalleryBundle, GalleryMedia, GalleryPdfPage, GalleryVignette, PortraitImage,
+};
+pub use oxidgene_contract::geneanet::{
+    ArchiveIndex, GeneanetPlan, GeneanetPreview, GeneanetSession, GeneanetSessionContents,
+    GwInspection, IndexedArchive, NeededMedia,
+};
+pub use oxidgene_contract::import::{GeneanetImportSummary, ImportSummary, IsolatedPerson};
+pub use oxidgene_contract::job::{
+    DownloadableExport, ExportJobStatus, ImportJobStatus, JobStarted,
 };
 pub use oxidgene_contract::media::{
     MediaCategoryFacet, MediaDeletionStatus, MediaFacets, MediaKindFacet, MediaListItem,
@@ -80,6 +91,7 @@ pub use oxidgene_contract::tag::{
 };
 use oxidgene_contract::tree::TreeRecentPersons;
 use oxidgene_contract::tree::{NewTree, TreePatch};
+pub use oxidgene_contract::tree::{TreeListItem, TreeView};
 use oxidgene_core::id::Id;
 use oxidgene_core::projection::{Pedigree, PersonProfile, SearchEntry, SearchResult};
 use oxidgene_core::types::{
@@ -88,7 +100,7 @@ use oxidgene_core::types::{
     Repository, Source, SourceRepository, SurnameDescent, Tree, Vignette,
 };
 use oxidgene_core::{EventType, Privacy, Sex};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use std::collections::HashMap;
 #[cfg(feature = "telemetry-client")]
 use tracing::Instrument as _;
@@ -177,39 +189,6 @@ fn reference_term_batches(terms: &[String]) -> std::slice::Chunks<'_, String> {
 }
 
 // ── Tree request bodies ─────────────────────────────────────────────
-
-/// A tree as listed on the home page, with transient server-job state.
-#[derive(Debug, Clone, Deserialize)]
-pub struct TreeListItem {
-    #[serde(flatten)]
-    pub tree: Tree,
-    #[serde(default)]
-    pub import_in_progress: bool,
-    #[serde(default)]
-    pub import_job_id: Option<Uuid>,
-    /// Whether the active import was asked to cancel and is still undoing
-    /// what it wrote.
-    #[serde(default)]
-    pub import_cancelling: bool,
-    /// What the viewer may do with the tree (docs/authorization.md §4.1).
-    #[serde(default)]
-    pub viewer_access: oxidgene_core::access::ViewerAccess,
-}
-
-/// The part of a tree read that says what the viewer may do.
-#[derive(serde::Deserialize)]
-struct ViewerAccessRead {
-    #[serde(default)]
-    viewer_access: oxidgene_core::access::ViewerAccess,
-}
-
-impl std::ops::Deref for TreeListItem {
-    type Target = Tree;
-
-    fn deref(&self) -> &Self::Target {
-        &self.tree
-    }
-}
 
 #[derive(Debug, Serialize)]
 pub struct DuplicateTreeBody {
@@ -695,35 +674,9 @@ struct MergeTagBody {
 // collecting the person↔photo mapping happens in the desktop login window, and
 // what it produces is carried by the steps that follow.
 
-/// What a `.gw` file turned out to hold. The `.gw` step.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct GwInspection {
-    pub person_count: usize,
-    pub family_count: usize,
-    /// Blocks the lenient reader skipped — reported, never fatal.
-    pub skipped_blocks: usize,
-}
-
 #[derive(Debug, Serialize)]
 pub struct IndexArchivesBody {
     pub paths: Vec<String>,
-}
-
-/// One data archive's central directory, read without extracting anything.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct IndexedArchive {
-    pub path: String,
-    pub file_name: String,
-    pub file_count: usize,
-    pub image_count: usize,
-    /// Set when this archive alone could not be read; the others still stand.
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct ArchiveIndex {
-    pub archives: Vec<IndexedArchive>,
-    pub file_count: usize,
 }
 
 #[derive(Debug, Serialize)]
@@ -752,78 +705,6 @@ pub struct GeneanetSessionBody {
     pub archive_paths: Vec<String>,
 }
 
-/// What a saved session held.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct GeneanetSession {
-    pub collection: String,
-    pub deposit_sizes: std::collections::HashMap<i64, u64>,
-    pub account: Option<String>,
-    /// Media the collection covers, pages included.
-    pub photo_count: usize,
-    /// Media the file carried. Empty means the wizard must still gather them.
-    pub media: std::collections::HashMap<String, String>,
-}
-
-/// What a saved session holds, read in the web build without keeping its
-/// media: the import sends the file again
-/// (`POST /trees/{tree_id}/geneanet/session/read`).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct GeneanetSessionContents {
-    pub collection: String,
-    pub deposit_sizes: std::collections::HashMap<i64, u64>,
-    pub account: Option<String>,
-    /// Media the collection covers, pages included.
-    pub photo_count: usize,
-    /// The addresses of the media the file carries.
-    pub media_urls: Vec<String>,
-}
-
-/// One medium the server cannot produce on its own.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct NeededMedia {
-    pub deposit_id: i64,
-    pub view_id: i64,
-    pub page: Option<i64>,
-    /// Where the login window should fetch it from.
-    pub url: String,
-    /// `true` for a deposit's exact original, `false` for a page rendition.
-    pub original: bool,
-}
-
-/// What the login window has to fetch before an import can run.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct GeneanetPlan {
-    pub needed: Vec<NeededMedia>,
-}
-
-/// The stat row and the explanatory lines of the preview step.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-pub struct GeneanetPreview {
-    pub person_count: usize,
-    pub photo_count: usize,
-    pub persons_with_photo: usize,
-    pub attachment_count: usize,
-    pub in_archives: usize,
-    /// Document pages recognised in the archives by content rather than size.
-    pub to_match: usize,
-    pub to_download: usize,
-    pub group_photos: usize,
-    pub unlinked_views: usize,
-    /// Multi-page deposits imported as documents.
-    pub documents: usize,
-    /// Pages those documents hold — all of them are imported.
-    pub document_pages: usize,
-    pub unlinked_names: usize,
-    pub outside_tree: usize,
-    pub ambiguous: usize,
-    pub unlinked_names_sample: Vec<String>,
-    pub outside_tree_names: Vec<String>,
-    pub ambiguous_names: Vec<String>,
-    /// `true` when almost no photo matched — the wizard blocks rather than
-    /// importing a tree whose photos belong to a different one.
-    pub mismatch: bool,
-}
-
 #[derive(Debug, Serialize)]
 pub struct GeneanetImportBody {
     pub gw_base64: String,
@@ -841,73 +722,11 @@ pub struct GeneanetImportBody {
 }
 
 /// How far a running import has got.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct ImportProgress {
     pub phase: String,
     pub done: usize,
     pub total: usize,
-}
-
-/// What the Geneanet import actually did: what every import reports, and
-/// what only it does.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct GeneanetImportResult {
-    #[serde(flatten)]
-    pub receipt: ImportResult,
-    /// Higher than the media records when a photo shows several people.
-    pub links_count: usize,
-    /// Links marked as a person's profile photo.
-    pub portraits_count: usize,
-    /// People created for identifications Geneanet marks "hors de l'arbre".
-    pub isolated_count: usize,
-    /// Those people, so the receipt can ask about the ones with homonyms.
-    #[serde(default)]
-    pub isolated_people: Vec<GeneanetIsolatedPerson>,
-    /// Identification boxes kept as regions on the stored pictures.
-    pub vignettes_count: usize,
-    pub skipped: Vec<String>,
-}
-
-/// A person the Geneanet import created for an identification outside the
-/// tree.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct GeneanetIsolatedPerson {
-    pub person_id: Uuid,
-    pub surname: String,
-    pub given_names: String,
-}
-
-/// Summary returned by any import, whatever the source format.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct ImportResult {
-    pub persons_count: usize,
-    pub families_count: usize,
-    pub events_count: usize,
-    pub sources_count: usize,
-    /// Media records of a single page: photographs, single scans.
-    pub images_count: usize,
-    /// Media records of any other number of pages.
-    pub documents_count: usize,
-    /// The pages of those documents.
-    pub document_pages_count: usize,
-    pub places_count: usize,
-    pub notes_count: usize,
-    pub warnings: Vec<String>,
-}
-
-/// Pollable state of an asynchronous genealogy file import.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct FileImportJobStatus {
-    /// Opaque; changes with every visible change of the job, and is what a
-    /// long poll waits on ([`JobWait`]).
-    #[serde(default)]
-    pub version: String,
-    pub phase: String,
-    pub done: usize,
-    pub total: usize,
-    pub result: Option<ImportResult>,
-    pub geneanet_result: Option<GeneanetImportResult>,
-    pub error: Option<String>,
 }
 
 /// A long poll of a background job's status: answer once the job's state
@@ -947,7 +766,7 @@ pub trait JobStatus {
     fn phase(&self) -> &str;
 }
 
-impl JobStatus for FileImportJobStatus {
+impl JobStatus for ImportJobStatus {
     fn version(&self) -> &str {
         &self.version
     }
@@ -1009,11 +828,6 @@ where
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct ImportJobStarted {
-    pub job_id: Uuid,
-}
-
 /// The persons an export leaves out for privacy (`docs/privacy.md` §8),
 /// sent as its query options; an option off is not sent.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
@@ -1029,56 +843,6 @@ pub struct ExportPrivacy {
     /// `read_private` sees it (web build only).
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub apply_visitor_rules: bool,
-}
-
-/// A program a GEDCOM export can be written for.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ExportDestination {
-    /// The id an export's `destination` takes.
-    pub id: String,
-    /// The program's name, as the server gives it (not translated).
-    pub label: String,
-    /// The GEDCOM version written: `5.5.1` or `7.0`.
-    pub version: String,
-    /// Whether it writes standard GEDCOM for any program.
-    pub standard: bool,
-    /// Whether its facts are still to be verified against the program's
-    /// recent versions.
-    pub to_be_verified: bool,
-}
-
-/// What writing a GEDCOM file for its destination lost.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
-pub struct DestinationReport {
-    /// The destination's id.
-    pub destination: String,
-    /// The changes that lost something.
-    #[serde(default)]
-    pub losses: Vec<ExportLoss>,
-    /// The destination's limits the file exceeds.
-    #[serde(default)]
-    pub limits: Vec<ExportLimit>,
-}
-
-/// A change an export made for its destination that lost something.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ExportLoss {
-    /// `merged`, `moved`, `relabelled`, `added`, `as_text`, `omitted`,
-    /// `reordered`, `recoded` or `other`.
-    pub kind: String,
-    /// The cross-reference of the record it was in, if one.
-    pub record: Option<String>,
-    /// What was changed (English, technical).
-    pub detail: String,
-}
-
-/// A limit of the destination program an export exceeds.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct ExportLimit {
-    /// The cross-reference of the record concerned, if one.
-    pub record: Option<String>,
-    /// The limit and what exceeds it (English, technical).
-    pub detail: String,
 }
 
 /// What an export holds, sent as its job's query options: a `.ged` written
@@ -1103,48 +867,6 @@ pub struct ArchiveChoices {
     /// The persons left out for privacy.
     #[serde(flatten)]
     pub privacy: ExportPrivacy,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct ExportJobStarted {
-    pub job_id: Uuid,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct ExportJobStatus {
-    /// Opaque; changes with every visible change of the job, and is what a
-    /// long poll waits on ([`JobWait`]).
-    #[serde(default)]
-    pub version: String,
-    pub phase: String,
-    pub done: usize,
-    pub total: usize,
-    pub download_url: Option<String>,
-    /// When `download_url` stops working, set exactly when it is.
-    #[serde(default)]
-    pub expires_at: Option<chrono::DateTime<chrono::Utc>>,
-    /// The archive's size in bytes, once it is complete.
-    #[serde(default)]
-    pub size_bytes: Option<u64>,
-    #[serde(default)]
-    pub warnings: Vec<String>,
-    /// What writing a `.ged` for its destination lost, once it is written.
-    #[serde(default)]
-    pub report: Option<DestinationReport>,
-    pub error: Option<String>,
-}
-
-/// A completed export of a tree whose file can still be downloaded.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct DownloadableExport {
-    /// The file's format: `gedcom` (a `.ged`) or `gedzip`.
-    pub format: String,
-    pub download_url: String,
-    /// When `download_url` stops working.
-    pub expires_at: chrono::DateTime<chrono::Utc>,
-    /// The archive's size in bytes, when the export recorded it.
-    #[serde(default)]
-    pub size_bytes: Option<u64>,
 }
 
 /// A screen's pictures, resolved to their addresses: its galleries as one —
@@ -2187,14 +1909,14 @@ impl ApiClient {
         &self,
         id: Uuid,
     ) -> Result<oxidgene_core::access::ViewerAccess, ApiError> {
-        let read: ViewerAccessRead = self.get(&format!("/api/v1/trees/{id}")).await?;
+        let read: TreeView = self.get(&format!("/api/v1/trees/{id}")).await?;
         Ok(read.viewer_access)
     }
 
     /// The `viewer_access` of tree `id` the cache already holds, without a
     /// request: what a page draws its first frame with.
     pub fn cached_viewer_access(&self, id: Uuid) -> Option<oxidgene_core::access::ViewerAccess> {
-        self.cached::<ViewerAccessRead>(&format!("/api/v1/trees/{id}"), false)
+        self.cached::<TreeView>(&format!("/api/v1/trees/{id}"), false)
             .map(|read| read.viewer_access)
     }
 
@@ -4104,7 +3826,7 @@ impl ApiClient {
         format: &str,
         filename: Option<String>,
         body: reqwest::Body,
-    ) -> Result<ImportJobStarted, ApiError> {
+    ) -> Result<JobStarted, ApiError> {
         let mut query = vec![("format", format.to_string())];
         if let Some(filename) = filename {
             query.push(("filename", filename));
@@ -4129,7 +3851,7 @@ impl ApiClient {
         tree_id: Uuid,
         job_id: Uuid,
         wait: Option<JobWait>,
-    ) -> Result<FileImportJobStatus, ApiError> {
+    ) -> Result<ImportJobStatus, ApiError> {
         let response = self
             .send_request(
                 "GET",
@@ -4150,7 +3872,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         job_id: Uuid,
-    ) -> Result<FileImportJobStatus, ApiError> {
+    ) -> Result<ImportJobStatus, ApiError> {
         let path = format!("/api/v1/trees/{tree_id}/import-jobs/{job_id}/cancel");
         let response = self
             .send_write("POST", &path, self.client.post(self.url(&path)))
@@ -4301,7 +4023,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         body: &GeneanetImportBody,
-    ) -> Result<ImportJobStarted, ApiError> {
+    ) -> Result<JobStarted, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/geneanet/import"), body)
             .await
     }
@@ -4318,7 +4040,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         choices: ArchiveChoices,
-    ) -> Result<ExportJobStarted, ApiError> {
+    ) -> Result<JobStarted, ApiError> {
         let response = self
             .send_request(
                 "POST",
@@ -5546,6 +5268,10 @@ mod tests {
                 "name": format!("Tree {n}"),
                 "created_at": "2026-01-01T00:00:00Z",
                 "updated_at": "2026-01-01T00:00:00Z",
+                "import_in_progress": false,
+                "import_job_id": null,
+                "import_cancelling": false,
+                "viewer_access": { "role": "owner", "permissions": [], "scoped": false },
             })
         };
         let page = |n: u128, end_cursor: Option<&str>| {

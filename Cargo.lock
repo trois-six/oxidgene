@@ -5475,6 +5475,7 @@ dependencies = [
 name = "oxidgene-archives"
 version = "0.1.0"
 dependencies = [
+ "async-graphql",
  "oxidgene-core",
  "reqwest 0.13.5",
  "serde",
@@ -5573,6 +5574,7 @@ dependencies = [
  "chrono",
  "geneweb",
  "oxidged",
+ "oxidgene-contract",
  "oxidgene-core",
  "serde",
  "serde_json",

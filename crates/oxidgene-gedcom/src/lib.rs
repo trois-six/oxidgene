@@ -20,6 +20,7 @@ mod tag_tests;
 
 use serde::{Deserialize, Serialize};
 
+pub use oxidgene_contract::export::{DestinationReport, ExportLimit, ExportLoss};
 use oxidgene_core::types::{
     Citation, Event, EventWitness, Family, FamilyChild, FamilySpouse, Media, MediaLink, Note,
     Person, PersonName, Place, Repository, Source, SourceRepository, TagRef, Vignette,
@@ -147,42 +148,6 @@ pub struct ExportResult {
     /// the entity id it was written for: the submitter to `Uuid::nil()`, a
     /// shared note record to its `Note::shared_group`.
     pub xrefs: std::collections::HashMap<String, uuid::Uuid>,
-}
-
-/// What writing a `.ged` for its destination lost: the folds of the
-/// destination's export profile that lost something, and the limits of the
-/// destination program the file exceeds. Empty for the standard
-/// destinations, which fold nothing.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct DestinationReport {
-    /// The destination's export profile id (`generic-551`, `geneanet`, …).
-    pub destination: String,
-    /// The folds that lost something, in the order made.
-    pub losses: Vec<ExportLoss>,
-    /// The destination's limits the file exceeds.
-    pub limits: Vec<ExportLimit>,
-}
-
-/// A fold that lost something: several occupations made one, a structure
-/// written as a note, a link left out, ….
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExportLoss {
-    /// What kind of change: `merged`, `moved`, `relabelled`, `added`,
-    /// `as_text`, `omitted`, `reordered`, `recoded`, or `other`.
-    pub kind: String,
-    /// The cross-reference of the record it was in (`@I12@`), if one.
-    pub record: Option<String>,
-    /// What was changed, in `oxidged`'s words (English).
-    pub detail: String,
-}
-
-/// A limit of the destination program the file exceeds.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ExportLimit {
-    /// The cross-reference of the record concerned, if one.
-    pub record: Option<String>,
-    /// The limit and what exceeds it, in `oxidged`'s words (English).
-    pub detail: String,
 }
 
 /// Page-level metadata GEDCOM 5.5.1 cannot represent on an `OBJE` record.

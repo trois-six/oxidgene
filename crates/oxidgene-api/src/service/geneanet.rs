@@ -38,7 +38,9 @@ use uuid::Uuid;
 use crate::media::{self, MediaStore};
 
 use super::background_job::{CancelToken, parse_off_thread};
-use super::gedcom::{ImportSummary, persist_import_result_in, persisted_entity_count};
+use super::gedcom::{persist_import_result_in, persisted_entity_count};
+pub use oxidgene_contract::geneanet::{GeneanetPreview, GwInspection, IndexedArchive, NeededMedia};
+pub use oxidgene_contract::import::{GeneanetImportSummary, IsolatedPerson};
 
 /// How many names each expandable list in the preview carries.
 ///
@@ -55,16 +57,6 @@ const SAMPLE_LIMIT: usize = 50;
 /// nobody: the failure it catches — picking last year's export, or a relative's
 /// — is common and invisible until it is too late to undo cheaply.
 const MISMATCH_THRESHOLD: f64 = 0.10;
-
-/// What a `.gw` file turned out to hold. The `.gw` step of the wizard.
-#[derive(Debug, Clone)]
-pub struct GwInspection {
-    pub person_count: usize,
-    pub family_count: usize,
-    /// Blocks the lenient reader skipped. Reported, not fatal: a real export
-    /// routinely carries a handful and losing them loses those blocks only.
-    pub skipped_blocks: usize,
-}
 
 /// Parses a `.gw` export and reports what it holds, writing nothing.
 ///
@@ -102,18 +94,6 @@ pub async fn inspect_gw_off_thread(
     super::blocking::run(span, move || inspect_gw(bytes.as_ref(), &file_name)).await?
 }
 
-/// What one data archive turned out to hold. The archives step of the wizard.
-#[derive(Debug, Clone)]
-pub struct ArchiveReport {
-    pub path: String,
-    pub file_name: String,
-    pub file_count: usize,
-    pub image_count: usize,
-    /// Set when this archive could not be read. The others still stand — one
-    /// corrupt ZIP is not a reason to discard the four that opened.
-    pub error: Option<String>,
-}
-
 /// [`index_archives`] on the blocking pool: opening each archive reads its
 /// central directory from disk.
 ///
@@ -123,7 +103,7 @@ pub struct ArchiveReport {
 /// is reported in its own row.
 pub async fn index_archives_off_thread(
     paths: Vec<String>,
-) -> Result<(ArchiveSet, Vec<ArchiveReport>), OxidGeneError> {
+) -> Result<(ArchiveSet, Vec<IndexedArchive>), OxidGeneError> {
     let span = tracing::info_span!("geneanet.archives.index", archive.count = paths.len());
     super::blocking::run(span, move || index_archives(&paths)).await
 }
@@ -133,7 +113,7 @@ pub async fn index_archives_off_thread(
 /// Paths, not bytes: the archives are gigabytes and the wizard only reaches
 /// this code on desktop, where the server is in-process and the files are the
 /// same filesystem's. Reading a few kilobytes per archive is the whole cost.
-pub fn index_archives(paths: &[String]) -> (ArchiveSet, Vec<ArchiveReport>) {
+pub fn index_archives(paths: &[String]) -> (ArchiveSet, Vec<IndexedArchive>) {
     let mut set = ArchiveSet::new();
     let mut reports = Vec::with_capacity(paths.len());
 
@@ -145,14 +125,14 @@ pub fn index_archives(paths: &[String]) -> (ArchiveSet, Vec<ArchiveReport>) {
             // Already added — the user picked the same archive twice, which is
             // a slip rather than a decision, so it is dropped silently.
             Ok(None) => {}
-            Ok(Some(info)) => reports.push(ArchiveReport {
+            Ok(Some(info)) => reports.push(IndexedArchive {
                 path: path.clone(),
                 file_name,
                 file_count: info.file_count,
                 image_count: info.image_count,
                 error: None,
             }),
-            Err(err) => reports.push(ArchiveReport {
+            Err(err) => reports.push(IndexedArchive {
                 path: path.clone(),
                 file_name,
                 file_count: 0,
@@ -172,111 +152,61 @@ fn file_name_of(path: &Path) -> String {
     )
 }
 
-/// Everything the preview step shows, computed with no further network access.
-#[derive(Debug, Clone, Default)]
-pub struct Preview {
-    pub person_count: usize,
-    /// Distinct views the account holds.
-    pub photo_count: usize,
-    pub persons_with_photo: usize,
-    /// One per person a photo lands on, so a group photo counts several times.
-    pub attachment_count: usize,
-    /// Photos found in the archives by exact byte length. Nothing is fetched
-    /// for these at all.
-    pub in_archives: usize,
-    /// Document pages recognised in the archives *by content*.
-    ///
-    /// A page has no byte length to match on — its deposit downloads as a ZIP
-    /// that Geneanet streams without a `Content-Length`, and there is no
-    /// per-page original URL — so a small rendition of each is fetched, hashed
-    /// and matched against the archives. The page that gets stored is the
-    /// archive's original wherever that match lands, which on the reference
-    /// archive is 97 % of them. Counting these as downloads would call the
-    /// mechanism that *avoids* downloading a download.
-    pub to_match: usize,
-    /// Media with no archive candidate at all, which really are downloaded.
-    pub to_download: usize,
-    /// Views showing several people.
-    pub group_photos: usize,
-    /// Views in deposits nobody attached to anyone; skipped, not imported.
-    ///
-    /// Counted per *deposit*, not per view: a page of a document whose cover
-    /// is linked is imported with it, so it is not skipped and must not be
-    /// reported as though it were.
-    pub unlinked_views: usize,
-    /// Multi-page deposits that will be imported as documents.
-    pub documents: usize,
-    /// Pages those documents hold, every one of which is imported.
-    pub document_pages: usize,
-    /// References Geneanet recorded no tree person for at all — named on the
-    /// medium, never linked to somebody in the GeneWeb tree.
-    pub unlinked_names: usize,
-    /// References carrying a key that matches nobody in the `.gw`. Different
-    /// thing entirely: Geneanet *did* link these to a person, and the export
-    /// does not have them — usually a partial export, or one taken before they
-    /// were added.
-    pub outside_tree: usize,
-    /// Keys matching more than one person, so attaching would be a coin toss.
-    pub ambiguous: usize,
-    pub unlinked_names_sample: Vec<String>,
-    pub outside_tree_names: Vec<String>,
-    pub ambiguous_names: Vec<String>,
-    /// `true` when the `.gw` and the account look like different trees.
-    pub mismatch: bool,
+/// Counts a reference that found nobody, and samples its name.
+fn count_unjoined(preview: &mut GeneanetPreview, unjoined: &join::Unjoined) {
+    // Two very different situations, and telling a user they are the same
+    // sends them looking for people who were never linked.
+    let (count, sample) = match unjoined.reason {
+        UnjoinedReason::NoKey => (
+            &mut preview.unlinked_names,
+            &mut preview.unlinked_names_sample,
+        ),
+        UnjoinedReason::NoSuchPerson => {
+            (&mut preview.outside_tree, &mut preview.outside_tree_names)
+        }
+        UnjoinedReason::Ambiguous => (&mut preview.ambiguous, &mut preview.ambiguous_names),
+    };
+    *count += 1;
+    if sample.len() < SAMPLE_LIMIT {
+        sample.push(unjoined.name.clone());
+    }
 }
 
-impl Preview {
-    /// Counts a reference that found nobody, and samples its name.
-    fn count_unjoined(&mut self, unjoined: &join::Unjoined) {
-        // Two very different situations, and telling a user they are the same
-        // sends them looking for people who were never linked.
-        let (count, sample) = match unjoined.reason {
-            UnjoinedReason::NoKey => (&mut self.unlinked_names, &mut self.unlinked_names_sample),
-            UnjoinedReason::NoSuchPerson => (&mut self.outside_tree, &mut self.outside_tree_names),
-            UnjoinedReason::Ambiguous => (&mut self.ambiguous, &mut self.ambiguous_names),
-        };
-        *count += 1;
-        if sample.len() < SAMPLE_LIMIT {
-            sample.push(unjoined.name.clone());
-        }
+/// Counts a deposit to import: its pages, and where their bytes will
+/// come from.
+fn count_imported_deposit(
+    preview: &mut GeneanetPreview,
+    deposit: &ManifestDeposit,
+    fidelity: MediaFidelity,
+    deposit_sizes: &HashMap<i64, u64>,
+    archives: &ArchiveSet,
+) {
+    let pages = deposit.views.len();
+    // A document is still a document whichever bytes are kept for its
+    // pages, and every one of them is imported either way.
+    if pages > 1 {
+        preview.documents += 1;
+        preview.document_pages += pages;
     }
-
-    /// Counts a deposit to import: its pages, and where their bytes will
-    /// come from.
-    fn count_imported_deposit(
-        &mut self,
-        deposit: &ManifestDeposit,
-        fidelity: MediaFidelity,
-        deposit_sizes: &HashMap<i64, u64>,
-        archives: &ArchiveSet,
-    ) {
-        let pages = deposit.views.len();
-        // A document is still a document whichever bytes are kept for its
-        // pages, and every one of them is imported either way.
-        if pages > 1 {
-            self.documents += 1;
-            self.document_pages += pages;
-        }
-        if !fidelity.uses_archives() {
-            // Renditions are fetched for every page and matched against
-            // nothing, so there is one download per view and no local hit to
-            // report.
-            self.to_download += pages;
-        } else if pages > 1 {
-            // Every page of a document is fetched, because a page has no byte
-            // length to match an archive entry against — it is recognised
-            // from its rendition instead, and that rendition has to be
-            // retrieved first.
-            self.to_match += pages;
-        } else if pages == 0 {
-            // A deposit listing no view has nothing to fetch or match: the
-            // collection is a request body, and may list a deposit twice,
-            // once without its views.
-        } else if held_locally(deposit, deposit_sizes, archives) {
-            self.in_archives += 1;
-        } else {
-            self.to_download += 1;
-        }
+    if !fidelity.uses_archives() {
+        // Renditions are fetched for every page and matched against
+        // nothing, so there is one download per view and no local hit to
+        // report.
+        preview.to_download += pages;
+    } else if pages > 1 {
+        // Every page of a document is fetched, because a page has no byte
+        // length to match an archive entry against — it is recognised
+        // from its rendition instead, and that rendition has to be
+        // retrieved first.
+        preview.to_match += pages;
+    } else if pages == 0 {
+        // A deposit listing no view has nothing to fetch or match: the
+        // collection is a request body, and may list a deposit twice,
+        // once without its views.
+    } else if held_locally(deposit, deposit_sizes, archives) {
+        preview.in_archives += 1;
+    } else {
+        preview.to_download += 1;
     }
 }
 
@@ -331,7 +261,7 @@ impl JoinInputs {
 /// # Errors
 ///
 /// As [`preview`].
-pub async fn preview_off_thread(inputs: JoinInputs) -> Result<Preview, OxidGeneError> {
+pub async fn preview_off_thread(inputs: JoinInputs) -> Result<GeneanetPreview, OxidGeneError> {
     let span = tracing::info_span!(
         "geneanet.preview",
         input.bytes = inputs.gw.len(),
@@ -372,7 +302,7 @@ pub fn preview(
     deposit_sizes: &HashMap<i64, u64>,
     archives: &ArchiveSet,
     fidelity: MediaFidelity,
-) -> Result<Preview, OxidGeneError> {
+) -> Result<GeneanetPreview, OxidGeneError> {
     let (database, _) = oxidgene_geneanet::parse_gw(gw_bytes, file_name)
         .map_err(|e| OxidGeneError::Validation(e.to_string()))?;
     let manifest = oxidgene_geneanet::manifest_from_collection(collection_json)
@@ -381,12 +311,12 @@ pub fn preview(
     let index = join::PersonIndex::from_database(&database);
     let joined = join::join(&manifest, &index);
 
-    let mut preview = Preview {
+    let mut preview = GeneanetPreview {
         person_count: index.person_count(),
         photo_count: manifest.view_count,
         persons_with_photo: joined.person_count(),
         attachment_count: joined.attachments.len(),
-        ..Preview::default()
+        ..GeneanetPreview::default()
     };
 
     // A view carrying more than one attachment is a photo of several people —
@@ -400,7 +330,7 @@ pub fn preview(
     preview.group_photos = per_view.values().filter(|n| **n > 1).count();
 
     for unjoined in &joined.unjoined {
-        preview.count_unjoined(unjoined);
+        count_unjoined(&mut preview, unjoined);
     }
 
     // A deposit with any attached page is imported in full — a document comes
@@ -410,7 +340,7 @@ pub fn preview(
     let attached = joined.imported_deposit_ids();
     for deposit in &manifest.deposits {
         if attached.contains(&deposit.id) {
-            preview.count_imported_deposit(deposit, fidelity, deposit_sizes, archives);
+            count_imported_deposit(&mut preview, deposit, fidelity, deposit_sizes, archives);
         } else {
             preview.unlinked_views += deposit.views.len();
         }
@@ -449,19 +379,6 @@ fn held_locally(
     deposit_sizes
         .get(&deposit.id)
         .is_some_and(|size| matches!(archives.locate_by_size(*size), Ok(Some(_))))
-}
-
-/// One medium the server cannot produce on its own.
-#[derive(Debug, Clone)]
-pub struct NeededMedia {
-    pub deposit_id: i64,
-    pub view_id: i64,
-    pub page: Option<i64>,
-    /// Where the login window should fetch it from.
-    pub url: String,
-    /// `true` when this is the deposit's original rather than a rendition —
-    /// exact bytes, but only available for a single-page deposit.
-    pub original: bool,
 }
 
 /// Lists what the login window has to fetch before an import can run.
@@ -547,42 +464,6 @@ pub fn plan(
     }
 
     Ok(needed)
-}
-
-/// A person created for an identification outside the tree.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
-pub struct IsolatedPerson {
-    pub person_id: Uuid,
-    pub surname: String,
-    pub given_names: String,
-}
-
-/// What an import actually did.
-#[derive(Debug, Clone, Default, serde::Deserialize, serde::Serialize)]
-pub struct GeneanetImportSummary {
-    /// What every import reports. Its persons are the `.gw`'s, those
-    /// created for identifications outside it being `isolated_count`; its
-    /// places include those the media name; its media are the `.gw`'s
-    /// records and the deposits stored, each deposit one record.
-    #[serde(flatten)]
-    pub receipt: ImportSummary,
-    /// Media links written, to people, couples and events; higher than the
-    /// records when a photo shows several people.
-    pub links_count: usize,
-    /// Links marked as the person's profile photo, from the `.gw`'s `#image`.
-    pub portraits_count: usize,
-    /// People created for Geneanet identifications marked "hors de l'arbre".
-    pub isolated_count: usize,
-    /// Those people, in creation order. The receipt offers each one that
-    /// bears the name of somebody else in the tree to be merged into them.
-    #[serde(default)]
-    pub isolated_people: Vec<IsolatedPerson>,
-    /// Regions drawn round a person on a picture, from Geneanet's own boxes.
-    pub vignettes_count: usize,
-    /// Photos that could not be fetched, one line each. A failure here skips
-    /// that photo and no more: losing one scan is not a reason to throw away
-    /// ten thousand people.
-    pub skipped: Vec<String>,
 }
 
 /// Imports the tree, then attaches every photo that joins onto it.

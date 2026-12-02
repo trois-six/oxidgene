@@ -8,12 +8,12 @@
 //! a session or an account that another device may change at any time.
 
 use oxidgene_contract::account::{IdentityRebind, ProfilePatch, UserPatch};
-use oxidgene_core::access::InstanceRole;
 use oxidgene_core::types::Connection;
-use serde::Deserialize;
 use uuid::Uuid;
 
-pub use oxidgene_contract::account::{AvatarInfo, ManagedUser, Me, SessionView};
+pub use oxidgene_contract::account::{
+    AuthSession, AvatarInfo, LogoutAnswer, ManagedUser, Me, SessionUser, SessionView,
+};
 
 use super::{ApiClient, ApiError};
 
@@ -33,58 +33,12 @@ pub fn me_from_session(user: &SessionUser) -> Me {
     }
 }
 
-/// What `GET /auth/session` answers, always with `200`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct AuthSession {
-    /// `oidc` or `none`.
-    pub mode: String,
-    pub authenticated: bool,
-    #[serde(default)]
-    pub user: Option<SessionUser>,
-    #[serde(default)]
-    pub csrf_token: Option<String>,
-    /// The provider's account page, for the password and second factor.
-    #[serde(default)]
-    pub account_url: Option<String>,
-}
-
-impl AuthSession {
-    /// Whether the server signs users in, as opposed to the `none` mode.
-    pub fn signs_in(&self) -> bool {
-        self.mode == "oidc"
-    }
-}
-
-/// The signed-in user as `/auth/session` names them.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct SessionUser {
-    pub id: Uuid,
-    #[serde(default)]
-    pub display_name: Option<String>,
-    #[serde(default)]
-    pub email: Option<String>,
-    #[serde(default)]
-    pub email_verified: bool,
-    #[serde(default)]
-    pub locale: Option<String>,
-    pub instance_role: InstanceRole,
-    #[serde(default)]
-    pub can_create_trees: bool,
-}
-
 /// The square of the upright image an avatar is cut from, in its pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AvatarCrop {
     pub x: u32,
     pub y: u32,
     pub size: u32,
-}
-
-/// What a sign-out answers: the provider's end-session address, if any.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct LogoutAnswer {
-    #[serde(default)]
-    pub logout_url: Option<String>,
 }
 
 /// The size of the administrator's user pages.

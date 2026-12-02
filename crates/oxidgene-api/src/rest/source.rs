@@ -116,12 +116,6 @@ pub async fn archive_target(
     Path((tree_id, source_id)): Path<(Uuid, Uuid)>,
     Json(body): Json<ArchiveTargetBody>,
 ) -> Result<Json<ArchiveTarget>, ApiError> {
-    let supplied = body
-        .parts
-        .map(|parts| {
-            archive::supplied_parts(parts.locality, parts.act.as_deref(), parts.year, parts.view)
-        })
-        .transpose()?;
     let records = state.records(&viewer, tree_id).await?;
     Ok(Json(
         archive::archive_target(
@@ -132,7 +126,7 @@ pub async fn archive_target(
             source_id,
             body.citation_id,
             body.view,
-            supplied,
+            body.parts,
         )
         .await?,
     ))

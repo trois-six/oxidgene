@@ -104,12 +104,13 @@ async fn wait_for_export(
     mut job: Signal<Option<ExportJobView>>,
 ) -> Result<Option<CompletedExport>, ApiError> {
     let format = choices.format.clone();
+    let kept = (choices.include_notes_and_sources, choices.include_media);
     let started = trace_ui_action_step(
         UiActionStep::ExportQueue,
         api.start_export_job(tree_id, choices),
     )
     .await?;
-    let polled = poll_export(api, tree_id, started.job_id, &format, job).await;
+    let polled = poll_export(api, tree_id, started.job_id, &format, kept, job).await;
     // A cancelled job stays, for the section to say so.
     if !job.peek().as_ref().is_some_and(ExportJobView::cancelled) {
         job.set(None);
@@ -127,6 +128,7 @@ async fn poll_export(
     tree_id: Uuid,
     job_id: Uuid,
     format: &str,
+    (include_notes_and_sources, include_media): (bool, bool),
     mut job: Signal<Option<ExportJobView>>,
 ) -> Result<Option<CompletedExport>, ApiError> {
     let status = trace_ui_action_step(
@@ -153,10 +155,13 @@ async fn poll_export(
                 .zip(status.expires_at)
                 .map(|(download_url, expires_at)| {
                     let export = DownloadableExport {
+                        job_id,
                         format: format.to_string(),
                         download_url,
                         expires_at,
                         size_bytes,
+                        include_notes_and_sources,
+                        include_media,
                     };
                     Some((export, report))
                 })
@@ -486,7 +491,10 @@ fn kept_export_label(i18n: &I18n, export: &DownloadableExport) -> String {
             "settings.export_available_file",
             &[
                 ("format", &export.format.to_uppercase()),
-                ("size", &crate::utils::human_size(size)),
+                (
+                    "size",
+                    &crate::utils::human_size(u64::try_from(size).unwrap_or(0)),
+                ),
                 ("time", &time),
             ],
         ),

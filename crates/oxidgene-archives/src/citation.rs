@@ -346,6 +346,24 @@ impl TryFrom<String> for Act {
     }
 }
 
+/// GraphQL reads a document kind as its code, `N`, `BMS`, `TD` or `RP`.
+#[cfg(feature = "graphql")]
+#[async_graphql::Scalar(name = "ActCode")]
+impl async_graphql::ScalarType for Act {
+    fn parse(value: async_graphql::Value) -> async_graphql::InputValueResult<Self> {
+        match &value {
+            async_graphql::Value::String(code) => Self::from_code(code.trim()).ok_or_else(|| {
+                async_graphql::InputValueError::custom(format!("`{code}` is not a document kind"))
+            }),
+            _ => Err(async_graphql::InputValueError::expected_type(value)),
+        }
+    }
+
+    fn to_value(&self) -> async_graphql::Value {
+        async_graphql::Value::String(self.to_string())
+    }
+}
+
 impl From<Act> for String {
     fn from(act: Act) -> Self {
         act.to_string()

@@ -277,3 +277,9 @@ impl InvitationView {
         self.delivery == Delivery::Manual
     }
 }
+
+/// What accepting an invitation answers: the membership it became.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AcceptedInvitation {
+    pub member: MemberView,
+}

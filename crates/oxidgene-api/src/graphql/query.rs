@@ -40,17 +40,20 @@ use super::scope::{
     boxed, job_tree, live_tree, opt_uuid, records, uuid, uuids, viewer_from_ctx, visible_tree,
 };
 use super::types::{
-    GqlCitationConnection, GqlDownloadableExport, GqlEvent, GqlEventConnection, GqlExportJobStatus,
-    GqlFamily, GqlFamilyConnection, GqlGeneanetDepositSize, GqlGeneanetInspection,
-    GqlGeneanetNeededMedia, GqlGeneanetPreview, GqlGeneanetSessionContents, GqlImportJobStatus,
-    GqlMediaConnection, GqlMediaDownload, GqlNoteConnection, GqlPerson, GqlPersonConnection,
-    GqlPersonDetailBundle, GqlPersonWithDepth, GqlPlaceConnection, GqlPortrait, GqlRepository,
-    GqlRepositoryConnection, GqlSource, GqlSourceConnection, GqlSourceDictionaryDrill,
-    GqlSourceDictionaryEntry, GqlTaggedRecordConnection, GqlTree, GqlTreeConnection,
-    media_from_ctx, profiles_from_ctx, reader_from_ctx,
+    GqlCitationConnection, GqlEvent, GqlEventConnection, GqlFamily, GqlFamilyConnection,
+    GqlGeneanetSessionContents, GqlMediaConnection, GqlMediaDownload, GqlNoteConnection, GqlPerson,
+    GqlPersonConnection, GqlPersonDetailBundle, GqlPersonWithDepth, GqlPlaceConnection,
+    GqlRepository, GqlRepositoryConnection, GqlSource, GqlSourceConnection,
+    GqlSourceDictionaryDrill, GqlSourceDictionaryEntry, GqlTaggedRecordConnection, GqlTree,
+    GqlTreeConnection, media_from_ctx, profiles_from_ctx, reader_from_ctx,
 };
 use oxidgene_contract::dictionary::{DictionaryEntry, PersonUsageEntry, PlaceDictionaryEntry};
 use oxidgene_contract::gallery::{GalleryBundle, PortraitImage};
+use oxidgene_contract::geneanet::{
+    GeneanetPreview, GeneanetSessionContents, GwInspection, NeededMedia,
+};
+use oxidgene_contract::job::{DownloadableExport, ExportJobStatus, ImportJobStatus};
+use oxidgene_contract::media::PortraitEntry;
 use oxidgene_contract::media::{MediaFacets, MediaLinkRow, MediaViewerBundle, MediaWithLink};
 use oxidgene_contract::pedigree::PedigreeEntry;
 use oxidgene_contract::person::RelationLabels;
@@ -241,8 +244,7 @@ impl TreeQuery {
                 uuid(&media_id)?,
                 page.map(|page| usize::try_from(page).unwrap_or(usize::MAX)),
             )
-            .await?
-            .into())
+            .await?)
         })
         .await
     }
@@ -511,8 +513,7 @@ impl TreeQuery {
                 &person_ids,
                 &family_ids,
             )
-            .await?
-            .into())
+            .await?)
         })
         .await
     }
@@ -541,7 +542,7 @@ impl TreeQuery {
 
     /// Every person's selected portrait, with enough data for a pedigree to
     /// choose its thumbnail, original file or cropped vignette endpoint.
-    async fn portraits(&self, ctx: &Context<'_>, tree_id: ID) -> Result<Vec<GqlPortrait>> {
+    async fn portraits(&self, ctx: &Context<'_>, tree_id: ID) -> Result<Vec<PortraitEntry>> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
@@ -576,7 +577,7 @@ impl TreeQuery {
                 &person_ids,
             )
             .await?;
-            Ok(images.into_iter().map(Into::into).collect())
+            Ok(images.into_iter().collect())
         })
         .await
     }
@@ -600,8 +601,7 @@ impl TreeQuery {
                 &media_ids,
                 &vignette_ids,
             )
-            .await?
-            .into())
+            .await?)
         })
         .await
     }
@@ -1583,8 +1583,7 @@ impl TreeQuery {
             let records = records(ctx, tid).await?;
             Ok(
                 crate::service::media_library::facets(reader_from_ctx(ctx), &records, tid, tags)
-                    .await?
-                    .into(),
+                    .await?,
             )
         })
         .await
@@ -1751,7 +1750,7 @@ impl TreeQuery {
             TreeRepo::get(db, tree_id).await?;
             let records = records(ctx, tree_id).await?;
             let links = crate::service::media_link::tree_links(db, &records, tree_id).await?;
-            Ok(links.into_iter().map(Into::into).collect())
+            Ok(links.into_iter().collect())
         })
         .await
     }
@@ -1874,7 +1873,7 @@ impl TreeQuery {
         job_id: ID,
         since: Option<String>,
         wait: Option<i32>,
-    ) -> Result<GqlExportJobStatus> {
+    ) -> Result<ExportJobStatus> {
         boxed(async move {
             // `job_tree`: the local owner's running job answers from memory,
             // without the database; the service checks the tree when it has
@@ -1888,7 +1887,7 @@ impl TreeQuery {
                 &job_wait(since, wait),
             )
             .await?;
-            Ok(status.into())
+            Ok(status)
         })
         .await
     }
@@ -1899,7 +1898,7 @@ impl TreeQuery {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-    ) -> Result<Option<GqlDownloadableExport>> {
+    ) -> Result<Option<DownloadableExport>> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let export = crate::service::background_job::downloadable_export(
@@ -1909,7 +1908,7 @@ impl TreeQuery {
                 tree_id,
             )
             .await?;
-            Ok(export.map(Into::into))
+            Ok(export)
         })
         .await
     }
@@ -1925,7 +1924,7 @@ impl TreeQuery {
         job_id: ID,
         since: Option<String>,
         wait: Option<i32>,
-    ) -> Result<GqlImportJobStatus> {
+    ) -> Result<ImportJobStatus> {
         boxed(async move {
             // `job_tree`: the local owner's running job answers from memory,
             // without the database; the service checks the tree when it has
@@ -1938,7 +1937,7 @@ impl TreeQuery {
                 &job_wait(since, wait),
             )
             .await?;
-            Ok(status.into())
+            Ok(status)
         })
         .await
     }
@@ -1954,7 +1953,7 @@ impl TreeQuery {
         tree_id: ID,
         gw_base64: String,
         file_name: String,
-    ) -> Result<GqlGeneanetInspection> {
+    ) -> Result<GwInspection> {
         boxed(async move {
             live_tree(ctx, &tree_id).await?;
             let bytes = base64::engine::general_purpose::STANDARD
@@ -1964,11 +1963,7 @@ impl TreeQuery {
                 })?;
             let inspection =
                 crate::service::geneanet::inspect_gw_off_thread(bytes, file_name).await?;
-            Ok(GqlGeneanetInspection {
-                person_count: inspection.person_count as i64,
-                family_count: inspection.family_count as i64,
-                skipped_blocks: inspection.skipped_blocks as i64,
-            })
+            Ok(inspection)
         })
         .await
     }
@@ -2000,25 +1995,18 @@ impl TreeQuery {
             .await
             .map_err(|_| OxidGeneError::Internal("session reading failed".into()))??;
             let photo_count = oxidgene_geneanet::manifest_from_collection(&session.collection)
-                .map(|manifest| manifest.view_count as i64)
+                .map(|manifest| manifest.view_count)
                 .unwrap_or(0);
             let mut media_urls: Vec<String> = session.media.into_keys().collect();
             media_urls.sort_unstable();
-            Ok(GqlGeneanetSessionContents {
+            Ok(GeneanetSessionContents {
                 collection: session.collection,
-                deposit_sizes: session
-                    .deposit_sizes
-                    .into_iter()
-                    .map(|(deposit_id, size)| GqlGeneanetDepositSize {
-                        deposit_id,
-                        // `read` refuses a size past the signed range.
-                        size: i64::try_from(size).unwrap_or(i64::MAX),
-                    })
-                    .collect(),
+                deposit_sizes: session.deposit_sizes,
                 account: session.account,
                 photo_count,
                 media_urls,
-            })
+            }
+            .into())
         })
         .await
     }
@@ -2030,14 +2018,10 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         input: GeneanetPreviewInput,
-    ) -> Result<GqlGeneanetPreview> {
+    ) -> Result<GeneanetPreview> {
         boxed(async move {
             live_tree(ctx, &tree_id).await?;
-            Ok(
-                crate::service::geneanet::preview_off_thread(join_inputs(input)?)
-                    .await?
-                    .into(),
-            )
+            Ok(crate::service::geneanet::preview_off_thread(join_inputs(input)?).await?)
         })
         .await
     }
@@ -2049,14 +2033,13 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         input: GeneanetPreviewInput,
-    ) -> Result<Vec<GqlGeneanetNeededMedia>> {
+    ) -> Result<Vec<NeededMedia>> {
         boxed(async move {
             live_tree(ctx, &tree_id).await?;
             Ok(
                 crate::service::geneanet::plan_off_thread(join_inputs(input)?)
                     .await?
                     .into_iter()
-                    .map(Into::into)
                     .collect(),
             )
         })
@@ -2267,7 +2250,7 @@ impl TreeQuery {
                 limit,
             )
             .await?;
-            Ok(trees.into_iter().map(Into::into).collect())
+            Ok(trees.into_iter().collect())
         })
         .await
     }
@@ -2365,7 +2348,6 @@ impl TreeQuery {
             )
             .await?
             .into_iter()
-            .map(Into::into)
             .collect())
         })
         .await

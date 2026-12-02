@@ -13,14 +13,13 @@ use oxidgene_db::repo::TreeRepo;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
-use super::dto::{
-    FileImportFormat, FileImportStartedResponse, JobStatusQuery, StartFileImportQuery,
-};
+use super::dto::{FileImportFormat, JobStatusQuery, StartFileImportQuery};
 use super::error::ApiError;
 use super::state::AppState;
 use crate::limits::IntakeLimits;
 use crate::service::background_job::{self, ImportJobStatus};
 use crate::workdir::WorkDir;
+use oxidgene_contract::job::JobStarted;
 
 /// An upload staged in the working directory, removed when dropped.
 struct TemporaryUpload(tempfile::NamedTempFile);
@@ -46,7 +45,7 @@ pub async fn start(
     Path(tree_id): Path<Uuid>,
     Query(query): Query<StartFileImportQuery>,
     body: Body,
-) -> Result<(StatusCode, Json<FileImportStartedResponse>), ApiError> {
+) -> Result<(StatusCode, Json<JobStarted>), ApiError> {
     TreeRepo::get(&state.db, tree_id).await?;
     // The slot is taken once the file arrives — a request that sends
     // nothing waits on its own connection, and a waiting upload holds no
@@ -77,10 +76,7 @@ pub async fn start(
     )
     .await?;
 
-    Ok((
-        StatusCode::ACCEPTED,
-        Json(FileImportStartedResponse { job_id }),
-    ))
+    Ok((StatusCode::ACCEPTED, Json(JobStarted { job_id })))
 }
 
 /// GET /api/v1/trees/:tree_id/import-jobs/:job_id

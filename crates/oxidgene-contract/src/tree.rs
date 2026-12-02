@@ -1,10 +1,11 @@
 //! Trees (docs/api.md, Trees).
 
+use oxidgene_core::access::ViewerAccess;
 use oxidgene_core::enums::{HiddenDisplay, TreeDefaultPrivacy};
 use oxidgene_core::id::Id;
 use oxidgene_core::projection::SearchEntry;
 use oxidgene_core::sharing::{ScopeDefinition, TreeVisibility};
-use oxidgene_core::types::AnomalyThresholds;
+use oxidgene_core::types::{AnomalyThresholds, Tree};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -126,4 +127,39 @@ pub struct ProfileRebuild {
 #[derive(Debug, Serialize, Deserialize)]
 pub struct ProfileDropped {
     pub dropped: bool,
+}
+
+/// A tree as the tree list shows it, with the import running into it.
+///
+/// The import fields come from the job queue, not the tree: they are set
+/// while a job is queued or running and vanish once it completes, fails or
+/// is cancelled.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TreeListItem {
+    #[serde(flatten)]
+    pub tree: Tree,
+    /// Whether an import is queued or running into the tree.
+    pub import_in_progress: bool,
+    /// That import's job, while it is.
+    pub import_job_id: Option<Uuid>,
+    /// Whether that import was asked to stop and is undoing what it wrote.
+    pub import_cancelling: bool,
+    /// What the viewer may do with the tree (docs/authorization.md §4.1).
+    pub viewer_access: ViewerAccess,
+}
+
+/// A tree as a read returns it: with what the viewer may do with it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct TreeView {
+    #[serde(flatten)]
+    pub tree: Tree,
+    pub viewer_access: ViewerAccess,
+}
+
+impl std::ops::Deref for TreeListItem {
+    type Target = Tree;
+
+    fn deref(&self) -> &Tree {
+        &self.tree
+    }
 }

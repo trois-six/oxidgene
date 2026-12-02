@@ -14,7 +14,12 @@
 //! - no GraphQL enum is derived in `oxidgene-api/src/graphql/` but the
 //!   GraphQL-only ones below: every other is the derive of the one
 //!   declaration (`graphql(name = "Gql…")`), not a mirror converted both
-//!   ways.
+//!   ways;
+//! - the UI's client derives no `Deserialize` of its own: what it reads is
+//!   the contract's type;
+//! - REST declares no response body but its error envelope;
+//! - a `Gql…` output object either wraps a record (it flattens it, or skips
+//!   what it does not show) or is one of the few the guard lists.
 //!
 //! Fixing a failure: delete the copy and use the contract's type (adding a
 //! derive behind the surface's feature if it lacks one), or, for a shape of
@@ -443,82 +448,6 @@ fn against_list(
     problems
 }
 
-/// Response types the UI's client deserializes that are not yet the
-/// contract's: each is still a copy of a shape the server declares, and
-/// moves to `oxidgene-contract` with the family of its resource. The list
-/// only shrinks. A shape of the client alone (a request body, a page's own
-/// state) derives `Serialize` or nothing, and is not here.
-const UI_RESPONSES_NOT_YET_MOVED: &[(&str, &str)] = &[
-    ("AuthSession", "moves with the imports and exports family"),
-    ("SessionUser", "moves with the imports and exports family"),
-    ("LogoutAnswer", "moves with the page bundles family"),
-    ("TreeListItem", "moves with the page bundles family"),
-    ("ViewerAccessRead", "moves with the page bundles family"),
-    ("GwInspection", "moves with the imports and exports family"),
-    (
-        "IndexedArchive",
-        "moves with the imports and exports family",
-    ),
-    ("ArchiveIndex", "moves with the imports and exports family"),
-    (
-        "GeneanetSession",
-        "moves with the imports and exports family",
-    ),
-    (
-        "GeneanetSessionContents",
-        "moves with the imports and exports family",
-    ),
-    ("NeededMedia", "moves with the imports and exports family"),
-    ("GeneanetPlan", "moves with the imports and exports family"),
-    (
-        "GeneanetPreview",
-        "moves with the imports and exports family",
-    ),
-    (
-        "ImportProgress",
-        "moves with the imports and exports family",
-    ),
-    (
-        "GeneanetImportResult",
-        "moves with the imports and exports family",
-    ),
-    (
-        "GeneanetIsolatedPerson",
-        "moves with the imports and exports family",
-    ),
-    ("ImportResult", "moves with the imports and exports family"),
-    (
-        "FileImportJobStatus",
-        "moves with the imports and exports family",
-    ),
-    (
-        "ImportJobStarted",
-        "moves with the imports and exports family",
-    ),
-    (
-        "ExportDestination",
-        "moves with the imports and exports family",
-    ),
-    (
-        "DestinationReport",
-        "moves with the imports and exports family",
-    ),
-    ("ExportLoss", "moves with the imports and exports family"),
-    ("ExportLimit", "moves with the imports and exports family"),
-    (
-        "ExportJobStarted",
-        "moves with the imports and exports family",
-    ),
-    (
-        "ExportJobStatus",
-        "moves with the imports and exports family",
-    ),
-    (
-        "DownloadableExport",
-        "moves with the imports and exports family",
-    ),
-];
-
 /// A type the UI's client deserializes is a type of `oxidgene-contract`: a
 /// body it reads is the declaration the server writes, never a copy.
 #[test]
@@ -536,61 +465,24 @@ fn the_ui_client_declares_no_response_of_its_own() {
             declared.push((relative.clone(), line, name));
         }
     }
-    let problems = against_list(
-        &declared,
-        UI_RESPONSES_NOT_YET_MOVED,
-        "UI_RESPONSES_NOT_YET_MOVED",
-        "is a response the client deserializes: declare it in oxidgene-contract and use it",
-    );
+    let problems: Vec<String> = declared
+        .iter()
+        .map(|(path, line, name)| {
+            format!(
+                "{path}:{line}: {name} is a response the client deserializes: declare it in \
+                 oxidgene-contract and use it"
+            )
+        })
+        .collect();
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
-/// Response bodies of REST that are not yet the contract's, as the list
-/// above. Each names the module that declares it.
-const REST_RESPONSES_NOT_YET_MOVED: &[(&str, &str)] = &[
-    (
-        "FileImportStartedResponse",
-        "moves with the imports and exports family",
-    ),
-    (
-        "ExportJobStartedResponse",
-        "moves with the imports and exports family",
-    ),
-    (
-        "InspectGenewebResponse",
-        "moves with the imports and exports family",
-    ),
-    (
-        "IndexedArchive",
-        "moves with the imports and exports family",
-    ),
-    (
-        "IndexArchivesResponse",
-        "moves with the imports and exports family",
-    ),
-    (
-        "GeneanetPreviewResponse",
-        "moves with the imports and exports family",
-    ),
-    (
-        "DecodeSessionResponse",
-        "moves with the imports and exports family",
-    ),
-    (
-        "ReadSessionResponse",
-        "moves with the imports and exports family",
-    ),
-    ("NeededMedia", "moves with the imports and exports family"),
-    (
-        "GeneanetPlanResponse",
-        "moves with the imports and exports family",
-    ),
-    (
-        "ErrorBody",
-        "REST's own error envelope: GraphQL reports errors through its own `errors` array",
-    ),
-    ("AcceptedInvitation", "moves with the page bundles family"),
-];
+/// Bodies REST writes that no other surface has: the error envelope, which
+/// GraphQL reports through its own `errors` array.
+const REST_ENVELOPES: &[(&str, &str)] = &[(
+    "ErrorBody",
+    "REST's own error envelope: GraphQL reports errors through its own `errors` array",
+)];
 
 /// A response body of REST is a type of `oxidgene-contract` (or of the core,
 /// for a record): a handler returns the declaration GraphQL derives from and
@@ -607,16 +499,18 @@ fn rest_declares_no_response_body_of_its_own() {
     }
     let problems = against_list(
         &declared,
-        REST_RESPONSES_NOT_YET_MOVED,
-        "REST_RESPONSES_NOT_YET_MOVED",
+        REST_ENVELOPES,
+        "REST_ENVELOPES",
         "is a response body of REST: declare it in oxidgene-contract and return it",
     );
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 
-/// GraphQL output objects that are not a record's wrapper and not yet a
-/// contract type derived behind `graphql`. The list only shrinks.
-const GRAPHQL_OBJECTS_NOT_YET_MOVED: &[(&str, &str)] = &[
+/// GraphQL output objects with fields of their own, none of them a copy of a
+/// payload another surface declares: the envelopes GraphQL puts around a
+/// page, its flat view of the archives crate's tagged union, and the shapes
+/// only GraphQL has.
+const GRAPHQL_OBJECTS_OF_THEIR_OWN: &[(&str, &str)] = &[
     (
         "GqlNotificationEdge",
         "the edge of a connection, whose `cursor` and `node` are GraphQL's envelope",
@@ -625,12 +519,14 @@ const GRAPHQL_OBJECTS_NOT_YET_MOVED: &[(&str, &str)] = &[
         "GqlNotificationConnection",
         "a connection, whose `edges` and `pageInfo` are GraphQL's envelope beside the unread count",
     ),
-    ("GqlPersonWithDepth", "moves with the page bundles family"),
     (
-        "GqlFamilySpouseDetail",
-        "moves with the page bundles family",
+        "GqlMediaEdge",
+        "the edge of a connection, which puts the document's usage count beside the node",
     ),
-    ("GqlFamilyChildDetail", "moves with the page bundles family"),
+    (
+        "GqlMediaConnection",
+        "a connection, whose `edges` and `pageInfo` are GraphQL's envelope",
+    ),
     (
         "GqlArchiveTarget",
         "GraphQL's flat view of `oxidgene_archives::ArchiveTarget`, a tagged union REST writes as it is",
@@ -649,71 +545,24 @@ const GRAPHQL_OBJECTS_NOT_YET_MOVED: &[(&str, &str)] = &[
     ),
     (
         "GqlMediaDownload",
-        "moves with the media and galleries family",
-    ),
-    ("GqlMediaEdge", "moves with the media and galleries family"),
-    (
-        "GqlMediaConnection",
-        "moves with the media and galleries family",
+        "a checked attachment address: REST serves the file itself, which has no JSON body",
     ),
     (
-        "GqlImportResult",
-        "moves with the imports and exports family",
+        "GqlPersonWithDepth",
+        "a person of an ancestry or a descendancy with its depth: GraphQL only, REST lists the persons",
     ),
     (
-        "GqlDestinationReport",
-        "moves with the imports and exports family",
-    ),
-    ("GqlExportLoss", "moves with the imports and exports family"),
-    (
-        "GqlExportLimit",
-        "moves with the imports and exports family",
+        "GqlFamilySpouseDetail",
+        "a spouse of a family with the person it names: GraphQL only, REST has the raw link",
     ),
     (
-        "GqlBackgroundJobStarted",
-        "moves with the imports and exports family",
-    ),
-    (
-        "GqlExportJobStatus",
-        "moves with the imports and exports family",
-    ),
-    (
-        "GqlDownloadableExport",
-        "moves with the imports and exports family",
-    ),
-    (
-        "GqlImportJobStatus",
-        "moves with the imports and exports family",
-    ),
-    (
-        "GqlGeneanetInspection",
-        "moves with the imports and exports family",
-    ),
-    (
-        "GqlGeneanetPreview",
-        "moves with the imports and exports family",
-    ),
-    (
-        "GqlGeneanetNeededMedia",
-        "moves with the imports and exports family",
+        "GqlFamilyChildDetail",
+        "a child of a family with the person it names: GraphQL only, REST has the raw link",
     ),
     (
         "GqlGeneanetDepositSize",
         "a pair of the deposit sizes REST sends as a JSON object: GraphQL has no map",
     ),
-    (
-        "GqlGeneanetSessionContents",
-        "moves with the imports and exports family",
-    ),
-    (
-        "GqlGeneanetImportResult",
-        "moves with the imports and exports family",
-    ),
-    (
-        "GqlGeneanetIsolatedPerson",
-        "moves with the imports and exports family",
-    ),
-    ("GqlPortrait", "moves with the media and galleries family"),
 ];
 
 /// A GraphQL output object of `oxidgene-api` is either a wrapper — it flattens
@@ -741,8 +590,8 @@ fn graphql_objects_are_wrappers_not_copies() {
     }
     let problems = against_list(
         &declared,
-        GRAPHQL_OBJECTS_NOT_YET_MOVED,
-        "GRAPHQL_OBJECTS_NOT_YET_MOVED",
+        GRAPHQL_OBJECTS_OF_THEIR_OWN,
+        "GRAPHQL_OBJECTS_OF_THEIR_OWN",
         "is an output object with fields of its own: derive the contract type instead, \
          or flatten it into a wrapper",
     );

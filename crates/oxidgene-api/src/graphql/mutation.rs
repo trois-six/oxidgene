@@ -17,6 +17,7 @@ use oxidgene_contract::dictionary::{FamilyNameChange, OccupationChange, Particle
 use oxidgene_contract::duplicates::MergeChoices;
 use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
 use oxidgene_contract::family::{FamilyPatch, NewChild, NewSpouse};
+use oxidgene_contract::job::{ExportJobStatus, ImportJobStatus, JobStarted};
 use oxidgene_contract::media::{MediaUpdate, NewMediaLink, NewPage, NewVignette, VignetteUpdate};
 use oxidgene_contract::note::{NewNote, NotePatch};
 use oxidgene_contract::person::{NewPerson, NewPersonName, PersonNamePatch, PersonPatch};
@@ -34,9 +35,8 @@ use oxidgene_core::types::PersonName;
 use super::inputs::{GeneanetSessionImportInput, UploadMediaFileInput};
 use super::scope::{boxed, job_tree, live_tree, opt_uuid, uuid, uuids, viewer_from_ctx};
 use super::types::{
-    GqlBackgroundJobStarted, GqlEvent, GqlEventWitness, GqlExportJobStatus, GqlFamily,
-    GqlImportJobStatus, GqlPerson, GqlRepository, GqlSource, GqlSourceRepository, GqlTree,
-    db_from_ctx, media_from_ctx, profiles_from_ctx, purge_from_ctx, reader_from_ctx,
+    GqlEvent, GqlEventWitness, GqlFamily, GqlPerson, GqlRepository, GqlSource, GqlSourceRepository,
+    GqlTree, db_from_ctx, media_from_ctx, profiles_from_ctx, purge_from_ctx, reader_from_ctx,
 };
 use oxidgene_contract::dictionary::{FamilyNameParticleUpdate, FamilyNameRename, OccupationRename};
 use oxidgene_contract::tag::{BulkTagCount, TagView};
@@ -1706,7 +1706,7 @@ impl TreeMutation {
             desc = "Write the tree as a viewer without `read_private` sees it (docs/privacy.md §8)."
         )]
         apply_visitor_rules: Option<bool>,
-    ) -> Result<GqlBackgroundJobStarted> {
+    ) -> Result<JobStarted> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let job_id = crate::service::background_job::start_export_job(
@@ -1727,9 +1727,7 @@ impl TreeMutation {
                 scope.as_ref(),
             )
             .await?;
-            Ok(GqlBackgroundJobStarted {
-                job_id: ID(job_id.to_string()),
-            })
+            Ok(JobStarted { job_id })
         })
         .await
     }
@@ -1744,7 +1742,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         job_id: ID,
-    ) -> Result<GqlImportJobStatus> {
+    ) -> Result<ImportJobStatus> {
         boxed(async move {
             // `job_tree`: the local owner's running job answers from memory,
             // without the database; the service checks the tree when it has
@@ -1757,7 +1755,7 @@ impl TreeMutation {
                 uuid(&job_id)?,
             )
             .await?;
-            Ok(status.into())
+            Ok(status)
         })
         .await
     }
@@ -1771,7 +1769,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         job_id: ID,
-    ) -> Result<GqlExportJobStatus> {
+    ) -> Result<ExportJobStatus> {
         boxed(async move {
             // `job_tree`, as for `cancelImportJob`.
             let status = crate::service::background_job::cancel_export_job(
@@ -1783,7 +1781,7 @@ impl TreeMutation {
                 uuid(&job_id)?,
             )
             .await?;
-            Ok(status.into())
+            Ok(status)
         })
         .await
     }
@@ -1799,7 +1797,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         input: GeneanetSessionImportInput,
-    ) -> Result<GqlBackgroundJobStarted> {
+    ) -> Result<JobStarted> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let decode = |encoded: &str, what: &str| {
@@ -1840,9 +1838,7 @@ impl TreeMutation {
                 },
             )
             .await?;
-            Ok(GqlBackgroundJobStarted {
-                job_id: ID(job_id.to_string()),
-            })
+            Ok(JobStarted { job_id })
         })
         .await
     }

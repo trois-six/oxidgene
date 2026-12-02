@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-12-02T11:03:02Z }
+generated: { by: human:maintainer, at: 2026-12-02T12:37:25Z }
 ---
 
 
@@ -1814,7 +1814,7 @@ oxidgene-observability    (no internal deps)
 oxidgene-contract         oxidgene-core
 oxidgene-db               oxidgene-core, oxidgene-contract,
                           oxidgene-observability?
-oxidgene-gedcom           oxidgene-core
+oxidgene-gedcom           oxidgene-core, oxidgene-contract
 oxidgene-geneanet         oxidgene-core
 oxidgene-archives         oxidgene-core
 oxidgene-api              oxidgene-core, oxidgene-contract, oxidgene-db,
@@ -1852,7 +1852,8 @@ what a type is rather than by surface:
   takes (`NewPerson`, `EventPatch`, `PlaceMerge`…), the parameters and
   enums of a read (`PersonSearchSort`, `SuggestionField`…), what a read
   returns that is no stored record (`TagView`, `DictionaryEntry`,
-  `TreeStatistics`, `NotificationView`, `MemberView`…), and the update
+  `TreeStatistics`, `GalleryBundle`, `ImportJobStatus`, `NotificationView`,
+  `MemberView`…), and the update
   convention they share (`patch::Patch`). It depends on
   `oxidgene-core` alone and on nothing of the server's, so it compiles to
   WASM for the UI.
@@ -1866,7 +1867,11 @@ object derive behind `graphql`, which the `graphql` feature of
 the desktop build neither `graphql` derive, which the web-only guard checks
 on the resolved graph. `oxidgene-db` takes the parameters it executes, such
 as a person search's sort order or a repository's patch, from the contract
-too, and returns its dictionary and tag rows as the contract's types. A guard keeps one declaration per name
+too, and returns its dictionary and tag rows as the contract's types;
+`oxidgene-gedcom` reports an export's losses in the contract's
+`DestinationReport`. `oxidgene-archives` keeps its own model of the parts a
+reader supplies (`SuppliedParts`), with a `graphql` feature of its own that
+the API's enables. A guard keeps one declaration per name
 ([Development §2.8](development.md#28-guards)).
 
 **`oxidgene-ui` stays platform-free.** It is compiled for wasm as well as for

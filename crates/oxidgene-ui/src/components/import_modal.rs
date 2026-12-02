@@ -57,9 +57,9 @@ use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::api::{
-    ApiClient, ApiError, ArchiveIndex, FileImportJobStatus, GeneanetImportResult,
-    GeneanetIsolatedPerson, GeneanetPreview, GeneanetPreviewBody, GeneanetSessionBody,
-    GwInspection, ImportProgress, ImportResult, IndexedArchive, follow_job,
+    ApiClient, ApiError, ArchiveIndex, GeneanetImportSummary, GeneanetPreview, GeneanetPreviewBody,
+    GeneanetSessionBody, GwInspection, ImportJobStatus, ImportProgress, ImportSummary,
+    IndexedArchive, IsolatedPerson, follow_job,
 };
 use crate::components::cancel_job::{CancelJobButton, JobKind, can_cancel};
 use crate::components::clamp;
@@ -277,7 +277,7 @@ fn FileTab(tree_id: Uuid, busy: Signal<bool>) -> Element {
     let mut dragging = use_signal(|| false);
     let mut busy = busy;
     let mut error = use_signal(|| None::<String>);
-    let mut result = use_signal(|| None::<ImportResult>);
+    let mut result = use_signal(|| None::<ImportSummary>);
     let mut progress = use_signal(|| None::<FileImportUiProgress>);
     // The server job, once the upload has created it: what Cancel stops.
     let mut job = use_signal(|| None::<Uuid>);
@@ -473,7 +473,7 @@ async fn run_file_import_job(
     file: dioxus::html::FileData,
     progress: &mut Signal<Option<FileImportUiProgress>>,
     mut job: Signal<Option<Uuid>>,
-) -> Result<Option<ImportResult>, ApiError> {
+) -> Result<Option<ImportSummary>, ApiError> {
     let job_id = trace_ui_action_step(
         UiActionStep::ImportUpload,
         start_file_import_upload(api, tree_id, format, file, progress),
@@ -487,8 +487,8 @@ async fn run_file_import_job(
         follow_import_job(api, tree_id, job_id, |status| {
             progress.set(Some(FileImportUiProgress::Server {
                 phase: status.phase.clone(),
-                done: status.done,
-                total: status.total,
+                done: usize::try_from(status.done).unwrap_or(0),
+                total: usize::try_from(status.total).unwrap_or(0),
             }));
         }),
     )
@@ -513,8 +513,8 @@ async fn follow_import_job(
     api: &ApiClient,
     tree_id: Uuid,
     job_id: Uuid,
-    report: impl FnMut(&FileImportJobStatus),
-) -> Result<Option<FileImportJobStatus>, ApiError> {
+    report: impl FnMut(&ImportJobStatus),
+) -> Result<Option<ImportJobStatus>, ApiError> {
     let status = follow_job(|wait| api.file_import_status(tree_id, job_id, wait), report).await?;
     match status.phase.as_str() {
         "cancelled" => Ok(None),
@@ -599,12 +599,15 @@ async fn start_file_import_upload(
 /// The counts every import reports, however it was sourced, then those
 /// only this source has, `children`.
 #[component]
-fn ImportCounts(result: ImportResult, children: Element) -> Element {
+fn ImportCounts(result: ImportSummary, children: Element) -> Element {
     let i18n = use_i18n();
-    let documents = if result.document_pages_count == 0 {
+    let documents = if result.media.document_pages_count == 0 {
         i18n.t("import.stat_documents")
     } else {
-        i18n.t_plural("import.stat_documents_pages", result.document_pages_count)
+        i18n.t_plural(
+            "import.stat_documents_pages",
+            result.media.document_pages_count,
+        )
     };
 
     rsx! {
@@ -614,8 +617,8 @@ fn ImportCounts(result: ImportResult, children: Element) -> Element {
             Stat { value: result.events_count, label: i18n.t("import.stat_events") }
             Stat { value: result.sources_count, label: i18n.t("import.stat_sources") }
             Stat { value: result.places_count, label: i18n.t("import.stat_places") }
-            Stat { value: result.images_count, label: i18n.t("import.stat_images") }
-            Stat { value: result.documents_count, label: documents }
+            Stat { value: result.media.images_count, label: i18n.t("import.stat_images") }
+            Stat { value: result.media.documents_count, label: documents }
             {children}
         }
     }
@@ -707,7 +710,7 @@ fn GeneanetTab(tree_id: Uuid, busy: Signal<bool>) -> Element {
     // lacks, in a build with no login window.
     let mut missing = use_signal(|| 0usize);
     let mut import_error = use_signal(|| None::<String>);
-    let import_result = use_signal(|| None::<GeneanetImportResult>);
+    let import_result = use_signal(|| None::<GeneanetImportSummary>);
     // The import job once queued, which Cancel stops; and whether the last
     // run was cancelled, leaving the tree unchanged.
     let mut import_job = use_signal(|| None::<Uuid>);
@@ -1544,7 +1547,7 @@ async fn gather_media(
 
 /// Where the import step shows how its import ended.
 struct ImportEndSignals {
-    result: Signal<Option<GeneanetImportResult>>,
+    result: Signal<Option<GeneanetImportSummary>>,
     error: Signal<Option<String>>,
     cancelled: Signal<bool>,
 }
@@ -1553,7 +1556,7 @@ struct ImportEndSignals {
 /// failed.
 fn settle_import(
     i18n: &I18n,
-    outcome: Result<Option<GeneanetImportResult>, ApiError>,
+    outcome: Result<Option<GeneanetImportSummary>, ApiError>,
     api: &ApiClient,
     tree_id: Uuid,
     mut end: ImportEndSignals,
@@ -1583,7 +1586,7 @@ async fn start_session_import(
     file: &GwFile,
     fidelity: MediaFidelity,
     mut import_progress: Signal<Option<ImportProgress>>,
-) -> Result<crate::api::ImportJobStarted, ApiError> {
+) -> Result<crate::api::JobStarted, ApiError> {
     // The browser sends the files itself, so the session's CSRF token is
     // set here rather than by the API client (docs/authentication.md §4.4).
     let mut eval = IMPORT.call_sending(
@@ -1606,7 +1609,7 @@ async fn start_session_import(
                 }));
             }
             Ok(UploadEvent::Started { job_id }) => {
-                break Ok(crate::api::ImportJobStarted { job_id });
+                break Ok(crate::api::JobStarted { job_id });
             }
             Ok(UploadEvent::Error) | Err(_) => break Err(ApiError::Client("error.upload_failed")),
         }
@@ -1621,11 +1624,11 @@ async fn upload_and_follow(
     api: &ApiClient,
     trace: &UiActionTrace,
     tree_id: Uuid,
-    start: impl std::future::Future<Output = Result<crate::api::ImportJobStarted, ApiError>>,
+    start: impl std::future::Future<Output = Result<crate::api::JobStarted, ApiError>>,
     window_done: impl FnOnce(),
     mut import_progress: Signal<Option<ImportProgress>>,
     mut import_job: Signal<Option<Uuid>>,
-) -> Result<Option<GeneanetImportResult>, ApiError> {
+) -> Result<Option<GeneanetImportSummary>, ApiError> {
     let started = trace.step(UiActionStep::GeneanetUpload, start).await?;
     window_done();
     import_job.set(Some(started.job_id));
@@ -1635,8 +1638,8 @@ async fn upload_and_follow(
             follow_import_job(api, tree_id, started.job_id, |status| {
                 import_progress.set(Some(ImportProgress {
                     phase: status.phase.clone(),
-                    done: status.done,
-                    total: status.total,
+                    done: usize::try_from(status.done).unwrap_or(0),
+                    total: usize::try_from(status.total).unwrap_or(0),
                 }));
             }),
         )
@@ -2975,7 +2978,7 @@ fn ImportStep(
 }
 
 #[component]
-fn GeneanetDone(tree_id: Uuid, result: GeneanetImportResult) -> Element {
+fn GeneanetDone(tree_id: Uuid, result: GeneanetImportSummary) -> Element {
     let i18n = use_i18n();
 
     // The import step is the tallest screen of them all and the receipt is the
@@ -3036,7 +3039,7 @@ fn GeneanetDone(tree_id: Uuid, result: GeneanetImportResult) -> Element {
 /// The owner may still have been wrong, or the namesake may have been added
 /// since; only the user can tell, and this is where they are asked.
 #[component]
-fn IsolatedHomonyms(tree_id: Uuid, people: Vec<GeneanetIsolatedPerson>) -> Element {
+fn IsolatedHomonyms(tree_id: Uuid, people: Vec<IsolatedPerson>) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
     let mut decided = use_signal(HashMap::<Uuid, HomonymDecision>::new);

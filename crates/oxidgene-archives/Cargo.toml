@@ -20,6 +20,9 @@ native = ["dep:reqwest", "dep:tokio"]
 # reports, and the bridge binary that runs an adapter's requests in the
 # Playwright check's browser page. No application enables it.
 live = []
+# The GraphQL input object of the parts a reader supplies and the scalar of
+# a document kind's code, for the standalone server's schema.
+graphql = ["dep:async-graphql"]
 
 # Speaks JSON lines with `e2e/archives/live.spec.ts` (`just archives-live`).
 [[bin]]
@@ -33,6 +36,7 @@ required-features = ["live"]
 # The Republican calendar, to read a register's year written `an XII`.
 oxidgene-core = { workspace = true }
 serde = { workspace = true }
+async-graphql = { workspace = true, optional = true }
 # The catalogue documents, and the adapters' `portal` settings and responses.
 serde_json = { workspace = true }
 reqwest = { workspace = true, optional = true }

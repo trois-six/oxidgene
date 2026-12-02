@@ -283,3 +283,47 @@ impl Me {
         self.instance_role == InstanceRole::Admin
     }
 }
+
+/// What `GET /auth/session` answers, always with `200`, whether anyone is
+/// signed in or not.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AuthSession {
+    /// `oidc` or `none`.
+    pub mode: String,
+    pub authenticated: bool,
+    pub user: Option<SessionUser>,
+    /// The web client the user signs in through; none in `none` mode.
+    pub client_id: Option<String>,
+    pub csrf_token: Option<String>,
+    pub expires_at: Option<DateTime<Utc>>,
+    pub idle_expires_at: Option<DateTime<Utc>>,
+    /// The provider's account page, for the password and second factor.
+    pub account_url: Option<String>,
+}
+
+impl AuthSession {
+    /// Whether the server signs users in, as opposed to the `none` mode.
+    #[must_use]
+    pub fn signs_in(&self) -> bool {
+        self.mode == "oidc"
+    }
+}
+
+/// The signed-in user as `/auth/session` names them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionUser {
+    pub id: Uuid,
+    pub display_name: Option<String>,
+    pub email: Option<String>,
+    pub email_verified: bool,
+    pub locale: Option<String>,
+    pub instance_role: InstanceRole,
+    pub can_create_trees: bool,
+}
+
+/// What a sign-out answers: the provider's end-session address, if any.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LogoutAnswer {
+    /// The provider's end-session address to navigate to, or `null`.
+    pub logout_url: Option<String>,
+}

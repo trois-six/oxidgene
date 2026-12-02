@@ -16,7 +16,7 @@ workspace = true
 default = []
 postgres = ["oxidgene-db/postgres"]
 # GraphQL endpoint — opt in for the server binary; desktop skips async-graphql entirely.
-graphql = ["dep:async-graphql", "dep:async-graphql-axum", "oxidgene-contract/graphql"]
+graphql = ["dep:async-graphql", "dep:async-graphql-axum", "oxidgene-contract/graphql", "oxidgene-archives/graphql"]
 # S3-compatible media storage — the standalone server opts in; desktop stays local.
 s3 = ["dep:object_store"]
 telemetry-context = ["dep:oxidgene-observability", "oxidgene-db/telemetry-context"]

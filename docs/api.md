@@ -3,7 +3,7 @@ type: "API Specification"
 title: "API Contract"
 description: "REST and GraphQL contract for OxidGene, including endpoints, pagination, and payload conventions."
 tags: [oxidgene, specification, api, contract]
-generated: { by: human:maintainer, at: 2026-12-02T11:03:02Z }
+generated: { by: human:maintainer, at: 2026-12-02T12:37:25Z }
 ---
 
 
@@ -86,10 +86,15 @@ MCP tools, the UI's client and GraphQL use that declaration
   `Delivery`, `PlaceKind`), the update convention
   ([Update semantics](#update-semantics--omitted-vs-null)), and what a
   read returns that is no stored record: a tag with its counts, a
-  dictionary entry, the statistics, a notification, a member, an
-  invitation. REST and the MCP tools serialize it, the UI deserializes it,
-  and GraphQL derives its object from it behind `graphql`, under the `Gql…`
-  name the SDL has always had.
+  dictionary entry, the statistics, a media list, a gallery, a page
+  bundle, an import or export job, a notification, a member, an
+  invitation, the session. REST and the MCP tools serialize it, the UI
+  deserializes it, and GraphQL derives its object from it behind
+  `graphql`, under the `Gql…` name the SDL has always had. A shape that
+  belongs to a crate of its own stays there when that crate is the model:
+  the parts a reader supplies in the "Find in the archives" dialog are
+  `oxidgene_archives::SuppliedParts`, whose `graphql` feature derives the
+  `ArchivePartsInput` object, a document kind being the `ActCode` scalar.
 
 A surface adds nothing to these shapes but its envelope: REST puts the
 identifiers of its path in the path, an MCP tool flattens the shape beside
@@ -148,8 +153,16 @@ of its fields. The pattern, applied record by record:
   `source` resolver; `GqlUserProfile` adds `avatarUrl` to `UserProfile`.
 - A connection (`edges`, `pageInfo`, `totalCount`) is GraphQL's own
   envelope around the payload of a REST page, declared by the `connection!`
-  macro of `oxidgene-api/src/graphql/`; the notification list, which adds
-  its unread count, writes its own.
+  macro of `oxidgene-api/src/graphql/`; the notification and media lists,
+  which add an unread count and a usage count to their edges, write their
+  own.
+- A map GraphQL has none of (the deposit sizes of a Geneanet session) is a
+  resolver of the wrapper that lists its pairs, and the archives crate's
+  tagged union `ArchiveTarget` has a flat view of its own in the schema.
+  They, the envelopes and the objects only GraphQL has (a person with its
+  depth, a family's spouse with the person it names) are the objects with
+  fields of their own the `single_declaration` guard lists, each with its
+  reason.
 
 An object of its own wraps a record only to add fields the record does
 not have — a tree's import state and viewer access, which a read already

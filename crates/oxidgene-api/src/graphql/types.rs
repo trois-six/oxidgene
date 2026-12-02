@@ -8,12 +8,11 @@ use crate::profile::ProfileService;
 use crate::service::archive::ArchivePortals;
 use crate::service::purge::PurgeQueue;
 use async_graphql::{ComplexObject, Context, Enum, ID, QueryPathSegment, Result, SimpleObject};
-use chrono::{DateTime, Utc};
 use oxidgene_archives::{ArchiveTarget, ArchiveView, Renumbering};
 use oxidgene_contract::dictionary::{SourceDictionaryDrill, SourceDictionaryEntry};
 use oxidgene_contract::family::CoupleDetailBundle;
+use oxidgene_contract::geneanet::GeneanetSessionContents;
 use oxidgene_contract::person::PersonDetailBundle;
-use oxidgene_contract::source::ArchiveParts;
 use oxidgene_contract::tag::TaggedRecord;
 use oxidgene_core::enums::{ChildType, SpouseRole};
 use oxidgene_core::types::{PersonName, RecordKind};
@@ -29,7 +28,7 @@ use super::loaders::{
 };
 use super::scope::{records, uuid};
 
-use oxidgene_db::repo::{MediaLinkTarget, PortraitRow};
+use oxidgene_db::repo::MediaLinkTarget;
 
 // ── GraphQL Enums ────────────────────────────────────────────────────
 
@@ -614,7 +613,7 @@ impl GqlSource {
         ctx: &Context<'_>,
         citation_id: Option<ID>,
         view: Option<u16>,
-        parts: Option<ArchiveParts>,
+        parts: Option<oxidgene_archives::SuppliedParts>,
     ) -> Result<Option<GqlArchiveTarget>> {
         if within_list(ctx) {
             return Err(oxidgene_core::OxidGeneError::Validation(
@@ -623,16 +622,6 @@ impl GqlSource {
             .into());
         }
         let citation_id = citation_id.map(uuid).transpose()?;
-        let supplied = parts
-            .map(|parts| {
-                crate::service::archive::supplied_parts(
-                    parts.locality,
-                    parts.act.as_deref(),
-                    parts.year,
-                    parts.view,
-                )
-            })
-            .transpose()?;
         let records = records(ctx, self.source.tree_id).await?;
         let target = crate::service::archive::archive_target(
             reader_from_ctx(ctx),
@@ -642,7 +631,7 @@ impl GqlSource {
             self.source.id,
             citation_id,
             view,
-            supplied,
+            parts,
         )
         .await?;
         Ok(Some(target.into()))
@@ -999,237 +988,10 @@ connection!(
 
 // ── Import/Export Results ─────────────────────────────────────────────
 
-/// Result of an import operation, whatever the source format.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlImportResult {
-    pub persons_count: i32,
-    pub families_count: i32,
-    pub events_count: i32,
-    pub sources_count: i32,
-    /// Media records of a single page: photographs, single scans.
-    pub images_count: i32,
-    /// Media records of any other number of pages.
-    pub documents_count: i32,
-    /// The pages of those documents.
-    pub document_pages_count: i32,
-    pub places_count: i32,
-    pub notes_count: i32,
-    pub warnings: Vec<String>,
-}
-
-/// What writing a GEDCOM file for its destination lost: REST's `report`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlDestinationReport {
-    /// The destination's export profile id.
-    pub destination: String,
-    /// The folds that lost something, in the order made.
-    pub losses: Vec<GqlExportLoss>,
-    /// The destination's limits the file exceeds.
-    pub limits: Vec<GqlExportLimit>,
-}
-
-/// A fold of an export that lost something.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlExportLoss {
-    /// `merged`, `moved`, `relabelled`, `added`, `as_text`, `omitted`,
-    /// `reordered`, `recoded` or `other`.
-    pub kind: String,
-    /// The cross-reference of the record it was in, if one.
-    pub record: Option<String>,
-    /// What was changed (English, from oxidged).
-    pub detail: String,
-}
-
-/// A limit of the destination program an export exceeds.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlExportLimit {
-    /// The cross-reference of the record concerned, if one.
-    pub record: Option<String>,
-    /// The limit and what exceeds it (English, from oxidged).
-    pub detail: String,
-}
-
-impl From<oxidgene_gedcom::DestinationReport> for GqlDestinationReport {
-    fn from(report: oxidgene_gedcom::DestinationReport) -> Self {
-        Self {
-            destination: report.destination,
-            losses: report
-                .losses
-                .into_iter()
-                .map(|loss| GqlExportLoss {
-                    kind: loss.kind,
-                    record: loss.record,
-                    detail: loss.detail,
-                })
-                .collect(),
-            limits: report
-                .limits
-                .into_iter()
-                .map(|limit| GqlExportLimit {
-                    record: limit.record,
-                    detail: limit.detail,
-                })
-                .collect(),
-        }
-    }
-}
-
-/// Identifier returned after queuing a background job.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlBackgroundJobStarted {
-    pub job_id: ID,
-}
-
-/// Pollable state of a durable export, of a `.ged` or a GEDZIP.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlExportJobStatus {
-    pub phase: String,
-    /// Identifies this state: pass it as `since` to wait for the next.
-    pub version: String,
-    pub done: i64,
-    pub total: i64,
-    pub download_url: Option<String>,
-    /// When the archive stops being downloadable, set exactly when
-    /// `download_url` is.
-    pub expires_at: Option<DateTime<Utc>>,
-    /// The file's size in bytes, once the export has completed.
-    pub size_bytes: Option<i64>,
-    pub warnings: Vec<String>,
-    /// What writing a `.ged` for its destination lost, once it is written.
-    pub report: Option<GqlDestinationReport>,
-    pub error: Option<String>,
-}
-
-/// A completed export of a tree whose archive can still be downloaded.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlDownloadableExport {
-    pub job_id: ID,
-    /// The file's format: `gedcom` (a `.ged`) or `gedzip`.
-    pub format: String,
-    pub download_url: String,
-    /// When the archive stops being downloadable.
-    pub expires_at: DateTime<Utc>,
-    /// The archive's size in bytes.
-    pub size_bytes: Option<i64>,
-    pub include_notes_and_sources: bool,
-    pub include_media: bool,
-}
-
-impl From<crate::service::background_job::DownloadableExport> for GqlDownloadableExport {
-    fn from(export: crate::service::background_job::DownloadableExport) -> Self {
-        Self {
-            job_id: ID(export.job_id.to_string()),
-            format: export.format,
-            download_url: export.download_url,
-            expires_at: export.expires_at,
-            size_bytes: export.size_bytes,
-            include_notes_and_sources: export.include_notes_and_sources,
-            include_media: export.include_media,
-        }
-    }
-}
-
-impl From<crate::service::gedcom::ImportSummary> for GqlImportResult {
-    fn from(summary: crate::service::gedcom::ImportSummary) -> Self {
-        Self {
-            persons_count: summary.persons_count as i32,
-            families_count: summary.families_count as i32,
-            events_count: summary.events_count as i32,
-            sources_count: summary.sources_count as i32,
-            images_count: summary.media.images_count as i32,
-            documents_count: summary.media.documents_count as i32,
-            document_pages_count: summary.media.document_pages_count as i32,
-            places_count: summary.places_count as i32,
-            notes_count: summary.notes_count as i32,
-            warnings: summary.warnings,
-        }
-    }
-}
-
-impl From<crate::service::background_job::ExportJobStatus> for GqlExportJobStatus {
-    fn from(status: crate::service::background_job::ExportJobStatus) -> Self {
-        Self {
-            phase: status.phase,
-            version: status.version,
-            done: status.done,
-            total: status.total,
-            download_url: status.download_url,
-            expires_at: status.expires_at,
-            size_bytes: status.size_bytes,
-            warnings: status.warnings,
-            report: status.report.map(Into::into),
-            error: status.error,
-        }
-    }
-}
-
-impl From<crate::service::background_job::ImportJobStatus> for GqlImportJobStatus {
-    fn from(status: crate::service::background_job::ImportJobStatus) -> Self {
-        Self {
-            phase: status.phase,
-            version: status.version,
-            done: status.done,
-            total: status.total,
-            result: status.result.map(Into::into),
-            geneanet_result: status.geneanet_result.map(Into::into),
-            error: status.error,
-        }
-    }
-}
-
-/// Pollable state of a durable genealogy file import.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlImportJobStatus {
-    pub phase: String,
-    /// Identifies this state: pass it as `since` to wait for the next.
-    pub version: String,
-    pub done: i64,
-    pub total: i64,
-    pub result: Option<GqlImportResult>,
-    pub geneanet_result: Option<GqlGeneanetImportResult>,
-    pub error: Option<String>,
-}
-
 // ── Geneanet import wizard ──────────────────────────────────────────
 
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlGeneanetInspection {
-    pub person_count: i64,
-    pub family_count: i64,
-    pub skipped_blocks: i64,
-}
-
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlGeneanetPreview {
-    pub person_count: i64,
-    pub photo_count: i64,
-    pub persons_with_photo: i64,
-    pub attachment_count: i64,
-    pub in_archives: i64,
-    pub to_match: i64,
-    pub to_download: i64,
-    pub group_photos: i64,
-    pub unlinked_views: i64,
-    pub documents: i64,
-    pub document_pages: i64,
-    pub unlinked_names: i64,
-    pub outside_tree: i64,
-    pub ambiguous: i64,
-    pub unlinked_names_sample: Vec<String>,
-    pub outside_tree_names: Vec<String>,
-    pub ambiguous_names: Vec<String>,
-    pub mismatch: bool,
-}
-
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlGeneanetNeededMedia {
-    pub deposit_id: i64,
-    pub view_id: i64,
-    pub page: Option<i64>,
-    pub url: String,
-    pub original: bool,
-}
-
+/// The size of a single-page deposit, as a pair: GraphQL has no map, which
+/// REST writes the sizes as.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlGeneanetDepositSize {
     pub deposit_id: i64,
@@ -1237,122 +999,37 @@ pub struct GqlGeneanetDepositSize {
 }
 
 /// What a saved session holds, read without keeping its media, as
-/// `POST /trees/{treeId}/geneanet/session/read` answers it.
+/// `POST /trees/{treeId}/geneanet/session/read` answers it. The deposit
+/// sizes are a resolver, as pairs.
 #[derive(Debug, Clone, SimpleObject)]
+#[graphql(complex)]
 pub struct GqlGeneanetSessionContents {
-    pub collection: String,
-    pub deposit_sizes: Vec<GqlGeneanetDepositSize>,
-    pub account: Option<String>,
-    pub photo_count: i64,
-    /// The addresses of the media the file carries, sorted.
-    pub media_urls: Vec<String>,
+    #[graphql(flatten)]
+    pub contents: GeneanetSessionContents,
 }
 
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlGeneanetImportResult {
-    pub persons_count: i64,
-    pub families_count: i64,
-    pub events_count: i64,
-    pub sources_count: i64,
-    pub places_count: i64,
-    pub notes_count: i64,
-    /// As `ImportResult.imagesCount`.
-    pub images_count: i64,
-    /// As `ImportResult.documentsCount`.
-    pub documents_count: i64,
-    /// As `ImportResult.documentPagesCount`.
-    pub document_pages_count: i64,
-    pub links_count: i64,
-    pub portraits_count: i64,
-    pub isolated_count: i64,
-    /// The people counted by `isolatedCount`, in creation order.
-    pub isolated_people: Vec<GqlGeneanetIsolatedPerson>,
-    pub vignettes_count: i64,
-    pub skipped: Vec<String>,
-    pub warnings: Vec<String>,
-}
-
-impl From<crate::service::geneanet::GeneanetImportSummary> for GqlGeneanetImportResult {
-    fn from(summary: crate::service::geneanet::GeneanetImportSummary) -> Self {
-        let receipt = summary.receipt;
-        Self {
-            persons_count: receipt.persons_count as i64,
-            families_count: receipt.families_count as i64,
-            events_count: receipt.events_count as i64,
-            sources_count: receipt.sources_count as i64,
-            places_count: receipt.places_count as i64,
-            notes_count: receipt.notes_count as i64,
-            images_count: receipt.media.images_count as i64,
-            documents_count: receipt.media.documents_count as i64,
-            document_pages_count: receipt.media.document_pages_count as i64,
-            links_count: summary.links_count as i64,
-            portraits_count: summary.portraits_count as i64,
-            isolated_count: summary.isolated_count as i64,
-            isolated_people: summary
-                .isolated_people
-                .into_iter()
-                .map(Into::into)
-                .collect(),
-            vignettes_count: summary.vignettes_count as i64,
-            skipped: summary.skipped,
-            warnings: receipt.warnings,
-        }
+impl From<GeneanetSessionContents> for GqlGeneanetSessionContents {
+    fn from(contents: GeneanetSessionContents) -> Self {
+        Self { contents }
     }
 }
 
-/// A person the Geneanet import created for an identification outside the
-/// tree.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlGeneanetIsolatedPerson {
-    pub person_id: ID,
-    pub surname: String,
-    pub given_names: String,
-}
-
-impl From<crate::service::geneanet::IsolatedPerson> for GqlGeneanetIsolatedPerson {
-    fn from(person: crate::service::geneanet::IsolatedPerson) -> Self {
-        Self {
-            person_id: ID(person.person_id.to_string()),
-            surname: person.surname,
-            given_names: person.given_names,
-        }
-    }
-}
-
-impl From<crate::service::geneanet::Preview> for GqlGeneanetPreview {
-    fn from(preview: crate::service::geneanet::Preview) -> Self {
-        Self {
-            person_count: preview.person_count as i64,
-            photo_count: preview.photo_count as i64,
-            persons_with_photo: preview.persons_with_photo as i64,
-            attachment_count: preview.attachment_count as i64,
-            in_archives: preview.in_archives as i64,
-            to_match: preview.to_match as i64,
-            to_download: preview.to_download as i64,
-            group_photos: preview.group_photos as i64,
-            unlinked_views: preview.unlinked_views as i64,
-            documents: preview.documents as i64,
-            document_pages: preview.document_pages as i64,
-            unlinked_names: preview.unlinked_names as i64,
-            outside_tree: preview.outside_tree as i64,
-            ambiguous: preview.ambiguous as i64,
-            unlinked_names_sample: preview.unlinked_names_sample,
-            outside_tree_names: preview.outside_tree_names,
-            ambiguous_names: preview.ambiguous_names,
-            mismatch: preview.mismatch,
-        }
-    }
-}
-
-impl From<crate::service::geneanet::NeededMedia> for GqlGeneanetNeededMedia {
-    fn from(needed: crate::service::geneanet::NeededMedia) -> Self {
-        Self {
-            deposit_id: needed.deposit_id,
-            view_id: needed.view_id,
-            page: needed.page,
-            url: needed.url,
-            original: needed.original,
-        }
+#[ComplexObject]
+impl GqlGeneanetSessionContents {
+    /// The byte length of each single-page deposit.
+    async fn deposit_sizes(&self) -> Vec<GqlGeneanetDepositSize> {
+        let mut sizes: Vec<_> = self
+            .contents
+            .deposit_sizes
+            .iter()
+            .map(|(&deposit_id, &size)| GqlGeneanetDepositSize {
+                deposit_id,
+                // `read` refuses a size past the signed range.
+                size: i64::try_from(size).unwrap_or(i64::MAX),
+            })
+            .collect();
+        sizes.sort_by_key(|pair| pair.deposit_id);
+        sizes
     }
 }
 
@@ -1364,28 +1041,6 @@ connection!(
     oxidgene_core::projection::PersonProfile,
     oxidgene_core::projection::PersonProfile
 );
-
-/// The media or vignette selected to represent one person.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlPortrait {
-    pub person_id: ID,
-    pub media_id: Option<ID>,
-    pub vignette_id: Option<ID>,
-    pub file_path: String,
-    pub has_thumbnail: bool,
-}
-
-impl From<PortraitRow> for GqlPortrait {
-    fn from(portrait: PortraitRow) -> Self {
-        Self {
-            person_id: ID(portrait.person_id.to_string()),
-            media_id: portrait.media_id.map(|id| ID(id.to_string())),
-            vignette_id: portrait.vignette_id.map(|id| ID(id.to_string())),
-            file_path: portrait.file_path,
-            has_thumbnail: portrait.has_thumbnail,
-        }
-    }
-}
 
 // ── From impls for projection types ─────────────────────────────────────────
 

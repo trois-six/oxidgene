@@ -454,3 +454,52 @@ pub struct MediaWithLink {
 pub struct MediaDeletionStatus {
     pub can_delete: bool,
 }
+
+/// One person's portrait, flat: which medium or region draws it, and what a
+/// caller needs to tell whether there is a picture to draw.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPortrait")
+)]
+pub struct PortraitEntry {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "person_id", into = "oxidgene_core::id::Id", owned = true)
+        )
+    )]
+    pub person_id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "media_id",
+                into = "Option<oxidgene_core::id::Id>",
+                with = "oxidgene_core::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
+    pub media_id: Option<Uuid>,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "vignette_id",
+                into = "Option<oxidgene_core::id::Id>",
+                with = "oxidgene_core::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
+    pub vignette_id: Option<Uuid>,
+    /// The producer's own path. Only useful when it is an `http(s)` URL: a
+    /// remote media we recorded and never fetched.
+    pub file_path: String,
+    pub has_thumbnail: bool,
+}

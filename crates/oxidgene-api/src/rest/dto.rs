@@ -5,7 +5,7 @@ pub use oxidgene_contract::person::PersonDetail;
 pub use oxidgene_contract::repository::HeldSource;
 pub use oxidgene_contract::tree::{ProfileDropped, ProfileRebuild};
 use oxidgene_core::{EventType, OxidGeneError};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use uuid::Uuid;
 
 // ── Pagination query params ──────────────────────────────────────────
@@ -216,7 +216,7 @@ pub struct ArchiveTargetBody {
     pub view: Option<u16>,
     /// What the reader completed in the "Find in the archives" dialog.
     #[serde(default)]
-    pub parts: Option<oxidgene_contract::source::ArchiveParts>,
+    pub parts: Option<oxidgene_archives::SuppliedParts>,
 }
 
 /// Query parameters for definitively deleting a media record.
@@ -432,12 +432,6 @@ impl JobStatusQuery {
     }
 }
 
-/// Operation identifier returned once the upload has reached durable storage.
-#[derive(Debug, Serialize)]
-pub struct FileImportStartedResponse {
-    pub job_id: uuid::Uuid,
-}
-
 /// Options for creating an export job (POST
 /// /api/v1/trees/:tree_id/export-jobs).
 #[derive(Debug, Deserialize)]
@@ -516,11 +510,6 @@ impl StartExportJobQuery {
             .map(crate::service::tag_bulk::parse_scope)
             .transpose()
     }
-}
-
-#[derive(Debug, Serialize)]
-pub struct ExportJobStartedResponse {
-    pub job_id: uuid::Uuid,
 }
 
 /// The privacy options a request's flags make, REST's and GraphQL's alike:
@@ -635,15 +624,6 @@ pub struct DictionarySourcesQuery {
 // WebView, so what reaches the server is its output, carried by the steps that
 // follow.
 
-/// What a `.gw` file turned out to hold. The `.gw` step.
-#[derive(Debug, Serialize)]
-pub struct InspectGenewebResponse {
-    pub person_count: usize,
-    pub family_count: usize,
-    /// Blocks the lenient reader skipped — reported, never fatal.
-    pub skipped_blocks: usize,
-}
-
 /// Data archives to index, by path. The archives step.
 ///
 /// Paths and not bytes: the archives run to gigabytes, and this step only
@@ -652,25 +632,6 @@ pub struct InspectGenewebResponse {
 #[derive(Debug, Deserialize)]
 pub struct IndexArchivesRequest {
     pub paths: Vec<String>,
-}
-
-/// One archive's central directory, read without extracting anything.
-#[derive(Debug, Serialize)]
-pub struct IndexedArchive {
-    pub path: String,
-    pub file_name: String,
-    pub file_count: usize,
-    /// Entries whose extension looks like a medium. Zero means "is this the
-    /// right download?" — a warning, not a rejection.
-    pub image_count: usize,
-    /// Set when this archive alone could not be read.
-    pub error: Option<String>,
-}
-
-#[derive(Debug, Serialize)]
-pub struct IndexArchivesResponse {
-    pub archives: Vec<IndexedArchive>,
-    pub file_count: usize,
 }
 
 /// Everything needed to say what an import would do, without doing it. The preview step.
@@ -692,34 +653,6 @@ pub struct GeneanetPreviewRequest {
     /// `originals`. `renditions` ignores `deposit_sizes` and `archive_paths`.
     #[serde(default)]
     pub media_fidelity: oxidgene_contract::geneanet::MediaFidelity,
-}
-
-/// The stat row and the three explanatory lines of the preview step.
-#[derive(Debug, Serialize)]
-pub struct GeneanetPreviewResponse {
-    pub person_count: usize,
-    pub photo_count: usize,
-    pub persons_with_photo: usize,
-    pub attachment_count: usize,
-    pub in_archives: usize,
-    /// Document pages recognised in the archives by content rather than size.
-    pub to_match: usize,
-    pub to_download: usize,
-    pub group_photos: usize,
-    pub unlinked_views: usize,
-    /// Multi-page deposits imported as documents.
-    pub documents: usize,
-    /// Pages those documents hold — all of them are imported.
-    pub document_pages: usize,
-    pub unlinked_names: usize,
-    pub outside_tree: usize,
-    pub ambiguous: usize,
-    pub unlinked_names_sample: Vec<String>,
-    pub outside_tree_names: Vec<String>,
-    pub ambiguous_names: Vec<String>,
-    /// `true` when almost no photo matched — the `.gw` and the account are
-    /// probably not the same tree, and the wizard blocks rather than importing.
-    pub mismatch: bool,
 }
 
 /// A step-3 session to encode for saving.
@@ -747,47 +680,6 @@ pub struct ReleaseSessionMediaRequest {
     /// Local paths, as `/trees/{tree_id}/geneanet/session/decode` returned
     /// them. A path the backend did not stage is ignored.
     pub paths: Vec<String>,
-}
-
-/// What a saved session held.
-#[derive(Debug, Serialize)]
-pub struct DecodeSessionResponse {
-    pub collection: String,
-    pub deposit_sizes: std::collections::HashMap<i64, u64>,
-    pub account: Option<String>,
-    pub photo_count: usize,
-    /// Media the file carried. Empty means the wizard still has to gather them.
-    pub media: std::collections::HashMap<String, String>,
-}
-
-/// What a saved session holds, read without keeping its media.
-#[derive(Debug, Serialize)]
-pub struct ReadSessionResponse {
-    pub collection: String,
-    pub deposit_sizes: std::collections::HashMap<i64, u64>,
-    pub account: Option<String>,
-    pub photo_count: usize,
-    /// The addresses of the media the file carries, sorted. Empty means it
-    /// holds the collection alone.
-    pub media_urls: Vec<String>,
-}
-
-/// One medium the server cannot produce on its own.
-#[derive(Debug, Serialize)]
-pub struct NeededMedia {
-    pub deposit_id: i64,
-    pub view_id: i64,
-    pub page: Option<i64>,
-    /// Where the login window should fetch it from.
-    pub url: String,
-    /// `true` for a deposit's exact original, `false` for a page rendition.
-    pub original: bool,
-}
-
-/// What the login window has to fetch before an import can run.
-#[derive(Debug, Serialize)]
-pub struct GeneanetPlanResponse {
-    pub needed: Vec<NeededMedia>,
 }
 
 /// The same inputs as the preview, plus what it takes to fetch bytes. The import step.

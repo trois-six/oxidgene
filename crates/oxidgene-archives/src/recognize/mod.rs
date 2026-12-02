@@ -188,6 +188,12 @@ pub struct Found {
 
 /// What a reader completes in the "Find in the archives" dialog.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "ArchivePartsInput")
+)]
+#[serde(deny_unknown_fields)]
 pub struct SuppliedParts {
     #[serde(default)]
     pub locality: Option<String>,
