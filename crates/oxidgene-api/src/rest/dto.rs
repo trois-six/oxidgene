@@ -73,7 +73,7 @@ pub struct DuplicateTreeRequest {
 /// or missing `q` lists all persons sorted by name (browse mode).
 ///
 /// The structured filters are read from the same query string into
-/// [`oxidgene_db::repo::PersonSearchFilters`] by a second extractor, so the
+/// [`oxidgene_contract::search::PersonSearchFilters`] by a second extractor, so the
 /// filter list is declared once rather than restated here.
 #[derive(Debug, Deserialize)]
 pub struct PersonSearchQuery {
