@@ -8,39 +8,7 @@ use oxidgene_core::OxidGeneError;
 use oxidgene_core::enums::{DocumentCategory, MediaFileKind};
 use std::collections::HashMap;
 
-use super::scope::{uuid, uuids};
-
-// ── Person merge input ───────────────────────────────────────────────
-
-/// What the comparison of a merge chose (`docs/api.md`, merge). Every field
-/// defaults to "as the kept person has it, everything else moves".
-#[derive(Debug, Default, InputObject)]
-pub struct MergeChoicesInput {
-    /// Own events of either person left out of the merged record.
-    #[graphql(default)]
-    pub left_out_events: Vec<ID>,
-    /// The duplicate's direct media links not taken.
-    #[graphql(default)]
-    pub left_out_media_links: Vec<ID>,
-    #[graphql(default)]
-    pub surname_from_duplicate: bool,
-    #[graphql(default)]
-    pub given_names_from_duplicate: bool,
-    #[graphql(default)]
-    pub sex_from_duplicate: bool,
-}
-
-impl MergeChoicesInput {
-    pub fn into_choices(self) -> Result<crate::service::duplicates::MergeChoices> {
-        Ok(crate::service::duplicates::MergeChoices {
-            left_out_events: uuids(&self.left_out_events)?,
-            left_out_media_links: uuids(&self.left_out_media_links)?,
-            surname_from_duplicate: self.surname_from_duplicate,
-            given_names_from_duplicate: self.given_names_from_duplicate,
-            sex_from_duplicate: self.sex_from_duplicate,
-        })
-    }
-}
+use super::scope::uuid;
 
 // ── Geneanet import wizard inputs ───────────────────────────────────
 

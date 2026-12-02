@@ -6,14 +6,14 @@
 use std::collections::{HashMap, HashSet};
 
 use dioxus::prelude::*;
+use oxidgene_contract::duplicates::MergeChoices;
+use oxidgene_core::id::Id;
 use oxidgene_core::projection::PersonProfile;
 use oxidgene_core::types::{Event as DomainEvent, PersonName, join_surname_particle};
 use oxidgene_core::{DateQualifier, EventType, Sex};
 use uuid::Uuid;
 
-use crate::api::{
-    ApiClient, ApiError, CroppedSource, MediaWithLink, MergeChoices, PersonDetailBundle,
-};
+use crate::api::{ApiClient, ApiError, CroppedSource, MediaWithLink, PersonDetailBundle};
 use crate::components::date_input::format_event_date;
 use crate::components::modal::Modal;
 use crate::components::resource_view::{ResourceView, SkeletonShape, retry_of};
@@ -286,12 +286,16 @@ fn merge_choices(kept: &Record, absorbed: &Record, picks: &Picks) -> MergeChoice
         .into_iter()
         .filter(|e| is_unique(e.event_type) && from_absorbed(Field::Event(e.event_type)));
     MergeChoices {
-        left_out_events: absorbed_left.chain(kept_replaced).map(|e| e.id).collect(),
+        left_out_events: absorbed_left
+            .chain(kept_replaced)
+            .map(|e| Id::from(e.id))
+            .collect(),
         left_out_media_links: absorbed
             .own_media()
             .iter()
             .map(|m| m.link_id)
             .filter(|id| !picks.media.contains(id))
+            .map(Id::from)
             .collect(),
         surname_from_duplicate: from_absorbed(Field::Surname),
         given_names_from_duplicate: from_absorbed(Field::GivenNames),
@@ -848,7 +852,7 @@ fn counts(i18n: &I18n, events: usize, media: usize) -> String {
 /// Step 3: what the merge will do.
 fn render_confirm(i18n: &I18n, kept: &Record, absorbed: &Record, picks: &Picks) -> Element {
     let choices = merge_choices(kept, absorbed, picks);
-    let left_out: HashSet<Uuid> = choices.left_out_events.iter().copied().collect();
+    let left_out: HashSet<Uuid> = choices.left_out_events.iter().map(|id| id.uuid()).collect();
     let events_taken = absorbed
         .own_events()
         .iter()

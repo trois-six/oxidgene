@@ -12,6 +12,7 @@ use std::collections::{BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 
 use chrono::{Datelike, NaiveDate};
+use oxidgene_contract::duplicates::MergeChoices;
 use oxidgene_core::Sex;
 use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::projection::{PersonProfile, ProfileEvent, SearchEntry};
@@ -92,26 +93,6 @@ async fn mark_distinct_in(
     PersonDistinctRepo::mark(conn, tree_id, person_id, others).await?;
     pending.record(conn).await?;
     Ok(())
-}
-
-/// What the user chose while comparing the two records. The default keeps
-/// the kept person's name and sex and moves everything the duplicate
-/// carried.
-#[derive(Debug, Clone, Default)]
-pub struct MergeChoices {
-    /// Own events of either person left out of the merged record: deleted.
-    /// The kept person's birth, say, when the duplicate's is the one chosen.
-    pub left_out_events: Vec<Uuid>,
-    /// The duplicate's direct media links not taken: removed, the media
-    /// staying in the library.
-    pub left_out_media_links: Vec<Uuid>,
-    /// The merged primary name takes the duplicate's surname, particle
-    /// included.
-    pub surname_from_duplicate: bool,
-    /// The merged primary name takes the duplicate's given names.
-    pub given_names_from_duplicate: bool,
-    /// The merged record takes the duplicate's sex.
-    pub sex_from_duplicate: bool,
 }
 
 /// Merge `duplicate` into `kept`: one individual recorded twice becomes one
@@ -198,7 +179,7 @@ async fn merge_persons_in(
     });
     for event_id in witnessed
         .into_iter()
-        .chain(choices.left_out_events.iter().copied())
+        .chain(choices.left_out_events.iter().map(|id| id.uuid()))
     {
         change = change.event(event_id);
     }
@@ -322,7 +303,7 @@ async fn drop_left_out(
     duplicate: Uuid,
     choices: &MergeChoices,
 ) -> Result<(), OxidGeneError> {
-    for &event_id in &choices.left_out_events {
+    for event_id in choices.left_out_events.iter().map(|id| id.uuid()) {
         let event = EventRepo::get(conn, event_id).await?;
         if event.tree_id != tree_id || !event.person_id.is_some_and(|p| pair.contains(&p)) {
             return Err(OxidGeneError::Validation(
@@ -331,7 +312,7 @@ async fn drop_left_out(
         }
         EventRepo::delete(conn, event_id).await?;
     }
-    for &link_id in &choices.left_out_media_links {
+    for link_id in choices.left_out_media_links.iter().map(|id| id.uuid()) {
         let link = MediaLinkRepo::get(conn, link_id).await?;
         if link.person_id != Some(duplicate) {
             return Err(OxidGeneError::Validation(

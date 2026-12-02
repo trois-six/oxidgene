@@ -5402,20 +5402,33 @@ input MediaListFilterInput {
 }
 
 """
-What the comparison of a merge chose (`docs/api.md`, merge). Every field
-defaults to "as the kept person has it, everything else moves".
+What the comparison of a merge chose. Every field defaults to "as the
+kept person has it, everything else moves": the kept person's name and
+sex stay, and everything the duplicate carried moves.
 """
 input MergeChoicesInput {
 	"""
-	Own events of either person left out of the merged record.
+	Own events of either person left out of the merged record: deleted.
+	The kept person's birth, say, when the duplicate's is the one chosen.
 	"""
 	leftOutEvents: [ID!]! = []
 	"""
-	The duplicate's direct media links not taken.
+	The duplicate's direct media links not taken: removed, the media
+	staying in the library.
 	"""
 	leftOutMediaLinks: [ID!]! = []
+	"""
+	The merged primary name takes the duplicate's surname, particle
+	included.
+	"""
 	surnameFromDuplicate: Boolean! = false
+	"""
+	The merged primary name takes the duplicate's given names.
+	"""
 	givenNamesFromDuplicate: Boolean! = false
+	"""
+	The merged record takes the duplicate's sex.
+	"""
 	sexFromDuplicate: Boolean! = false
 }
 

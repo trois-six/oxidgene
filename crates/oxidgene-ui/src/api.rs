@@ -17,6 +17,7 @@ use opentelemetry::global;
 use opentelemetry::propagation::Injector;
 use oxidgene_contract::citation::{CitationPatch, NewCitation};
 use oxidgene_contract::dictionary::{FamilyNameChange, OccupationChange, ParticleChange};
+use oxidgene_contract::duplicates::MergeChoices;
 use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
 use oxidgene_contract::family::{NewChild, NewSpouse};
 use oxidgene_contract::geneanet::MediaFidelity;
@@ -781,19 +782,6 @@ pub struct MarkPersonsDistinctBody {
 pub struct MergePersonBody<'a> {
     pub duplicate_id: Uuid,
     pub choices: &'a MergeChoices,
-}
-
-/// What the comparison of a merge chose (`docs/api.md`, merge). The default
-/// keeps the kept person's name and sex and moves everything else.
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-pub struct MergeChoices {
-    /// Own events of either person left out of the merged record.
-    pub left_out_events: Vec<Uuid>,
-    /// The duplicate's direct media links not taken.
-    pub left_out_media_links: Vec<Uuid>,
-    pub surname_from_duplicate: bool,
-    pub given_names_from_duplicate: bool,
-    pub sex_from_duplicate: bool,
 }
 
 // ── Repository reads ────────────────────────────────────────────────

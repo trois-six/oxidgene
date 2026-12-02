@@ -14,6 +14,7 @@ use async_graphql::{Context, ID, Object, Result};
 use base64::Engine as _;
 use oxidgene_contract::citation::{CitationPatch, NewCitation};
 use oxidgene_contract::dictionary::{FamilyNameChange, OccupationChange, ParticleChange};
+use oxidgene_contract::duplicates::MergeChoices;
 use oxidgene_contract::event::{EventPatch, NewEvent, NewWitness};
 use oxidgene_contract::family::{FamilyPatch, NewChild, NewSpouse};
 use oxidgene_contract::media::{MediaUpdate, NewMediaLink, NewPage, NewVignette, VignetteUpdate};
@@ -30,7 +31,7 @@ use oxidgene_core::history::RecordType;
 use oxidgene_core::types::PersonName;
 use uuid::Uuid;
 
-use super::inputs::{GeneanetSessionImportInput, MergeChoicesInput, UploadMediaFileInput};
+use super::inputs::{GeneanetSessionImportInput, UploadMediaFileInput};
 use super::scope::{boxed, job_tree, live_tree, opt_uuid, uuid, uuids, viewer_from_ctx};
 use super::types::{
     GqlBackgroundJobStarted, GqlEvent, GqlEventWitness, GqlFamily, GqlFamilyNameParticleUpdate,
@@ -239,7 +240,7 @@ impl TreeMutation {
         tree_id: ID,
         person_id: ID,
         duplicate_id: ID,
-        #[graphql(default)] choices: MergeChoicesInput,
+        #[graphql(default)] choices: MergeChoices,
     ) -> Result<GqlPerson> {
         boxed(async move {
             let db = db_from_ctx(ctx);
@@ -247,7 +248,6 @@ impl TreeMutation {
             let tid = live_tree(ctx, &tree_id).await?;
             let kept = uuid(&person_id)?;
             let duplicate = uuid(&duplicate_id)?;
-            let choices = choices.into_choices()?;
             let person = duplicates::merge_persons(
                 viewer_from_ctx(ctx),
                 db,

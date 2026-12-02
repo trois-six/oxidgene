@@ -166,7 +166,7 @@ pub async fn merge_persons(
         tree_id,
         person_id,
         body.duplicate_id,
-        &body.choices.into(),
+        &body.choices,
     )
     .await?;
     Ok(Json(person))
