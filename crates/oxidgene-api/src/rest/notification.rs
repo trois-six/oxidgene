@@ -16,10 +16,10 @@ use super::dto::PaginationQuery;
 use super::error::ApiError;
 use super::state::AppState;
 use crate::service::notification::{
-    self, MarkRead, NotificationPage, NotificationPreferences, PreferencesPatch, UnreadCount,
-    Unsubscribed,
+    self, MarkRead, NotificationPage, NotificationPreferences, UnreadCount, Unsubscribed,
 };
 use crate::service::updates::{self, Updates};
+use oxidgene_contract::notification::PreferencesPatch;
 
 /// GET /api/v1/me/notifications?first=&after=
 pub async fn list_notifications(

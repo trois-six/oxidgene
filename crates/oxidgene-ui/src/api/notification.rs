@@ -4,6 +4,7 @@
 //! here is cached.
 
 use chrono::{DateTime, Utc};
+use oxidgene_contract::notification::{KindPreference, PreferencesPatch};
 use oxidgene_core::notification::NotificationKind;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -62,14 +63,6 @@ pub struct Updates {
     pub cursor: String,
 }
 
-/// One kind's email preference.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct KindPreference {
-    pub kind: NotificationKind,
-    /// `off`, `immediate` or `daily`.
-    pub email: String,
-}
-
 /// The notification preferences: `GET /api/v1/me/notification-preferences`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct NotificationPreferences {
@@ -77,15 +70,6 @@ pub struct NotificationPreferences {
     /// are hidden.
     pub email_available: bool,
     pub email_enabled: bool,
-    pub kinds: Vec<KindPreference>,
-}
-
-/// A change to the preferences.
-#[derive(Debug, Clone, Default, Serialize)]
-pub struct PreferencesPatch {
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub email_enabled: Option<bool>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
     pub kinds: Vec<KindPreference>,
 }
 

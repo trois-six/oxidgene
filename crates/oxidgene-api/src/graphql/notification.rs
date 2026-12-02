@@ -5,17 +5,16 @@
 
 use std::time::Duration;
 
-use async_graphql::{Context, ID, InputObject, Object, Result, SimpleObject};
+use async_graphql::{Context, ID, Object, Result, SimpleObject};
 use chrono::{DateTime, Utc};
-use oxidgene_contract::notification::EmailPreference;
+use oxidgene_contract::notification::{EmailPreference, PreferencesPatch};
 use oxidgene_db::repo::PaginationParams;
 
 use super::account::auth_from_ctx;
 use super::scope::{boxed, uuids, viewer_from_ctx};
 use super::types::{db_from_ctx, reader_from_ctx};
 use crate::service::notification::{
-    self, KindPreference, MarkRead, NotificationKind, NotificationPage, NotificationPreferences,
-    NotificationView, PreferencesPatch,
+    self, MarkRead, NotificationKind, NotificationPage, NotificationPreferences, NotificationView,
 };
 use crate::service::updates::{self, UpdateEvent, Updates};
 
@@ -125,21 +124,6 @@ impl From<NotificationPreferences> for GqlNotificationPreferences {
                 .collect(),
         }
     }
-}
-
-/// One kind's preference to set.
-#[derive(Debug, InputObject)]
-pub struct KindPreferenceInput {
-    pub kind: NotificationKind,
-    pub email: EmailPreference,
-}
-
-/// A change to the preferences: REST `PUT /me/notification-preferences`.
-#[derive(Debug, InputObject)]
-pub struct NotificationPreferencesInput {
-    pub email_enabled: Option<bool>,
-    #[graphql(default)]
-    pub kinds: Vec<KindPreferenceInput>,
 }
 
 /// One event of the long poll: its type and id.
@@ -271,25 +255,14 @@ impl NotificationMutation {
     async fn update_notification_preferences(
         &self,
         ctx: &Context<'_>,
-        input: NotificationPreferencesInput,
+        input: PreferencesPatch,
     ) -> Result<GqlNotificationPreferences> {
         boxed(async move {
-            let patch = PreferencesPatch {
-                email_enabled: input.email_enabled,
-                kinds: input
-                    .kinds
-                    .into_iter()
-                    .map(|preference| KindPreference {
-                        kind: preference.kind,
-                        email: preference.email,
-                    })
-                    .collect(),
-            };
             let preferences = notification::update_preferences(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
                 auth_from_ctx(ctx).mailing(),
-                patch,
+                input,
             )
             .await?;
             Ok(preferences.into())

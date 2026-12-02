@@ -18,7 +18,7 @@
 use std::collections::HashMap;
 
 use chrono::{DateTime, Duration, NaiveTime, Utc};
-use oxidgene_contract::notification::EmailPreference;
+use oxidgene_contract::notification::{EmailPreference, KindPreference, PreferencesPatch};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::types::{Connection, Edge};
@@ -272,13 +272,6 @@ fn effective(changed: &HashMap<String, String>, kind: NotificationKind) -> Email
         .unwrap_or_else(|| default_email(kind))
 }
 
-/// One kind's preference.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-pub struct KindPreference {
-    pub kind: NotificationKind,
-    pub email: EmailPreference,
-}
-
 /// A user's notification preferences: in the application always; by
 /// email as each kind says, unless all email is off.
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -288,15 +281,6 @@ pub struct NotificationPreferences {
     pub email_available: bool,
     /// The switch turning all email off.
     pub email_enabled: bool,
-    pub kinds: Vec<KindPreference>,
-}
-
-/// A change to the preferences: the switch, and the kinds named.
-#[derive(Debug, Clone, Default, Deserialize)]
-pub struct PreferencesPatch {
-    #[serde(default)]
-    pub email_enabled: Option<bool>,
-    #[serde(default)]
     pub kinds: Vec<KindPreference>,
 }
 

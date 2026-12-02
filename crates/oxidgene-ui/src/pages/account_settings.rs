@@ -13,7 +13,7 @@ use oxidgene_core::notification::NotificationKind;
 
 use crate::account::{set_me, sign_out, use_account, use_accounts};
 use crate::api::account::{AvatarCrop, Me, ProfilePatch, SessionEntry};
-use crate::api::notification::{KindPreference, NotificationPreferences, PreferencesPatch};
+use crate::api::notification::NotificationPreferences;
 use crate::api::{ApiClient, ApiError};
 use crate::components::avatar_cropper::AvatarCropper;
 use crate::components::confirm_dialog::ConfirmDialog;
@@ -24,6 +24,7 @@ use crate::components::user_avatar::{AvatarSize, UserAvatar};
 use crate::i18n::{I18n, use_i18n};
 use crate::ui_observability::use_ui_resource;
 use crate::writes::use_write_generations;
+use oxidgene_contract::notification::{EmailPreference, KindPreference, PreferencesPatch};
 
 /// How a card of the account settings shows its own load.
 const CARD: ResourceView = ResourceView::section(SkeletonShape::Lines);
@@ -430,17 +431,21 @@ pub(crate) fn NotificationsSection() -> Element {
                                     disabled: !preferences.email_enabled,
                                     onchange: {
                                         let save = save.clone();
-                                        move |e: Event<FormData>| save(PreferencesPatch {
-                                            email_enabled: None,
-                                            kinds: vec![KindPreference { kind, email: e.value() }],
-                                        })
+                                        move |e: Event<FormData>| {
+                                            if let Some(email) = EmailPreference::parse(&e.value()) {
+                                                save(PreferencesPatch {
+                                                    email_enabled: None,
+                                                    kinds: vec![KindPreference { kind, email }],
+                                                });
+                                            }
+                                        }
                                     },
-                                    for email in ["off", "immediate", "daily"] {
+                                    for email in [EmailPreference::Off, EmailPreference::Immediate, EmailPreference::Daily] {
                                         option {
-                                            key: "{email}",
-                                            value: email,
+                                            key: "{email.as_str()}",
+                                            value: email.as_str(),
                                             selected: preferences.kinds.iter().any(|p| p.kind == kind && p.email == email),
-                                            {i18n.t(&format!("notifications.email.{email}"))}
+                                            {i18n.t(&format!("notifications.email.{}", email.as_str()))}
                                         }
                                     }
                                 }

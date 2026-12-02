@@ -6031,10 +6031,16 @@ Format: %Y-%m-%d
 scalar NaiveDate
 
 """
-A change to the preferences: REST `PUT /me/notification-preferences`.
+A change to the notification preferences: `PUT /me/notification-preferences`.
 """
 input NotificationPreferencesInput {
+	"""
+	The switch turning all email off or on; left out, it is kept.
+	"""
 	emailEnabled: Boolean
+	"""
+	The kinds whose preference changes; the others are kept.
+	"""
 	kinds: [KindPreferenceInput!]! = []
 }
 
