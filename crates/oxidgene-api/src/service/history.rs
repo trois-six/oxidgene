@@ -44,6 +44,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use chrono::Utc;
 use futures_util::future::BoxFuture;
+use oxidgene_contract::dictionary::{FamilyNameParticleUpdate, FamilyNameRename, OccupationRename};
 use oxidgene_core::access::{Author, Permission, ViewerContext};
 use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::error::OxidGeneError;
@@ -57,8 +58,8 @@ use oxidgene_db::entities::{
     event, family_child, family_spouse, media, place, repository, source, tree,
 };
 use oxidgene_db::repo::{
-    AttachmentRepo, BuiltSnapshot, FamilyNameParticleUpdate, FamilyNameRename, HistoryRepo,
-    NewRecordVersion, OccupationRename, SnapshotRepo, TreeRepo, db_err, display_names,
+    AttachmentRepo, BuiltSnapshot, HistoryRepo, NewRecordVersion, SnapshotRepo, TreeRepo, db_err,
+    display_names,
 };
 use oxidgene_db::sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter, QuerySelect,

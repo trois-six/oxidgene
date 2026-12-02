@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::marker::PhantomData;
 use std::sync::OnceLock;
 
+use oxidgene_contract::reference::{GivenNameReference, OccupationReference};
 use oxidgene_core::search::fold_words;
 use serde::Deserialize;
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, Visitor};
@@ -69,16 +70,30 @@ impl ReferenceLang {
 pub const UNSUPPORTED_LANGUAGE: &str =
     "language must be one of `fr`, `en`, `de`, `es`, `it`, `nl`, `pl`, `pt`";
 
-#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+/// An occupation sheet as the embedded file holds it: what the API serves of
+/// it, and the aliases it answers to.
+#[derive(Debug, Clone, Deserialize)]
 pub struct OccupationEntry {
     pub label: String,
     pub summary: String,
     pub text: String,
-    #[serde(default, skip_serializing)]
+    #[serde(default)]
     pub aliases: Vec<String>,
 }
 
-#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+impl From<OccupationEntry> for OccupationReference {
+    fn from(entry: OccupationEntry) -> Self {
+        Self {
+            label: entry.label,
+            summary: entry.summary,
+            text: entry.text,
+        }
+    }
+}
+
+/// A given-name sheet as the embedded file holds it: what the API serves of
+/// it, the aliases it answers to and who bears it.
+#[derive(Debug, Clone, Deserialize)]
 pub struct GivenNameEntry {
     pub label: String,
     pub origin: String,
@@ -86,12 +101,24 @@ pub struct GivenNameEntry {
     pub text: String,
     #[serde(default)]
     pub feast_day: Option<String>,
-    #[serde(default, skip_serializing)]
+    #[serde(default)]
     pub aliases: Vec<String>,
     /// Who bears the name: one sex, or both (the default) when the name or
     /// one of its aliases is given to men and women alike somewhere.
-    #[serde(default, skip_serializing)]
+    #[serde(default)]
     pub sex: SheetSex,
+}
+
+impl From<GivenNameEntry> for GivenNameReference {
+    fn from(entry: GivenNameEntry) -> Self {
+        Self {
+            label: entry.label,
+            origin: entry.origin,
+            meaning: entry.meaning,
+            text: entry.text,
+            feast_day: entry.feast_day,
+        }
+    }
 }
 
 /// The sex a given-name sheet is borne by.

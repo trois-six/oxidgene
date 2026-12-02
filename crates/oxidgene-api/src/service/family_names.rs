@@ -6,11 +6,13 @@
 
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::error::OxidGeneError;
-use oxidgene_db::repo::{DictionaryRepo, FamilyNameParticleUpdate, FamilyNameRename};
+use oxidgene_db::repo::DictionaryRepo;
 use oxidgene_db::sea_orm::DatabaseConnection;
 use uuid::Uuid;
 
-use oxidgene_contract::dictionary::{FamilyNameChange, ParticleChange};
+use oxidgene_contract::dictionary::{
+    FamilyNameChange, FamilyNameParticleUpdate, FamilyNameRename, ParticleChange,
+};
 
 use crate::profile::{ProfileService, invalidation};
 use crate::service::history;
@@ -40,18 +42,18 @@ pub async fn set_particle(
     let update =
         DictionaryRepo::set_family_name_particle(&txn, tree_id, &change.value, &change.particle)
             .await?;
-    if update.names_updated > 0 {
+    if update.outcome.names_updated > 0 {
         let affected = invalidation::affected_persons_of_all(&txn, &bearers).await?;
         profiles
             .invalidate_for_mutation(&txn, tree_id, &affected)
             .await?;
         pending
-            .details(history::family_name_details(&update))
+            .details(history::family_name_details(&update.outcome))
             .record(&txn)
             .await?;
     }
     commit_tx(txn).await?;
-    Ok(update)
+    Ok(update.outcome)
 }
 
 /// Rename a surname of `tree_id` on every primary name carrying it (see
@@ -88,16 +90,16 @@ pub async fn rename(
         change.particle.as_deref(),
     )
     .await?;
-    if renamed.names_updated > 0 {
+    if renamed.outcome.names_updated > 0 {
         let affected = invalidation::affected_persons_of_all(&txn, &renamed.person_ids).await?;
         profiles
             .invalidate_for_mutation(&txn, tree_id, &affected)
             .await?;
         pending
-            .details(history::family_name_rename_details(&renamed))
+            .details(history::family_name_rename_details(&renamed.outcome))
             .record(&txn)
             .await?;
     }
     commit_tx(txn).await?;
-    Ok(renamed)
+    Ok(renamed.outcome)
 }

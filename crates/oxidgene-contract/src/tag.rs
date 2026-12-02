@@ -1,12 +1,202 @@
-//! The tag operations (docs/api.md, Tags).
+//! The tag operations and what they return (docs/api.md, Tags).
 
 use std::str::FromStr;
 
 use oxidgene_core::OxidGeneError;
+use oxidgene_core::enums::{Calendar, DateQualifier, EventType};
 use oxidgene_core::id::Id;
+use oxidgene_core::types::RecordKind;
 use serde::{Deserialize, Serialize};
+use uuid::Uuid;
 
+use crate::dictionary::PersonUsageEntry;
 use crate::search::PersonSearchFilters;
+
+/// The live records of each kind carrying a tag.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlTagCounts")
+)]
+pub struct TagCounts {
+    pub persons: i64,
+    pub families: i64,
+    pub events: i64,
+    pub places: i64,
+    pub sources: i64,
+    pub citations: i64,
+    pub repositories: i64,
+    pub media: i64,
+    pub notes: i64,
+}
+
+/// A tag of the tree's vocabulary, with its counts per record kind.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlTag")
+)]
+pub struct TagView {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "id", into = "oxidgene_core::id::Id", owned = true)
+        )
+    )]
+    pub id: Uuid,
+    pub label: String,
+    /// Index of the tag's colour, 0 to 11.
+    pub color: i16,
+    pub counts: TagCounts,
+}
+
+/// A live record carrying a tag, as the tag's list shows it: its id, its
+/// kind, a label to show, and for an event, citation or note the person or
+/// family it belongs to. For a person, its name parts and lifespan, as the
+/// dictionary's usage lists show them. For an event, its own details; for a
+/// citation, its source and page; for an event, citation or note, and for a
+/// couple, the persons it shows.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlTaggedRecord")
+)]
+pub struct TaggedRecord {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "id", into = "oxidgene_core::id::Id", owned = true)
+        )
+    )]
+    pub id: Uuid,
+    pub kind: RecordKind,
+    /// The text the record is named by: a person's name is in `person`, an
+    /// event's in `event`, a citation's source in `citation`. Empty when the
+    /// record has no text to show (a note with blank text, a citation whose
+    /// source is gone, a couple).
+    pub label: String,
+    /// For an event, citation or note: the person it belongs to.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "person_id",
+                into = "Option<oxidgene_core::id::Id>",
+                with = "oxidgene_core::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
+    pub person_id: Option<Uuid>,
+    /// For an event, citation or note: the family it belongs to.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "family_id",
+                into = "Option<oxidgene_core::id::Id>",
+                with = "oxidgene_core::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
+    pub family_id: Option<Uuid>,
+    /// For a person: its name parts and lifespan, as the usage lists show
+    /// them.
+    pub person: Option<PersonUsageEntry>,
+    /// For an event: its type, dates, place and description, without
+    /// sources.
+    pub event: Option<TaggedEvent>,
+    /// For a citation: its source's title and its page, without the event.
+    pub citation: Option<TaggedCitation>,
+    /// For an event, citation or note: the person it belongs to, or the two
+    /// spouses of the couple it belongs to. For a couple: its spouses, in
+    /// their order. Empty when nothing owns the record; `None` for the other
+    /// kinds.
+    pub persons: Option<Vec<PersonUsageEntry>>,
+}
+
+/// An event as a tag's list shows it: what happened, when and where, and
+/// what the event says about it. Its sources are not part of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlTaggedEvent")
+)]
+pub struct TaggedEvent {
+    pub event_type: EventType,
+    pub date_value: Option<String>,
+    pub date_qualifier: DateQualifier,
+    pub date_value2: Option<String>,
+    pub calendar: Calendar,
+    pub place_name: Option<String>,
+    pub description: Option<String>,
+}
+
+/// A citation as a tag's list shows it: the title of its source, and its
+/// page when it has one. Both are `None` when the source is gone.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlTaggedCitation")
+)]
+pub struct TaggedCitation {
+    pub source_title: Option<String>,
+    pub page: Option<String>,
+}
+
+/// The number of persons a bulk tag change changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlBulkTagCount")
+)]
+pub struct BulkTagCount {
+    pub count: u64,
+}
+
+/// A tag carried by at least one person of a target, with how many carry
+/// it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlTagTargetCount")
+)]
+pub struct TagTargetCount {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "tag_id", into = "oxidgene_core::id::Id", owned = true)
+        )
+    )]
+    pub tag_id: Uuid,
+    pub count: i64,
+}
+
+/// The size of a target and, per tag, how many of its persons carry the
+/// tag.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlTagTargetCounts")
+)]
+pub struct TargetCounts {
+    pub total: i64,
+    pub tags: Vec<TagTargetCount>,
+}
 
 /// A tag to create, or the one its label folds to. `color` is a colour
 /// index, 0 to 11; the least used colour of the tree when absent.

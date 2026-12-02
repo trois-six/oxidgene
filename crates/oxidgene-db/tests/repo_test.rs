@@ -3086,7 +3086,7 @@ async fn family_name_entry(
     db: &DatabaseConnection,
     tree_id: Uuid,
     value: &str,
-) -> Option<oxidgene_db::repo::DictionaryValueEntry> {
+) -> Option<oxidgene_contract::dictionary::DictionaryEntry> {
     DictionaryRepo::family_names_for(db, tree_id, &Redaction::unrestricted())
         .await
         .unwrap()

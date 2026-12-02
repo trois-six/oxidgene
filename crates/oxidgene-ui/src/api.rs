@@ -35,14 +35,30 @@ use oxidgene_contract::search::{PersonSearchFilters, PersonSearchSort};
 use oxidgene_contract::source::{NewSource, SourcePatch};
 use oxidgene_contract::suggestion::SuggestionField;
 use oxidgene_contract::tag::{BulkTagAction, NewTag, SearchTarget, TagPatch, TagTarget};
+// What the API answers with, declared once in the contract and read here by
+// the names the pages use.
+pub use oxidgene_contract::dictionary::{
+    DictionaryEntry, FamilyNameParticleUpdate, FamilyNameRename, OccupationRename,
+    PersonUsageEntry, PlaceDictionaryEntry, SourceDictionaryDrill, SourceDictionaryEntry,
+    SourceDictionaryGroup,
+};
+pub use oxidgene_contract::place::PlaceSuggestion;
+pub use oxidgene_contract::reference::{
+    GivenNameReference, GivenNameReferenceMatch, OccupationReference, OccupationReferenceMatch,
+};
+pub use oxidgene_contract::suggestion::ValueSuggestion;
+pub use oxidgene_contract::tag::{
+    BulkTagCount, TagCounts, TagTargetCount, TagView, TaggedCitation, TaggedEvent, TaggedRecord,
+    TargetCounts,
+};
 use oxidgene_contract::tree::{NewTree, TreePatch};
 use oxidgene_core::id::Id;
 use oxidgene_core::projection::{Pedigree, PersonProfile, SearchEntry, SearchResult};
 use oxidgene_core::types::{
     AnomalyThresholds, Citation, Connection, DOCUMENT_MIME, Event, EventWitness, Family,
     FamilyChild, FamilySpouse, ImageCrop, ImageSource, Kinship, Media, Note, Person, PersonName,
-    Place, QualifiedYear, RecordKind, Repository, Source, SourceRepository, SurnameDescent, TagRef,
-    Tree, Vignette,
+    Place, RecordKind, Repository, Source, SourceRepository, SurnameDescent, TagRef, Tree,
+    Vignette,
 };
 use oxidgene_core::{Calendar, DateQualifier, DocumentCategory, EventType, Privacy, Sex};
 use serde::{Deserialize, Serialize};
@@ -124,96 +140,12 @@ pub struct PersonSearchParams {
 
 // ── Dictionary — distinct-value aggregations with usage counts ──────
 
-/// A distinct free-text value (surname, occupation label) plus how many
-/// persons carry it.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct DictionaryEntry {
-    pub value: String,
-    /// Filing key when surname particles are ignored; see the sorting
-    /// preference in `crate::prefs`.
-    #[serde(default)]
-    pub sort_key: String,
-    pub count: i64,
-    /// Family names only: how many of `count` carry the value as their
-    /// primary name, i.e. how many a rename would reach.
-    #[serde(default)]
-    pub primary_count: Option<i64>,
-}
-
-/// A source paired with its citation count.
-#[derive(Debug, Clone, Deserialize)]
-pub struct SourceDictionaryEntry {
-    #[serde(flatten)]
-    pub source: Source,
-    pub count: i64,
-    /// The names of the repositories holding the source.
-    #[serde(default)]
-    pub repositories: Vec<String>,
-}
-
-/// A prefix group for the Sources tab's smart drill-down (see
-/// ui-dictionary.md §8): `label` is the resolved prefix (see
-/// `SourceDrillResponse`) extended by exactly one more character, paired
-/// with how many sources fall under it.
-#[derive(Debug, Clone, Deserialize)]
-pub struct SourceGroupEntry {
-    pub label: String,
-    pub count: i64,
-}
-
-/// Response for the Sources tab's smart drill-down (ui-dictionary.md
-/// §8.10): the backend auto-skips forced single-choice levels, so `prefix`
-/// may be longer than the prefix that was requested. `groups` is empty
-/// once `total` has dropped to <= the drill threshold, and the level's
-/// sources then come with it.
-#[derive(Debug, Clone, Deserialize)]
-pub struct SourceDrillResponse {
-    pub prefix: String,
-    pub total: i64,
-    pub groups: Vec<SourceGroupEntry>,
-    #[serde(default)]
-    pub sources: Option<Vec<SourceDictionaryEntry>>,
-}
-
-/// A place paired with its usage count (events + media referencing it).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct PlaceDictionaryEntry {
-    #[serde(flatten)]
-    pub place: Place,
-    pub count: i64,
-}
-
 /// The persons a name suggestion counts, when not the whole tree: those a
 /// search on this surname and these given names finds. Blank is no filter.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct NameScope {
     pub surname: String,
     pub given_names: String,
-}
-
-/// A value a field suggests: one the tree holds, or a term a reference sheet
-/// answers to.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct ValueSuggestion {
-    pub value: String,
-    /// Persons carrying it, or citations of a source; 0 for a sheet's term.
-    pub count: i64,
-    /// Whether a reference sheet answers to the value itself.
-    pub reference: bool,
-}
-
-/// A place suggested from the place dictionary (`docs/place-dictionary.md`).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct PlaceSuggestion {
-    /// What a place field stores: name, code, subdivision, region, country.
-    pub label: String,
-    pub name: String,
-    #[serde(default)]
-    pub valid_until: Option<String>,
-    #[serde(default)]
-    pub latitude: Option<f64>,
-    #[serde(default)]
-    pub longitude: Option<f64>,
 }
 
 /// How many persons a tree held over the days it was worked on
@@ -589,34 +521,6 @@ pub struct BasemapName {
     pub name: String,
 }
 
-/// A person resolved for a dictionary usage drill-down list: name parts +
-/// birth/death years, computed server-side in one bulk query.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct PersonUsageEntry {
-    pub person_id: Uuid,
-    pub given_names: Option<String>,
-    pub surname: Option<String>,
-    pub birth_year: Option<i32>,
-    #[serde(default)]
-    pub birth_qualifier: DateQualifier,
-    pub death_year: Option<i32>,
-    #[serde(default)]
-    pub death_qualifier: DateQualifier,
-}
-
-impl PersonUsageEntry {
-    /// The birth/death years with their precision, ready for
-    /// `format_lifespan`.
-    pub fn lifespan_years(&self) -> (Option<QualifiedYear>, Option<QualifiedYear>) {
-        (
-            self.birth_year
-                .map(|y| QualifiedYear::new(y, self.birth_qualifier)),
-            self.death_year
-                .map(|y| QualifiedYear::new(y, self.death_qualifier)),
-        )
-    }
-}
-
 /// Query of a family name's descent.
 #[derive(Debug, Serialize)]
 struct DescentQuery<'a> {
@@ -626,75 +530,7 @@ struct DescentQuery<'a> {
     person_id: Option<Uuid>,
 }
 
-/// Outcome of a bulk particle edit.
-#[derive(Debug, Clone, Deserialize)]
-pub struct FamilyNameParticleUpdate {
-    /// The surname as it will still be listed — re-cutting moves where the
-    /// name files, not the text.
-    pub value: String,
-    pub surname_prefix: Option<String>,
-    pub surname: String,
-    pub names_updated: usize,
-    pub persons_updated: usize,
-}
-
-/// Outcome of a family-name rename.
-#[derive(Debug, Clone, Deserialize)]
-pub struct FamilyNameRename {
-    pub value: String,
-    pub new_value: String,
-    pub surname_prefix: Option<String>,
-    pub surname: String,
-    pub names_updated: usize,
-    pub persons_updated: usize,
-    /// `new_value` was already listed: the renamed names joined it.
-    pub merged: bool,
-}
-
-/// Outcome of an occupation rename.
-#[derive(Debug, Clone, Deserialize)]
-pub struct OccupationRename {
-    pub value: String,
-    pub new_value: String,
-    pub events_updated: usize,
-    pub persons_updated: usize,
-    /// `new_value` was already listed: the renamed events joined it.
-    pub merged: bool,
-}
-
 // ── Reference content — occupation sheets, given-name meanings ──────
-
-/// Occupation fiche content, localized to the requesting UI language.
-#[derive(Debug, Clone, Deserialize)]
-pub struct OccupationReference {
-    pub label: String,
-    pub summary: String,
-    pub text: String,
-}
-
-/// Given-name meaning content, localized to the requesting UI language.
-#[derive(Debug, Clone, Deserialize)]
-pub struct GivenNameReference {
-    pub label: String,
-    pub origin: String,
-    pub meaning: String,
-    pub text: String,
-    pub feast_day: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct GivenNameReferenceMatch {
-    pub term: String,
-    #[serde(flatten)]
-    pub reference: GivenNameReference,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct OccupationReferenceMatch {
-    pub term: String,
-    #[serde(flatten)]
-    pub reference: OccupationReference,
-}
 
 #[derive(Debug, Serialize)]
 struct ReferenceTermsBody<'a> {
@@ -1079,81 +915,6 @@ pub struct MediaTagFacet {
     pub count: i64,
 }
 
-/// A tag of the tree's vocabulary with its counts per record kind
-/// (docs/api.md, Tags).
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct TagSummary {
-    pub id: Uuid,
-    pub label: String,
-    pub color: i16,
-    pub counts: TagCounts,
-}
-
-/// How many live records of each kind carry a tag.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct TagCounts {
-    pub persons: i64,
-    pub families: i64,
-    pub events: i64,
-    pub places: i64,
-    pub sources: i64,
-    pub citations: i64,
-    pub repositories: i64,
-    pub media: i64,
-    pub notes: i64,
-}
-
-/// A record carrying a tag, as the tagged-records list shows it.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct TaggedRecord {
-    pub id: Uuid,
-    pub kind: RecordKind,
-    pub label: String,
-    pub person_id: Option<Uuid>,
-    pub family_id: Option<Uuid>,
-    /// For a person: its name parts and lifespan.
-    #[serde(default)]
-    pub person: Option<PersonUsageEntry>,
-    /// For an event: its type, dates, place and description, without sources.
-    #[serde(default)]
-    pub event: Option<TaggedEvent>,
-    /// For a citation: its source's title and its page, without the event.
-    #[serde(default)]
-    pub citation: Option<TaggedCitation>,
-    /// For an event, citation or note: the person or the two spouses it shows.
-    /// For a couple: its spouses. `None` for the other kinds.
-    #[serde(default)]
-    pub persons: Option<Vec<PersonUsageEntry>>,
-}
-
-/// A citation on a tag's list: its source's title, when the source exists,
-/// and its page.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct TaggedCitation {
-    pub source_title: Option<String>,
-    pub page: Option<String>,
-}
-
-/// An event on a tag's list, as the list shows it.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct TaggedEvent {
-    pub event_type: EventType,
-    pub date_value: Option<String>,
-    #[serde(default)]
-    pub date_qualifier: DateQualifier,
-    pub date_value2: Option<String>,
-    #[serde(default)]
-    pub calendar: Calendar,
-    pub place_name: Option<String>,
-    pub description: Option<String>,
-}
-
-/// The number of persons a bulk tagging changed (docs/api.md, Tags).
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
-pub struct BulkTagCount {
-    pub count: i64,
-}
-
 /// The query and the filters of a person search, as a tag target.
 impl From<&PersonSearchParams> for SearchTarget {
     fn from(search: &PersonSearchParams) -> Self {
@@ -1184,21 +945,6 @@ impl From<&PersonSearchParams> for SearchTarget {
             },
         }
     }
-}
-
-/// One tag carried by at least one person of a target, with how many carry
-/// it (docs/api.md, Tags).
-#[derive(Debug, Clone, Copy, Deserialize, PartialEq)]
-pub struct TargetTagCount {
-    pub tag_id: Uuid,
-    pub count: i64,
-}
-
-/// The size of a target and, per tag, how many of its persons carry it.
-#[derive(Debug, Clone, Deserialize, PartialEq)]
-pub struct TargetCounts {
-    pub total: i64,
-    pub tags: Vec<TargetTagCount>,
 }
 
 /// The body of `POST /tags/target` and of `POST /tags/{tag_id}/bulk`.
@@ -4002,7 +3748,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         prefix: &str,
-    ) -> Result<SourceDrillResponse, ApiError> {
+    ) -> Result<SourceDictionaryDrill, ApiError> {
         self.get_with_query(
             &format!("/api/v1/trees/{tree_id}/dictionary/sources/groups"),
             &[("prefix", prefix)],
@@ -4607,7 +4353,7 @@ impl ApiClient {
     }
 
     /// The tree's whole tag vocabulary, sorted by folded label.
-    pub async fn list_tags(&self, tree_id: Uuid) -> Result<Vec<TagSummary>, ApiError> {
+    pub async fn list_tags(&self, tree_id: Uuid) -> Result<Vec<TagView>, ApiError> {
         self.get(&format!("/api/v1/trees/{tree_id}/tags")).await
     }
 
@@ -4617,7 +4363,7 @@ impl ApiClient {
         tree_id: Uuid,
         label: &str,
         color: Option<i16>,
-    ) -> Result<TagSummary, ApiError> {
+    ) -> Result<TagView, ApiError> {
         self.post(
             &format!("/api/v1/trees/{tree_id}/tags"),
             &NewTag {
@@ -4635,7 +4381,7 @@ impl ApiClient {
         tag_id: Uuid,
         label: Option<&str>,
         color: Option<i16>,
-    ) -> Result<TagSummary, ApiError> {
+    ) -> Result<TagView, ApiError> {
         self.put(
             &format!("/api/v1/trees/{tree_id}/tags/{tag_id}"),
             &TagPatch {
@@ -4652,7 +4398,7 @@ impl ApiClient {
         tree_id: Uuid,
         tag_id: Uuid,
         into: Uuid,
-    ) -> Result<TagSummary, ApiError> {
+    ) -> Result<TagView, ApiError> {
         self.post(
             &format!("/api/v1/trees/{tree_id}/tags/{tag_id}/merge"),
             &MergeTagBody { into },

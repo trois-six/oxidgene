@@ -3,6 +3,7 @@
 //! A source is known by its title, so it may never be blank. Each write
 //! records the change in the transaction that makes it.
 
+use oxidgene_contract::dictionary::SourceDictionaryEntry;
 use oxidgene_contract::source::{NewSource, SourcePatch};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
@@ -14,7 +15,6 @@ use oxidgene_db::repo::{
     CitationRepo, DictionaryRepo, EventRepo, SourceRepo, SourceRepositoryRepo,
 };
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection};
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::profile::ProfileService;
@@ -180,16 +180,6 @@ pub async fn dictionary_sources(
             count,
         })
         .collect())
-}
-
-/// A source paired with its citation count and the repositories holding it.
-#[derive(Debug, Serialize)]
-pub struct SourceDictionaryEntry {
-    #[serde(flatten)]
-    pub source: Source,
-    pub count: i64,
-    /// The names of the repositories holding the source, each once.
-    pub repositories: Vec<String>,
 }
 
 fn require_title(title: &str) -> Result<(), OxidGeneError> {

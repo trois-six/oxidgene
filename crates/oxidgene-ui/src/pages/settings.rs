@@ -9,7 +9,7 @@ use uuid::Uuid;
 
 use crate::api::{
     ApiClient, ApiError, ArchiveChoices, DestinationReport, DownloadableExport, ExportDestination,
-    ExportPrivacy, TagSummary, follow_job,
+    ExportPrivacy, TagView, follow_job,
 };
 use crate::components::audit_log::AuditLogSection;
 use crate::components::cancel_job::{CancelJobButton, JobKind, can_cancel};
@@ -1690,7 +1690,7 @@ pub(crate) fn parse_depth(text: &str) -> (Option<i64>, bool) {
 fn ExportTagSelect(
     mut scope: Signal<ExportScope>,
     chosen: Option<Uuid>,
-    tags: Resource<Vec<TagSummary>>,
+    tags: Resource<Vec<TagView>>,
 ) -> Element {
     let i18n = use_i18n();
     let options = carried_tags(tags.read().as_deref().unwrap_or_default());

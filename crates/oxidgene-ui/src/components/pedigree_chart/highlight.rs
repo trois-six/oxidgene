@@ -12,7 +12,7 @@ use dioxus::prelude::*;
 use oxidgene_core::types::RecordKind;
 use uuid::Uuid;
 
-use crate::api::{ApiClient, ApiError, TagSummary};
+use crate::api::{ApiClient, ApiError, TagView};
 use crate::components::modal::Modal;
 use crate::components::tags::{Vocabulary, dot_style, filter_matches, tag_colour};
 use crate::components::text_field::TextInput;
@@ -37,7 +37,7 @@ pub(super) fn shows_search(count: usize) -> bool {
 
 /// The tags of `carried` that the search field `typed` leaves, in their order.
 /// An empty filter leaves them all.
-pub(super) fn listed_tags(carried: &[TagSummary], typed: &str) -> Vec<TagSummary> {
+pub(super) fn listed_tags(carried: &[TagView], typed: &str) -> Vec<TagView> {
     carried
         .iter()
         .filter(|tag| filter_matches(&tag.label, typed))
@@ -80,7 +80,7 @@ const UNKNOWN_TAG_COLOR: i16 = 0;
 /// vocabulary only once it is read, so no mark takes a colour before then.
 pub(super) fn highlight_marks(
     choice: Option<TagHighlight>,
-    tags: &[TagSummary],
+    tags: &[TagView],
     carriers: &Option<CarrierRead>,
 ) -> Option<ChartMarks> {
     let choice = choice?;
@@ -266,7 +266,7 @@ pub(super) fn HighlightTool(
     // The search field's text, cleared each time the dialog opens.
     let mut query = use_signal(String::new);
 
-    let tags: Vec<TagSummary> = match &vocabulary {
+    let tags: Vec<TagView> = match &vocabulary {
         Vocabulary::Ready(tags) => tags.clone(),
         _ => Vec::new(),
     };
@@ -286,7 +286,7 @@ pub(super) fn HighlightTool(
         .as_ref()
         .map_or_else(|| i18n.t(unnamed_key), |tag| tag.label.clone());
     let chip_clear = i18n.t_args("tag.highlight.clear", &[("label", &chip_label)]);
-    let carried: Vec<TagSummary> = tags
+    let carried: Vec<TagView> = tags
         .iter()
         .filter(|tag| tag.counts.persons > 0)
         .cloned()
@@ -437,8 +437,8 @@ mod tests {
         }
     }
 
-    fn tag(id: u128, persons: i64) -> TagSummary {
-        TagSummary {
+    fn tag(id: u128, persons: i64) -> TagView {
+        TagView {
             id: Uuid::from_u128(id),
             label: "Example".to_string(),
             color: 3,
@@ -456,8 +456,8 @@ mod tests {
         }
     }
 
-    fn named(id: u128, label: &str) -> TagSummary {
-        TagSummary {
+    fn named(id: u128, label: &str) -> TagView {
+        TagView {
             label: label.to_string(),
             ..tag(id, 1)
         }

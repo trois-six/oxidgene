@@ -32,8 +32,8 @@ use uuid::Uuid;
 
 use super::{OxidGeneMcp, TreeParams, respond};
 use crate::rest::dto::DeleteSourceQuery;
-use crate::rest::tag::TagView;
 use oxidgene_contract::tag::NewTag;
+use oxidgene_contract::tag::TagView;
 
 // ── Parameters ───────────────────────────────────────────────────────────────
 

@@ -7,10 +7,13 @@
 //! own, with no statement more. A restricted viewer's reads go through the
 //! repository's `*_for` twins.
 
+use oxidgene_contract::dictionary::{
+    DictionaryEntry, PersonUsageEntry, PlaceDictionaryEntry, SourceDictionaryDrill,
+    SourceDictionaryGroup,
+};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::redaction::Redaction;
-use oxidgene_core::types::Place;
-use oxidgene_db::repo::{DictionaryRepo, DictionaryValueEntry, PersonUsageEntry};
+use oxidgene_db::repo::DictionaryRepo;
 use sea_orm::DatabaseConnection;
 use uuid::Uuid;
 
@@ -21,7 +24,7 @@ pub async fn family_names(
     db: &DatabaseConnection,
     redaction: &Redaction,
     tree_id: Uuid,
-) -> Result<Vec<DictionaryValueEntry>, OxidGeneError> {
+) -> Result<Vec<DictionaryEntry>, OxidGeneError> {
     DictionaryRepo::family_names_for(db, tree_id, redaction).await
 }
 
@@ -30,7 +33,7 @@ pub async fn occupations(
     db: &DatabaseConnection,
     redaction: &Redaction,
     tree_id: Uuid,
-) -> Result<Vec<DictionaryValueEntry>, OxidGeneError> {
+) -> Result<Vec<DictionaryEntry>, OxidGeneError> {
     DictionaryRepo::occupations_for(db, tree_id, redaction).await
 }
 
@@ -39,8 +42,14 @@ pub async fn places(
     db: &DatabaseConnection,
     redaction: &Redaction,
     tree_id: Uuid,
-) -> Result<Vec<(Place, i64)>, OxidGeneError> {
-    DictionaryRepo::places_with_usage_for(db, tree_id, redaction).await
+) -> Result<Vec<PlaceDictionaryEntry>, OxidGeneError> {
+    Ok(
+        DictionaryRepo::places_with_usage_for(db, tree_id, redaction)
+            .await?
+            .into_iter()
+            .map(|(place, count)| PlaceDictionaryEntry { place, count })
+            .collect(),
+    )
 }
 
 /// The persons the viewer sees among those `ids` lists, resolved into the
@@ -111,7 +120,7 @@ pub async fn source_drill(
     redaction: &Redaction,
     tree_id: Uuid,
     prefix: &str,
-) -> Result<SourceDrill, OxidGeneError> {
+) -> Result<SourceDictionaryDrill, OxidGeneError> {
     let (prefix, total, groups) = DictionaryRepo::resolve_source_drill_down_for(
         db,
         tree_id,
@@ -128,19 +137,13 @@ pub async fn source_drill(
     } else {
         None
     };
-    Ok(SourceDrill {
+    Ok(SourceDictionaryDrill {
         prefix,
         total,
-        groups,
+        groups: groups
+            .into_iter()
+            .map(|(label, count)| SourceDictionaryGroup { label, count })
+            .collect(),
         sources,
     })
-}
-
-/// One level of the Sources tab's drill-down.
-#[derive(Debug)]
-pub struct SourceDrill {
-    pub prefix: String,
-    pub total: i64,
-    pub groups: Vec<(String, i64)>,
-    pub sources: Option<Vec<crate::service::source::SourceDictionaryEntry>>,
 }

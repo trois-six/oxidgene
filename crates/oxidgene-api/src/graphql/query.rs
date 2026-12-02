@@ -40,19 +40,23 @@ use super::scope::{
     boxed, job_tree, live_tree, opt_uuid, records, uuid, uuids, viewer_from_ctx, visible_tree,
 };
 use super::types::{
-    GqlCitationConnection, GqlDictionaryEntry, GqlDownloadableExport, GqlEvent, GqlEventConnection,
-    GqlExportJobStatus, GqlFamily, GqlFamilyConnection, GqlGalleryBundle, GqlGeneanetDepositSize,
+    GqlCitationConnection, GqlDownloadableExport, GqlEvent, GqlEventConnection, GqlExportJobStatus,
+    GqlFamily, GqlFamilyConnection, GqlGalleryBundle, GqlGeneanetDepositSize,
     GqlGeneanetInspection, GqlGeneanetNeededMedia, GqlGeneanetPreview, GqlGeneanetSessionContents,
-    GqlGivenNameReference, GqlGivenNameReferenceMatch, GqlImportJobStatus, GqlMediaConnection,
-    GqlMediaDownload, GqlMediaFacets, GqlMediaWithLink, GqlNoteConnection, GqlOccupationReference,
-    GqlOccupationReferenceMatch, GqlPedigreeEntry, GqlPerson, GqlPersonConnection,
-    GqlPersonDetailBundle, GqlPersonUsageEntry, GqlPersonWithDepth, GqlPlaceConnection,
-    GqlPlaceDictionaryEntry, GqlPlaceSuggestion, GqlPortrait, GqlPortraitImage, GqlRelationLabels,
+    GqlImportJobStatus, GqlMediaConnection, GqlMediaDownload, GqlMediaFacets, GqlMediaWithLink,
+    GqlNoteConnection, GqlPedigreeEntry, GqlPerson, GqlPersonConnection, GqlPersonDetailBundle,
+    GqlPersonWithDepth, GqlPlaceConnection, GqlPortrait, GqlPortraitImage, GqlRelationLabels,
     GqlRepository, GqlRepositoryConnection, GqlSource, GqlSourceConnection,
-    GqlSourceDictionaryDrill, GqlSourceDictionaryEntry, GqlSourceDictionaryGroup, GqlTag,
-    GqlTagTargetCounts, GqlTaggedRecordConnection, GqlTree, GqlTreeConnection, GqlTreeMediaLink,
-    GqlValueSuggestion, media_from_ctx, profiles_from_ctx, reader_from_ctx,
+    GqlSourceDictionaryDrill, GqlSourceDictionaryEntry, GqlTaggedRecordConnection, GqlTree,
+    GqlTreeConnection, GqlTreeMediaLink, media_from_ctx, profiles_from_ctx, reader_from_ctx,
 };
+use oxidgene_contract::dictionary::{DictionaryEntry, PersonUsageEntry, PlaceDictionaryEntry};
+use oxidgene_contract::place::PlaceSuggestion;
+use oxidgene_contract::reference::{
+    GivenNameReference, GivenNameReferenceMatch, OccupationReference, OccupationReferenceMatch,
+};
+use oxidgene_contract::suggestion::ValueSuggestion;
+use oxidgene_contract::tag::{TagView, TargetCounts};
 
 /// How a job status query waits: REST's `since` and `wait`, a negative wait
 /// being none.
@@ -142,15 +146,6 @@ async fn seen(ctx: &Context<'_>, tree_id: Uuid) -> Result<std::sync::Arc<Redacti
         tree_id,
     )
     .await?)
-}
-
-/// A source of the dictionary as GraphQL serves it.
-fn source_entry(entry: crate::service::source::SourceDictionaryEntry) -> GqlSourceDictionaryEntry {
-    GqlSourceDictionaryEntry {
-        source: entry.source.into(),
-        count: entry.count,
-        repositories: entry.repositories,
-    }
 }
 
 /// What a Geneanet preview or plan joins, its `.gw` decoded. It names no
@@ -982,7 +977,7 @@ impl TreeQuery {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-    ) -> Result<Vec<GqlDictionaryEntry>> {
+    ) -> Result<Vec<DictionaryEntry>> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let seen = seen(ctx, tree_id).await?;
@@ -1002,7 +997,7 @@ impl TreeQuery {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-    ) -> Result<Vec<GqlDictionaryEntry>> {
+    ) -> Result<Vec<DictionaryEntry>> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let seen = seen(ctx, tree_id).await?;
@@ -1041,7 +1036,10 @@ impl TreeQuery {
                 exact.unwrap_or(false),
             )
             .await?;
-            Ok(entries.into_iter().map(source_entry).collect())
+            Ok(entries
+                .into_iter()
+                .map(GqlSourceDictionaryEntry::from)
+                .collect())
         })
         .await
     }
@@ -1063,18 +1061,7 @@ impl TreeQuery {
                 prefix.as_deref().unwrap_or_default(),
             )
             .await?;
-            Ok(GqlSourceDictionaryDrill {
-                prefix: drill.prefix,
-                total: drill.total,
-                groups: drill
-                    .groups
-                    .into_iter()
-                    .map(|(label, count)| GqlSourceDictionaryGroup { label, count })
-                    .collect(),
-                sources: drill
-                    .sources
-                    .map(|entries| entries.into_iter().map(source_entry).collect()),
-            })
+            Ok(drill.into())
         })
         .await
     }
@@ -1228,15 +1215,11 @@ impl TreeQuery {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-    ) -> Result<Vec<GqlPlaceDictionaryEntry>> {
+    ) -> Result<Vec<PlaceDictionaryEntry>> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let seen = seen(ctx, tree_id).await?;
-            let entries = dictionary::places(reader_from_ctx(ctx), &seen, tree_id).await?;
-            Ok(entries
-                .into_iter()
-                .map(|(place, count)| GqlPlaceDictionaryEntry { place, count })
-                .collect())
+            Ok(dictionary::places(reader_from_ctx(ctx), &seen, tree_id).await?)
         })
         .await
     }
@@ -1247,7 +1230,7 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         value: String,
-    ) -> Result<Vec<GqlPersonUsageEntry>> {
+    ) -> Result<Vec<PersonUsageEntry>> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let seen = seen(ctx, tree_id).await?;
@@ -1299,7 +1282,7 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         value: String,
-    ) -> Result<Vec<GqlPersonUsageEntry>> {
+    ) -> Result<Vec<PersonUsageEntry>> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let seen = seen(ctx, tree_id).await?;
@@ -1320,7 +1303,7 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         source_id: ID,
-    ) -> Result<Vec<GqlPersonUsageEntry>> {
+    ) -> Result<Vec<PersonUsageEntry>> {
         boxed(async move {
             let source_id = uuid(&source_id)?;
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -1342,7 +1325,7 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         place_id: ID,
-    ) -> Result<Vec<GqlPersonUsageEntry>> {
+    ) -> Result<Vec<PersonUsageEntry>> {
         boxed(async move {
             let place_id = uuid(&place_id)?;
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -1364,7 +1347,7 @@ impl TreeQuery {
         _ctx: &Context<'_>,
         language: String,
         term: String,
-    ) -> Result<Option<GqlOccupationReference>> {
+    ) -> Result<Option<OccupationReference>> {
         boxed(async move {
             let language = crate::reference::language(&language)?;
             Ok(crate::reference::lookup_occupation(language, &term).map(Into::into))
@@ -1378,7 +1361,7 @@ impl TreeQuery {
         _ctx: &Context<'_>,
         language: String,
         terms: Vec<String>,
-    ) -> Result<Vec<GqlOccupationReferenceMatch>> {
+    ) -> Result<Vec<OccupationReferenceMatch>> {
         boxed(async move {
             let language = crate::reference::language(&language)?;
             crate::reference::check_terms(&terms)?;
@@ -1396,7 +1379,7 @@ impl TreeQuery {
         _ctx: &Context<'_>,
         language: String,
         term: String,
-    ) -> Result<Option<GqlGivenNameReference>> {
+    ) -> Result<Option<GivenNameReference>> {
         boxed(async move {
             let language = crate::reference::language(&language)?;
             Ok(crate::reference::lookup_given_name(language, &term).map(Into::into))
@@ -1410,7 +1393,7 @@ impl TreeQuery {
         _ctx: &Context<'_>,
         language: String,
         terms: Vec<String>,
-    ) -> Result<Vec<GqlGivenNameReferenceMatch>> {
+    ) -> Result<Vec<GivenNameReferenceMatch>> {
         boxed(async move {
             let language = crate::reference::language(&language)?;
             crate::reference::check_terms(&terms)?;
@@ -1432,7 +1415,7 @@ impl TreeQuery {
         language: String,
         query: String,
         limit: Option<usize>,
-    ) -> Result<Vec<GqlPlaceSuggestion>> {
+    ) -> Result<Vec<PlaceSuggestion>> {
         boxed(async move {
             let language = crate::reference::language(&language)?;
             let limit = crate::reference::place_limit(limit)?;
@@ -1464,7 +1447,7 @@ impl TreeQuery {
         limit: Option<usize>,
         surname: Option<String>,
         given_names: Option<String>,
-    ) -> Result<Vec<GqlValueSuggestion>> {
+    ) -> Result<Vec<ValueSuggestion>> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let seen = seen(ctx, tree_id).await?;
@@ -1527,12 +1510,12 @@ impl TreeQuery {
 
     /// The tree's vocabulary: every tag with its counts per record kind,
     /// sorted by folded label.
-    async fn tags(&self, ctx: &Context<'_>, tree_id: ID) -> Result<Vec<GqlTag>> {
+    async fn tags(&self, ctx: &Context<'_>, tree_id: ID) -> Result<Vec<TagView>> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let records = records(ctx, tid).await?;
             let usages = crate::service::tag::list(reader_from_ctx(ctx), &records, tid).await?;
-            Ok(usages.into_iter().map(GqlTag::from).collect())
+            Ok(usages.into_iter().map(TagView::from).collect())
         })
         .await
     }
@@ -1544,7 +1527,7 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         target: TagTarget,
-    ) -> Result<GqlTagTargetCounts> {
+    ) -> Result<TargetCounts> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let counts = tag_bulk::target_counts(

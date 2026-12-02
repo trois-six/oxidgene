@@ -4,12 +4,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use oxidgene_contract::suggestion::SuggestionField;
+use oxidgene_contract::dictionary::DictionaryEntry;
+use oxidgene_contract::suggestion::{SuggestionField, ValueSuggestion};
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::redaction::Redaction;
 use oxidgene_db::repo::{DictionaryRepo, PersonSearchRepo};
 use sea_orm::ConnectionTrait;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::reference::{ReferenceKind, ReferenceLang, has_sheet, starts_a_word, suggest_terms};
@@ -26,16 +27,6 @@ fn reference(field: SuggestionField) -> Option<ReferenceKind> {
         SuggestionField::Occupations => Some(ReferenceKind::Occupations),
         SuggestionField::FamilyNames | SuggestionField::Sources | SuggestionField::Places => None,
     }
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ValueSuggestion {
-    pub value: String,
-    /// Persons carrying the value, or citations of the source; 0 for a term
-    /// only a reference sheet knows.
-    pub count: i64,
-    /// Whether a reference sheet answers to the value itself.
-    pub reference: bool,
 }
 
 /// The persons a name suggestion counts, when not the whole tree: those the
@@ -202,7 +193,7 @@ fn scoped_values(names: Vec<(String, String)>, field: SuggestionField) -> Vec<(S
     counts.into_iter().collect()
 }
 
-fn entries(entries: Vec<oxidgene_db::repo::DictionaryValueEntry>) -> Vec<(String, i64)> {
+fn entries(entries: Vec<DictionaryEntry>) -> Vec<(String, i64)> {
     entries.into_iter().map(|e| (e.value, e.count)).collect()
 }
 

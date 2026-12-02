@@ -15,7 +15,7 @@ use oxidgene_core::types::TagRef;
 use oxidgene_core::{EventType, Sex};
 use uuid::Uuid;
 
-use crate::api::{ApiClient, ApiError, CroppedSource, PersonSearchParams, TagSummary};
+use crate::api::{ApiClient, ApiError, CroppedSource, PersonSearchParams, TagView};
 use crate::components::empty_state::EmptyState;
 use crate::components::event_icon::EventIcon;
 use crate::components::pager::Pagination;
@@ -1070,7 +1070,7 @@ fn TagFilterField(
     let mut query = use_signal(String::new);
     let typed = fold_words(query().trim());
     let chosen = tags();
-    let suggestions: Vec<TagSummary> = match &*vocabulary.read() {
+    let suggestions: Vec<TagView> = match &*vocabulary.read() {
         Some(Ok(list)) if !typed.is_empty() => list
             .iter()
             .filter(|tag| {

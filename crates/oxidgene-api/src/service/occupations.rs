@@ -3,9 +3,10 @@
 //! See `docs/ui-dictionary.md` §10.1 and the occupation routes of
 //! `docs/api.md`.
 
+use oxidgene_contract::dictionary::OccupationRename;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::error::OxidGeneError;
-use oxidgene_db::repo::{DictionaryRepo, OccupationRename};
+use oxidgene_db::repo::DictionaryRepo;
 use oxidgene_db::sea_orm::DatabaseConnection;
 use uuid::Uuid;
 
@@ -36,15 +37,15 @@ pub async fn rename(
         .await?;
     let renamed =
         DictionaryRepo::rename_occupation(&txn, tree_id, &change.value, &change.new_value).await?;
-    if renamed.events_updated > 0 {
+    if renamed.outcome.events_updated > 0 {
         profiles
             .invalidate_for_mutation(&txn, tree_id, &renamed.person_ids)
             .await?;
         pending
-            .details(history::occupation_rename_details(&renamed))
+            .details(history::occupation_rename_details(&renamed.outcome))
             .record(&txn)
             .await?;
     }
     commit_tx(txn).await?;
-    Ok(renamed)
+    Ok(renamed.outcome)
 }

@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 use crate::api::{
     ApiClient, ApiError, DictionaryEntry, PersonUsageEntry, PlaceDictionaryEntry,
-    SourceDictionaryEntry, SourceGroupEntry,
+    SourceDictionaryEntry, SourceDictionaryGroup,
 };
 use crate::components::context_menu::{MenuButton, MenuClose, use_menu_shortcut};
 use crate::components::empty_state::EmptyState;
@@ -79,7 +79,7 @@ enum SourcesView {
     Groups {
         prefix: String,
         total: i64,
-        groups: Vec<SourceGroupEntry>,
+        groups: Vec<SourceDictionaryGroup>,
     },
     List {
         prefix: String,
@@ -388,7 +388,7 @@ const MAX_DRILL_LEVELS: usize = 256;
 /// the exact-title group, labelled with the prefix; any other is held by the
 /// group reaching past it. The backend groups titles uppercased, and so does
 /// the comparison. `None` when no group holds the title.
-fn drill_step(title: &str, prefix: &str, groups: &[SourceGroupEntry]) -> Option<DrillStep> {
+fn drill_step(title: &str, prefix: &str, groups: &[SourceDictionaryGroup]) -> Option<DrillStep> {
     let title = title.to_uppercase();
     if title == prefix.to_uppercase() {
         return groups
@@ -2174,11 +2174,11 @@ fn render_sources_groups(
     mut history: Signal<Vec<DrillStep>>,
     prefix: &str,
     total: i64,
-    groups: &[SourceGroupEntry],
+    groups: &[SourceDictionaryGroup],
     mut quick_filter: Signal<String>,
 ) -> Element {
     let quick = quick_filter();
-    let filtered: Vec<&SourceGroupEntry> = groups
+    let filtered: Vec<&SourceDictionaryGroup> = groups
         .iter()
         .filter(|g| quick.is_empty() || g.label.to_lowercase().contains(&quick.to_lowercase()))
         .collect();
@@ -2588,8 +2588,8 @@ fn render_places_tab(
 mod tests {
     use super::*;
 
-    fn group(label: &str) -> SourceGroupEntry {
-        SourceGroupEntry {
+    fn group(label: &str) -> SourceDictionaryGroup {
+        SourceDictionaryGroup {
             label: label.to_string(),
             count: 1,
         }

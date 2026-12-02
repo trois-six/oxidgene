@@ -8,6 +8,10 @@
 
 use axum::Json;
 use axum::extract::{Path, Query};
+use oxidgene_contract::place::PlaceSuggestion;
+use oxidgene_contract::reference::{
+    GivenNameReference, GivenNameReferenceMatch, OccupationReference, OccupationReferenceMatch,
+};
 use oxidgene_core::OxidGeneError;
 use serde::Deserialize;
 use uuid::Uuid;
@@ -34,10 +38,10 @@ fn no_sheet(entity: &'static str) -> ApiError {
 pub async fn occupation(
     Path(lang): Path<String>,
     Query(query): Query<ReferenceTermQuery>,
-) -> Result<Json<reference::OccupationEntry>, ApiError> {
+) -> Result<Json<OccupationReference>, ApiError> {
     let lang = reference::language(&lang)?;
     reference::lookup_occupation(lang, &query.term)
-        .map(Json)
+        .map(|entry| Json(entry.into()))
         .ok_or_else(|| no_sheet("Occupation sheet"))
 }
 
@@ -45,10 +49,10 @@ pub async fn occupation(
 pub async fn given_name(
     Path(lang): Path<String>,
     Query(query): Query<ReferenceTermQuery>,
-) -> Result<Json<reference::GivenNameEntry>, ApiError> {
+) -> Result<Json<GivenNameReference>, ApiError> {
     let lang = reference::language(&lang)?;
     reference::lookup_given_name(lang, &query.term)
-        .map(Json)
+        .map(|entry| Json(entry.into()))
         .ok_or_else(|| no_sheet("Given name sheet"))
 }
 
@@ -56,7 +60,7 @@ pub async fn given_name(
 pub async fn given_names(
     Path(lang): Path<String>,
     Json(request): Json<ReferenceTermsRequest>,
-) -> Result<Json<Vec<reference::GivenNameMatch>>, ApiError> {
+) -> Result<Json<Vec<GivenNameReferenceMatch>>, ApiError> {
     let lang = reference::language(&lang)?;
     reference::check_terms(&request.terms)?;
     Ok(Json(reference::lookup_given_names(lang, &request.terms)))
@@ -66,7 +70,7 @@ pub async fn given_names(
 pub async fn occupations(
     Path(lang): Path<String>,
     Json(request): Json<ReferenceTermsRequest>,
-) -> Result<Json<Vec<reference::OccupationMatch>>, ApiError> {
+) -> Result<Json<Vec<OccupationReferenceMatch>>, ApiError> {
     let lang = reference::language(&lang)?;
     reference::check_terms(&request.terms)?;
     Ok(Json(reference::lookup_occupations(lang, &request.terms)))
@@ -76,7 +80,7 @@ pub async fn occupations(
 pub async fn places(
     Path(lang): Path<String>,
     Query(query): Query<PlaceSuggestionQuery>,
-) -> Result<Json<Vec<reference::PlaceSuggestion>>, ApiError> {
+) -> Result<Json<Vec<PlaceSuggestion>>, ApiError> {
     let lang = reference::language(&lang)?;
     let limit = reference::place_limit(query.limit)?;
     // The first search decompresses and indexes the dictionary, and every

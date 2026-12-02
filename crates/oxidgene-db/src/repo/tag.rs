@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use chrono::Utc;
+use oxidgene_contract::tag::{TagCounts, TagView};
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::search::fold_words;
 use oxidgene_core::types::{RecordKind, TAG_COLOR_SLOTS, TAG_LABEL_MAX, tag_key};
@@ -32,6 +33,29 @@ impl TagUsage {
             .iter()
             .find(|(k, _)| *k == kind)
             .map_or(0, |(_, count)| *count)
+    }
+}
+
+/// The tag as the API returns it, with its counts per kind of record.
+impl From<TagUsage> for TagView {
+    fn from(usage: TagUsage) -> Self {
+        let count = |kind| usage.count(kind);
+        Self {
+            id: usage.tag.id.into(),
+            label: usage.tag.label.clone(),
+            color: usage.tag.color,
+            counts: TagCounts {
+                persons: count(RecordKind::Person),
+                families: count(RecordKind::Family),
+                events: count(RecordKind::Event),
+                places: count(RecordKind::Place),
+                sources: count(RecordKind::Source),
+                citations: count(RecordKind::Citation),
+                repositories: count(RecordKind::Repository),
+                media: count(RecordKind::Media),
+                notes: count(RecordKind::Note),
+            },
+        }
     }
 }
 

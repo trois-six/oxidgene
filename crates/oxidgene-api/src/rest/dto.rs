@@ -1,7 +1,7 @@
 //! Request/response DTOs for REST endpoints.
 
-use oxidgene_core::types::{Place, Source};
-use oxidgene_core::{DateQualifier, EventType, OxidGeneError};
+use oxidgene_core::types::Source;
+use oxidgene_core::{EventType, OxidGeneError};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
@@ -632,117 +632,6 @@ pub struct PedigreeExpandQuery {
 
 // ── Dictionary DTOs ───────────────────────────────────────────────────
 
-/// A distinct value (surname, occupation label) plus its usage count.
-#[derive(Debug, Serialize)]
-pub struct DictionaryEntryDto {
-    pub value: String,
-    /// Key to file this value under when surname particles are ignored.
-    ///
-    /// Entries arrive sorted by `value` (particles included); a client whose
-    /// user prefers the other convention re-sorts on this without refetching.
-    pub sort_key: String,
-    pub count: i64,
-    /// Family names only: how many of `count` carry the value as their
-    /// primary name, i.e. how many a rename would reach.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub primary_count: Option<i64>,
-}
-
-impl From<oxidgene_db::repo::DictionaryValueEntry> for DictionaryEntryDto {
-    fn from(e: oxidgene_db::repo::DictionaryValueEntry) -> Self {
-        Self {
-            value: e.value,
-            sort_key: e.sort_key,
-            count: e.count,
-            primary_count: e.primary_count,
-        }
-    }
-}
-
-/// Outcome of a bulk particle edit.
-#[derive(Debug, Serialize)]
-pub struct FamilyNameParticleUpdateDto {
-    /// The surname as it will still be listed — unchanged, since re-cutting
-    /// only moves where the name files.
-    pub value: String,
-    pub surname_prefix: Option<String>,
-    pub surname: String,
-    pub names_updated: usize,
-    pub persons_updated: usize,
-}
-
-impl From<oxidgene_db::repo::FamilyNameParticleUpdate> for FamilyNameParticleUpdateDto {
-    fn from(u: oxidgene_db::repo::FamilyNameParticleUpdate) -> Self {
-        Self {
-            value: u.value,
-            surname_prefix: u.surname_prefix,
-            surname: u.surname,
-            names_updated: u.names_updated,
-            persons_updated: u.persons_updated,
-        }
-    }
-}
-
-/// Outcome of a family-name rename.
-#[derive(Debug, Serialize)]
-pub struct FamilyNameRenameDto {
-    pub value: String,
-    pub new_value: String,
-    pub surname_prefix: Option<String>,
-    pub surname: String,
-    pub names_updated: usize,
-    pub persons_updated: usize,
-    /// `new_value` was already listed: the renamed names joined it.
-    pub merged: bool,
-}
-
-impl From<oxidgene_db::repo::FamilyNameRename> for FamilyNameRenameDto {
-    fn from(r: oxidgene_db::repo::FamilyNameRename) -> Self {
-        Self {
-            value: r.value,
-            new_value: r.new_value,
-            surname_prefix: r.surname_prefix,
-            surname: r.surname,
-            names_updated: r.names_updated,
-            persons_updated: r.persons_updated,
-            merged: r.merged,
-        }
-    }
-}
-
-/// Result of the dictionary's occupation rename.
-#[derive(Debug, Serialize)]
-pub struct OccupationRenameDto {
-    pub value: String,
-    pub new_value: String,
-    pub events_updated: usize,
-    pub persons_updated: usize,
-    /// `new_value` was already listed: the renamed events joined it.
-    pub merged: bool,
-}
-
-impl From<oxidgene_db::repo::OccupationRename> for OccupationRenameDto {
-    fn from(r: oxidgene_db::repo::OccupationRename) -> Self {
-        Self {
-            value: r.value,
-            new_value: r.new_value,
-            events_updated: r.events_updated,
-            persons_updated: r.persons_updated,
-            merged: r.merged,
-        }
-    }
-}
-
-pub use crate::service::source::SourceDictionaryEntry;
-
-/// A place paired with its usage count (events + media referencing it).
-#[derive(Debug, Serialize)]
-pub struct PlaceDictionaryEntry {
-    #[serde(flatten)]
-    pub place: Place,
-    pub count: i64,
-}
-
 /// Query parameters for value-based dictionary usage drill-downs.
 #[derive(Debug, Deserialize)]
 pub struct DictionaryUsageQuery {
@@ -789,59 +678,6 @@ pub struct SourcePrefixQuery {
 pub struct DictionarySourcesQuery {
     pub prefix: Option<String>,
     pub exact: Option<bool>,
-}
-
-/// A prefix group (Sources tab smart drill-down) plus how many sources fall
-/// under it. `label` is always `prefix` (see `SourceDrillResponse`) extended
-/// by exactly one more character.
-#[derive(Debug, Serialize)]
-pub struct SourceGroupDto {
-    pub label: String,
-    pub count: i64,
-}
-
-/// Response for the Sources tab's smart drill-down (ui-dictionary.md §8.10):
-/// the backend auto-skips forced single-choice levels — e.g. a single
-/// town's records nested under a department that otherwise branches many
-/// ways — so `prefix` may be longer than the request's `prefix` query
-/// parameter. `groups` is empty once `total` has dropped to <= the drill
-/// threshold, and the final flat list of the level comes with it in
-/// `sources`, so the page needs no second request.
-#[derive(Debug, Serialize)]
-pub struct SourceDrillResponse {
-    pub prefix: String,
-    pub total: i64,
-    pub groups: Vec<SourceGroupDto>,
-    /// The sources under `prefix`, when there is no group left to choose.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub sources: Option<Vec<SourceDictionaryEntry>>,
-}
-
-/// A person resolved for a dictionary usage drill-down list: name parts +
-/// birth/death years, computed server-side to avoid one request per person.
-#[derive(Debug, Serialize)]
-pub struct PersonUsageEntryDto {
-    pub person_id: uuid::Uuid,
-    pub given_names: Option<String>,
-    pub surname: Option<String>,
-    pub birth_year: Option<i32>,
-    pub birth_qualifier: DateQualifier,
-    pub death_year: Option<i32>,
-    pub death_qualifier: DateQualifier,
-}
-
-impl From<oxidgene_db::repo::PersonUsageEntry> for PersonUsageEntryDto {
-    fn from(e: oxidgene_db::repo::PersonUsageEntry) -> Self {
-        Self {
-            person_id: e.person_id,
-            given_names: e.given_names,
-            surname: e.surname,
-            birth_year: e.birth_year,
-            birth_qualifier: e.birth_qualifier,
-            death_year: e.death_year,
-            death_qualifier: e.death_qualifier,
-        }
-    }
 }
 
 // ── Geneanet import wizard ──────────────────────────────────────────

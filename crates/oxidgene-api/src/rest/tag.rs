@@ -5,61 +5,18 @@ use super::authorize::Viewer;
 use axum::Json;
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use oxidgene_core::types::{Connection, RecordKind};
-use oxidgene_db::repo::{PaginationParams, TagUsage};
-use serde::{Deserialize, Serialize};
+use oxidgene_core::types::Connection;
+use oxidgene_db::repo::PaginationParams;
+use serde::Deserialize;
 use uuid::Uuid;
 
 use super::error::ApiError;
 use super::state::AppState;
-use crate::service::tag::{self, TaggedRecord};
-use crate::service::tag_bulk::{self, TargetCounts};
-use oxidgene_contract::tag::BulkTagAction;
-use oxidgene_contract::tag::{NewTag, TagPatch, TagTarget};
-
-/// A tag of the vocabulary with its counts per record kind.
-#[derive(Debug, Serialize)]
-pub struct TagView {
-    pub id: Uuid,
-    pub label: String,
-    pub color: i16,
-    pub counts: TagCounts,
-}
-
-/// The live records of each kind carrying a tag.
-#[derive(Debug, Serialize)]
-pub struct TagCounts {
-    pub persons: i64,
-    pub families: i64,
-    pub events: i64,
-    pub places: i64,
-    pub sources: i64,
-    pub citations: i64,
-    pub repositories: i64,
-    pub media: i64,
-    pub notes: i64,
-}
-
-impl From<TagUsage> for TagView {
-    fn from(usage: TagUsage) -> Self {
-        Self {
-            id: usage.tag.id,
-            label: usage.tag.label.clone(),
-            color: usage.tag.color,
-            counts: TagCounts {
-                persons: usage.count(RecordKind::Person),
-                families: usage.count(RecordKind::Family),
-                events: usage.count(RecordKind::Event),
-                places: usage.count(RecordKind::Place),
-                sources: usage.count(RecordKind::Source),
-                citations: usage.count(RecordKind::Citation),
-                repositories: usage.count(RecordKind::Repository),
-                media: usage.count(RecordKind::Media),
-                notes: usage.count(RecordKind::Note),
-            },
-        }
-    }
-}
+use crate::service::tag;
+use crate::service::tag_bulk;
+use oxidgene_contract::tag::{
+    BulkTagAction, BulkTagCount, NewTag, TagPatch, TagTarget, TagView, TaggedRecord, TargetCounts,
+};
 
 /// Body of `POST /trees/:tree_id/tags/:tag_id/merge`.
 #[derive(Debug, Deserialize)]
@@ -232,12 +189,6 @@ pub struct BulkTagRequest {
 #[derive(Debug, Deserialize)]
 pub struct TagTargetRequest {
     pub target: TagTarget,
-}
-
-/// The persons a bulk change changed.
-#[derive(Debug, Serialize)]
-pub struct BulkTagCount {
-    pub count: u64,
 }
 
 /// POST /api/v1/trees/:tree_id/tags/:tag_id/bulk

@@ -76,10 +76,7 @@ pub use connection::{
     refresh_statistics, rollback_migrations, run_migrations,
 };
 pub use descent::DescentRows;
-pub use dictionary::{
-    DictionaryRepo, DictionaryValueEntry, FamilyNameParticleUpdate, FamilyNameRename,
-    HiddenRecords, OccupationRename, PersonUsageEntry, SOURCE_DRILL_THRESHOLD,
-};
+pub use dictionary::{DictionaryRepo, HiddenRecords, Rewritten, SOURCE_DRILL_THRESHOLD};
 pub(crate) use error::conversion_err;
 pub use error::{db_err, db_error_kind};
 pub use event::{EventDetails, EventDetailsPatch, EventFilter, EventRepo};

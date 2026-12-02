@@ -39,6 +39,23 @@ impl SuggestionField {
     }
 }
 
+/// A value an entry-form field suggests: one the tree holds, or a term a
+/// reference sheet answers to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlValueSuggestion")
+)]
+pub struct ValueSuggestion {
+    pub value: String,
+    /// Persons carrying the value, or citations of the source; 0 for a term
+    /// only a reference sheet knows.
+    pub count: i64,
+    /// Whether a reference sheet answers to the value itself.
+    pub reference: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::SuggestionField;

@@ -9,7 +9,7 @@ use oxidgene_core::search::fold_words;
 use oxidgene_core::types::{RecordKind, TAG_LABEL_MAX, tag_key};
 use uuid::Uuid;
 
-use crate::api::{ApiClient, TagCounts, TagSummary, TaggedEvent, TaggedRecord};
+use crate::api::{ApiClient, TagCounts, TagView, TaggedEvent, TaggedRecord};
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::context_menu::{MenuButton, MenuClose, use_menu_shortcut};
 use crate::components::date_input::format_date;
@@ -39,7 +39,7 @@ const RECORDS_PAGE: u64 = 25;
 #[derive(Clone, PartialEq)]
 enum Editing {
     New,
-    Existing(TagSummary),
+    Existing(TagView),
 }
 
 /// The kinds in the order the counts show them, each with its count.
@@ -88,7 +88,7 @@ fn kind_key(kind: RecordKind) -> &'static str {
 }
 
 /// Every tag's total of records, over all kinds.
-fn total_records(tag: &TagSummary) -> i64 {
+fn total_records(tag: &TagView) -> i64 {
     kind_counts(&tag.counts)
         .iter()
         .map(|(_, count)| count)
@@ -137,7 +137,7 @@ pub fn DictionaryTags(tree_id: Uuid, open_tag: Option<Uuid>) -> Element {
     };
     let mut expanded = use_signal(|| open_tag);
     let mut editing = use_signal(|| None::<Editing>);
-    let mut deleting = use_signal(|| None::<TagSummary>);
+    let mut deleting = use_signal(|| None::<TagView>);
     let mut delete_error = use_signal(|| None::<String>);
     let mut deleting_busy = use_signal(|| false);
     // A scoped Editor creates tags, but edits and deletes none: a tag is the
@@ -153,7 +153,7 @@ pub fn DictionaryTags(tree_id: Uuid, open_tag: Option<Uuid>) -> Element {
     });
 
     let loaded = matches!(&*vocabulary.read(), Some(Ok(_)));
-    let all_tags: Vec<TagSummary> = match &*vocabulary.read() {
+    let all_tags: Vec<TagView> = match &*vocabulary.read() {
         Some(Ok(list)) => list.clone(),
         _ => Vec::new(),
     };
@@ -163,7 +163,7 @@ pub fn DictionaryTags(tree_id: Uuid, open_tag: Option<Uuid>) -> Element {
     let needle = fold_words(quick().trim());
     let letters = available_letters(all_tags.iter().map(|tag| tag.label.as_str()));
     let letter_filter = letter();
-    let filtered: Vec<&TagSummary> = all_tags
+    let filtered: Vec<&TagView> = all_tags
         .iter()
         .filter(|tag| matches_filters(&tag.label, &fold_words(&tag.label), &needle, letter_filter))
         .collect();
@@ -225,8 +225,8 @@ pub fn DictionaryTags(tree_id: Uuid, open_tag: Option<Uuid>) -> Element {
                             open: expanded() == Some(tag.id),
                             tag: tag.clone(),
                             on_toggle: move |id: Uuid| expanded.set((expanded() != Some(id)).then_some(id)),
-                            on_edit: move |tag: TagSummary| editing.set(Some(Editing::Existing(tag))),
-                            on_delete: move |tag: TagSummary| {
+                            on_edit: move |tag: TagView| editing.set(Some(Editing::Existing(tag))),
+                            on_delete: move |tag: TagView| {
                                 delete_error.set(None);
                                 deleting.set(Some(tag));
                             },
@@ -276,11 +276,11 @@ pub fn DictionaryTags(tree_id: Uuid, open_tag: Option<Uuid>) -> Element {
 #[component]
 fn TagRow(
     tree_id: Uuid,
-    tag: TagSummary,
+    tag: TagView,
     open: bool,
     on_toggle: EventHandler<Uuid>,
-    on_edit: EventHandler<TagSummary>,
-    on_delete: EventHandler<TagSummary>,
+    on_edit: EventHandler<TagView>,
+    on_delete: EventHandler<TagView>,
 ) -> Element {
     let i18n = use_i18n();
     let id = tag.id;
@@ -738,8 +738,8 @@ fn event_text(i18n: I18n, event: &TaggedEvent) -> String {
 #[component]
 fn TagEditor(
     tree_id: Uuid,
-    existing: Option<TagSummary>,
-    vocabulary: Vec<TagSummary>,
+    existing: Option<TagView>,
+    vocabulary: Vec<TagView>,
     on_close: EventHandler<()>,
     on_saved: EventHandler<()>,
 ) -> Element {
@@ -760,7 +760,7 @@ fn TagEditor(
     });
     let mut saving = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
-    let mut merge_into = use_signal(|| None::<TagSummary>);
+    let mut merge_into = use_signal(|| None::<TagView>);
 
     let title = if existing.is_some() {
         i18n.t("tag.edit.title")

@@ -17,11 +17,9 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
-use serde::Serialize;
-
 use super::loader::{ReferenceLang, starts_a_word};
 use crate::embedded;
-use oxidgene_contract::place::PlaceKind;
+use oxidgene_contract::place::{PlaceKind, PlaceSuggestion};
 use oxidgene_core::search::fold_words;
 
 static PLACES: &[u8] = include_bytes!(concat!(
@@ -33,29 +31,6 @@ static PLACES: &[u8] = include_bytes!(concat!(
 pub const DEFAULT_PLACE_SUGGESTIONS: usize = 10;
 /// The most suggestions one search returns.
 pub const MAX_PLACE_SUGGESTIONS: usize = 50;
-
-/// One suggested place, with the parts its label is made of.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct PlaceSuggestion {
-    /// The place written the way a genealogy records it: its name, code,
-    /// subdivision, region and country, most specific first.
-    pub label: String,
-    pub name: String,
-    /// The INSEE commune code in France.
-    pub code: Option<String>,
-    pub subdivision: String,
-    pub region: String,
-    pub country: String,
-    pub kind: PlaceKind,
-    pub valid_from: Option<String>,
-    pub valid_until: Option<String>,
-    /// INSEE code of the commune holding a former commune's territory today.
-    pub successor: Option<String>,
-    pub latitude: Option<f64>,
-    pub longitude: Option<f64>,
-    /// Filed under today's subdivision and region rather than a former one.
-    pub current: bool,
-}
 
 /// Searches the place dictionary.
 ///

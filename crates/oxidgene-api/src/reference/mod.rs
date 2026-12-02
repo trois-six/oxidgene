@@ -14,8 +14,8 @@ mod places;
 
 use std::collections::HashSet;
 
+use oxidgene_contract::reference::{GivenNameReferenceMatch, OccupationReferenceMatch};
 use oxidgene_core::OxidGeneError;
-use serde::Serialize;
 
 pub use basemap::{BasemapCity, BasemapCountry, LocalName, basemap, basemap_version};
 pub use loader::{
@@ -25,8 +25,7 @@ pub use loader::{
 };
 pub use places::{
     DEFAULT_PLACE_SUGGESTIONS, LabelReading, MAX_PLACE_SUGGESTIONS, PlaceLocation, PlaceReading,
-    PlaceSuggestion, locate_read, read_labels, release_index_after, search_places,
-    search_places_off_thread,
+    locate_read, read_labels, release_index_after, search_places, search_places_off_thread,
 };
 
 pub const MAX_REFERENCE_TERMS: usize = 128;
@@ -60,23 +59,9 @@ pub fn place_limit(limit: Option<usize>) -> Result<usize, OxidGeneError> {
     Ok(limit)
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct GivenNameMatch {
-    pub term: String,
-    #[serde(flatten)]
-    pub entry: GivenNameEntry,
-}
-
-#[derive(Debug, Clone, Serialize)]
-pub struct OccupationMatch {
-    pub term: String,
-    #[serde(flatten)]
-    pub entry: OccupationEntry,
-}
-
 /// Resolves several given-name terms at once, keeping request order,
 /// dropping duplicates, and omitting terms with no fiche.
-pub fn lookup_given_names(lang: ReferenceLang, terms: &[String]) -> Vec<GivenNameMatch> {
+pub fn lookup_given_names(lang: ReferenceLang, terms: &[String]) -> Vec<GivenNameReferenceMatch> {
     let mut seen = HashSet::new();
     let unique = terms
         .iter()
@@ -86,14 +71,19 @@ pub fn lookup_given_names(lang: ReferenceLang, terms: &[String]) -> Vec<GivenNam
     loader::lookup_given_names(lang, &unique)
         .into_iter()
         .zip(unique)
-        .filter_map(|(entry, term)| entry.map(|entry| GivenNameMatch { term, entry }))
+        .filter_map(|(entry, term)| {
+            entry.map(|entry| GivenNameReferenceMatch {
+                term,
+                reference: entry.into(),
+            })
+        })
         .collect()
 }
 
 /// Resolves several occupation terms at once, keeping request order, dropping
 /// duplicates, and omitting terms with no fiche — the same contract as
 /// [`lookup_given_names`].
-pub fn lookup_occupations(lang: ReferenceLang, terms: &[String]) -> Vec<OccupationMatch> {
+pub fn lookup_occupations(lang: ReferenceLang, terms: &[String]) -> Vec<OccupationReferenceMatch> {
     let mut seen = HashSet::new();
     let unique = terms
         .iter()
@@ -103,7 +93,12 @@ pub fn lookup_occupations(lang: ReferenceLang, terms: &[String]) -> Vec<Occupati
     loader::lookup_occupations(lang, &unique)
         .into_iter()
         .zip(unique)
-        .filter_map(|(entry, term)| entry.map(|entry| OccupationMatch { term, entry }))
+        .filter_map(|(entry, term)| {
+            entry.map(|entry| OccupationReferenceMatch {
+                term,
+                reference: entry.into(),
+            })
+        })
         .collect()
 }
 

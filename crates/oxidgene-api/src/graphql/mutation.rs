@@ -33,12 +33,13 @@ use oxidgene_core::types::PersonName;
 use super::inputs::{GeneanetSessionImportInput, UploadMediaFileInput};
 use super::scope::{boxed, job_tree, live_tree, opt_uuid, uuid, uuids, viewer_from_ctx};
 use super::types::{
-    GqlBackgroundJobStarted, GqlEvent, GqlEventWitness, GqlFamily, GqlFamilyNameParticleUpdate,
-    GqlFamilyNameRename, GqlOccupationRename, GqlPerson, GqlProfileRebuildResult, GqlRepository,
-    GqlSource, GqlSourceRepository, GqlTag, GqlTree, db_from_ctx, media_from_ctx,
-    profiles_from_ctx, purge_from_ctx, reader_from_ctx,
+    GqlBackgroundJobStarted, GqlEvent, GqlEventWitness, GqlExportJobStatus, GqlFamily,
+    GqlImportJobStatus, GqlPerson, GqlProfileRebuildResult, GqlRepository, GqlSource,
+    GqlSourceRepository, GqlTree, db_from_ctx, media_from_ctx, profiles_from_ctx, purge_from_ctx,
+    reader_from_ctx,
 };
-use super::types::{GqlBulkTagCount, GqlExportJobStatus, GqlImportJobStatus};
+use oxidgene_contract::dictionary::{FamilyNameParticleUpdate, FamilyNameRename, OccupationRename};
+use oxidgene_contract::tag::{BulkTagCount, TagView};
 
 /// The tree mutations.
 #[derive(Default)]
@@ -1424,7 +1425,7 @@ impl TreeMutation {
     // ── Tag Mutations ─────────────────────────────────────────────────
 
     /// Create a tag, or return the existing one its label folds to.
-    async fn create_tag(&self, ctx: &Context<'_>, tree_id: ID, input: NewTag) -> Result<GqlTag> {
+    async fn create_tag(&self, ctx: &Context<'_>, tree_id: ID, input: NewTag) -> Result<TagView> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let (usage, _) = tag::create(
@@ -1448,7 +1449,7 @@ impl TreeMutation {
         tree_id: ID,
         id: ID,
         input: TagPatch,
-    ) -> Result<GqlTag> {
+    ) -> Result<TagView> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let id = uuid(&id)?;
@@ -1469,7 +1470,7 @@ impl TreeMutation {
 
     /// Move every link of a tag onto another tag and delete it; returns the
     /// tag it was merged into.
-    async fn merge_tag(&self, ctx: &Context<'_>, tree_id: ID, id: ID, into: ID) -> Result<GqlTag> {
+    async fn merge_tag(&self, ctx: &Context<'_>, tree_id: ID, id: ID, into: ID) -> Result<TagView> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let id = uuid(&id)?;
@@ -1515,7 +1516,7 @@ impl TreeMutation {
         tag_id: ID,
         action: BulkTagAction,
         target: TagTarget,
-    ) -> Result<GqlBulkTagCount> {
+    ) -> Result<BulkTagCount> {
         boxed(async move {
             let tid = live_tree(ctx, &tree_id).await?;
             let tag_id = uuid(&tag_id)?;
@@ -1529,9 +1530,7 @@ impl TreeMutation {
                 &target,
             )
             .await?;
-            Ok(GqlBulkTagCount {
-                count: i64::try_from(count).unwrap_or(i64::MAX),
-            })
+            Ok(BulkTagCount { count })
         })
         .await
     }
@@ -1605,7 +1604,7 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         input: ParticleChange,
-    ) -> Result<GqlFamilyNameParticleUpdate> {
+    ) -> Result<FamilyNameParticleUpdate> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let update = family_names::set_particle(
@@ -1616,7 +1615,7 @@ impl TreeMutation {
                 input,
             )
             .await?;
-            Ok(update.into())
+            Ok(update)
         })
         .await
     }
@@ -1629,18 +1628,17 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         input: FamilyNameChange,
-    ) -> Result<GqlFamilyNameRename> {
+    ) -> Result<FamilyNameRename> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            let renamed = family_names::rename(
+            Ok(family_names::rename(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 tree_id,
                 input,
             )
-            .await?;
-            Ok(renamed.into())
+            .await?)
         })
         .await
     }
@@ -1653,18 +1651,17 @@ impl TreeMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         input: OccupationChange,
-    ) -> Result<GqlOccupationRename> {
+    ) -> Result<OccupationRename> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
-            let renamed = occupations::rename(
+            Ok(occupations::rename(
                 viewer_from_ctx(ctx),
                 db_from_ctx(ctx),
                 profiles_from_ctx(ctx),
                 tree_id,
                 input,
             )
-            .await?;
-            Ok(renamed.into())
+            .await?)
         })
         .await
     }

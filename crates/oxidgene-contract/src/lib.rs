@@ -26,6 +26,7 @@ pub mod notification;
 pub mod patch;
 pub mod person;
 pub mod place;
+pub mod reference;
 pub mod repository;
 pub mod search;
 pub mod sharing;

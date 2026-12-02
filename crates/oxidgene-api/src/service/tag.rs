@@ -8,21 +8,21 @@
 use oxidgene_core::access::ViewerContext;
 use std::collections::HashMap;
 
+use oxidgene_contract::dictionary::PersonUsageEntry;
+use oxidgene_contract::tag::{TaggedCitation, TaggedEvent, TaggedRecord};
 use oxidgene_core::collections::sorted_unique;
-use oxidgene_core::enums::{Calendar, DateQualifier, EventType};
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::history::{AuditAction, AuditCategory, AuditDetails, AuditEntity, AuditSubject};
 use oxidgene_core::types::{Citation, Connection, Edge, Event, FamilySpouse, RecordKind};
 use oxidgene_db::entities::{event, record_tag};
 use oxidgene_db::repo::{
     CitationRepo, DictionaryRepo, EventRepo, FamilySpouseRepo, MediaRepo, NoteRepo,
-    PaginationParams, PersonUsageEntry, PlaceRepo, RecordTagRepo, RepositoryRepo, SourceRepo,
-    TagRepo, TagUsage, checked_color, db_err, display_names,
+    PaginationParams, PlaceRepo, RecordTagRepo, RepositoryRepo, SourceRepo, TagRepo, TagUsage,
+    checked_color, db_err, display_names,
 };
 use oxidgene_db::sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter,
 };
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::authz::records::Records;
@@ -222,56 +222,6 @@ pub async fn untag_record(
         false,
     )
     .await
-}
-
-/// A live record carrying a tag, as the tag's list shows it: its id, its kind,
-/// a label to show, and for an event, citation or note the person or family
-/// it belongs to. For a person, its name parts and lifespan, as the
-/// dictionary's usage lists show them. For an event, its own details; for a
-/// citation, its source and page; for an event, citation or note, and for a
-/// couple, the persons it shows.
-#[derive(Debug, Clone, Serialize)]
-pub struct TaggedRecord {
-    pub id: Uuid,
-    pub kind: RecordKind,
-    /// The text the record is named by: a person's name is in `person`, an
-    /// event's in `event`, a citation's source in `citation`. Empty when the
-    /// record has no text to show (a note with blank text, a citation whose
-    /// source is gone, a couple).
-    pub label: String,
-    pub person_id: Option<Uuid>,
-    pub family_id: Option<Uuid>,
-    pub person: Option<PersonUsageEntry>,
-    /// For an event: its type, dates, place and description, without sources.
-    pub event: Option<TaggedEvent>,
-    /// For a citation: its source's title and its page, without the event.
-    pub citation: Option<TaggedCitation>,
-    /// For an event, citation or note: the person it belongs to, or the two
-    /// spouses of the couple it belongs to. For a couple: its spouses, in
-    /// their order. Empty when nothing owns the record; `None` for the other
-    /// kinds.
-    pub persons: Option<Vec<PersonUsageEntry>>,
-}
-
-/// An event as a tag's list shows it: what happened, when and where, and what
-/// the event says about it. Its sources are not part of it.
-#[derive(Debug, Clone, Serialize)]
-pub struct TaggedEvent {
-    pub event_type: EventType,
-    pub date_value: Option<String>,
-    pub date_qualifier: DateQualifier,
-    pub date_value2: Option<String>,
-    pub calendar: Calendar,
-    pub place_name: Option<String>,
-    pub description: Option<String>,
-}
-
-/// A citation as a tag's list shows it: the title of its source, and its page
-/// when it has one. Both are `None` when the source is gone.
-#[derive(Debug, Clone, Serialize)]
-pub struct TaggedCitation {
-    pub source_title: Option<String>,
-    pub page: Option<String>,
 }
 
 /// One page of the live records of `kind` carrying tag `tag_id` of `tree_id`.

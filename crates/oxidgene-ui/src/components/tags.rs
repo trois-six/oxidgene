@@ -10,7 +10,7 @@ use oxidgene_core::search::fold_words;
 use oxidgene_core::types::{RecordKind, TAG_COLOR_SLOTS, TagRef};
 use uuid::Uuid;
 
-use crate::api::{ApiClient, ApiError, TagSummary};
+use crate::api::{ApiClient, ApiError, TagView};
 use crate::browser::page;
 use crate::components::context_menu::{
     ContextMenuSurface, LONG_PRESS_MS, MenuButton, focus_trigger, trigger_point,
@@ -56,7 +56,7 @@ const _: () = assert!(TAG_VARS.len() == TAG_COLOR_SLOTS as usize);
 /// The colour a new tag takes: the slot the fewest of the tree's tags use,
 /// the lowest index on a tie, so the first twelve tags all differ
 /// (docs/data-model.md, Tag).
-pub(crate) fn next_color(tags: &[TagSummary]) -> i16 {
+pub(crate) fn next_color(tags: &[TagView]) -> i16 {
     (0..TAG_COLOR_SLOTS)
         .min_by_key(|slot| tags.iter().filter(|tag| tag.color == *slot).count())
         .unwrap_or(0)
@@ -108,14 +108,10 @@ fn sort_tags(tags: &mut [TagRef]) {
 /// The vocabulary tags the filter `typed` leaves, the tags the record carries
 /// first, and whether the typed label is new, so the picker offers to
 /// create it.
-fn picker_options(
-    vocabulary: &[TagSummary],
-    carried: &[TagRef],
-    typed: &str,
-) -> (Vec<TagSummary>, bool) {
+fn picker_options(vocabulary: &[TagView], carried: &[TagRef], typed: &str) -> (Vec<TagView>, bool) {
     let typed = typed.trim();
     let needle = folded(typed);
-    let mut options: Vec<TagSummary> = vocabulary
+    let mut options: Vec<TagView> = vocabulary
         .iter()
         .filter(|tag| filter_matches(&tag.label, typed))
         .cloned()
@@ -390,8 +386,8 @@ pub fn TagPicker(props: TagPickerProps) -> Element {
 /// The vocabulary the picker shows, and why it shows none when it failed.
 fn vocabulary_of(
     i18n: &I18n,
-    read: &Option<Result<Vec<TagSummary>, ApiError>>,
-) -> (Vec<TagSummary>, Option<String>) {
+    read: &Option<Result<Vec<TagView>, ApiError>>,
+) -> (Vec<TagView>, Option<String>) {
     match read {
         Some(Ok(tags)) => (tags.clone(), None),
         Some(Err(err)) => (Vec::new(), Some(error_message(i18n, err))),
@@ -416,7 +412,7 @@ fn picker_empty_text(i18n: &I18n, loading: bool, failure: Option<String>) -> Str
 #[component]
 fn TagPickerRows(
     record_id: Uuid,
-    options: Vec<TagSummary>,
+    options: Vec<TagView>,
     carried: Vec<TagRef>,
     mut active: Signal<usize>,
     active_index: usize,
@@ -720,7 +716,7 @@ pub fn BulkTagPicker(props: BulkTagPickerProps) -> Element {
 }
 
 /// The tag as the picker's rows carry it.
-fn as_tag_ref(tag: &TagSummary) -> TagRef {
+fn as_tag_ref(tag: &TagView) -> TagRef {
     TagRef {
         id: tag.id,
         label: tag.label.clone(),
@@ -732,7 +728,7 @@ fn as_tag_ref(tag: &TagSummary) -> TagRef {
 /// actions. Each action is a button, so Tab and Enter reach it.
 #[component]
 fn BulkTagRows(
-    options: Vec<TagSummary>,
+    options: Vec<TagView>,
     counts: BulkCounts,
     busy: bool,
     pending: Signal<PendingChange>,
@@ -1118,7 +1114,7 @@ fn more_badge(hidden: &[TagRef], rest: usize, i18n: &I18n) -> Element {
 #[component]
 pub fn TagSelect(
     id: String,
-    tags: Vec<TagSummary>,
+    tags: Vec<TagView>,
     selected: Option<Uuid>,
     placeholder: String,
     on_change: EventHandler<Option<Uuid>>,
@@ -1173,7 +1169,7 @@ pub(crate) enum Vocabulary {
     /// Being read.
     Loading,
     /// Read: the tree's tags, by label.
-    Ready(Vec<TagSummary>),
+    Ready(Vec<TagView>),
     /// The read failed, with the message to show.
     Failed(String),
 }
@@ -1269,7 +1265,7 @@ impl TagFilter {
     }
 
     /// The tags carried by at least one person, by label as the tree lists them.
-    pub(crate) fn carried(&self) -> Vec<TagSummary> {
+    pub(crate) fn carried(&self) -> Vec<TagView> {
         match self.vocabulary() {
             Vocabulary::Ready(tags) => carried_tags(&tags),
             _ => Vec::new(),
@@ -1287,7 +1283,7 @@ impl TagFilter {
 
 /// The tags of a vocabulary that at least one person carries, in the order
 /// given. Every person-tag select offers only these (docs/tags.md §2).
-pub(crate) fn carried_tags(tags: &[TagSummary]) -> Vec<TagSummary> {
+pub(crate) fn carried_tags(tags: &[TagView]) -> Vec<TagView> {
     tags.iter()
         .filter(|tag| tag.counts.persons > 0)
         .cloned()
@@ -1636,8 +1632,8 @@ mod tests {
         I18n::new(Language::english())
     }
 
-    fn summary(label: &str, color: i16) -> TagSummary {
-        TagSummary {
+    fn summary(label: &str, color: i16) -> TagView {
+        TagView {
             id: Uuid::now_v7(),
             label: label.to_string(),
             color,
@@ -1655,7 +1651,7 @@ mod tests {
         }
     }
 
-    fn as_ref(tag: &TagSummary) -> TagRef {
+    fn as_ref(tag: &TagView) -> TagRef {
         TagRef {
             id: tag.id,
             label: tag.label.clone(),
@@ -1663,7 +1659,7 @@ mod tests {
         }
     }
 
-    fn labels(options: &[TagSummary]) -> Vec<&str> {
+    fn labels(options: &[TagView]) -> Vec<&str> {
         options.iter().map(|tag| tag.label.as_str()).collect()
     }
 

@@ -13,6 +13,9 @@
 //! spelled exactly like its full surname, particle included.
 
 use chrono::Utc;
+use oxidgene_contract::dictionary::{
+    DictionaryEntry, FamilyNameParticleUpdate, FamilyNameRename, OccupationRename, PersonUsageEntry,
+};
 use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::redaction::Redaction;
@@ -38,99 +41,22 @@ use crate::repo::batch::{MAX_BOUND_IDS, in_chunks};
 use crate::repo::db_err;
 use crate::repo::record_tag::RecordTagRepo;
 
-/// A distinct free-text value (surname, occupation label) plus the number of
-/// persons carrying it.
+/// What a rewrite of names or events reports to its caller: the outcome the
+/// API answers with, and the persons rewritten, for whoever records and
+/// refreshes what changed.
 #[derive(Debug, Clone)]
-pub struct DictionaryValueEntry {
-    /// The value as it should be displayed — for surnames, particle included
-    /// ("de la Cruz").
-    pub value: String,
-    /// The key this value files under when particles are ignored — for
-    /// surnames, the root only ("cruz"), lowercased.
-    ///
-    /// Returned alongside `value` so the client can honour the user's
-    /// "sort particles" preference without a second round trip. Entries
-    /// arrive sorted by `value`, i.e. particles included.
-    pub sort_key: String,
-    pub count: i64,
-    /// For family names only: how many of those persons carry the value as
-    /// their primary name — the ones a rename would reach, since it leaves
-    /// alias, married and other names alone. `None` for every other
-    /// dictionary.
-    pub primary_count: Option<i64>,
-}
-
-/// A person's name (split given/surname) plus birth/death years, resolved in
-/// bulk for a dictionary usage drill-down list.
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct PersonUsageEntry {
-    pub person_id: Uuid,
-    pub given_names: Option<String>,
-    pub surname: Option<String>,
-    pub birth_year: Option<i32>,
-    /// Precision of `birth_year`, so the list hedges the same way the pedigree
-    /// cards do. Beside the year rather than folded into it — the year stays an
-    /// integer the client can sort on.
-    pub birth_qualifier: DateQualifier,
-    pub death_year: Option<i32>,
-    pub death_qualifier: DateQualifier,
-}
-
-/// Outcome of [`DictionaryRepo::set_family_name_particle`].
-#[derive(Debug, Clone)]
-pub struct FamilyNameParticleUpdate {
-    /// The surname as it will still be listed — re-cutting moves the boundary
-    /// inside the name, never the text.
-    pub value: String,
-    /// The particle now stored, `None` when the name was declared to have one.
-    pub surname_prefix: Option<String>,
-    /// The root now stored, i.e. what the name files under.
-    pub surname: String,
-    /// `person_name` rows rewritten. Rows already cut that way are skipped, so
-    /// a second identical call reports zero.
-    pub names_updated: usize,
-    /// Distinct persons behind `names_updated`.
-    pub persons_updated: usize,
-    /// Those persons, for whoever records what the re-cut changed.
+pub struct Rewritten<T> {
+    pub outcome: T,
     pub person_ids: Vec<Uuid>,
 }
 
-/// Outcome of [`DictionaryRepo::rename_family_name`].
-#[derive(Debug, Clone)]
-pub struct FamilyNameRename {
-    /// The surname renamed, as it was listed.
-    pub value: String,
-    /// The surname its carriers now bear, as it will be listed.
-    pub new_value: String,
-    /// The particle the renamed rows now store, `None` for none.
-    pub surname_prefix: Option<String>,
-    /// The root the renamed rows now store, i.e. what the name files under.
-    pub surname: String,
-    /// `person_name` rows rewritten.
-    pub names_updated: usize,
-    /// Distinct persons behind `names_updated`.
-    pub persons_updated: usize,
-    /// `new_value` was already in the dictionary: the renamed rows joined it.
-    pub merged: bool,
-    /// The persons rewritten, for whoever records and refreshes what changed.
-    pub person_ids: Vec<Uuid>,
-}
+impl<T> std::ops::Deref for Rewritten<T> {
+    type Target = T;
 
-/// Outcome of [`DictionaryRepo::rename_occupation`].
-#[derive(Debug, Clone)]
-pub struct OccupationRename {
-    /// The occupation renamed, as it was listed.
-    pub value: String,
-    /// The label its events now carry.
-    pub new_value: String,
-    /// Occupation events rewritten.
-    pub events_updated: usize,
-    /// Distinct persons behind `events_updated`.
-    pub persons_updated: usize,
-    /// `new_value` was already listed: the renamed events joined it.
-    pub merged: bool,
-    /// The persons rewritten, for whoever records and refreshes what changed.
-    pub person_ids: Vec<Uuid>,
+    /// The outcome's fields read through the report.
+    fn deref(&self) -> &T {
+        &self.outcome
+    }
 }
 
 /// Above this many sources matching a prefix, the Sources tab's smart
@@ -165,7 +91,7 @@ impl DictionaryRepo {
         db: &impl ConnectionTrait,
         tree_id: Uuid,
         redaction: &Redaction,
-    ) -> Result<Vec<DictionaryValueEntry>, OxidGeneError> {
+    ) -> Result<Vec<DictionaryEntry>, OxidGeneError> {
         // Only the columns the count needs: this reads one row per name in
         // the tree.
         let names: Vec<(Uuid, Option<String>, Option<String>, bool)> = person_name::Entity::find()
@@ -231,7 +157,7 @@ impl DictionaryRepo {
         db: &impl ConnectionTrait,
         tree_id: Uuid,
         redaction: &Redaction,
-    ) -> Result<Vec<DictionaryValueEntry>, OxidGeneError> {
+    ) -> Result<Vec<DictionaryEntry>, OxidGeneError> {
         let names: Vec<(Uuid, Option<String>)> = person_name::Entity::find()
             .select_only()
             .column(person_name::Column::PersonId)
@@ -269,7 +195,7 @@ impl DictionaryRepo {
         db: &impl ConnectionTrait,
         tree_id: Uuid,
         redaction: &Redaction,
-    ) -> Result<Vec<DictionaryValueEntry>, OxidGeneError> {
+    ) -> Result<Vec<DictionaryEntry>, OxidGeneError> {
         let labels: Vec<(Option<String>, Option<Uuid>)> = event::Entity::find()
             .select_only()
             .column(event::Column::Description)
@@ -746,7 +672,7 @@ impl DictionaryRepo {
         tree_id: Uuid,
         value: &str,
         new_value: &str,
-    ) -> Result<OccupationRename, OxidGeneError> {
+    ) -> Result<Rewritten<OccupationRename>, OxidGeneError> {
         let (value, new_value) = (value.trim(), new_value.trim());
         if value.is_empty() || new_value.is_empty() {
             return Err(OxidGeneError::Validation(
@@ -776,12 +702,14 @@ impl DictionaryRepo {
                 .map_err(db_err)?;
         }
         let person_ids = sorted_unique(renamed.into_iter().map(|(_, person_id)| person_id));
-        Ok(OccupationRename {
-            value: value.to_string(),
-            new_value: new_value.to_string(),
-            events_updated: event_ids.len(),
-            persons_updated: person_ids.len(),
-            merged,
+        Ok(Rewritten {
+            outcome: OccupationRename {
+                value: value.to_string(),
+                new_value: new_value.to_string(),
+                events_updated: event_ids.len(),
+                persons_updated: person_ids.len(),
+                merged,
+            },
             person_ids,
         })
     }
@@ -844,7 +772,7 @@ impl DictionaryRepo {
         tree_id: Uuid,
         value: &str,
         particle: &str,
-    ) -> Result<FamilyNameParticleUpdate, OxidGeneError> {
+    ) -> Result<Rewritten<FamilyNameParticleUpdate>, OxidGeneError> {
         let value = value.trim();
         if value.is_empty() {
             return Err(OxidGeneError::Validation(
@@ -861,12 +789,14 @@ impl DictionaryRepo {
         let (names_updated, person_ids) =
             rewrite_surnames(db, &rows, new_prefix.as_deref(), &new_surname).await?;
 
-        Ok(FamilyNameParticleUpdate {
-            value: value.to_string(),
-            surname_prefix: new_prefix,
-            surname: new_surname,
-            names_updated,
-            persons_updated: person_ids.len(),
+        Ok(Rewritten {
+            outcome: FamilyNameParticleUpdate {
+                value: value.to_string(),
+                surname_prefix: new_prefix,
+                surname: new_surname,
+                names_updated,
+                persons_updated: person_ids.len(),
+            },
             person_ids,
         })
     }
@@ -904,7 +834,7 @@ impl DictionaryRepo {
         value: &str,
         new_value: &str,
         particle: Option<&str>,
-    ) -> Result<FamilyNameRename, OxidGeneError> {
+    ) -> Result<Rewritten<FamilyNameRename>, OxidGeneError> {
         let value = value.trim();
         let new_value = new_value.trim();
         if value.is_empty() || new_value.is_empty() {
@@ -944,14 +874,16 @@ impl DictionaryRepo {
             rewrite_surnames(db, &rows, new_prefix.as_deref(), &new_surname).await?
         };
 
-        Ok(FamilyNameRename {
-            value: value.to_string(),
-            new_value: new_value.to_string(),
-            surname_prefix: new_prefix,
-            surname: new_surname,
-            names_updated,
-            persons_updated: person_ids.len(),
-            merged,
+        Ok(Rewritten {
+            outcome: FamilyNameRename {
+                value: value.to_string(),
+                new_value: new_value.to_string(),
+                surname_prefix: new_prefix,
+                surname: new_surname,
+                names_updated,
+                persons_updated: person_ids.len(),
+                merged,
+            },
             person_ids,
         })
     }
@@ -1047,7 +979,7 @@ impl DictionaryRepo {
             .map(|&person_id| {
                 let name = name_by_person.get(&person_id);
                 PersonUsageEntry {
-                    person_id,
+                    person_id: person_id.into(),
                     given_names: name.and_then(|n| trimmed(n.given_names.as_deref())),
                     // Full surname: this feeds a display list, not a filing key.
                     surname: name.and_then(|n| {
@@ -1320,17 +1252,17 @@ async fn rewrite_surnames(
 
 /// Sorted entries whose filing key is just the value itself — correct for
 /// every dictionary except family names, which file under the surname root.
-fn sorted_entries(per_value: HashMap<String, HashSet<Uuid>>) -> Vec<DictionaryValueEntry> {
+fn sorted_entries(per_value: HashMap<String, HashSet<Uuid>>) -> Vec<DictionaryEntry> {
     sorted_entries_with(per_value, |value| value.to_lowercase())
 }
 
 fn sorted_entries_with(
     per_value: HashMap<String, HashSet<Uuid>>,
     sort_key: impl Fn(&str) -> String,
-) -> Vec<DictionaryValueEntry> {
-    let mut out: Vec<DictionaryValueEntry> = per_value
+) -> Vec<DictionaryEntry> {
+    let mut out: Vec<DictionaryEntry> = per_value
         .into_iter()
-        .map(|(value, ids)| DictionaryValueEntry {
+        .map(|(value, ids)| DictionaryEntry {
             sort_key: sort_key(&value),
             value,
             count: ids.len() as i64,

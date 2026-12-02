@@ -89,3 +89,32 @@ pub struct PlaceMerge {
     #[serde(default)]
     pub longitude: Option<f64>,
 }
+
+/// One place suggested from the place dictionary, with the parts its label
+/// is made of (docs/place-dictionary.md).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPlaceSuggestion")
+)]
+pub struct PlaceSuggestion {
+    /// The place written the way a genealogy records it: its name, code,
+    /// subdivision, region and country, most specific first.
+    pub label: String,
+    pub name: String,
+    /// The INSEE commune code in France.
+    pub code: Option<String>,
+    pub subdivision: String,
+    pub region: String,
+    pub country: String,
+    pub kind: PlaceKind,
+    pub valid_from: Option<String>,
+    pub valid_until: Option<String>,
+    /// INSEE code of the commune holding a former commune's territory today.
+    pub successor: Option<String>,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    /// Filed under today's subdivision and region rather than a former one.
+    pub current: bool,
+}

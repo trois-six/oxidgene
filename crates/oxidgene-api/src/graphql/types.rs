@@ -10,11 +10,10 @@ use crate::service::purge::PurgeQueue;
 use async_graphql::{ComplexObject, Context, Enum, ID, QueryPathSegment, Result, SimpleObject};
 use chrono::{DateTime, Utc};
 use oxidgene_archives::{ArchiveTarget, ArchiveView, Renumbering};
-use oxidgene_contract::place::PlaceKind;
+use oxidgene_contract::dictionary::{SourceDictionaryDrill, SourceDictionaryEntry};
 use oxidgene_contract::source::ArchiveParts;
-use oxidgene_core::enums::{
-    Calendar, ChildType, DateQualifier, DocumentCategory, EventType, MediaFileKind, Sex, SpouseRole,
-};
+use oxidgene_contract::tag::TaggedRecord;
+use oxidgene_core::enums::{ChildType, DocumentCategory, MediaFileKind, Sex, SpouseRole};
 use oxidgene_core::graphql::{ImageSourceView, image_source};
 use oxidgene_core::types::{PersonName, RecordKind};
 use sea_orm::DatabaseConnection;
@@ -859,6 +858,58 @@ impl GqlSourceRepository {
     }
 }
 
+/// A source of the dictionary with its citation count and the repositories
+/// holding it. The source itself is a resolver, so that what it leads to
+/// stays reachable.
+#[derive(Debug, Clone, SimpleObject)]
+#[graphql(complex)]
+pub struct GqlSourceDictionaryEntry {
+    #[graphql(flatten)]
+    pub entry: SourceDictionaryEntry,
+}
+
+impl From<SourceDictionaryEntry> for GqlSourceDictionaryEntry {
+    fn from(entry: SourceDictionaryEntry) -> Self {
+        Self { entry }
+    }
+}
+
+#[ComplexObject]
+impl GqlSourceDictionaryEntry {
+    /// The source.
+    async fn source(&self) -> GqlSource {
+        self.entry.source.clone().into()
+    }
+}
+
+/// The next level of the source dictionary's drill-down. The sources under
+/// the prefix are a resolver, as the dictionary's sources are.
+#[derive(Debug, Clone, SimpleObject)]
+#[graphql(complex)]
+pub struct GqlSourceDictionaryDrill {
+    #[graphql(flatten)]
+    pub drill: SourceDictionaryDrill,
+}
+
+impl From<SourceDictionaryDrill> for GqlSourceDictionaryDrill {
+    fn from(drill: SourceDictionaryDrill) -> Self {
+        Self { drill }
+    }
+}
+
+#[ComplexObject]
+impl GqlSourceDictionaryDrill {
+    /// The sources under `prefix`, when there is no group left to choose.
+    async fn sources(&self) -> Option<Vec<GqlSourceDictionaryEntry>> {
+        self.drill.sources.clone().map(|entries| {
+            entries
+                .into_iter()
+                .map(GqlSourceDictionaryEntry::from)
+                .collect()
+        })
+    }
+}
+
 // ── Source Connection ────────────────────────────────────────────────
 
 connection!(
@@ -1496,220 +1547,6 @@ impl From<crate::service::duplicates::PotentialDuplicates> for GqlPotentialDupli
     }
 }
 
-/// A distinct dictionary value with the number of people who use it.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlDictionaryEntry {
-    pub value: String,
-    pub sort_key: String,
-    pub count: i64,
-    /// Family names only: how many of `count` carry the value as their
-    /// primary name, i.e. how many a rename would reach.
-    pub primary_count: Option<i64>,
-}
-
-impl From<oxidgene_db::repo::DictionaryValueEntry> for GqlDictionaryEntry {
-    fn from(entry: oxidgene_db::repo::DictionaryValueEntry) -> Self {
-        Self {
-            value: entry.value,
-            sort_key: entry.sort_key,
-            count: entry.count,
-            primary_count: entry.primary_count,
-        }
-    }
-}
-
-/// A value an entry-form field suggests.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlValueSuggestion {
-    pub value: String,
-    /// Persons carrying the value, or citations of the source; 0 for a term
-    /// only a reference sheet knows.
-    pub count: i64,
-    /// Whether a reference sheet answers to the value itself.
-    pub reference: bool,
-}
-
-impl From<crate::service::suggestions::ValueSuggestion> for GqlValueSuggestion {
-    fn from(suggestion: crate::service::suggestions::ValueSuggestion) -> Self {
-        Self {
-            value: suggestion.value,
-            count: suggestion.count,
-            reference: suggestion.reference,
-        }
-    }
-}
-
-/// A person reached from a dictionary usage drill-down.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlPersonUsageEntry {
-    pub person_id: ID,
-    pub given_names: Option<String>,
-    pub surname: Option<String>,
-    pub birth_year: Option<i32>,
-    pub birth_qualifier: DateQualifier,
-    pub death_year: Option<i32>,
-    pub death_qualifier: DateQualifier,
-}
-
-impl From<oxidgene_db::repo::PersonUsageEntry> for GqlPersonUsageEntry {
-    fn from(entry: oxidgene_db::repo::PersonUsageEntry) -> Self {
-        Self {
-            person_id: ID(entry.person_id.to_string()),
-            given_names: entry.given_names,
-            surname: entry.surname,
-            birth_year: entry.birth_year,
-            birth_qualifier: entry.birth_qualifier,
-            death_year: entry.death_year,
-            death_qualifier: entry.death_qualifier,
-        }
-    }
-}
-
-/// A source paired with the number of citations that use it.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlSourceDictionaryEntry {
-    pub source: GqlSource,
-    pub count: i64,
-    /// The names of the repositories holding the source, each once.
-    pub repositories: Vec<String>,
-}
-
-/// A place paired with its event and media usage count.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlPlaceDictionaryEntry {
-    pub place: oxidgene_core::types::Place,
-    pub count: i64,
-}
-
-/// One selectable prefix in the source dictionary drill-down.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlSourceDictionaryGroup {
-    pub label: String,
-    pub count: i64,
-}
-
-/// The next level of the source dictionary drill-down.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlSourceDictionaryDrill {
-    pub prefix: String,
-    pub total: i64,
-    pub groups: Vec<GqlSourceDictionaryGroup>,
-    /// The sources under `prefix`, when there is no group left to choose.
-    pub sources: Option<Vec<GqlSourceDictionaryEntry>>,
-}
-
-/// Static reference information for one occupation label.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlOccupationReference {
-    pub label: String,
-    pub summary: String,
-    pub text: String,
-}
-
-impl From<crate::reference::OccupationEntry> for GqlOccupationReference {
-    fn from(entry: crate::reference::OccupationEntry) -> Self {
-        Self {
-            label: entry.label,
-            summary: entry.summary,
-            text: entry.text,
-        }
-    }
-}
-
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlOccupationReferenceMatch {
-    pub term: String,
-    pub reference: GqlOccupationReference,
-}
-
-impl From<crate::reference::OccupationMatch> for GqlOccupationReferenceMatch {
-    fn from(result: crate::reference::OccupationMatch) -> Self {
-        Self {
-            term: result.term,
-            reference: result.entry.into(),
-        }
-    }
-}
-
-/// Static reference information for one given name.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlGivenNameReference {
-    pub label: String,
-    pub origin: String,
-    pub meaning: String,
-    pub text: String,
-    pub feast_day: Option<String>,
-}
-
-impl From<crate::reference::GivenNameEntry> for GqlGivenNameReference {
-    fn from(entry: crate::reference::GivenNameEntry) -> Self {
-        Self {
-            label: entry.label,
-            origin: entry.origin,
-            meaning: entry.meaning,
-            text: entry.text,
-            feast_day: entry.feast_day,
-        }
-    }
-}
-
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlGivenNameReferenceMatch {
-    pub term: String,
-    pub reference: GqlGivenNameReference,
-}
-
-impl From<crate::reference::GivenNameMatch> for GqlGivenNameReferenceMatch {
-    fn from(result: crate::reference::GivenNameMatch) -> Self {
-        Self {
-            term: result.term,
-            reference: result.entry.into(),
-        }
-    }
-}
-
-/// A place suggested from the place dictionary.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlPlaceSuggestion {
-    /// The place as a genealogy records it, most specific part first.
-    pub label: String,
-    pub name: String,
-    /// The INSEE commune code in France.
-    pub code: Option<String>,
-    pub subdivision: String,
-    pub region: String,
-    pub country: String,
-    pub kind: PlaceKind,
-    pub valid_from: Option<String>,
-    pub valid_until: Option<String>,
-    /// INSEE code of the commune holding a former commune's territory today.
-    pub successor: Option<String>,
-    pub latitude: Option<f64>,
-    pub longitude: Option<f64>,
-    /// Filed under today's subdivision and region rather than a former one.
-    pub current: bool,
-}
-
-impl From<crate::reference::PlaceSuggestion> for GqlPlaceSuggestion {
-    fn from(place: crate::reference::PlaceSuggestion) -> Self {
-        Self {
-            label: place.label,
-            name: place.name,
-            code: place.code,
-            subdivision: place.subdivision,
-            region: place.region,
-            country: place.country,
-            kind: place.kind,
-            valid_from: place.valid_from,
-            valid_until: place.valid_until,
-            successor: place.successor,
-            latitude: place.latitude,
-            longitude: place.longitude,
-            current: place.current,
-        }
-    }
-}
-
 /// The media or vignette selected to represent one person.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlPortrait {
@@ -2088,80 +1925,6 @@ pub struct GqlProfileRebuildResult {
     pub persons_count: i32,
 }
 
-/// Result of the dictionary's bulk surname-particle edit.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlFamilyNameParticleUpdate {
-    /// The surname as it will still be listed — re-cutting moves where the
-    /// name files, not the text itself.
-    pub value: String,
-    pub surname_prefix: Option<String>,
-    pub surname: String,
-    pub names_updated: i32,
-    pub persons_updated: i32,
-}
-
-impl From<oxidgene_db::repo::FamilyNameParticleUpdate> for GqlFamilyNameParticleUpdate {
-    fn from(u: oxidgene_db::repo::FamilyNameParticleUpdate) -> Self {
-        Self {
-            value: u.value,
-            surname_prefix: u.surname_prefix,
-            surname: u.surname,
-            names_updated: u.names_updated as i32,
-            persons_updated: u.persons_updated as i32,
-        }
-    }
-}
-
-/// Result of the dictionary's family-name rename.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlFamilyNameRename {
-    pub value: String,
-    pub new_value: String,
-    pub surname_prefix: Option<String>,
-    pub surname: String,
-    pub names_updated: i32,
-    pub persons_updated: i32,
-    /// `newValue` was already listed: the renamed names joined it.
-    pub merged: bool,
-}
-
-impl From<oxidgene_db::repo::FamilyNameRename> for GqlFamilyNameRename {
-    fn from(r: oxidgene_db::repo::FamilyNameRename) -> Self {
-        Self {
-            value: r.value,
-            new_value: r.new_value,
-            surname_prefix: r.surname_prefix,
-            surname: r.surname,
-            names_updated: r.names_updated as i32,
-            persons_updated: r.persons_updated as i32,
-            merged: r.merged,
-        }
-    }
-}
-
-/// Result of the dictionary's occupation rename.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlOccupationRename {
-    pub value: String,
-    pub new_value: String,
-    pub events_updated: i32,
-    pub persons_updated: i32,
-    /// `newValue` was already listed: the renamed events joined it.
-    pub merged: bool,
-}
-
-impl From<oxidgene_db::repo::OccupationRename> for GqlOccupationRename {
-    fn from(r: oxidgene_db::repo::OccupationRename) -> Self {
-        Self {
-            value: r.value,
-            new_value: r.new_value,
-            events_updated: r.events_updated as i32,
-            persons_updated: r.persons_updated as i32,
-            merged: r.merged,
-        }
-    }
-}
-
 // ── From impls for projection types ─────────────────────────────────────────
 
 // ── Pedigree GraphQL types ────────────────────────────────────────────
@@ -2186,175 +1949,9 @@ impl From<crate::service::pedigrees::PedigreeEntry> for GqlPedigreeEntry {
 
 // ── Tags ─────────────────────────────────────────────────────────────
 
-/// The live records of each kind carrying a tag.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlTagCounts {
-    pub persons: i64,
-    pub families: i64,
-    pub events: i64,
-    pub places: i64,
-    pub sources: i64,
-    pub citations: i64,
-    pub repositories: i64,
-    pub media: i64,
-    pub notes: i64,
-}
-
-/// A tag of the tree's vocabulary, with its counts per record kind.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlTag {
-    pub id: ID,
-    pub label: String,
-    /// Index of the tag's colour, 0 to 11.
-    pub color: i32,
-    pub counts: GqlTagCounts,
-}
-
-impl From<oxidgene_db::repo::TagUsage> for GqlTag {
-    fn from(usage: oxidgene_db::repo::TagUsage) -> Self {
-        use oxidgene_core::types::RecordKind as K;
-        let count = |kind| usage.count(kind);
-        Self {
-            id: ID(usage.tag.id.to_string()),
-            label: usage.tag.label.clone(),
-            color: i32::from(usage.tag.color),
-            counts: GqlTagCounts {
-                persons: count(K::Person),
-                families: count(K::Family),
-                events: count(K::Event),
-                places: count(K::Place),
-                sources: count(K::Source),
-                citations: count(K::Citation),
-                repositories: count(K::Repository),
-                media: count(K::Media),
-                notes: count(K::Note),
-            },
-        }
-    }
-}
-
-/// A live record carrying a tag, with a label to show it by.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlTaggedRecord {
-    pub id: ID,
-    pub kind: RecordKind,
-    pub label: String,
-    /// For an event, citation or note: the person it belongs to.
-    pub person_id: Option<ID>,
-    /// For an event, citation or note: the family it belongs to.
-    pub family_id: Option<ID>,
-    /// For a person: its name parts and lifespan, as the usage lists show them.
-    pub person: Option<GqlPersonUsageEntry>,
-    /// For an event: its type, dates, place and description, without sources.
-    pub event: Option<GqlTaggedEvent>,
-    /// For a citation: its source's title and its page, without the event.
-    pub citation: Option<GqlTaggedCitation>,
-    /// For an event, citation or note: the person it belongs to, or the two
-    /// spouses of the couple it belongs to. For a couple: its spouses. Empty
-    /// when nothing owns the record; null for the other kinds.
-    pub persons: Option<Vec<GqlPersonUsageEntry>>,
-}
-
-impl From<crate::service::tag::TaggedRecord> for GqlTaggedRecord {
-    fn from(record: crate::service::tag::TaggedRecord) -> Self {
-        Self {
-            id: ID(record.id.to_string()),
-            kind: record.kind,
-            label: record.label,
-            person_id: record.person_id.map(|id| ID(id.to_string())),
-            family_id: record.family_id.map(|id| ID(id.to_string())),
-            person: record.person.map(GqlPersonUsageEntry::from),
-            event: record.event.map(GqlTaggedEvent::from),
-            citation: record.citation.map(GqlTaggedCitation::from),
-            persons: record
-                .persons
-                .map(|persons| persons.into_iter().map(GqlPersonUsageEntry::from).collect()),
-        }
-    }
-}
-
-/// A citation on a tag's list: its source's title and its page.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlTaggedCitation {
-    pub source_title: Option<String>,
-    pub page: Option<String>,
-}
-
-impl From<crate::service::tag::TaggedCitation> for GqlTaggedCitation {
-    fn from(citation: crate::service::tag::TaggedCitation) -> Self {
-        Self {
-            source_title: citation.source_title,
-            page: citation.page,
-        }
-    }
-}
-
-/// An event on a tag's list: what happened, when and where, and what the
-/// event says about it, without its sources.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlTaggedEvent {
-    pub event_type: EventType,
-    pub date_value: Option<String>,
-    pub date_qualifier: DateQualifier,
-    pub date_value2: Option<String>,
-    pub calendar: Calendar,
-    pub place_name: Option<String>,
-    pub description: Option<String>,
-}
-
-impl From<crate::service::tag::TaggedEvent> for GqlTaggedEvent {
-    fn from(event: crate::service::tag::TaggedEvent) -> Self {
-        Self {
-            event_type: event.event_type,
-            date_value: event.date_value,
-            date_qualifier: event.date_qualifier,
-            date_value2: event.date_value2,
-            calendar: event.calendar,
-            place_name: event.place_name,
-            description: event.description,
-        }
-    }
-}
-
 connection!(
     GqlTaggedRecordEdge,
     GqlTaggedRecordConnection,
-    GqlTaggedRecord,
-    crate::service::tag::TaggedRecord
+    TaggedRecord,
+    TaggedRecord
 );
-
-/// The persons a bulk tag change changed.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlBulkTagCount {
-    pub count: i64,
-}
-
-/// A tag carried by at least one person of a target, with how many carry it.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlTagTargetCount {
-    pub tag_id: ID,
-    pub count: i64,
-}
-
-/// The size of a target and, per tag, how many of its persons carry it.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlTagTargetCounts {
-    pub total: i64,
-    pub tags: Vec<GqlTagTargetCount>,
-}
-
-impl From<crate::service::tag_bulk::TargetCounts> for GqlTagTargetCounts {
-    fn from(counts: crate::service::tag_bulk::TargetCounts) -> Self {
-        Self {
-            total: i64::try_from(counts.total).unwrap_or(i64::MAX),
-            tags: counts
-                .tags
-                .into_iter()
-                .map(|tag| GqlTagTargetCount {
-                    tag_id: ID(tag.tag_id.to_string()),
-                    count: tag.count,
-                })
-                .collect(),
-        }
-    }
-}

@@ -56,14 +56,13 @@ use uuid::Uuid;
 use crate::error_contract::classify;
 use crate::profile::ProfileService;
 use crate::profile::service::SEARCH_DEFAULT_LIMIT;
-use crate::rest::dto::{
-    DictionaryEntryDto, PersonDetailResponse, PersonUsageEntryDto, PlaceDictionaryEntry,
-};
+use crate::rest::dto::PersonDetailResponse;
 use crate::rest::error::ErrorBody;
-use crate::rest::tag::TagView;
 use crate::service::dictionary;
 use crate::service::relation_labels::load_relation_labels;
 use crate::service::scope::{TreeResource, require_tree_resource};
+use oxidgene_contract::dictionary::PersonUsageEntry;
+use oxidgene_contract::tag::TagView;
 use oxidgene_core::access::{Principal, ViewerContext};
 
 pub use crate::service::pedigrees::MAX_PEDIGREE_DEPTH;
@@ -747,27 +746,15 @@ impl OxidGeneMcp {
             // stdio server's local owner sees it whole.
             let seen = self.seen(p.tree_id).await?;
             let entries = match p.kind {
-                DictionaryKind::FamilyNames => to_value(
-                    dictionary::family_names(db, &seen, p.tree_id)
-                        .await?
-                        .into_iter()
-                        .map(DictionaryEntryDto::from)
-                        .collect::<Vec<_>>(),
-                )?,
-                DictionaryKind::Occupations => to_value(
-                    dictionary::occupations(db, &seen, p.tree_id)
-                        .await?
-                        .into_iter()
-                        .map(DictionaryEntryDto::from)
-                        .collect::<Vec<_>>(),
-                )?,
-                DictionaryKind::Places => to_value(
-                    dictionary::places(db, &seen, p.tree_id)
-                        .await?
-                        .into_iter()
-                        .map(|(place, count)| PlaceDictionaryEntry { place, count })
-                        .collect::<Vec<_>>(),
-                )?,
+                DictionaryKind::FamilyNames => {
+                    to_value(dictionary::family_names(db, &seen, p.tree_id).await?)?
+                }
+                DictionaryKind::Occupations => {
+                    to_value(dictionary::occupations(db, &seen, p.tree_id).await?)?
+                }
+                DictionaryKind::Places => {
+                    to_value(dictionary::places(db, &seen, p.tree_id).await?)?
+                }
                 DictionaryKind::Sources => to_value(
                     crate::service::source::dictionary_sources(
                         db,
@@ -792,11 +779,7 @@ impl OxidGeneMcp {
         respond("dictionary_usage", async {
             self.tree(p.tree_id).await?;
             let seen = self.seen(p.tree_id).await?;
-            Ok(usage_entries(&self.db, &seen, &p)
-                .await?
-                .into_iter()
-                .map(PersonUsageEntryDto::from)
-                .collect::<Vec<_>>())
+            usage_entries(&self.db, &seen, &p).await
         })
         .await
     }
@@ -808,7 +791,7 @@ async fn usage_entries(
     db: &DatabaseConnection,
     seen: &oxidgene_core::redaction::Redaction,
     p: &DictionaryUsageParams,
-) -> Result<Vec<oxidgene_db::repo::PersonUsageEntry>, OxidGeneError> {
+) -> Result<Vec<PersonUsageEntry>, OxidGeneError> {
     let required_value = || {
         p.value.as_deref().ok_or_else(|| {
             OxidGeneError::Validation("`value` is required for this kind".to_string())

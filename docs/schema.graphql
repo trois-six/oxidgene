@@ -1238,7 +1238,7 @@ enum GqlBulkTagAction {
 }
 
 """
-The persons a bulk tag change changed.
+The number of persons a bulk tag change changed.
 """
 type GqlBulkTagCount {
 	count: Int!
@@ -1539,10 +1539,23 @@ type GqlDestinationReport {
 }
 
 """
-A distinct dictionary value with the number of people who use it.
+A distinct dictionary value (a surname, an occupation label) with the
+number of persons who carry it.
 """
 type GqlDictionaryEntry {
+	"""
+	The value as it should be displayed: for a surname, its particle
+	included ("de la Cruz").
+	"""
 	value: String!
+	"""
+	The key this value files under when surname particles are ignored,
+	for a surname the root only, lowercased.
+	
+	Entries arrive sorted by `value` (particles included); a client whose
+	user prefers the other convention re-sorts on this without
+	refetching.
+	"""
 	sortKey: String!
 	count: Int!
 	"""
@@ -2276,32 +2289,64 @@ type GqlFamilyEdge {
 }
 
 """
-Result of the dictionary's bulk surname-particle edit.
+The outcome of the bulk surname-particle edit.
 """
 type GqlFamilyNameParticleUpdate {
 	"""
-	The surname as it will still be listed — re-cutting moves where the
-	name files, not the text itself.
+	The surname as it will still be listed: re-cutting moves the boundary
+	inside the name, never the text.
 	"""
 	value: String!
+	"""
+	The particle now stored, `None` when the name was declared to have
+	none.
+	"""
 	surnamePrefix: String
+	"""
+	The root now stored, i.e. what the name files under.
+	"""
 	surname: String!
+	"""
+	`person_name` rows rewritten. Rows already cut that way are skipped,
+	so a second identical call reports zero.
+	"""
 	namesUpdated: Int!
+	"""
+	Distinct persons behind `names_updated`.
+	"""
 	personsUpdated: Int!
 }
 
 """
-Result of the dictionary's family-name rename.
+The outcome of a family-name rename.
 """
 type GqlFamilyNameRename {
+	"""
+	The surname renamed, as it was listed.
+	"""
 	value: String!
+	"""
+	The surname its carriers now bear, as it will be listed.
+	"""
 	newValue: String!
+	"""
+	The particle the renamed rows now store, `None` for none.
+	"""
 	surnamePrefix: String
+	"""
+	The root the renamed rows now store, i.e. what the name files under.
+	"""
 	surname: String!
+	"""
+	`person_name` rows rewritten.
+	"""
 	namesUpdated: Int!
+	"""
+	Distinct persons behind `names_updated`.
+	"""
 	personsUpdated: Int!
 	"""
-	`newValue` was already listed: the renamed names joined it.
+	The new value was already listed: the renamed names joined it.
 	"""
 	merged: Boolean!
 }
@@ -2508,6 +2553,10 @@ type GqlGivenNameReference {
 	feastDay: String
 }
 
+"""
+A given-name term of a batch lookup with the sheet it resolved to, as
+the occupation match does for occupations.
+"""
 type GqlGivenNameReferenceMatch {
 	term: String!
 	reference: GqlGivenNameReference!
@@ -3279,21 +3328,37 @@ type GqlOccupationReference {
 	text: String!
 }
 
+"""
+An occupation term of a batch lookup with the sheet it resolved to.
+REST writes the sheet's fields beside `term`, GraphQL under `reference`.
+"""
 type GqlOccupationReferenceMatch {
 	term: String!
 	reference: GqlOccupationReference!
 }
 
 """
-Result of the dictionary's occupation rename.
+The outcome of an occupation rename.
 """
 type GqlOccupationRename {
+	"""
+	The occupation renamed, as it was listed.
+	"""
 	value: String!
+	"""
+	The label its events now carry.
+	"""
 	newValue: String!
+	"""
+	Occupation events rewritten.
+	"""
 	eventsUpdated: Int!
+	"""
+	Distinct persons behind `events_updated`.
+	"""
 	personsUpdated: Int!
 	"""
-	`newValue` was already listed: the renamed events joined it.
+	The new value was already listed: the renamed events joined it.
 	"""
 	merged: Boolean!
 }
@@ -3752,13 +3817,20 @@ type GqlPersonSnapshot {
 }
 
 """
-A person reached from a dictionary usage drill-down.
+A person reached from a dictionary usage drill-down: the name parts and
+the birth and death years, resolved in bulk so that no request is made
+per person.
 """
 type GqlPersonUsageEntry {
 	personId: ID!
 	givenNames: String
 	surname: String
 	birthYear: Int
+	"""
+	Precision of `birth_year`, so that a list hedges the way the pedigree
+	cards do. Beside the year rather than folded into it: the year stays
+	an integer to sort on.
+	"""
 	birthQualifier: GqlDateQualifier!
 	deathYear: Int
 	deathQualifier: GqlDateQualifier!
@@ -3796,7 +3868,7 @@ type GqlPlaceConnection {
 }
 
 """
-A place paired with its event and media usage count.
+A place paired with its usage count: the events and media referencing it.
 """
 type GqlPlaceDictionaryEntry {
 	place: GqlPlace!
@@ -3828,11 +3900,13 @@ type GqlPlaceSnapshot {
 }
 
 """
-A place suggested from the place dictionary.
+One place suggested from the place dictionary, with the parts its label
+is made of (docs/place-dictionary.md).
 """
 type GqlPlaceSuggestion {
 	"""
-	The place as a genealogy records it, most specific part first.
+	The place written the way a genealogy records it: its name, code,
+	subdivision, region and country, most specific first.
 	"""
 	label: String!
 	name: String!
@@ -4489,7 +4563,8 @@ type GqlSourceConnection {
 }
 
 """
-The next level of the source dictionary drill-down.
+The next level of the source dictionary's drill-down. The sources under
+the prefix are a resolver, as the dictionary's sources are.
 """
 type GqlSourceDictionaryDrill {
 	prefix: String!
@@ -4502,19 +4577,26 @@ type GqlSourceDictionaryDrill {
 }
 
 """
-A source paired with the number of citations that use it.
+A source of the dictionary with its citation count and the repositories
+holding it. The source itself is a resolver, so that what it leads to
+stays reachable.
 """
 type GqlSourceDictionaryEntry {
-	source: GqlSource!
 	count: Int!
 	"""
 	The names of the repositories holding the source, each once.
 	"""
 	repositories: [String!]!
+	"""
+	The source.
+	"""
+	source: GqlSource!
 }
 
 """
-One selectable prefix in the source dictionary drill-down.
+One selectable prefix of the source dictionary's drill-down: `label` is
+the resolved prefix extended by exactly one more character, with how many
+sources fall under it.
 """
 type GqlSourceDictionaryGroup {
 	label: String!
@@ -4766,7 +4848,8 @@ type GqlTagRef {
 }
 
 """
-A tag carried by at least one person of a target, with how many carry it.
+A tag carried by at least one person of a target, with how many carry
+it.
 """
 type GqlTagTargetCount {
 	tagId: ID!
@@ -4774,7 +4857,8 @@ type GqlTagTargetCount {
 }
 
 """
-The size of a target and, per tag, how many of its persons carry it.
+The size of a target and, per tag, how many of its persons carry the
+tag.
 """
 type GqlTagTargetCounts {
 	total: Int!
@@ -4782,7 +4866,8 @@ type GqlTagTargetCounts {
 }
 
 """
-A citation on a tag's list: its source's title and its page.
+A citation as a tag's list shows it: the title of its source, and its
+page when it has one. Both are `None` when the source is gone.
 """
 type GqlTaggedCitation {
 	sourceTitle: String
@@ -4790,8 +4875,8 @@ type GqlTaggedCitation {
 }
 
 """
-An event on a tag's list: what happened, when and where, and what the
-event says about it, without its sources.
+An event as a tag's list shows it: what happened, when and where, and
+what the event says about it. Its sources are not part of it.
 """
 type GqlTaggedEvent {
 	eventType: GqlEventType!
@@ -4804,11 +4889,22 @@ type GqlTaggedEvent {
 }
 
 """
-A live record carrying a tag, with a label to show it by.
+A live record carrying a tag, as the tag's list shows it: its id, its
+kind, a label to show, and for an event, citation or note the person or
+family it belongs to. For a person, its name parts and lifespan, as the
+dictionary's usage lists show them. For an event, its own details; for a
+citation, its source and page; for an event, citation or note, and for a
+couple, the persons it shows.
 """
 type GqlTaggedRecord {
 	id: ID!
 	kind: GqlRecordKind!
+	"""
+	The text the record is named by: a person's name is in `person`, an
+	event's in `event`, a citation's source in `citation`. Empty when the
+	record has no text to show (a note with blank text, a citation whose
+	source is gone, a couple).
+	"""
 	label: String!
 	"""
 	For an event, citation or note: the person it belongs to.
@@ -4819,11 +4915,13 @@ type GqlTaggedRecord {
 	"""
 	familyId: ID
 	"""
-	For a person: its name parts and lifespan, as the usage lists show them.
+	For a person: its name parts and lifespan, as the usage lists show
+	them.
 	"""
 	person: GqlPersonUsageEntry
 	"""
-	For an event: its type, dates, place and description, without sources.
+	For an event: its type, dates, place and description, without
+	sources.
 	"""
 	event: GqlTaggedEvent
 	"""
@@ -4832,8 +4930,9 @@ type GqlTaggedRecord {
 	citation: GqlTaggedCitation
 	"""
 	For an event, citation or note: the person it belongs to, or the two
-	spouses of the couple it belongs to. For a couple: its spouses. Empty
-	when nothing owns the record; null for the other kinds.
+	spouses of the couple it belongs to. For a couple: its spouses, in
+	their order. Empty when nothing owns the record; `None` for the other
+	kinds.
 	"""
 	persons: [GqlPersonUsageEntry!]
 }
@@ -5270,7 +5369,8 @@ enum GqlUserStatus {
 }
 
 """
-A value an entry-form field suggests.
+A value an entry-form field suggests: one the tree holds, or a term a
+reference sheet answers to.
 """
 type GqlValueSuggestion {
 	value: String!

@@ -6,7 +6,7 @@
 //! changed, and one refresh of their projections. A person already carrying
 //! the tag, or lacking it on removal, is not changed and not counted.
 
-use oxidgene_contract::tag::BulkTagAction;
+use oxidgene_contract::tag::{BulkTagAction, TagTargetCount, TargetCounts};
 use oxidgene_core::access::ViewerContext;
 use std::collections::HashSet;
 
@@ -22,7 +22,6 @@ use oxidgene_db::repo::{AncestryRepo, PersonSearchRepo, RecordTagRepo, TagRepo, 
 use oxidgene_db::sea_orm::{
     ColumnTrait, ConnectionTrait, DatabaseConnection, EntityTrait, QueryFilter, QuerySelect,
 };
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::profile::ProfileService;
@@ -41,20 +40,6 @@ pub const MAX_DEPTH: i64 = 30;
 
 /// Ids bound by one lookup, well inside what one statement may bind.
 const LOOKUP_CHUNK: usize = 5_000;
-
-/// One tag carried by at least one person of a target, with how many carry it.
-#[derive(Debug, Clone, Serialize)]
-pub struct TagTargetCount {
-    pub tag_id: Uuid,
-    pub count: i64,
-}
-
-/// The size of a target and, per tag, how many of its persons carry the tag.
-#[derive(Debug, Clone, Serialize)]
-pub struct TargetCounts {
-    pub total: u64,
-    pub tags: Vec<TagTargetCount>,
-}
 
 /// Put tag `tag_id` on, or take it off, every person of the target. Returns
 /// the number of persons changed. Writes one audit entry when any changed.
@@ -122,7 +107,7 @@ pub async fn target_counts(
         .collect();
     tags.sort_by_key(|tag| tag.tag_id);
     Ok(TargetCounts {
-        total: ids.len() as u64,
+        total: i64::try_from(ids.len()).unwrap_or(i64::MAX),
         tags,
     })
 }
