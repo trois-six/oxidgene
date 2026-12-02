@@ -2,6 +2,11 @@ use serde::{Deserialize, Serialize};
 
 /// Relay-style cursor-based pagination info.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPageInfo")
+)]
 pub struct PageInfo {
     pub has_next_page: bool,
     pub end_cursor: Option<String>,

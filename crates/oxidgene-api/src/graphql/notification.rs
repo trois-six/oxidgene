@@ -12,7 +12,7 @@ use oxidgene_db::repo::PaginationParams;
 
 use super::account::auth_from_ctx;
 use super::scope::{boxed, uuids, viewer_from_ctx};
-use super::types::{GqlPageInfo, db_from_ctx, reader_from_ctx};
+use super::types::{db_from_ctx, reader_from_ctx};
 use crate::service::notification::{
     self, KindPreference, MarkRead, NotificationKind, NotificationPage, NotificationPreferences,
     NotificationView, PreferencesPatch,
@@ -71,7 +71,7 @@ pub struct GqlNotificationEdge {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlNotificationConnection {
     pub edges: Vec<GqlNotificationEdge>,
-    pub page_info: GqlPageInfo,
+    pub page_info: oxidgene_core::types::PageInfo,
     pub total_count: i64,
     pub unread_count: i64,
 }
@@ -88,10 +88,7 @@ impl From<NotificationPage> for GqlNotificationConnection {
                     node: edge.node.into(),
                 })
                 .collect(),
-            page_info: GqlPageInfo {
-                has_next_page: page.page.page_info.has_next_page,
-                end_cursor: page.page.page_info.end_cursor,
-            },
+            page_info: page.page.page_info,
             total_count: page.page.total_count,
             unread_count: i64::try_from(page.unread_count).unwrap_or(i64::MAX),
         }

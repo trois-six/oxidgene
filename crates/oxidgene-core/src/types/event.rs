@@ -201,6 +201,11 @@ impl Event {
 /// means the card, the dictionary and the relative lists all render the same
 /// hedge from the same value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlQualifiedYear")
+)]
 pub struct QualifiedYear {
     pub year: i32,
     pub qualifier: DateQualifier,

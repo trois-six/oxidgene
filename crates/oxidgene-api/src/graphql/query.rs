@@ -45,15 +45,13 @@ use super::types::{
     GqlGeneanetInspection, GqlGeneanetNeededMedia, GqlGeneanetPreview, GqlGeneanetSessionContents,
     GqlGivenNameReference, GqlGivenNameReferenceMatch, GqlImportJobStatus, GqlKinship,
     GqlMediaConnection, GqlMediaDownload, GqlMediaFacets, GqlMediaWithLink, GqlNoteConnection,
-    GqlOccupationReference, GqlOccupationReferenceMatch, GqlPedigree, GqlPedigreeDelta,
-    GqlPedigreeEntry, GqlPerson, GqlPersonConnection, GqlPersonDetailBundle, GqlPersonProfile,
-    GqlPersonUsageEntry, GqlPersonWithDepth, GqlPlaceConnection, GqlPlaceDictionaryEntry,
-    GqlPlaceSuggestion, GqlPortrait, GqlPortraitImage, GqlRelationLabels, GqlRepository,
-    GqlRepositoryConnection, GqlSearchEntry, GqlSearchResult, GqlSource, GqlSourceConnection,
-    GqlSourceDictionaryDrill, GqlSourceDictionaryEntry, GqlSourceDictionaryGroup,
-    GqlSurnameDescent, GqlTag, GqlTagTargetCounts, GqlTaggedRecordConnection, GqlTree,
-    GqlTreeConnection, GqlTreeMediaLink, GqlValueSuggestion, media_from_ctx, profiles_from_ctx,
-    reader_from_ctx,
+    GqlOccupationReference, GqlOccupationReferenceMatch, GqlPedigree, GqlPedigreeEntry, GqlPerson,
+    GqlPersonConnection, GqlPersonDetailBundle, GqlPersonUsageEntry, GqlPersonWithDepth,
+    GqlPlaceConnection, GqlPlaceDictionaryEntry, GqlPlaceSuggestion, GqlPortrait, GqlPortraitImage,
+    GqlRelationLabels, GqlRepository, GqlRepositoryConnection, GqlSource, GqlSourceConnection,
+    GqlSourceDictionaryDrill, GqlSourceDictionaryEntry, GqlSourceDictionaryGroup, GqlTag,
+    GqlTagTargetCounts, GqlTaggedRecordConnection, GqlTree, GqlTreeConnection, GqlTreeMediaLink,
+    GqlValueSuggestion, media_from_ctx, profiles_from_ctx, reader_from_ctx,
 };
 
 /// How a job status query waits: REST's `since` and `wait`, a negative wait
@@ -1273,7 +1271,7 @@ impl TreeQuery {
         value: String,
         offset: Option<u32>,
         person_id: Option<ID>,
-    ) -> Result<GqlSurnameDescent> {
+    ) -> Result<oxidgene_core::types::SurnameDescent> {
         boxed(async move {
             let request = DescentRequest {
                 value,
@@ -1290,7 +1288,7 @@ impl TreeQuery {
                 request,
             )
             .await?;
-            Ok(descent.into())
+            Ok(descent)
         })
         .await
     }
@@ -2102,14 +2100,14 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         person_id: ID,
-    ) -> Result<GqlPersonProfile> {
+    ) -> Result<oxidgene_core::projection::PersonProfile> {
         boxed(async move {
             let profiles = profiles_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
             let pid = uuid(&person_id)?;
             let redaction = seen(ctx, tid).await?;
             let profile = profiles.person_as(&redaction, tid, pid).await?;
-            Ok(profile.into())
+            Ok(profile)
         })
         .await
     }
@@ -2180,7 +2178,7 @@ impl TreeQuery {
         #[graphql(default = false)] has_media: bool,
         #[graphql(default)] tags: Vec<ID>,
         sort: Option<PersonSearchSort>,
-    ) -> Result<GqlSearchResult> {
+    ) -> Result<oxidgene_core::projection::SearchResult> {
         boxed(async move {
             let profiles = profiles_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
@@ -2219,7 +2217,7 @@ impl TreeQuery {
                     offset,
                 )
                 .await?;
-            Ok(result.into())
+            Ok(result)
         })
         .await
     }
@@ -2231,7 +2229,7 @@ impl TreeQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         person_id: ID,
-    ) -> Result<Vec<GqlSearchEntry>> {
+    ) -> Result<Vec<oxidgene_core::projection::SearchEntry>> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let profiles = profiles_from_ctx(ctx);
@@ -2240,7 +2238,7 @@ impl TreeQuery {
             PersonRepo::get_in_tree(db, tid, pid).await?;
             let redaction = seen(ctx, tid).await?;
             let homonyms = profiles.homonyms_as(&redaction, tid, pid).await?;
-            Ok(homonyms.into_iter().map(Into::into).collect())
+            Ok(homonyms.into_iter().collect())
         })
         .await
     }
@@ -2254,7 +2252,7 @@ impl TreeQuery {
         tree_id: ID,
         #[graphql(default_with = "crate::service::history::RECENT_PERSONS_DEFAULT_LIMIT")]
         limit: usize,
-    ) -> Result<Vec<GqlSearchEntry>> {
+    ) -> Result<Vec<oxidgene_core::projection::SearchEntry>> {
         boxed(async move {
             let db = reader_from_ctx(ctx);
             let profiles = profiles_from_ctx(ctx);
@@ -2264,7 +2262,7 @@ impl TreeQuery {
                 db, profiles, &redaction, tid, limit,
             )
             .await?;
-            Ok(persons.into_iter().map(Into::into).collect())
+            Ok(persons.into_iter().collect())
         })
         .await
     }
@@ -2419,7 +2417,7 @@ impl TreeQuery {
         from_depth: i32,
         to_depth: i32,
         #[graphql(default = 0)] other_depth: i32,
-    ) -> Result<GqlPedigreeDelta> {
+    ) -> Result<oxidgene_core::projection::PedigreeDelta> {
         boxed(async move {
             let profiles = profiles_from_ctx(ctx);
             let tid = live_tree(ctx, &tree_id).await?;
@@ -2442,7 +2440,7 @@ impl TreeQuery {
                 },
             ))
             .await?;
-            Ok(delta.into())
+            Ok(delta)
         })
         .await
     }

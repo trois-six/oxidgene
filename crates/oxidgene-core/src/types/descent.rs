@@ -24,6 +24,11 @@ pub const DESCENT_LINE_BUDGET: usize = 400;
 /// The descent of one family name, or of one person when a folded part is
 /// unfolded.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlSurnameDescent")
+)]
 pub struct SurnameDescent {
     /// The family name, exactly as the dictionary lists it.
     pub value: String,
@@ -43,6 +48,11 @@ pub struct SurnameDescent {
 
 /// One branch: a root bearer and their descent.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlDescentBranch")
+)]
 pub struct DescentBranch {
     /// Its rank among every branch of the name, from 1.
     pub number: u32,
@@ -79,6 +89,11 @@ pub enum DescentLineKind {
 
 /// One line of a branch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlDescentLine")
+)]
 pub struct DescentLine {
     pub kind: DescentLineKind,
     /// Its indentation: the root's generation is 0.
@@ -94,12 +109,36 @@ pub struct DescentLine {
     /// The branch a `reference` line's bearer is shown in.
     pub branch: Option<u32>,
     /// The bearer whose descent a `more` line unfolds.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "unfold_person_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub unfold_person_id: Option<Uuid>,
 }
 
 /// A person of a descent line.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlDescentPerson")
+)]
 pub struct DescentPerson {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub person_id: Uuid,
     pub sex: Sex,
     pub given_names: Option<String>,

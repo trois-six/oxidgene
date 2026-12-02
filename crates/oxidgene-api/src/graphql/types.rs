@@ -14,12 +14,12 @@ use chrono::{DateTime, Utc};
 use oxidgene_archives::{ArchiveTarget, ArchiveView, Renumbering};
 use oxidgene_contract::place::PlaceKind;
 use oxidgene_core::enums::{
-    Calendar, ChildType, DateQualifier, DocumentCategory, EventType, MediaFileKind, NameType, Sex,
+    Calendar, ChildType, DateQualifier, DocumentCategory, EventType, MediaFileKind, Sex,
     SpouseRole, TreeDefaultPrivacy,
 };
-use oxidgene_core::projection::Placeholder;
+use oxidgene_core::graphql::{ImageSourceView, image_source};
 use oxidgene_core::sharing::TreeVisibility;
-use oxidgene_core::types::{DescentLineKind, PersonName, RecordKind, TagRef};
+use oxidgene_core::types::{PersonName, RecordKind};
 use sea_orm::DatabaseConnection;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -74,13 +74,6 @@ pub(crate) fn limits_from_ctx(ctx: &Context<'_>) -> crate::limits::IntakeLimits 
 }
 
 // ── PageInfo ─────────────────────────────────────────────────────────
-
-/// Relay-style pagination info.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlPageInfo {
-    pub has_next_page: bool,
-    pub end_cursor: Option<String>,
-}
 
 // ── Tree ─────────────────────────────────────────────────────────────
 
@@ -1062,7 +1055,7 @@ pub struct GqlMediaEdge {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlMediaConnection {
     pub edges: Vec<GqlMediaEdge>,
-    pub page_info: GqlPageInfo,
+    pub page_info: oxidgene_core::types::PageInfo,
     pub total_count: i64,
 }
 
@@ -1081,10 +1074,7 @@ impl From<MediaListConnection> for GqlMediaConnection {
                     node: e.node.media,
                 })
                 .collect(),
-            page_info: GqlPageInfo {
-                has_next_page: c.page_info.has_next_page,
-                end_cursor: c.page_info.end_cursor,
-            },
+            page_info: c.page_info,
             total_count: c.total_count,
         }
     }
@@ -1539,157 +1529,22 @@ impl From<crate::service::geneanet::NeededMedia> for GqlGeneanetNeededMedia {
 connection!(
     GqlPersonProfileEdge,
     GqlPersonProfileConnection,
-    GqlPersonProfile,
+    oxidgene_core::projection::PersonProfile,
     oxidgene_core::projection::PersonProfile
 );
-
-/// A denormalized person profile — everything needed for card/detail
-/// display in a single object.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlPersonProfile {
-    /// Why it is a placeholder rather than shown in full, if it is.
-    pub placeholder: Option<Placeholder>,
-    pub person_id: ID,
-    pub tree_id: ID,
-    pub sex: Sex,
-    pub primary_name: Option<GqlProfileName>,
-    pub other_names: Vec<GqlProfileName>,
-    pub birth: Option<GqlProfileEvent>,
-    pub death: Option<GqlProfileEvent>,
-    pub baptism: Option<GqlProfileEvent>,
-    pub burial: Option<GqlProfileEvent>,
-    /// Every other event of the person's own, occupations included.
-    pub other_events: Vec<GqlProfileEvent>,
-    pub families_as_spouse: Vec<GqlProfileFamilyLink>,
-    pub family_as_child: Option<GqlProfileChildLink>,
-    pub primary_media: Option<GqlProfileMediaRef>,
-    pub tags: Vec<TagRef>,
-    pub media_count: i32,
-    pub citation_count: i32,
-    pub note_count: i32,
-    pub updated_at: DateTime<Utc>,
-    pub built_at: DateTime<Utc>,
-}
-
-/// A name entry, pre-computed for display.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlProfileName {
-    pub name_id: ID,
-    pub name_type: NameType,
-    pub display_name: String,
-    pub given_names: Option<String>,
-    pub surname: Option<String>,
-}
-
-/// An event summary with its place name resolved (birth, death, etc.).
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlProfileEvent {
-    pub tags: Vec<TagRef>,
-    pub event_id: ID,
-    pub event_type: EventType,
-    pub date_value: Option<String>,
-    /// The normalized Gregorian date the event sorts by, `YYYY-MM-DD`.
-    pub date_sort: Option<String>,
-    /// How precise `date_value` is — without it a client cannot tell
-    /// "1849" from "about 1849".
-    pub date_qualifier: DateQualifier,
-    /// The far end of an `Or`/`Between` range.
-    pub date_value2: Option<String>,
-    /// The calendar the date was recorded in.
-    pub calendar: Calendar,
-    pub place_name: Option<String>,
-    pub place_id: Option<ID>,
-    pub description: Option<String>,
-    /// The age the record gives for the profile's person at this event.
-    pub age: Option<String>,
-}
-
-/// A family link (spouse relationship).
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlProfileFamilyLink {
-    /// Why it is a placeholder rather than shown in full, if it is.
-    pub spouse_placeholder: Option<Placeholder>,
-    pub family_id: ID,
-    pub role: SpouseRole,
-    pub spouse_id: Option<ID>,
-    pub spouse_display_name: Option<String>,
-    pub spouse_surname: Option<String>,
-    pub spouse_given_names: Option<String>,
-    pub spouse_sex: Option<Sex>,
-    /// Every event of the union: marriage, divorce, annulment and the rest.
-    pub events: Vec<GqlProfileEvent>,
-    /// The union's children, in birth order.
-    pub children_ids: Vec<ID>,
-}
-
-/// A child link (child's relationship to parents).
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlProfileChildLink {
-    /// Why it is a placeholder rather than shown in full, if it is.
-    pub father_placeholder: Option<Placeholder>,
-    /// Why it is a placeholder rather than shown in full, if it is.
-    pub mother_placeholder: Option<Placeholder>,
-    pub family_id: ID,
-    pub child_type: ChildType,
-    pub father_id: Option<ID>,
-    pub father_display_name: Option<String>,
-    pub father_surname: Option<String>,
-    pub father_given_names: Option<String>,
-    pub mother_id: Option<ID>,
-    pub mother_display_name: Option<String>,
-    pub mother_surname: Option<String>,
-    pub mother_given_names: Option<String>,
-}
-
-/// A media reference (portrait / primary photo).
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlProfileMediaRef {
-    pub media_id: ID,
-    /// Set when the portrait is a region of that media rather than all of it.
-    pub vignette_id: Option<ID>,
-    pub file_path: String,
-    pub mime_type: String,
-    pub title: Option<String>,
-}
-
-/// A single search result entry.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlSearchEntry {
-    /// Why it is a placeholder rather than shown in full, if it is.
-    pub placeholder: Option<Placeholder>,
-    pub person_id: ID,
-    pub sex: Sex,
-    pub display_name: String,
-    pub surname: String,
-    pub given_names: String,
-    pub birth_year: Option<String>,
-    pub birth_qualifier: DateQualifier,
-    pub birth_place: Option<String>,
-    pub death_year: Option<String>,
-    pub death_qualifier: DateQualifier,
-    /// Display names of every spouse, in family order.
-    pub spouse_names: Vec<String>,
-    pub father_name: Option<String>,
-    pub mother_name: Option<String>,
-    pub children_count: i32,
-    /// Where the row's portrait is drawn from, when the person has one.
-    pub portrait: Option<GqlPortraitRef>,
-    /// Tags put on the person, sorted by folded label.
-    pub tags: Vec<TagRef>,
-}
 
 /// One tree's most recently modified persons, from a batch.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlTreeRecentPersons {
     pub tree_id: ID,
-    pub persons: Vec<GqlSearchEntry>,
+    pub persons: Vec<oxidgene_core::projection::SearchEntry>,
 }
 
 impl From<crate::service::history::TreeRecentPersons> for GqlTreeRecentPersons {
     fn from(tree: crate::service::history::TreeRecentPersons) -> Self {
         Self {
             tree_id: ID(tree.tree_id.to_string()),
-            persons: tree.persons.into_iter().map(Into::into).collect(),
+            persons: tree.persons.into_iter().collect(),
         }
     }
 }
@@ -1701,8 +1556,8 @@ pub struct GqlDuplicatePair {
     pub score: i64,
     /// What they share, strongest first.
     pub reasons: Vec<String>,
-    pub first: GqlSearchEntry,
-    pub second: GqlSearchEntry,
+    pub first: oxidgene_core::projection::SearchEntry,
+    pub second: oxidgene_core::projection::SearchEntry,
     /// Both records' full birth and death dates.
     pub first_dates: crate::service::duplicates::LifeDates,
     pub second_dates: crate::service::duplicates::LifeDates,
@@ -1747,8 +1602,8 @@ impl From<crate::service::duplicates::PotentialDuplicates> for GqlPotentialDupli
                 .map(|pair| GqlDuplicatePair {
                     score: pair.score,
                     reasons: pair.reasons,
-                    first: pair.first.into(),
-                    second: pair.second.into(),
+                    first: pair.first,
+                    second: pair.second,
                     first_dates: pair.first_dates,
                     second_dates: pair.second_dates,
                 })
@@ -1757,48 +1612,17 @@ impl From<crate::service::duplicates::PotentialDuplicates> for GqlPotentialDupli
     }
 }
 
-/// Paginated search results.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlSearchResult {
-    pub entries: Vec<GqlSearchEntry>,
-    pub total_count: i32,
-}
-
 /// Every way found to go from one person of a tree to another.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlKinship {
     pub from_person_id: ID,
     pub to_person_id: ID,
     /// Closest relationship first.
-    pub paths: Vec<GqlKinshipPath>,
+    pub paths: Vec<oxidgene_core::types::KinshipPath>,
     /// More paths exist than were enumerated.
     pub truncated: bool,
     /// A search row for every person the paths name.
-    pub persons: Vec<GqlSearchEntry>,
-}
-
-/// One way to go from the first person to the second: one segment for a
-/// blood relationship, one more per union crossed.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlKinshipPath {
-    pub segments: Vec<GqlKinshipSegment>,
-}
-
-/// A stretch of a path that climbs to its highest generation and comes back
-/// down without passing through a union.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlKinshipSegment {
-    /// One person, or both spouses of the family the two lines descend from.
-    pub ancestor_ids: Vec<ID>,
-    pub family_id: Option<ID>,
-    /// From below the ancestors down to the segment's first person.
-    pub from_line: Vec<ID>,
-    /// From below the ancestors down to the segment's last person.
-    pub to_line: Vec<ID>,
-    pub half: bool,
-    /// The union joining the previous segment's last person to this one's
-    /// first.
-    pub union_family_id: Option<ID>,
+    pub persons: Vec<oxidgene_core::projection::SearchEntry>,
 }
 
 /// A distinct dictionary value with the number of people who use it.
@@ -1866,149 +1690,6 @@ impl From<oxidgene_db::repo::PersonUsageEntry> for GqlPersonUsageEntry {
             birth_qualifier: entry.birth_qualifier,
             death_year: entry.death_year,
             death_qualifier: entry.death_qualifier,
-        }
-    }
-}
-
-/// A year and its precision, as a line shows it alone: `ca 1849`, `< 1917`,
-/// `1691..1693`.
-#[derive(Debug, Clone, Copy, SimpleObject)]
-pub struct GqlQualifiedYear {
-    pub year: i32,
-    pub qualifier: DateQualifier,
-    /// The far end of a `BETWEEN`/`OR` range, when known.
-    pub year2: Option<i32>,
-}
-
-impl From<oxidgene_core::types::QualifiedYear> for GqlQualifiedYear {
-    fn from(year: oxidgene_core::types::QualifiedYear) -> Self {
-        Self {
-            year: year.year,
-            qualifier: year.qualifier,
-            year2: year.year2,
-        }
-    }
-}
-
-/// The descent of a family name: a page of its branches, or the folded
-/// descent of one of its bearers.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlSurnameDescent {
-    /// The family name, exactly as the dictionary lists it.
-    pub value: String,
-    /// The persons carrying it on a name other than a married name.
-    pub bearer_count: i32,
-    /// Every branch of the name, whatever this answer holds.
-    pub branch_count: i32,
-    /// How many branches come before the first one of this answer.
-    pub offset: i32,
-    pub branches: Vec<GqlDescentBranch>,
-    /// The carriers of the name only as a married name shown beside no
-    /// bearer: in the first answer only.
-    pub by_marriage: Vec<GqlDescentPerson>,
-}
-
-/// One branch of a family name's descent.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlDescentBranch {
-    /// Its rank among every branch of the name, from 1.
-    pub number: i32,
-    /// The root has a parent in the tree, who does not bear the name.
-    pub root_has_parents: bool,
-    /// The bearers the branch shows in full, its root included.
-    pub person_count: i32,
-    /// Its lines, the root's first at depth 0.
-    pub lines: Vec<GqlDescentLine>,
-}
-
-/// One line of a descent branch.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlDescentLine {
-    pub kind: DescentLineKind,
-    /// Its indentation: the root's generation is 0.
-    pub depth: i32,
-    pub person: Option<GqlDescentPerson>,
-    pub marriage: Option<GqlQualifiedYear>,
-    pub spouse: Option<GqlDescentPerson>,
-    /// The children of an `OTHERS` line; the folded bearers of a `MORE` line.
-    pub count: i32,
-    /// The branch a `REFERENCE` line's bearer is shown in.
-    pub branch: Option<i32>,
-    /// The bearer whose descent a `MORE` line unfolds.
-    pub unfold_person_id: Option<ID>,
-}
-
-/// A person of a descent line.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlDescentPerson {
-    pub person_id: ID,
-    pub sex: Sex,
-    pub given_names: Option<String>,
-    pub surname: Option<String>,
-    /// The birth's year, else the baptism's.
-    pub birth: Option<GqlQualifiedYear>,
-    /// The death's year, else the burial's.
-    pub death: Option<GqlQualifiedYear>,
-    /// A death or a burial is recorded, dated or not.
-    pub deceased: bool,
-    /// The SOSA root or one of its ancestors.
-    pub sosa_ancestor: bool,
-}
-
-fn gql_int(n: u32) -> i32 {
-    i32::try_from(n).unwrap_or(i32::MAX)
-}
-
-impl From<oxidgene_core::types::SurnameDescent> for GqlSurnameDescent {
-    fn from(descent: oxidgene_core::types::SurnameDescent) -> Self {
-        Self {
-            value: descent.value,
-            bearer_count: gql_int(descent.bearer_count),
-            branch_count: gql_int(descent.branch_count),
-            offset: gql_int(descent.offset),
-            branches: descent.branches.into_iter().map(Into::into).collect(),
-            by_marriage: descent.by_marriage.into_iter().map(Into::into).collect(),
-        }
-    }
-}
-
-impl From<oxidgene_core::types::DescentBranch> for GqlDescentBranch {
-    fn from(branch: oxidgene_core::types::DescentBranch) -> Self {
-        Self {
-            number: gql_int(branch.number),
-            root_has_parents: branch.root_has_parents,
-            person_count: gql_int(branch.person_count),
-            lines: branch.lines.into_iter().map(Into::into).collect(),
-        }
-    }
-}
-
-impl From<oxidgene_core::types::DescentLine> for GqlDescentLine {
-    fn from(line: oxidgene_core::types::DescentLine) -> Self {
-        Self {
-            kind: line.kind,
-            depth: gql_int(line.depth),
-            person: line.person.map(Into::into),
-            marriage: line.marriage.map(Into::into),
-            spouse: line.spouse.map(Into::into),
-            count: gql_int(line.count),
-            branch: line.branch.map(gql_int),
-            unfold_person_id: line.unfold_person_id.map(|id| ID(id.to_string())),
-        }
-    }
-}
-
-impl From<oxidgene_core::types::DescentPerson> for GqlDescentPerson {
-    fn from(person: oxidgene_core::types::DescentPerson) -> Self {
-        Self {
-            person_id: ID(person.person_id.to_string()),
-            sex: person.sex,
-            given_names: person.given_names,
-            surname: person.surname,
-            birth: person.birth.map(Into::into),
-            death: person.death.map(Into::into),
-            deceased: person.deceased,
-            sosa_ancestor: person.sosa_ancestor,
         }
     }
 }
@@ -2180,29 +1861,11 @@ impl From<PortraitRow> for GqlPortrait {
     }
 }
 
-/// Where a person's portrait is drawn from, as pedigree nodes and search rows
-/// carry it.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlPortraitRef {
-    pub source: GqlImageSource,
-    /// Set when `source` is a whole picture the client must crop itself.
-    pub crop: Option<oxidgene_core::types::ImageCrop>,
-}
-
-impl From<oxidgene_core::types::PortraitRef> for GqlPortraitRef {
-    fn from(portrait: oxidgene_core::types::PortraitRef) -> Self {
-        Self {
-            source: portrait.source.into(),
-            crop: portrait.crop,
-        }
-    }
-}
-
 /// One display-ready portrait returned by the batched image query.
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlPortraitImage {
     pub person_id: ID,
-    pub source: GqlImageSource,
+    pub source: ImageSourceView,
     /// Set when `source` is a whole picture the client must crop itself.
     pub crop: Option<oxidgene_core::types::ImageCrop>,
 }
@@ -2211,90 +1874,8 @@ impl From<crate::service::portrait::PortraitImage> for GqlPortraitImage {
     fn from(image: crate::service::portrait::PortraitImage) -> Self {
         Self {
             person_id: ID(image.person_id.to_string()),
-            source: image.source.into(),
+            source: image_source(image.source),
             crop: image.crop,
-        }
-    }
-}
-
-/// Which resource a picture comes from. Never the picture itself — the bytes
-/// travel over their own request, so a payload listing a hundred images stays
-/// small and each one is cached, decoded and lazily loaded by the engine that
-/// draws it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, async_graphql::Enum)]
-pub enum GqlImageSourceKind {
-    /// An address outside our control, which the client fetches directly.
-    Remote,
-    /// The thumbnail this backend generated for a media it holds.
-    Thumbnail,
-    /// The region this backend cuts out of a media it holds.
-    Crop,
-    /// The card rendition of a media it holds: the thumbnail at the size of a
-    /// portrait on a card.
-    Card,
-    /// The region it cuts, at the size of a portrait on a card.
-    CardCrop,
-}
-
-/// Where a picture lives.
-///
-/// Exactly one of the three payload fields is set, matching `kind`: `url`
-/// for `REMOTE`, `mediaId` for `THUMBNAIL` and `CARD`, `vignetteId` for
-/// `CROP` and `CARD_CROP`. A held picture names its resource and its
-/// `version` rather than a URL: the client builds the address, `?v=` the
-/// version, which changes with the picture.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlImageSource {
-    pub kind: GqlImageSourceKind,
-    /// Set when `kind` is `REMOTE`.
-    pub url: Option<String>,
-    /// Set when `kind` is `THUMBNAIL` or `CARD`.
-    pub media_id: Option<ID>,
-    /// Set when `kind` is `CROP` or `CARD_CROP`.
-    pub vignette_id: Option<ID>,
-    /// The held picture's version, the same at both sizes; unset for
-    /// `REMOTE`.
-    pub version: Option<String>,
-}
-
-impl From<oxidgene_core::types::ImageSource> for GqlImageSource {
-    fn from(source: oxidgene_core::types::ImageSource) -> Self {
-        use oxidgene_core::types::ImageSource;
-        let held =
-            |kind, media_id: Option<uuid::Uuid>, vignette_id: Option<uuid::Uuid>, version| Self {
-                kind,
-                url: None,
-                media_id: media_id.map(|id| ID(id.to_string())),
-                vignette_id: vignette_id.map(|id| ID(id.to_string())),
-                version: Some(version),
-            };
-        match source {
-            ImageSource::Remote { url } => Self {
-                kind: GqlImageSourceKind::Remote,
-                url: Some(url),
-                media_id: None,
-                vignette_id: None,
-                version: None,
-            },
-            ImageSource::Thumbnail { media_id, version } => {
-                held(GqlImageSourceKind::Thumbnail, Some(media_id), None, version)
-            }
-            ImageSource::Crop {
-                vignette_id,
-                version,
-            } => held(GqlImageSourceKind::Crop, None, Some(vignette_id), version),
-            ImageSource::Card { media_id, version } => {
-                held(GqlImageSourceKind::Card, Some(media_id), None, version)
-            }
-            ImageSource::CardCrop {
-                vignette_id,
-                version,
-            } => held(
-                GqlImageSourceKind::CardCrop,
-                None,
-                Some(vignette_id),
-                version,
-            ),
         }
     }
 }
@@ -2308,9 +1889,9 @@ pub struct GqlGalleryBundle {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlGalleryMedia {
     pub media_id: ID,
-    pub source: Option<GqlImageSource>,
+    pub source: Option<ImageSourceView>,
     pub event_ids: Vec<ID>,
-    pub document_previews: Vec<GqlImageSource>,
+    pub document_previews: Vec<ImageSourceView>,
     /// Whether the medium may be chosen as a portrait as far as its type
     /// goes: false for a PDF, whatever thumbnail of its scan it carries.
     pub portrayable: bool,
@@ -2332,7 +1913,7 @@ pub struct GqlGalleryPdfPage {
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlGalleryVignette {
     pub vignette_id: ID,
-    pub source: GqlImageSource,
+    pub source: ImageSourceView,
     /// Set when `source` is a whole picture the client must crop itself.
     pub crop: Option<oxidgene_core::types::ImageCrop>,
 }
@@ -2345,13 +1926,17 @@ impl From<crate::service::gallery::GalleryBundle> for GqlGalleryBundle {
                 .into_iter()
                 .map(|item| GqlGalleryMedia {
                     media_id: ID(item.media_id.to_string()),
-                    source: item.source.map(Into::into),
+                    source: item.source.map(image_source),
                     event_ids: item
                         .event_ids
                         .into_iter()
                         .map(|id| ID(id.to_string()))
                         .collect(),
-                    document_previews: item.document_previews.into_iter().map(Into::into).collect(),
+                    document_previews: item
+                        .document_previews
+                        .into_iter()
+                        .map(image_source)
+                        .collect(),
                     portrayable: item.portrayable,
                     pdf_page: item.pdf_page.map(|page| GqlGalleryPdfPage {
                         media_id: ID(page.media_id.to_string()),
@@ -2365,7 +1950,7 @@ impl From<crate::service::gallery::GalleryBundle> for GqlGalleryBundle {
                 .into_iter()
                 .map(|item| GqlGalleryVignette {
                     vignette_id: ID(item.vignette_id.to_string()),
-                    source: item.source.into(),
+                    source: image_source(item.source),
                     crop: item.crop,
                 })
                 .collect(),
@@ -2396,7 +1981,7 @@ pub struct GqlPersonDetailBundle {
     pub event_vignettes: Vec<GqlEventVignette>,
     pub gallery: GqlGalleryBundle,
     /// Where the person's own portrait is drawn from.
-    pub portrait: Option<GqlPortraitRef>,
+    pub portrait: Option<oxidgene_core::types::PortraitRef>,
     /// Those of `persons` who are the SOSA root or one of its ancestors.
     pub sosa_ancestor_ids: Vec<ID>,
 }
@@ -2464,7 +2049,7 @@ pub struct GqlMediaViewerPerson {
     pub person_id: ID,
     pub sex: Sex,
     /// Where their portrait is drawn from, when they have one.
-    pub portrait: Option<GqlPortraitRef>,
+    pub portrait: Option<oxidgene_core::types::PortraitRef>,
 }
 
 impl From<crate::service::media_viewer::MediaViewerBundle> for GqlMediaViewerBundle {
@@ -2485,7 +2070,7 @@ impl From<crate::service::media_viewer::MediaViewerBundle> for GqlMediaViewerBun
                 .map(|person| GqlMediaViewerPerson {
                     person_id: ID(person.person_id.to_string()),
                     sex: person.sex,
-                    portrait: person.portrait.map(Into::into),
+                    portrait: person.portrait,
                 })
                 .collect(),
             gallery: bundle.gallery.into(),
@@ -2615,7 +2200,7 @@ impl From<crate::service::person_detail::PersonDetailBundle> for GqlPersonDetail
                 })
                 .collect(),
             gallery: bundle.gallery.into(),
-            portrait: bundle.portrait.map(Into::into),
+            portrait: bundle.portrait,
             sosa_ancestor_ids: bundle
                 .sosa_ancestor_ids
                 .into_iter()
@@ -2708,140 +2293,6 @@ impl From<oxidgene_db::repo::OccupationRename> for GqlOccupationRename {
 
 // ── From impls for projection types ─────────────────────────────────────────
 
-impl From<oxidgene_core::projection::PersonProfile> for GqlPersonProfile {
-    fn from(p: oxidgene_core::projection::PersonProfile) -> Self {
-        Self {
-            placeholder: p.placeholder,
-            person_id: ID(p.person_id.to_string()),
-            tree_id: ID(p.tree_id.to_string()),
-            sex: p.sex,
-            primary_name: p.primary_name.map(Into::into),
-            other_names: p.other_names.into_iter().map(Into::into).collect(),
-            birth: p.birth.map(Into::into),
-            death: p.death.map(Into::into),
-            baptism: p.baptism.map(Into::into),
-            burial: p.burial.map(Into::into),
-            other_events: p.other_events.into_iter().map(Into::into).collect(),
-            families_as_spouse: p.families_as_spouse.into_iter().map(Into::into).collect(),
-            family_as_child: p.family_as_child.map(Into::into),
-            primary_media: p.primary_media.map(Into::into),
-            media_count: p.media_count as i32,
-            citation_count: p.citation_count as i32,
-            note_count: p.note_count as i32,
-            tags: p.tags,
-            updated_at: p.updated_at,
-            built_at: p.built_at,
-        }
-    }
-}
-
-impl From<oxidgene_core::projection::ProfileName> for GqlProfileName {
-    fn from(n: oxidgene_core::projection::ProfileName) -> Self {
-        Self {
-            name_id: ID(n.name_id.to_string()),
-            name_type: n.name_type,
-            display_name: n.display_name,
-            given_names: n.given_names,
-            surname: n.surname,
-        }
-    }
-}
-
-impl From<oxidgene_core::projection::ProfileEvent> for GqlProfileEvent {
-    fn from(e: oxidgene_core::projection::ProfileEvent) -> Self {
-        Self {
-            event_id: ID(e.event_id.to_string()),
-            event_type: e.event_type,
-            date_value: e.date_value,
-            date_sort: e.date_sort.map(|d| d.to_string()),
-            date_qualifier: e.date_qualifier,
-            date_value2: e.date_value2,
-            calendar: e.calendar,
-            place_name: e.place_name,
-            place_id: e.place_id.map(|id| ID(id.to_string())),
-            description: e.description,
-            age: e.age,
-            tags: e.tags,
-        }
-    }
-}
-
-impl From<oxidgene_core::projection::ProfileFamilyLink> for GqlProfileFamilyLink {
-    fn from(f: oxidgene_core::projection::ProfileFamilyLink) -> Self {
-        Self {
-            spouse_placeholder: f.spouse_placeholder,
-            family_id: ID(f.family_id.to_string()),
-            role: f.role,
-            spouse_id: f.spouse_id.map(|id| ID(id.to_string())),
-            spouse_display_name: f.spouse_display_name,
-            spouse_surname: f.spouse_surname,
-            spouse_given_names: f.spouse_given_names,
-            spouse_sex: f.spouse_sex,
-            events: f.events.into_iter().map(Into::into).collect(),
-            children_ids: f
-                .children_ids
-                .into_iter()
-                .map(|id| ID(id.to_string()))
-                .collect(),
-        }
-    }
-}
-
-impl From<oxidgene_core::projection::ProfileChildLink> for GqlProfileChildLink {
-    fn from(c: oxidgene_core::projection::ProfileChildLink) -> Self {
-        Self {
-            father_placeholder: c.father_placeholder,
-            mother_placeholder: c.mother_placeholder,
-            family_id: ID(c.family_id.to_string()),
-            child_type: c.child_type,
-            father_id: c.father_id.map(|id| ID(id.to_string())),
-            father_display_name: c.father_display_name,
-            father_surname: c.father_surname,
-            father_given_names: c.father_given_names,
-            mother_id: c.mother_id.map(|id| ID(id.to_string())),
-            mother_display_name: c.mother_display_name,
-            mother_surname: c.mother_surname,
-            mother_given_names: c.mother_given_names,
-        }
-    }
-}
-
-impl From<oxidgene_core::projection::ProfileMediaRef> for GqlProfileMediaRef {
-    fn from(m: oxidgene_core::projection::ProfileMediaRef) -> Self {
-        Self {
-            media_id: ID(m.media_id.to_string()),
-            vignette_id: m.vignette_id.map(|id| ID(id.to_string())),
-            file_path: m.file_path,
-            mime_type: m.mime_type,
-            title: m.title,
-        }
-    }
-}
-
-impl From<oxidgene_core::projection::SearchEntry> for GqlSearchEntry {
-    fn from(e: oxidgene_core::projection::SearchEntry) -> Self {
-        Self {
-            placeholder: e.placeholder,
-            person_id: ID(e.person_id.to_string()),
-            sex: e.sex,
-            display_name: e.display_name,
-            surname: e.surname,
-            given_names: e.given_names,
-            birth_year: e.birth_year,
-            birth_qualifier: e.birth_qualifier,
-            birth_place: e.birth_place,
-            death_year: e.death_year,
-            death_qualifier: e.death_qualifier,
-            spouse_names: e.spouse_names,
-            father_name: e.father_name,
-            mother_name: e.mother_name,
-            children_count: e.children_count as i32,
-            portrait: e.portrait.map(Into::into),
-            tags: e.tags,
-        }
-    }
-}
-
 impl From<oxidgene_core::types::Kinship> for GqlKinship {
     fn from(k: oxidgene_core::types::Kinship) -> Self {
         Self {
@@ -2850,168 +2301,23 @@ impl From<oxidgene_core::types::Kinship> for GqlKinship {
             paths: k
                 .paths
                 .into_iter()
-                .map(|path| GqlKinshipPath {
-                    segments: path.segments.into_iter().map(Into::into).collect(),
+                .map(|path| oxidgene_core::types::KinshipPath {
+                    segments: path.segments.into_iter().collect(),
                 })
                 .collect(),
             truncated: k.truncated,
-            persons: k.persons.into_iter().map(Into::into).collect(),
-        }
-    }
-}
-
-impl From<oxidgene_core::types::KinshipSegment> for GqlKinshipSegment {
-    fn from(s: oxidgene_core::types::KinshipSegment) -> Self {
-        let ids = |ids: Vec<Uuid>| ids.into_iter().map(|id| ID(id.to_string())).collect();
-        Self {
-            ancestor_ids: ids(s.ancestor_ids),
-            family_id: s.family_id.map(|id| ID(id.to_string())),
-            from_line: ids(s.from_line),
-            to_line: ids(s.to_line),
-            half: s.half,
-            union_family_id: s.union_family_id.map(|id| ID(id.to_string())),
-        }
-    }
-}
-
-impl From<oxidgene_core::projection::SearchResult> for GqlSearchResult {
-    fn from(r: oxidgene_core::projection::SearchResult) -> Self {
-        Self {
-            entries: r.entries.into_iter().map(Into::into).collect(),
-            total_count: r.total_count as i32,
+            persons: k.persons.into_iter().collect(),
         }
     }
 }
 
 // ── Pedigree GraphQL types ────────────────────────────────────────────
 
-/// A single node in the pedigree tree (minimal data for card display).
-#[derive(SimpleObject, Debug, Clone)]
-pub struct GqlPedigreeNode {
-    /// Why it is a placeholder rather than shown in full, if it is.
-    pub placeholder: Option<Placeholder>,
-    pub person_id: ID,
-    pub sex: Sex,
-    pub display_name: String,
-    /// The whole birth event — its date, precision, second date, calendar and
-    /// place — rather than a year and a place name pulled out of it. Falls
-    /// back to the baptism when no birth was recorded.
-    pub birth: Option<GqlProfileEvent>,
-    /// The whole death event, falling back to the burial. See `birth`.
-    pub death: Option<GqlProfileEvent>,
-    pub occupation: Option<String>,
-    pub primary_media_path: Option<String>,
-    /// Relative to root: 0 = root, -1 = parent, +1 = child.
-    pub generation: i32,
-    /// Sosa-Stradonitz number if on ancestor path.
-    pub sosa_number: Option<String>,
-    /// Where the card's portrait is drawn from, when the person has one.
-    pub portrait: Option<GqlPortraitRef>,
-    /// Whether the person is the tree's SOSA root or one of its ancestors.
-    pub sosa_ancestor: bool,
-    /// The tags put on the person.
-    pub tags: Vec<TagRef>,
-}
-
-/// An edge connecting a parent to a child within a family.
-#[derive(SimpleObject, Debug, Clone)]
-pub struct GqlPedigreeEdge {
-    pub parent_id: ID,
-    pub child_id: ID,
-    pub family_id: ID,
-    pub edge_type: ChildType,
-}
-
-/// A family of the pedigree, with whom it holds: childless couples, which
-/// produce no edge, and children who have no node of their own.
-#[derive(SimpleObject, Debug, Clone)]
-pub struct GqlPedigreeFamily {
-    pub family_id: ID,
-    /// The husband first, the wife after.
-    pub spouse_ids: Vec<ID>,
-    /// The children, in birth order.
-    pub children_ids: Vec<ID>,
-    /// The children who have no node of their own.
-    pub members: Vec<GqlPedigreeFamilyMember>,
-}
-
-/// A child of a pedigree family who has no node of their own: what a chart
-/// draws for them, and no more.
-#[derive(SimpleObject, Debug, Clone)]
-pub struct GqlPedigreeFamilyMember {
-    /// Why it is a placeholder rather than shown in full, if it is.
-    pub placeholder: Option<Placeholder>,
-    pub person_id: ID,
-    pub sex: Sex,
-    pub given_names: Option<String>,
-    pub surname: Option<String>,
-    /// The birth, else the baptism.
-    pub birth: Option<GqlPedigreeMemberEvent>,
-    /// The death, else the burial.
-    pub death: Option<GqlPedigreeMemberEvent>,
-}
-
-/// A family member's birth or death, as the events panel lists it.
-#[derive(SimpleObject, Debug, Clone)]
-pub struct GqlPedigreeMemberEvent {
-    pub event_type: EventType,
-    pub date_value: Option<String>,
-    /// The normalized Gregorian date, `YYYY-MM-DD`.
-    pub date_sort: Option<String>,
-    pub date_qualifier: DateQualifier,
-    pub date_value2: Option<String>,
-    pub calendar: Calendar,
-    /// The line under the event: its description, else its place's name.
-    pub place: Option<String>,
-    pub tags: Vec<TagRef>,
-}
-
 /// The events of one family of the pedigree.
 #[derive(SimpleObject, Debug, Clone)]
 pub struct GqlPedigreeFamilyEvents {
     pub family_id: ID,
-    pub events: Vec<GqlProfileEvent>,
-}
-
-impl From<oxidgene_core::projection::PedigreeFamily> for GqlPedigreeFamily {
-    fn from(f: oxidgene_core::projection::PedigreeFamily) -> Self {
-        let ids = |ids: Vec<uuid::Uuid>| ids.into_iter().map(|id| ID(id.to_string())).collect();
-        Self {
-            family_id: ID(f.family_id.to_string()),
-            spouse_ids: ids(f.spouse_ids),
-            children_ids: ids(f.children_ids),
-            members: f.members.into_iter().map(Into::into).collect(),
-        }
-    }
-}
-
-impl From<oxidgene_core::projection::PedigreeFamilyMember> for GqlPedigreeFamilyMember {
-    fn from(m: oxidgene_core::projection::PedigreeFamilyMember) -> Self {
-        Self {
-            placeholder: m.placeholder,
-            person_id: ID(m.person_id.to_string()),
-            sex: m.sex,
-            given_names: m.given_names,
-            surname: m.surname,
-            birth: m.birth.map(Into::into),
-            death: m.death.map(Into::into),
-        }
-    }
-}
-
-impl From<oxidgene_core::projection::PedigreeMemberEvent> for GqlPedigreeMemberEvent {
-    fn from(e: oxidgene_core::projection::PedigreeMemberEvent) -> Self {
-        Self {
-            event_type: e.event_type,
-            date_value: e.date_value,
-            date_sort: e.date_sort.map(|d| d.to_string()),
-            date_qualifier: e.date_qualifier,
-            date_value2: e.date_value2,
-            calendar: e.calendar,
-            place: e.place,
-            tags: e.tags,
-        }
-    }
+    pub events: Vec<oxidgene_core::projection::ProfileEvent>,
 }
 
 /// Full windowed pedigree for a root person.
@@ -3019,10 +2325,10 @@ impl From<oxidgene_core::projection::PedigreeMemberEvent> for GqlPedigreeMemberE
 pub struct GqlPedigree {
     pub tree_id: ID,
     pub root_person_id: ID,
-    pub nodes: Vec<GqlPedigreeNode>,
-    pub edges: Vec<GqlPedigreeEdge>,
+    pub nodes: Vec<oxidgene_core::projection::PedigreeNode>,
+    pub edges: Vec<oxidgene_core::projection::PedigreeEdge>,
     /// The families of the window's persons, as spouses and as children.
-    pub families: Vec<GqlPedigreeFamily>,
+    pub families: Vec<oxidgene_core::projection::PedigreeFamily>,
     /// The events of the window's unions: marriage, divorce and the rest.
     pub family_events: Vec<GqlPedigreeFamilyEvents>,
     pub ancestor_depth_loaded: i32,
@@ -3048,81 +2354,27 @@ impl From<crate::service::pedigrees::PedigreeEntry> for GqlPedigreeEntry {
     }
 }
 
-/// Delta returned by expand operations (only the new nodes and edges).
-#[derive(SimpleObject, Debug, Clone)]
-pub struct GqlPedigreeDelta {
-    pub new_nodes: Vec<GqlPedigreeNode>,
-    pub new_edges: Vec<GqlPedigreeEdge>,
-    pub ancestor_depth_loaded: i32,
-    pub descendant_depth_loaded: i32,
-    /// As `Pedigree.truncated`, of the window expanded to.
-    pub truncated: bool,
-}
-
 // ── From impls for pedigree types ─────────────────────────────────────
-
-impl From<oxidgene_core::projection::PedigreeNode> for GqlPedigreeNode {
-    fn from(n: oxidgene_core::projection::PedigreeNode) -> Self {
-        Self {
-            placeholder: n.placeholder,
-            person_id: ID(n.person_id.to_string()),
-            sex: n.sex,
-            display_name: n.display_name,
-            birth: n.birth.map(Into::into),
-            death: n.death.map(Into::into),
-            occupation: n.occupation,
-            primary_media_path: n.primary_media_path,
-            generation: n.generation,
-            sosa_number: n.sosa_number.map(|s| s.to_string()),
-            portrait: n.portrait.map(Into::into),
-            sosa_ancestor: n.sosa_ancestor,
-            tags: n.tags,
-        }
-    }
-}
-
-impl From<oxidgene_core::projection::PedigreeEdge> for GqlPedigreeEdge {
-    fn from(e: oxidgene_core::projection::PedigreeEdge) -> Self {
-        Self {
-            parent_id: ID(e.parent_id.to_string()),
-            child_id: ID(e.child_id.to_string()),
-            family_id: ID(e.family_id.to_string()),
-            edge_type: e.edge_type,
-        }
-    }
-}
 
 impl From<oxidgene_core::projection::Pedigree> for GqlPedigree {
     fn from(p: oxidgene_core::projection::Pedigree) -> Self {
         Self {
             tree_id: ID(p.tree_id.to_string()),
             root_person_id: ID(p.root_person_id.to_string()),
-            nodes: p.persons.into_values().map(Into::into).collect(),
-            edges: p.edges.into_iter().map(Into::into).collect(),
-            families: p.families.into_values().map(Into::into).collect(),
+            nodes: p.persons.into_values().collect(),
+            edges: p.edges.into_iter().collect(),
+            families: p.families.into_values().collect(),
             family_events: p
                 .family_events
                 .into_iter()
                 .map(|(family_id, events)| GqlPedigreeFamilyEvents {
                     family_id: ID(family_id.to_string()),
-                    events: events.into_iter().map(Into::into).collect(),
+                    events: events.into_iter().collect(),
                 })
                 .collect(),
             ancestor_depth_loaded: p.ancestor_depth_loaded as i32,
             descendant_depth_loaded: p.descendant_depth_loaded as i32,
             truncated: p.truncated,
-        }
-    }
-}
-
-impl From<oxidgene_core::projection::PedigreeDelta> for GqlPedigreeDelta {
-    fn from(d: oxidgene_core::projection::PedigreeDelta) -> Self {
-        Self {
-            new_nodes: d.new_nodes.into_iter().map(Into::into).collect(),
-            new_edges: d.new_edges.into_iter().map(Into::into).collect(),
-            ancestor_depth_loaded: d.ancestor_depth_loaded as i32,
-            descendant_depth_loaded: d.descendant_depth_loaded as i32,
-            truncated: d.truncated,
         }
     }
 }

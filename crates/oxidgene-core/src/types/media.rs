@@ -573,15 +573,34 @@ pub fn version_of(digest: &str) -> String {
 /// portrait — pedigree nodes, search rows, a person page — so the client goes
 /// straight to the pictures without first asking whose portrait is what.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPortraitRef")
+)]
 pub struct PortraitRef {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "source",
+                into = "crate::graphql::ImageSourceView",
+                with = "crate::graphql::image_source",
+                owned = true
+            )
+        )
+    )]
     pub source: ImageSource,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub crop: Option<ImageCrop>,
     /// The medium it is drawn from, for the redaction; never sent.
     #[serde(skip)]
+    #[cfg_attr(feature = "graphql", graphql(skip))]
     pub media_id: Option<Uuid>,
     /// The vignette it is drawn from, for the redaction; never sent.
     #[serde(skip)]
+    #[cfg_attr(feature = "graphql", graphql(skip))]
     pub vignette_id: Option<Uuid>,
 }
 

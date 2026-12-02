@@ -25,17 +25,13 @@ use std::collections::BTreeSet;
 use oxidgene_guards::{files, line_of, relative, without_test_modules};
 
 /// GraphQL enums with no REST twin: each names which field of a union REST
-/// writes as a tagged object, which GraphQL flattens into one type.
-const GRAPHQL_ONLY_ENUMS: &[(&str, &str)] = &[
-    (
-        "GqlArchiveTargetKind",
-        "the tag of REST's `ArchiveTarget` union",
-    ),
-    (
-        "GqlImageSourceKind",
-        "the tag of REST's `ImageSource` union",
-    ),
-];
+/// writes as a tagged object, which GraphQL flattens into one type. A view
+/// of a core union lives in `oxidgene_core::graphql` with its tag
+/// (`ImageSourceKind`), out of this list.
+const GRAPHQL_ONLY_ENUMS: &[(&str, &str)] = &[(
+    "GqlArchiveTargetKind",
+    "the tag of REST's `ArchiveTarget` union",
+)];
 
 /// The `(line, name)` of every struct or enum `source` declares.
 fn declarations(source: &str) -> Vec<(usize, String)> {
@@ -224,35 +220,7 @@ fn no_graphql_input_converts_into_a_contract_type() {
 /// The GraphQL output objects of core or contract records still declared
 /// field by field in oxidgene-api, awaiting the pattern of docs/api.md
 /// (Contract types). The list only shrinks.
-const PENDING_OUTPUTS: &[&str] = &[
-    "GqlDescentBranch",
-    "GqlDescentLine",
-    "GqlDescentPerson",
-    "GqlKinship",
-    "GqlKinshipPath",
-    "GqlKinshipSegment",
-    "GqlPageInfo",
-    "GqlPedigree",
-    "GqlPedigreeDelta",
-    "GqlPedigreeEdge",
-    "GqlPedigreeFamily",
-    "GqlPedigreeFamilyMember",
-    "GqlPedigreeMemberEvent",
-    "GqlPedigreeNode",
-    "GqlPersonProfile",
-    "GqlPortraitRef",
-    "GqlProfileChildLink",
-    "GqlProfileEvent",
-    "GqlProfileFamilyLink",
-    "GqlProfileMediaRef",
-    "GqlProfileName",
-    "GqlQualifiedYear",
-    "GqlSearchEntry",
-    "GqlSearchResult",
-    "GqlSurnameDescent",
-    "GqlTree",
-    "GqlViewerAccess",
-];
+const PENDING_OUTPUTS: &[&str] = &["GqlKinship", "GqlPedigree", "GqlTree", "GqlViewerAccess"];
 
 /// The fields of the struct `name` declares in `source`, each with whether
 /// it is `#[graphql(flatten)]`.

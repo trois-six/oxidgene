@@ -64,3 +64,90 @@ pub fn record_snapshot(
     }
     Some(view)
 }
+
+/// An optional SOSA number as its decimal text: a number of 64 bits does
+/// not fit GraphQL's `Int`.
+#[must_use]
+pub fn number_text(number: Option<u64>) -> Option<String> {
+    number.map(|number| number.to_string())
+}
+
+/// Which resource a picture comes from. Never the picture itself — the bytes
+/// travel over their own request, so a payload listing a hundred images stays
+/// small and each one is cached, decoded and lazily loaded by the engine that
+/// draws it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, async_graphql::Enum)]
+#[graphql(name = "GqlImageSourceKind")]
+pub enum ImageSourceKind {
+    /// An address outside our control, which the client fetches directly.
+    Remote,
+    /// The thumbnail this backend generated for a media it holds.
+    Thumbnail,
+    /// The region this backend cuts out of a media it holds.
+    Crop,
+    /// The card rendition of a media it holds: the thumbnail at the size of a
+    /// portrait on a card.
+    Card,
+    /// The region it cuts, at the size of a portrait on a card.
+    CardCrop,
+}
+
+/// Where a picture lives.
+///
+/// Exactly one of the three payload fields is set, matching `kind`: `url`
+/// for `REMOTE`, `mediaId` for `THUMBNAIL` and `CARD`, `vignetteId` for
+/// `CROP` and `CARD_CROP`. A held picture names its resource and its
+/// `version` rather than a URL: the client builds the address, `?v=` the
+/// version, which changes with the picture.
+#[derive(Debug, Clone, async_graphql::SimpleObject)]
+#[graphql(name = "GqlImageSource")]
+pub struct ImageSourceView {
+    pub kind: ImageSourceKind,
+    /// Set when `kind` is `REMOTE`.
+    pub url: Option<String>,
+    /// Set when `kind` is `THUMBNAIL` or `CARD`.
+    pub media_id: Option<Id>,
+    /// Set when `kind` is `CROP` or `CARD_CROP`.
+    pub vignette_id: Option<Id>,
+    /// The held picture's version, the same at both sizes; unset for
+    /// `REMOTE`.
+    pub version: Option<String>,
+}
+
+/// A picture's source as GraphQL shows it.
+#[must_use]
+pub fn image_source(source: crate::types::ImageSource) -> ImageSourceView {
+    use crate::types::ImageSource;
+    let held = |kind, media_id: Option<uuid::Uuid>, vignette_id: Option<uuid::Uuid>, version| {
+        ImageSourceView {
+            kind,
+            url: None,
+            media_id: media_id.map(Id),
+            vignette_id: vignette_id.map(Id),
+            version: Some(version),
+        }
+    };
+    match source {
+        ImageSource::Remote { url } => ImageSourceView {
+            kind: ImageSourceKind::Remote,
+            url: Some(url),
+            media_id: None,
+            vignette_id: None,
+            version: None,
+        },
+        ImageSource::Thumbnail { media_id, version } => {
+            held(ImageSourceKind::Thumbnail, Some(media_id), None, version)
+        }
+        ImageSource::Crop {
+            vignette_id,
+            version,
+        } => held(ImageSourceKind::Crop, None, Some(vignette_id), version),
+        ImageSource::Card { media_id, version } => {
+            held(ImageSourceKind::Card, Some(media_id), None, version)
+        }
+        ImageSource::CardCrop {
+            vignette_id,
+            version,
+        } => held(ImageSourceKind::CardCrop, None, Some(vignette_id), version),
+    }
+}

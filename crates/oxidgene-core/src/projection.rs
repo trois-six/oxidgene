@@ -107,12 +107,28 @@ pub enum Placeholder {
 /// columns; reading the row puts them back. Every other surface — REST,
 /// GraphQL, MCP — carries them.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPersonProfile")
+)]
 pub struct PersonProfile {
     // Core identity. Defaulted only so a stored row, which leaves them to its
     // columns, deserializes: see the type's documentation.
     #[serde(default)]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub person_id: Uuid,
     #[serde(default)]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "tree_id", into = "crate::id::Id", owned = true))
+    )]
     pub tree_id: Uuid,
     pub sex: Sex,
 
@@ -225,7 +241,16 @@ fn pick_dated<'a>(
 
 /// A person name, pre-computed for display.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlProfileName")
+)]
 pub struct ProfileName {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "name_id", into = "crate::id::Id", owned = true))
+    )]
     pub name_id: Uuid,
     pub name_type: NameType,
     pub display_name: String,
@@ -237,12 +262,33 @@ pub struct ProfileName {
 
 /// An event with its place name denormalized.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlProfileEvent")
+)]
 pub struct ProfileEvent {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "event_id", into = "crate::id::Id", owned = true))
+    )]
     pub event_id: Uuid,
     pub event_type: crate::enums::EventType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date_value: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "date_sort",
+                into = "Option<String>",
+                with = "crate::graphql::date_text",
+                owned = true
+            )
+        )
+    )]
     pub date_sort: Option<NaiveDate>,
     /// How precise the date is; `Exact` when absent.
     #[serde(default, skip_serializing_if = "is_default")]
@@ -259,6 +305,18 @@ pub struct ProfileEvent {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub place_name: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "place_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub place_id: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub description: Option<String>,
@@ -278,10 +336,34 @@ pub struct ProfileEvent {
 /// `age` of a family event is the profile's own person's, so the two copies
 /// differ, and a profile stays one primary-key read.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlProfileFamilyLink")
+)]
 pub struct ProfileFamilyLink {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "family_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub family_id: Uuid,
     pub role: SpouseRole,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "spouse_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub spouse_id: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spouse_display_name: Option<String>,
@@ -301,6 +383,18 @@ pub struct ProfileFamilyLink {
     pub events: Vec<ProfileEvent>,
     /// The union's children, in birth order.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "children_ids",
+                into = "Vec<crate::id::Id>",
+                with = "crate::graphql::ids",
+                owned = true
+            )
+        )
+    )]
     pub children_ids: Vec<Uuid>,
 }
 
@@ -315,11 +409,35 @@ impl ProfileFamilyLink {
 
 /// The family in which this person is a child, with parent info.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlProfileChildLink")
+)]
 pub struct ProfileChildLink {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "family_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub family_id: Uuid,
     #[serde(default, skip_serializing_if = "is_default")]
     pub child_type: ChildType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "father_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub father_id: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub father_display_name: Option<String>,
@@ -332,6 +450,18 @@ pub struct ProfileChildLink {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub father_placeholder: Option<Placeholder>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "mother_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub mother_id: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mother_display_name: Option<String>,
@@ -346,12 +476,33 @@ pub struct ProfileChildLink {
 
 /// A reference to a media item (portrait / primary photo).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlProfileMediaRef")
+)]
 pub struct ProfileMediaRef {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "media_id", into = "crate::id::Id", owned = true))
+    )]
     pub media_id: Uuid,
     /// Set when the portrait is a region of that media rather than the whole
     /// of it — a face in a group photograph. The cropped image is served from
     /// the vignette, not the media.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "vignette_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub vignette_id: Option<Uuid>,
     pub file_path: String,
     pub mime_type: String,
@@ -394,7 +545,19 @@ pub struct Pedigree {
 
 /// A person node in the pedigree chart, optimized for display.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPedigreeNode")
+)]
 pub struct PedigreeNode {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub person_id: Uuid,
     pub sex: Sex,
     pub display_name: String,
@@ -418,9 +581,33 @@ pub struct PedigreeNode {
     /// The medium [`Self::primary_media_path`] names, for the redaction;
     /// never sent.
     #[serde(skip)]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "primary_media_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub primary_media_id: Option<Uuid>,
     pub generation: i32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "sosa_number",
+                into = "Option<String>",
+                with = "crate::graphql::number_text",
+                owned = true
+            )
+        )
+    )]
     pub sosa_number: Option<u64>,
     /// Where the card's portrait is drawn from, when the person has one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -440,9 +627,32 @@ pub struct PedigreeNode {
 
 /// A parent-child edge in the pedigree.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPedigreeEdge")
+)]
 pub struct PedigreeEdge {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "parent_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub parent_id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(skip, derived(name = "child_id", into = "crate::id::Id", owned = true))
+    )]
     pub child_id: Uuid,
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "family_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub family_id: Uuid,
     pub edge_type: ChildType,
 }
@@ -450,11 +660,47 @@ pub struct PedigreeEdge {
 /// A family unit in the pedigree, capturing spouse and child relationships
 /// independently of parent→child edges (which miss childless couples).
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPedigreeFamily")
+)]
 pub struct PedigreeFamily {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "family_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub family_id: Uuid,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "spouse_ids",
+                into = "Vec<crate::id::Id>",
+                with = "crate::graphql::ids",
+                owned = true
+            )
+        )
+    )]
     pub spouse_ids: Vec<Uuid>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "children_ids",
+                into = "Vec<crate::id::Id>",
+                with = "crate::graphql::ids",
+                owned = true
+            )
+        )
+    )]
     pub children_ids: Vec<Uuid>,
     /// The children of the family who have no node of their own.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -471,7 +717,19 @@ pub struct PedigreeFamily {
 /// their birth and death. A pedigree of ten generations holds thousands of
 /// them, and their whole events were most of its weight.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPedigreeFamilyMember")
+)]
 pub struct PedigreeFamilyMember {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub person_id: Uuid,
     pub sex: Sex,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -509,11 +767,28 @@ impl PedigreeFamilyMember {
 /// whole date — precision, far end and calendar, as a node's — the line
 /// under it, and its tags. No ids: the panel only shows the row.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPedigreeMemberEvent")
+)]
 pub struct PedigreeMemberEvent {
     pub event_type: crate::enums::EventType,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date_value: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "date_sort",
+                into = "Option<String>",
+                with = "crate::graphql::date_text",
+                owned = true
+            )
+        )
+    )]
     pub date_sort: Option<NaiveDate>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub date_qualifier: DateQualifier,
@@ -550,6 +825,11 @@ impl PedigreeMemberEvent {
 
 /// The result of an incremental pedigree expansion.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlPedigreeDelta")
+)]
 pub struct PedigreeDelta {
     pub new_nodes: Vec<PedigreeNode>,
     pub new_edges: Vec<PedigreeEdge>,
@@ -580,12 +860,27 @@ pub enum PedigreeDirection {
 
 /// A single search result entry.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlSearchEntry")
+)]
 pub struct SearchEntry {
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(name = "person_id", into = "crate::id::Id", owned = true)
+        )
+    )]
     pub person_id: Uuid,
     pub sex: Sex,
     // Searchable fields (lowercased, accent-folded)
+    #[cfg_attr(feature = "graphql", graphql(skip))]
     pub surname_normalized: String,
+    #[cfg_attr(feature = "graphql", graphql(skip))]
     pub given_names_normalized: String,
+    #[cfg_attr(feature = "graphql", graphql(skip))]
     pub maiden_name_normalized: Option<String>,
     // Display fields (original casing) — always populated, so callers never
     // need to guess the surname/given-name split by parsing `display_name`.
@@ -614,6 +909,7 @@ pub struct SearchEntry {
     #[serde(default)]
     pub children_count: u32,
     // For sorting / filtering
+    #[cfg_attr(feature = "graphql", graphql(skip))]
     pub date_sort: Option<NaiveDate>,
     /// Where the row's portrait is drawn from, when the person has one.
     /// Filled where a row leaves the API, not in the search index.
@@ -632,6 +928,11 @@ pub struct SearchEntry {
 
 /// Paginated search results.
 #[derive(Debug, Clone, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlSearchResult")
+)]
 pub struct SearchResult {
     pub entries: Vec<SearchEntry>,
     pub total_count: usize,

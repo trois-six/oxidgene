@@ -32,6 +32,11 @@ pub struct Kinship {
 /// several, each segment starting with the spouse of the person the previous
 /// one ended with.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlKinshipPath")
+)]
 pub struct KinshipPath {
     pub segments: Vec<KinshipSegment>,
 }
@@ -44,21 +49,86 @@ pub struct KinshipPath {
 /// the ancestor: a direct ancestor or descendant, or a single person between
 /// two unions.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlKinshipSegment")
+)]
 pub struct KinshipSegment {
     /// The highest generation of the segment: one person, or both spouses of
     /// the family the two lines descend from.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "ancestor_ids",
+                into = "Vec<crate::id::Id>",
+                with = "crate::graphql::ids",
+                owned = true
+            )
+        )
+    )]
     pub ancestor_ids: Vec<Uuid>,
     /// The family both lines descend from, when they share one.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "family_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub family_id: Option<Uuid>,
     /// Down to the segment's first person.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "from_line",
+                into = "Vec<crate::id::Id>",
+                with = "crate::graphql::ids",
+                owned = true
+            )
+        )
+    )]
     pub from_line: Vec<Uuid>,
     /// Down to the segment's last person.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "to_line",
+                into = "Vec<crate::id::Id>",
+                with = "crate::graphql::ids",
+                owned = true
+            )
+        )
+    )]
     pub to_line: Vec<Uuid>,
     /// The two lines descend from the ancestor through different unions:
     /// half-siblings at the top.
     pub half: bool,
     /// The union joining the previous segment's last person to this
     /// segment's first; `None` on the first segment.
+    #[cfg_attr(
+        feature = "graphql",
+        graphql(
+            skip,
+            derived(
+                name = "union_family_id",
+                into = "Option<crate::id::Id>",
+                with = "crate::graphql::option_id",
+                owned = true
+            )
+        )
+    )]
     pub union_family_id: Option<Uuid>,
 }
 

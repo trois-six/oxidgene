@@ -13,7 +13,7 @@ macro_rules! connection {
         #[derive(Debug, Clone, async_graphql::SimpleObject)]
         pub struct $connection {
             pub edges: Vec<$edge>,
-            pub page_info: $crate::graphql::types::GqlPageInfo,
+            pub page_info: oxidgene_core::types::PageInfo,
             pub total_count: i64,
         }
 
@@ -28,10 +28,7 @@ macro_rules! connection {
                             node: edge.node.into(),
                         })
                         .collect(),
-                    page_info: $crate::graphql::types::GqlPageInfo {
-                        has_next_page: c.page_info.has_next_page,
-                        end_cursor: c.page_info.end_cursor,
-                    },
+                    page_info: c.page_info,
                     total_count: c.total_count,
                 }
             }

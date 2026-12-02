@@ -1328,7 +1328,7 @@ enum GqlDelivery {
 }
 
 """
-One branch of a family name's descent.
+One branch: a root bearer and their descent.
 """
 type GqlDescentBranch {
 	"""
@@ -1350,7 +1350,7 @@ type GqlDescentBranch {
 }
 
 """
-One line of a descent branch.
+One line of a branch.
 """
 type GqlDescentLine {
 	kind: GqlDescentLineKind!
@@ -1358,19 +1358,28 @@ type GqlDescentLine {
 	Its indentation: the root's generation is 0.
 	"""
 	depth: Int!
+	"""
+	The bearer of a person, union or reference line.
+	"""
 	person: GqlDescentPerson
+	"""
+	The year of the union the line shows, with its precision.
+	"""
 	marriage: GqlQualifiedYear
+	"""
+	The other spouse of that union, when known.
+	"""
 	spouse: GqlDescentPerson
 	"""
-	The children of an `OTHERS` line; the folded bearers of a `MORE` line.
+	The children of an `others` line; the folded bearers of a `more` line.
 	"""
 	count: Int!
 	"""
-	The branch a `REFERENCE` line's bearer is shown in.
+	The branch a `reference` line's bearer is shown in.
 	"""
 	branch: Int
 	"""
-	The bearer whose descent a `MORE` line unfolds.
+	The bearer whose descent a `more` line unfolds.
 	"""
 	unfoldPersonId: ID
 }
@@ -1410,13 +1419,17 @@ type GqlDescentPerson {
 	personId: ID!
 	sex: GqlSex!
 	givenNames: String
+	"""
+	The full surname, particle included: the descent's own name for a
+	bearer, the primary name's for a spouse.
+	"""
 	surname: String
 	"""
-	The birth's year, else the baptism's.
+	The birth's year, or the baptism's when the birth has no date.
 	"""
 	birth: GqlQualifiedYear
 	"""
-	The death's year, else the burial's.
+	The death's year, or the burial's when the death has no date.
 	"""
 	death: GqlQualifiedYear
 	"""
@@ -1424,7 +1437,7 @@ type GqlDescentPerson {
 	"""
 	deceased: Boolean!
 	"""
-	The SOSA root or one of its ancestors.
+	The person is the tree's SOSA root or one of its ancestors.
 	"""
 	sosaAncestor: Boolean!
 }
@@ -2593,8 +2606,11 @@ type GqlKinship {
 }
 
 """
-One way to go from the first person to the second: one segment for a
-blood relationship, one more per union crossed.
+One way to go from the first person to the second.
+
+A blood relationship is a single segment. A relationship by marriage is
+several, each segment starting with the spouse of the person the previous
+one ended with.
 """
 type GqlKinshipPath {
 	segments: [GqlKinshipSegment!]!
@@ -2603,25 +2619,38 @@ type GqlKinshipPath {
 """
 A stretch of a path that climbs to its highest generation and comes back
 down without passing through a union.
+
+Both lines are listed from the generation just below the ancestors down to
+the person they end with. An empty line means that end of the segment *is*
+the ancestor: a direct ancestor or descendant, or a single person between
+two unions.
 """
 type GqlKinshipSegment {
 	"""
-	One person, or both spouses of the family the two lines descend from.
+	The highest generation of the segment: one person, or both spouses of
+	the family the two lines descend from.
 	"""
 	ancestorIds: [ID!]!
+	"""
+	The family both lines descend from, when they share one.
+	"""
 	familyId: ID
 	"""
-	From below the ancestors down to the segment's first person.
+	Down to the segment's first person.
 	"""
 	fromLine: [ID!]!
 	"""
-	From below the ancestors down to the segment's last person.
+	Down to the segment's last person.
 	"""
 	toLine: [ID!]!
+	"""
+	The two lines descend from the ancestor through different unions:
+	half-siblings at the top.
+	"""
 	half: Boolean!
 	"""
-	The union joining the previous segment's last person to this one's
-	first.
+	The union joining the previous segment's last person to this
+	segment's first; `None` on the first segment.
 	"""
 	unionFamilyId: ID
 }
@@ -3173,7 +3202,7 @@ type GqlOccupationRename {
 }
 
 """
-Relay-style pagination info.
+Relay-style cursor-based pagination info.
 """
 type GqlPageInfo {
 	hasNextPage: Boolean!
@@ -3206,7 +3235,7 @@ type GqlPedigree {
 }
 
 """
-Delta returned by expand operations (only the new nodes and edges).
+The result of an incremental pedigree expansion.
 """
 type GqlPedigreeDelta {
 	newNodes: [GqlPedigreeNode!]!
@@ -3214,7 +3243,7 @@ type GqlPedigreeDelta {
 	ancestorDepthLoaded: Int!
 	descendantDepthLoaded: Int!
 	"""
-	As `Pedigree.truncated`, of the window expanded to.
+	As [`Pedigree::truncated`], of the window expanded to.
 	"""
 	truncated: Boolean!
 }
@@ -3228,7 +3257,7 @@ enum GqlPedigreeDirection {
 }
 
 """
-An edge connecting a parent to a child within a family.
+A parent-child edge in the pedigree.
 """
 type GqlPedigreeEdge {
 	parentId: ID!
@@ -3246,21 +3275,15 @@ type GqlPedigreeEntry {
 }
 
 """
-A family of the pedigree, with whom it holds: childless couples, which
-produce no edge, and children who have no node of their own.
+A family unit in the pedigree, capturing spouse and child relationships
+independently of parent→child edges (which miss childless couples).
 """
 type GqlPedigreeFamily {
 	familyId: ID!
-	"""
-	The husband first, the wife after.
-	"""
 	spouseIds: [ID!]!
-	"""
-	The children, in birth order.
-	"""
 	childrenIds: [ID!]!
 	"""
-	The children who have no node of their own.
+	The children of the family who have no node of their own.
 	"""
 	members: [GqlPedigreeFamilyMember!]!
 }
@@ -3274,91 +3297,102 @@ type GqlPedigreeFamilyEvents {
 }
 
 """
-A child of a pedigree family who has no node of their own: what a chart
-draws for them, and no more.
+A child of one of the window's families who has no node of their own:
+an ancestor's brother or sister, a child of an ancestor's other union, the
+root's own sibling, a child below the deepest generation loaded.
+
+It carries what a chart draws for such a person and nothing more: their
+name, sex and lifespan, on the card of one of the root's siblings and as
+the context of their rows in the events panel, and the rows themselves —
+their birth and death. A pedigree of ten generations holds thousands of
+them, and their whole events were most of its weight.
 """
 type GqlPedigreeFamilyMember {
-	"""
-	Why it is a placeholder rather than shown in full, if it is.
-	"""
-	placeholder: GqlPlaceholder
 	personId: ID!
 	sex: GqlSex!
 	givenNames: String
 	surname: String
 	"""
-	The birth, else the baptism.
+	The birth, else the baptism, as [`PersonProfile::birth_or_baptism`].
 	"""
 	birth: GqlPedigreeMemberEvent
 	"""
-	The death, else the burial.
+	The death, else the burial, as [`PersonProfile::death_or_burial`].
 	"""
 	death: GqlPedigreeMemberEvent
+	"""
+	Why the member is a placeholder, if they are.
+	"""
+	placeholder: GqlPlaceholder
 }
 
 """
-A family member's birth or death, as the events panel lists it.
+A member's birth or death as the events panel lists it: its kind, its
+whole date — precision, far end and calendar, as a node's — the line
+under it, and its tags. No ids: the panel only shows the row.
 """
 type GqlPedigreeMemberEvent {
 	eventType: GqlEventType!
 	dateValue: String
-	"""
-	The normalized Gregorian date, `YYYY-MM-DD`.
-	"""
 	dateSort: String
 	dateQualifier: GqlDateQualifier!
 	dateValue2: String
 	calendar: GqlCalendar!
 	"""
-	The line under the event: its description, else its place's name.
+	The line the panel writes under the event: its description, else its
+	place's name.
 	"""
 	place: String
 	tags: [GqlTagRef!]!
 }
 
 """
-A single node in the pedigree tree (minimal data for card display).
+A person node in the pedigree chart, optimized for display.
 """
 type GqlPedigreeNode {
-	"""
-	Why it is a placeholder rather than shown in full, if it is.
-	"""
-	placeholder: GqlPlaceholder
 	personId: ID!
 	sex: GqlSex!
 	displayName: String!
+	givenNames: String
+	surname: String
 	"""
-	The whole birth event — its date, precision, second date, calendar and
-	place — rather than a year and a place name pulled out of it. Falls
-	back to the baptism when no birth was recorded.
+	The complete birth event, retaining date precision, calendar and place.
+	
+	Falls back to baptism when there is no birth, the way GeneWeb's
+	`get_birth_death_date` does — see [`PersonProfile::birth_or_baptism`].
 	"""
 	birth: GqlProfileEvent
 	"""
-	The whole death event, falling back to the burial. See `birth`.
+	The whole death event, falling back to burial. See [`Self::birth`].
 	"""
 	death: GqlProfileEvent
 	occupation: String
 	primaryMediaPath: String
 	"""
-	Relative to root: 0 = root, -1 = parent, +1 = child.
+	The medium [`Self::primary_media_path`] names, for the redaction;
+	never sent.
 	"""
+	primaryMediaId: ID
 	generation: Int!
-	"""
-	Sosa-Stradonitz number if on ancestor path.
-	"""
 	sosaNumber: String
 	"""
 	Where the card's portrait is drawn from, when the person has one.
 	"""
 	portrait: GqlPortraitRef
 	"""
-	Whether the person is the tree's SOSA root or one of its ancestors.
+	Whether the person is the tree's SOSA root or one of its ancestors,
+	whatever the window: the chart marks them without loading the whole
+	ancestry.
 	"""
 	sosaAncestor: Boolean!
 	"""
-	The tags put on the person.
+	The tags put on the person, in the vocabulary's order.
 	"""
 	tags: [GqlTagRef!]!
+	"""
+	Why the card is a placeholder, if it is.
+	"""
+	placeholder: GqlPlaceholder
 }
 
 """
@@ -3512,14 +3546,22 @@ type GqlPersonName {
 }
 
 """
-A denormalized person profile — everything needed for card/detail
-display in a single object.
+A fully denormalized person profile, containing everything needed
+to display a person card, detail page, or edit modal in a single read.
+
+The payload is compact: a field holding nothing — `None`, an empty list, a
+zero count, a default qualifier, calendar or child type — is left out, and
+reads back as that value. Nothing is stored twice within one profile: a
+union's marriage is one of its `events` ([`ProfileFamilyLink::marriage`]),
+its children's count the length of `children_ids`, the occupation one of
+`other_events` ([`Self::occupation`]).
+
+The `person_denorm` row stores the payload without `person_id`, `tree_id`
+and `built_at`, which are its own `person_id`, `tree_id` and `updated_at`
+columns; reading the row puts them back. Every other surface — REST,
+GraphQL, MCP — carries them.
 """
 type GqlPersonProfile {
-	"""
-	Why it is a placeholder rather than shown in full, if it is.
-	"""
-	placeholder: GqlPlaceholder
 	personId: ID!
 	treeId: ID!
 	sex: GqlSex!
@@ -3536,11 +3578,22 @@ type GqlPersonProfile {
 	familiesAsSpouse: [GqlProfileFamilyLink!]!
 	familyAsChild: GqlProfileChildLink
 	primaryMedia: GqlProfileMediaRef
-	tags: [GqlTagRef!]!
 	mediaCount: Int!
 	citationCount: Int!
 	noteCount: Int!
+	"""
+	Tags put on the person, sorted by folded label.
+	"""
+	tags: [GqlTagRef!]!
+	"""
+	Why the person is a placeholder rather than shown in full: set by
+	a restricted viewer's redaction, never stored.
+	"""
+	placeholder: GqlPlaceholder
 	updatedAt: DateTime!
+	"""
+	When this projection was last rebuilt from the normalized tables.
+	"""
 	builtAt: DateTime!
 }
 
@@ -3741,14 +3794,15 @@ type GqlPortraitImage {
 }
 
 """
-Where a person's portrait is drawn from, as pedigree nodes and search rows
-carry it.
+Where a person's portrait is drawn from: the picture's address and, for a
+whole picture the client has to cut itself, the region to take out of it.
+
+Carried by the payloads that list people a screen draws with their
+portrait — pedigree nodes, search rows, a person page — so the client goes
+straight to the pictures without first asking whose portrait is what.
 """
 type GqlPortraitRef {
 	source: GqlImageSource!
-	"""
-	Set when `source` is a whole picture the client must crop itself.
-	"""
 	crop: GqlImageCrop
 }
 
@@ -3779,80 +3833,95 @@ enum GqlPrivacy {
 }
 
 """
-A child link (child's relationship to parents).
+The family in which this person is a child, with parent info.
 """
 type GqlProfileChildLink {
-	"""
-	Why it is a placeholder rather than shown in full, if it is.
-	"""
-	fatherPlaceholder: GqlPlaceholder
-	"""
-	Why it is a placeholder rather than shown in full, if it is.
-	"""
-	motherPlaceholder: GqlPlaceholder
 	familyId: ID!
 	childType: GqlChildType!
 	fatherId: ID
 	fatherDisplayName: String
+	"""
+	Split primary name, for the same reason as [`ProfileFamilyLink`].
+	"""
 	fatherSurname: String
 	fatherGivenNames: String
+	"""
+	Why the father is a placeholder, if he is.
+	"""
+	fatherPlaceholder: GqlPlaceholder
 	motherId: ID
 	motherDisplayName: String
 	motherSurname: String
 	motherGivenNames: String
+	"""
+	Why the mother is a placeholder, if she is.
+	"""
+	motherPlaceholder: GqlPlaceholder
 }
 
 """
-An event summary with its place name resolved (birth, death, etc.).
+An event with its place name denormalized.
 """
 type GqlProfileEvent {
-	tags: [GqlTagRef!]!
 	eventId: ID!
 	eventType: GqlEventType!
 	dateValue: String
-	"""
-	The normalized Gregorian date the event sorts by, `YYYY-MM-DD`.
-	"""
 	dateSort: String
 	"""
-	How precise `date_value` is — without it a client cannot tell
-	"1849" from "about 1849".
+	How precise the date is; `Exact` when absent.
 	"""
 	dateQualifier: GqlDateQualifier!
 	"""
-	The far end of an `Or`/`Between` range.
+	The far end of an `Or`/`Between` range. Without it a "between 11 Nov
+	1691 and 20 Aug 1693" reads as a bare "between 1691" — the qualifier
+	promises a second date the projection could not carry.
 	"""
 	dateValue2: String
 	"""
-	The calendar the date was recorded in.
+	Calendar the date was recorded in, so a Republican or Hebrew date is
+	not silently re-read as Gregorian; Gregorian when absent.
 	"""
 	calendar: GqlCalendar!
 	placeName: String
 	placeId: ID
 	description: String
 	"""
-	The age the record gives for the profile's person at this event.
+	The age the record gives for the profile's person at this event —
+	the event's own for an individual event, this spouse's for a family
+	one — in canonical GEDCOM form.
 	"""
 	age: String
+	"""
+	Tags put on the event, sorted by folded label.
+	"""
+	tags: [GqlTagRef!]!
 }
 
 """
-A family link (spouse relationship).
+A family in which this person is a spouse, with the other spouse's info.
+
+Each spouse's profile carries the union's events, marriage included: the
+`age` of a family event is the profile's own person's, so the two copies
+differ, and a profile stays one primary-key read.
 """
 type GqlProfileFamilyLink {
-	"""
-	Why it is a placeholder rather than shown in full, if it is.
-	"""
-	spousePlaceholder: GqlPlaceholder
 	familyId: ID!
 	role: GqlSpouseRole!
 	spouseId: ID
 	spouseDisplayName: String
+	"""
+	The spouse's primary surname and given names, kept split so search rows
+	can filter on one or the other without re-parsing `display_name`.
+	"""
 	spouseSurname: String
 	spouseGivenNames: String
 	spouseSex: GqlSex
 	"""
-	Every event of the union: marriage, divorce, annulment and the rest.
+	Why the spouse is a placeholder, if they are.
+	"""
+	spousePlaceholder: GqlPlaceholder
+	"""
+	All family events (marriage, divorce, annulment, etc.)
 	"""
 	events: [GqlProfileEvent!]!
 	"""
@@ -3862,12 +3931,14 @@ type GqlProfileFamilyLink {
 }
 
 """
-A media reference (portrait / primary photo).
+A reference to a media item (portrait / primary photo).
 """
 type GqlProfileMediaRef {
 	mediaId: ID!
 	"""
-	Set when the portrait is a region of that media rather than all of it.
+	Set when the portrait is a region of that media rather than the whole
+	of it — a face in a group photograph. The cropped image is served from
+	the vignette, not the media.
 	"""
 	vignetteId: ID
 	filePath: String!
@@ -3887,7 +3958,7 @@ type GqlProfileMediaTile {
 }
 
 """
-A name entry, pre-computed for display.
+A person name, pre-computed for display.
 """
 type GqlProfileName {
 	nameId: ID!
@@ -3906,14 +3977,19 @@ type GqlProfileRebuildResult {
 }
 
 """
-A year and its precision, as a line shows it alone: `ca 1849`, `< 1917`,
-`1691..1693`.
+A display year and how much it should be trusted.
+
+A pedigree card has room for a year and nothing else, so the qualifier has
+to travel *with* the year or it is dropped at the last step: `Some(1849)`
+cannot remember that the record said "about". Keeping the pair together
+means the card, the dictionary and the relative lists all render the same
+hedge from the same value.
 """
 type GqlQualifiedYear {
 	year: Int!
 	qualifier: GqlDateQualifier!
 	"""
-	The far end of a `BETWEEN`/`OR` range, when known.
+	The far end of a `Between`/`Or` range, when it is known.
 	"""
 	year2: Int
 }
@@ -4131,35 +4207,36 @@ type GqlScopePreview {
 A single search result entry.
 """
 type GqlSearchEntry {
-	"""
-	Why it is a placeholder rather than shown in full, if it is.
-	"""
-	placeholder: GqlPlaceholder
 	personId: ID!
 	sex: GqlSex!
-	displayName: String!
 	surname: String!
 	givenNames: String!
+	displayName: String!
 	birthYear: String
 	birthQualifier: GqlDateQualifier!
 	birthPlace: String
 	deathYear: String
 	deathQualifier: GqlDateQualifier!
-	"""
-	Display names of every spouse, in family order.
-	"""
 	spouseNames: [String!]!
 	fatherName: String
 	motherName: String
 	childrenCount: Int!
 	"""
 	Where the row's portrait is drawn from, when the person has one.
+	Filled where a row leaves the API, not in the search index.
 	"""
 	portrait: GqlPortraitRef
 	"""
-	Tags put on the person, sorted by folded label.
+	Tags put on the person, sorted by folded label. Read from the
+	projection, or from the tag tables for a search row, which the search
+	index does not hold.
 	"""
 	tags: [GqlTagRef!]!
+	"""
+	Why the row is a placeholder, if it is: a person a kinship path
+	names whom the viewer may not see in full.
+	"""
+	placeholder: GqlPlaceholder
 }
 
 """
@@ -4509,8 +4586,8 @@ enum GqlSuggestionField {
 }
 
 """
-The descent of a family name: a page of its branches, or the folded
-descent of one of its bearers.
+The descent of one family name, or of one person when a folded part is
+unfolded.
 """
 type GqlSurnameDescent {
 	"""
@@ -4529,10 +4606,14 @@ type GqlSurnameDescent {
 	How many branches come before the first one of this answer.
 	"""
 	offset: Int!
+	"""
+	The branches of this answer, in order; when a person was unfolded, the
+	one branch made of that person's descent.
+	"""
 	branches: [GqlDescentBranch!]!
 	"""
-	The carriers of the name only as a married name shown beside no
-	bearer: in the first answer only.
+	The persons carrying the name only as a married name who are shown
+	beside no bearer: in the first answer only.
 	"""
 	byMarriage: [GqlDescentPerson!]!
 }
