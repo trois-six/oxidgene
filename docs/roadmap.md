@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-12-01T20:37:01Z }
+generated: { by: human:maintainer, at: 2026-12-02T11:03:02Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -663,7 +663,16 @@ of the whole application called for, ticked once delivered:
 
 - [ ] One contract crate from which REST, GraphQL, MCP and the UI client
   derive their types. GraphQL is kept, by decision, although nothing in the
-  repository consumes it yet.
+  repository consumes it yet. The enums, every write input and the reads of
+  the dictionary, tags, suggestions, reference sheets, statistics, anomalies,
+  ancestry, duplicates, base map, accounts, members, sharing, exclusions and
+  notifications are declared once. Left: the media library and galleries,
+  the imports, exports and the Geneanet wizard, the page bundles (person
+  and couple details, relation labels, source holdings, pedigree entries,
+  recent persons) and the archive parts, which the archives crate's
+  `SuppliedParts` and the contract's `ArchiveParts` both declare. The
+  `single_declaration` guard lists each response still declared twice, and
+  the list only shrinks.
 - [ ] Split `oxidgene-api` into an application crate and a transport crate.
 - [x] One typed person-search table for both database backends: typed
   rows and a table of their words, matched by key ranges, the same

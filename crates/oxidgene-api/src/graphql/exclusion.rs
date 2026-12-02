@@ -1,49 +1,12 @@
 //! GraphQL twins of the exclusions from sharing (docs/privacy.md §6), in the
 //! web build only: they call the exclusion service as REST does.
 
-use async_graphql::{Context, ID, Object, Result, SimpleObject};
-use chrono::{DateTime, Utc};
-use oxidgene_core::enums::ExclusionKind;
+use async_graphql::{Context, ID, Object, Result};
 
 use super::scope::{boxed, live_tree, uuid, viewer_from_ctx};
 use super::types::db_from_ctx;
 use crate::service::exclusion::{self, ExclusionView};
 use oxidgene_contract::exclusion::NewExclusion;
-
-/// An exclusion from sharing, with its root and the persons it covers:
-/// REST `GET /trees/{tree_id}/exclusions`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlExclusion {
-    pub id: ID,
-    pub kind: ExclusionKind,
-    pub person_id: ID,
-    pub depth: Option<i32>,
-    pub include_root: bool,
-    pub include_spouses: bool,
-    pub created_by: Option<ID>,
-    pub created_at: DateTime<Utc>,
-    pub person_name: Option<String>,
-    pub person_deleted: bool,
-    pub person_count: u64,
-}
-
-impl From<ExclusionView> for GqlExclusion {
-    fn from(view: ExclusionView) -> Self {
-        Self {
-            id: ID(view.id.to_string()),
-            kind: view.kind,
-            person_id: ID(view.person_id.to_string()),
-            depth: view.depth,
-            include_root: view.include_root,
-            include_spouses: view.include_spouses,
-            created_by: view.created_by.map(|id| ID(id.to_string())),
-            created_at: view.created_at,
-            person_name: view.person_name,
-            person_deleted: view.person_deleted,
-            person_count: view.person_count,
-        }
-    }
-}
 
 /// The exclusion queries.
 #[derive(Default)]
@@ -52,11 +15,11 @@ pub struct ExclusionQuery;
 #[Object]
 impl ExclusionQuery {
     /// The exclusions from sharing of a tree, oldest first.
-    async fn exclusions(&self, ctx: &Context<'_>, tree_id: ID) -> Result<Vec<GqlExclusion>> {
+    async fn exclusions(&self, ctx: &Context<'_>, tree_id: ID) -> Result<Vec<ExclusionView>> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let list = exclusion::list_exclusions(db_from_ctx(ctx), tree_id).await?;
-            Ok(list.into_iter().map(Into::into).collect())
+            Ok(list.into_iter().collect())
         })
         .await
     }
@@ -74,13 +37,13 @@ impl ExclusionMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         input: NewExclusion,
-    ) -> Result<GqlExclusion> {
+    ) -> Result<ExclusionView> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let created =
                 exclusion::create_exclusion(viewer_from_ctx(ctx), db_from_ctx(ctx), tree_id, input)
                     .await?;
-            Ok(created.into())
+            Ok(created)
         })
         .await
     }

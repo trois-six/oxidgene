@@ -447,7 +447,7 @@ async fn an_administrator_manages_users_on_both_surfaces() {
         )
         .await;
     assert_eq!(
-        promoted.json["data"]["updateUser"]["instanceRole"], "admin",
+        promoted.json["data"]["updateUser"]["instanceRole"], "ADMIN",
         "{}",
         promoted.json
     );

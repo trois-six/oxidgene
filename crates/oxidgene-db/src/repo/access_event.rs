@@ -8,35 +8,12 @@ use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::types::{Connection, Edge, PageInfo};
 use sea_orm::entity::prelude::*;
 use sea_orm::{ConnectionTrait, Order, PaginatorTrait, QueryFilter, QueryOrder, QuerySelect, Set};
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::entities::access_event::{self, ActiveModel, Column, Entity};
 use crate::repo::db_err;
 use crate::repo::pagination::{PaginationParams, encode_cursor};
-
-/// One event of the access log.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct AccessEvent {
-    pub id: Uuid,
-    pub occurred_at: DateTime<Utc>,
-    /// What happened: `request_refused`, `login_succeeded`, `membership_expired`…
-    pub kind: String,
-    /// `user`, `api_client`, `link`, `anonymous` or `local`.
-    pub principal_kind: String,
-    pub user_id: Option<Uuid>,
-    pub api_client_id: Option<Uuid>,
-    pub share_link_id: Option<Uuid>,
-    pub client_id: Option<String>,
-    pub tree_id: Option<Uuid>,
-    /// The route template, or the GraphQL root fields.
-    pub route: Option<String>,
-    /// The permission refused.
-    pub permission: Option<String>,
-    /// The outcome code.
-    pub outcome: String,
-    pub request_id: Option<String>,
-}
+pub use oxidgene_contract::member::AccessEvent;
 
 /// An event to record; its id and time are given when it is stored.
 #[derive(Debug, Clone, Default)]

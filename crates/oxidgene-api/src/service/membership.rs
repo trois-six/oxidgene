@@ -10,7 +10,7 @@
 //! others. Every change is audited under the tree's `access` category and
 //! stores no version (§9.1).
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use oxidgene_contract::member::MemberPatch;
 use oxidgene_contract::patch::Patch;
 use oxidgene_core::OxidGeneError;
@@ -23,7 +23,6 @@ use oxidgene_db::repo::{
     TreeRepo, UserStatus,
 };
 use sea_orm::{ConnectionTrait, DatabaseConnection};
-use serde::Serialize;
 use uuid::Uuid;
 
 use std::collections::HashMap;
@@ -35,38 +34,7 @@ use crate::service::history::Change;
 use crate::service::notification::{About, Mailing, Notices, NotificationKind};
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
 use crate::tree_cache::TreeCache;
-
-/// A member of a tree, as the members list shows them.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct MemberView {
-    pub user_id: Uuid,
-    /// The member's name; `None` for one without, shown by the generated
-    /// avatar's initials.
-    pub display_name: Option<String>,
-    pub role: TreeRole,
-    /// The part of the tree the member is limited to; none for the whole
-    /// tree (§6.5).
-    pub scope: Option<ScopeView>,
-    /// The member's own "Who am I?" person.
-    pub self_person_id: Option<Uuid>,
-    pub expires_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-/// A tree as an administrator sees it: metadata only, never its content.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct AdminTree {
-    pub id: Uuid,
-    pub name: String,
-    /// `None` for an ownerless tree, created in the `none` mode.
-    pub owner_id: Option<Uuid>,
-    pub owner_name: Option<String>,
-    /// The number of persons: the tree's size.
-    pub person_count: i64,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
+pub use oxidgene_contract::member::{AdminTree, MemberView};
 
 /// The signed-in member `viewer` is. The `none` mode's local owner has no
 /// account: memberships are absent there, as on the desktop (`404`).

@@ -55,7 +55,7 @@ pub(crate) fn render_place_input(
 #[derive(Clone, PartialEq)]
 enum Choice {
     Tree(String),
-    Dictionary(PlaceSuggestion),
+    Dictionary(Box<PlaceSuggestion>),
 }
 
 /// The tree's place names (with `tree_places`, from the first character)
@@ -150,7 +150,7 @@ pub fn PlaceInput(
                 .iter()
                 .filter(|s| !tree.iter().any(|t| t.value == s.label))
                 .cloned()
-                .map(Choice::Dictionary),
+                .map(|place| Choice::Dictionary(Box::new(place))),
         );
     }
     let rows: Vec<SuggestRow> = choices.iter().map(|c| row(c, &i18n)).collect();

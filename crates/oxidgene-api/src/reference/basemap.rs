@@ -4,8 +4,6 @@
 
 use std::sync::OnceLock;
 
-use serde::{Deserialize, Serialize};
-
 use crate::embedded;
 pub use oxidgene_contract::basemap::{BasemapCity, BasemapCountry, LocalName};
 

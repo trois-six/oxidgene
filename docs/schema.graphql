@@ -653,21 +653,35 @@ input GeneanetSessionImportInput {
 }
 
 """
-One event of the access log: REST `GET /trees/{tree_id}/access-log`
-and `GET /admin/access-log`.
+One event of the access log.
 """
 type GqlAccessEvent {
 	id: ID!
 	occurredAt: DateTime!
+	"""
+	What happened: `request_refused`, `login_succeeded`, `membership_expired`…
+	"""
 	kind: String!
+	"""
+	`user`, `api_client`, `link`, `anonymous` or `local`.
+	"""
 	principalKind: String!
 	userId: ID
 	apiClientId: ID
 	shareLinkId: ID
 	clientId: String
 	treeId: ID
+	"""
+	The route template, or the GraphQL root fields.
+	"""
 	route: String
+	"""
+	The permission refused.
+	"""
 	permission: String
+	"""
+	The outcome code.
+	"""
 	outcome: String!
 	requestId: String
 }
@@ -684,22 +698,49 @@ type GqlAccessEventEdge {
 }
 
 """
-A scope as it is shown: REST's `scope` object.
+A scope as the sharing surfaces show it: its definition, its root's
+name, and whether the root is deleted, which leaves the scope empty until
+the root is restored.
 """
 type GqlAccessScope {
 	id: ID!
 	kind: GqlScopeKind!
+	"""
+	The root person.
+	"""
 	personId: ID!
+	"""
+	The generations walked, 1 to 30; all of them, up to
+	`MAX_SCOPE_GENERATIONS`, when none.
+	"""
 	depth: Int
+	"""
+	The root itself.
+	"""
 	includeSelf: Boolean!
+	"""
+	The spouses of the persons the walk reached, the root's own
+	excepted, as the API's bulk targets name them.
+	"""
 	includeSpouses: Boolean!
+	"""
+	The siblings of the persons reached, and the siblings' spouses.
+	"""
 	collateral: Boolean!
+	"""
+	The root's display name; none when they have none.
+	"""
 	personName: String
+	"""
+	The root is deleted: the scope reaches nobody until it is restored.
+	"""
 	personDeleted: Boolean!
 }
 
 """
-The account data export: REST `GET /me/export`.
+Everything OxidGene holds about the user, as JSON (GDPR Art. 15 and 20):
+`GET /me/export`. API clients and conversations join it as the phases
+that store them ship.
 """
 type GqlAccountData {
 	exportedAt: DateTime!
@@ -708,9 +749,23 @@ type GqlAccountData {
 	providerName: String
 	locale: String
 	updatedAt: DateTime!
+	"""
+	The trees the user holds a role on.
+	"""
 	memberships: [GqlAccountMembership!]!
+	"""
+	The invitations addressed to the user's address, whatever their
+	state.
+	"""
 	invitations: [GqlAccountInvitation!]!
+	"""
+	The notification preferences the user changed: a kind, or `all` for
+	the switch of all email, and `off`, `immediate`, `daily`, `on`.
+	"""
 	notificationPreferences: [GqlAccountPreference!]!
+	"""
+	The access log's events about the user, oldest first.
+	"""
 	accessEvents: [GqlAccessEvent!]!
 }
 
@@ -719,10 +774,7 @@ An invitation addressed to the user, in their account data.
 """
 type GqlAccountInvitation {
 	treeId: ID!
-	"""
-	`editor` or `guest`.
-	"""
-	role: String!
+	role: GqlTreeRole!
 	createdAt: DateTime!
 	expiresAt: DateTime!
 	acceptedAt: DateTime
@@ -735,10 +787,7 @@ One of the user's memberships, in their account data.
 """
 type GqlAccountMembership {
 	treeId: ID!
-	"""
-	`owner`, `editor` or `guest`.
-	"""
-	role: String!
+	role: GqlTreeRole!
 	selfPersonId: ID
 	expiresAt: DateTime
 	createdAt: DateTime!
@@ -748,24 +797,24 @@ type GqlAccountMembership {
 A notification preference the user changed, in their account data.
 """
 type GqlAccountPreference {
-	"""
-	A notification kind, or `all` for the switch of all email.
-	"""
 	kind: String!
-	"""
-	`off`, `immediate`, `daily`, or `on` for the switch.
-	"""
 	email: String!
 }
 
 """
-A tree as an administrator sees it: REST `GET /admin/trees`.
+A tree as an administrator sees it: metadata only, never its content.
 """
 type GqlAdminTree {
 	id: ID!
 	name: String!
+	"""
+	`None` for an ownerless tree, created in the `none` mode.
+	"""
 	ownerId: ID
 	ownerName: String
+	"""
+	The number of persons: the tree's size.
+	"""
 	personCount: Int!
 	createdAt: DateTime!
 	updatedAt: DateTime!
@@ -1356,10 +1405,13 @@ type GqlCoupleDetailBundle {
 }
 
 """
-A link just created, with its URL, shown once.
+A link just created, with its URL: shown once.
 """
 type GqlCreatedShareLink {
 	link: GqlShareLink!
+	"""
+	`{public_url}/auth/share/{token}`.
+	"""
 	url: String!
 }
 
@@ -2104,8 +2156,7 @@ type GqlEventWitness {
 }
 
 """
-An exclusion from sharing, with its root and the persons it covers:
-REST `GET /trees/{tree_id}/exclusions`.
+An exclusion as its list shows it.
 """
 type GqlExclusion {
 	id: ID!
@@ -2116,8 +2167,18 @@ type GqlExclusion {
 	includeSpouses: Boolean!
 	createdBy: ID
 	createdAt: DateTime!
+	"""
+	The root's display name; none when they have none.
+	"""
 	personName: String
+	"""
+	Whether the root is deleted: the exclusion covers nobody until it is
+	restored.
+	"""
 	personDeleted: Boolean!
+	"""
+	The persons it covers now.
+	"""
 	personCount: Int!
 }
 
@@ -2805,20 +2866,20 @@ type GqlKinshipSegment {
 }
 
 """
-The signed-in user's own account: REST `GET /me`.
+The signed-in user's own account: `GET /me`.
 """
 type GqlMe {
 	id: ID!
 	displayName: String
+	"""
+	The provider's name, which returns when the user clears their own.
+	"""
 	providerName: String
 	avatar: GqlUserAvatar
 	email: String
 	emailVerified: Boolean!
 	locale: String
-	"""
-	`admin` or `user`.
-	"""
-	instanceRole: String!
+	instanceRole: GqlInstanceRole!
 	canCreateTrees: Boolean!
 }
 
@@ -3118,14 +3179,20 @@ type GqlMediaWithLink {
 }
 
 """
-An invitation the signed-in user may accept: REST `GET /me/invitations`.
+An invitation as the invited user sees it on their home.
 """
 type GqlMyInvitation {
 	id: ID!
 	treeId: ID!
 	treeName: String!
+	"""
+	The display name of the owner who invited.
+	"""
 	inviterName: String
-	role: String!
+	role: GqlTreeRole!
+	"""
+	Whether the membership will be limited to a part of the tree.
+	"""
 	scoped: Boolean!
 	membershipExpiresAt: DateTime
 	expiresAt: DateTime!
@@ -3246,18 +3313,32 @@ type GqlNoteSnapshot {
 }
 
 """
-A notification: REST `GET /me/notifications`.
+A notification as its reader sees it, what it names resolved under
+their access now.
 """
 type GqlNotification {
 	id: ID!
 	kind: GqlNotificationKind!
+	"""
+	The tree it is about, while the reader sees it.
+	"""
 	treeId: ID
 	treeName: String
+	"""
+	Whether it is about a tree the reader no longer sees.
+	"""
 	treeUnavailable: Boolean!
 	actorId: ID
 	actorName: String
 	subjectId: ID
+	"""
+	The user it is about, for `ownership_transferred`.
+	"""
 	subjectName: String
+	"""
+	How the job ended, for `job_finished`: `import_completed`,
+	`import_failed`, `export_completed`, `export_failed` or `ended`.
+	"""
 	outcome: String
 	count: Int!
 	createdAt: DateTime!
@@ -3314,10 +3395,18 @@ enum GqlNotificationKind {
 }
 
 """
-The preferences: REST `GET /me/notification-preferences`.
+A user's notification preferences: in the application always; by
+email as each kind says, unless all email is off.
 """
 type GqlNotificationPreferences {
+	"""
+	Whether the deployment mails at all: without, the email preferences
+	are hidden.
+	"""
 	emailAvailable: Boolean!
+	"""
+	The switch turning all email off.
+	"""
 	emailEnabled: Boolean!
 	kinds: [GqlKindPreference!]!
 }
@@ -4381,11 +4470,24 @@ enum GqlScopeKind {
 }
 
 """
-What a scope reaches: REST `POST /trees/{tree_id}/access-scopes/preview`.
+What a scope reaches (docs/authorization.md §6.5, Preview).
 """
 type GqlScopePreview {
+	"""
+	The persons the definition reaches, or the tree's live persons
+	without one.
+	"""
 	personCount: Int!
+	"""
+	Of those, the persons a Visitor sees: neither excluded from sharing,
+	nor private, nor contemporary under the tree's settings
+	(docs/privacy.md §3.1). What the visibility settings announce before
+	saving (§6.4).
+	"""
 	visitorCount: Int!
+	"""
+	Of those, the persons excluded from sharing, whom no share reaches.
+	"""
 	excludedCount: Int!
 }
 
@@ -4443,7 +4545,8 @@ enum GqlSex {
 }
 
 """
-One of the people the owner already shares with.
+One of the people the owner already shares with (§6.1): never their
+address.
 """
 type GqlShareCandidate {
 	userId: ID!
@@ -4451,13 +4554,16 @@ type GqlShareCandidate {
 }
 
 """
-A share link: REST `GET /trees/{tree_id}/share-links`.
+A share link as the owner's sharing section lists it: never its token.
 """
 type GqlShareLink {
 	id: ID!
 	label: String
 	scope: GqlAccessScope
 	expiresAt: DateTime
+	"""
+	Whether the link has expired: it grants nothing any more.
+	"""
 	expired: Boolean!
 	createdAt: DateTime!
 	lastUsedAt: DateTime
@@ -4476,8 +4582,8 @@ type GqlShareLinkEdge {
 }
 
 """
-What sharing made: REST `POST /trees/{tree_id}/members`, a membership
-(`201`) or an invitation (`202`).
+What sharing made: a membership (`201`), or an invitation (`202`) for
+an address no account has.
 """
 type GqlShareOutcome {
 	member: GqlTreeMember
@@ -5091,17 +5197,21 @@ type GqlTreeEdge {
 }
 
 """
-A pending invitation: REST `GET /trees/{tree_id}/invitations`.
+An invitation as the owner's members section lists it.
 """
 type GqlTreeInvitation {
 	id: ID!
 	email: String!
-	role: String!
+	role: GqlTreeRole!
 	scope: GqlAccessScope
 	membershipExpiresAt: DateTime
 	expiresAt: DateTime!
 	createdAt: DateTime!
 	lastSentAt: DateTime
+	"""
+	The link to send by hand, `{public_url}/invitations`: it carries no
+	secret, and only the invited verified address accepts.
+	"""
 	link: String!
 	delivery: GqlDelivery!
 }
@@ -5132,20 +5242,24 @@ type GqlTreeMediaLink {
 }
 
 """
-A member of a tree: REST `GET /trees/{tree_id}/members`.
+A member of a tree, as the members list shows them.
 """
 type GqlTreeMember {
 	userId: ID!
+	"""
+	The member's name; `None` for one without, shown by the generated
+	avatar's initials.
+	"""
 	displayName: String
-	"""
-	`owner`, `editor` or `guest`.
-	"""
-	role: String!
+	role: GqlTreeRole!
 	"""
 	The part of the tree the member is limited to; none for the whole
-	tree.
+	tree (§6.5).
 	"""
 	scope: GqlAccessScope
+	"""
+	The member's own "Who am I?" person.
+	"""
 	selfPersonId: ID
 	expiresAt: DateTime
 	createdAt: DateTime!
@@ -5267,7 +5381,7 @@ type GqlUnionSnapshot {
 }
 
 """
-One event of the long poll: its type and id.
+One event: what happened, by type and id.
 """
 type GqlUpdateEvent {
 	"""
@@ -5278,7 +5392,8 @@ type GqlUpdateEvent {
 }
 
 """
-What the long poll answers: REST `GET /me/updates`.
+What a long poll answers: the events after the cursor, and the cursor
+to ask from next.
 """
 type GqlUpdates {
 	events: [GqlUpdateEvent!]!
@@ -5286,7 +5401,7 @@ type GqlUpdates {
 }
 
 """
-A user as an administrator manages them: REST `GET /admin/users`.
+A user as an administrator manages them: `GET /admin/users`.
 """
 type GqlUser {
 	id: ID!
@@ -5297,12 +5412,12 @@ type GqlUser {
 	issuer: String
 	subject: String
 	avatar: GqlUserAvatar
-	instanceRole: String!
+	instanceRole: GqlInstanceRole!
 	canCreateTrees: Boolean!
 	"""
 	`active`, `deactivated` or `erased`.
 	"""
-	status: String!
+	status: GqlUserStatus!
 	createdAt: DateTime!
 	lastSignInAt: DateTime!
 	deactivatedAt: DateTime
@@ -5310,11 +5425,12 @@ type GqlUser {
 }
 
 """
-An uploaded avatar's version.
+An uploaded avatar's version: the frontend fetches it by URL and caches
+it by this `etag`.
 """
 type GqlUserAvatar {
 	"""
-	The version its address carries.
+	The version its address carries (`docs/architecture.md` §4.3).
 	"""
 	version: String!
 	updatedAt: DateTime!
@@ -5336,6 +5452,10 @@ Another user as their viewers see them: REST `GET /users/{user_id}`.
 """
 type GqlUserProfile {
 	id: ID!
+	"""
+	The name the user set, else the provider's; `null` for an erased
+	user, shown as a former member.
+	"""
 	displayName: String
 	avatar: GqlUserAvatar
 	"""
@@ -5347,14 +5467,26 @@ type GqlUserProfile {
 }
 
 """
-One of the signed-in user's sessions: REST `GET /me/sessions`.
+One of the signed-in user's sessions: `GET /me/sessions`.
 """
 type GqlUserSession {
+	"""
+	An opaque handle, by which the session is ended.
+	"""
 	id: ID!
 	createdAt: DateTime!
 	lastUsedAt: DateTime!
+	"""
+	The client the session signed in through.
+	"""
 	clientId: String!
+	"""
+	`firefox`, `chrome`, `edge`, `safari`, `opera` or `other`.
+	"""
 	browser: String!
+	"""
+	Whether it is the session of this request.
+	"""
 	current: Boolean!
 }
 

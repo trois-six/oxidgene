@@ -126,7 +126,7 @@ async fn users_are_shared_with_by_email_username_and_among_known_people() {
         )
         .await;
     let member = &answer.json["data"]["shareTree"]["member"];
-    assert_eq!(member["role"], "editor", "{}", answer.json);
+    assert_eq!(member["role"], "EDITOR", "{}", answer.json);
     assert_eq!(member["scope"]["kind"], "DESCENDANTS_OF");
     assert_eq!(member["scope"]["personDeleted"], false);
     let tree = editor.get(&f.uri("")).await;
@@ -1410,7 +1410,7 @@ async fn a_lapsed_membership_or_invitation_gives_way_to_a_new_share() {
         )
         .await;
     assert_eq!(
-        answer.json["data"]["shareTree"]["member"]["role"], "editor",
+        answer.json["data"]["shareTree"]["member"]["role"], "EDITOR",
         "{}",
         answer.json
     );

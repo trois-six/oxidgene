@@ -95,6 +95,10 @@ fn core_graphql_enums() -> BTreeSet<String> {
 fn redeclared(dir: &str, names: &BTreeSet<String>, why: &str) -> Vec<String> {
     let mut problems = Vec::new();
     for path in files(dir, "rs") {
+        // The migration's identifiers name tables and columns, not wire types.
+        if relative(&path).contains("/migration/") {
+            continue;
+        }
         let source = std::fs::read_to_string(&path).unwrap();
         for (line, name) in declarations(without_test_modules(&source)) {
             if names.contains(&name) {
@@ -218,7 +222,8 @@ fn no_graphql_input_converts_into_a_contract_type() {
 }
 
 /// The fields of the struct `name` declares in `source`, each with whether
-/// it is `#[graphql(flatten)]`.
+/// it is `#[graphql(flatten)]` or `#[graphql(skip)]`: the record itself, or a
+/// field the schema does not show.
 fn struct_fields(source: &str, name: &str) -> Vec<(String, bool)> {
     let header = format!("pub struct {name} {{");
     let Some(start) = source.find(&header) else {
@@ -229,7 +234,7 @@ fn struct_fields(source: &str, name: &str) -> Vec<(String, bool)> {
     let mut fields = Vec::new();
     let mut flatten = false;
     for line in body.lines().map(str::trim) {
-        if line.starts_with("#[graphql(") && line.contains("flatten") {
+        if line.starts_with("#[graphql(") && (line.contains("flatten") || line.contains("skip")) {
             flatten = true;
         } else if let Some(rest) = line.strip_prefix("pub ") {
             let field: String = rest
@@ -369,6 +374,533 @@ fn graphql_declares_no_input_object_a_contract_type_could_be() {
             ));
         }
     }
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+// ── The payloads a surface returns ───────────────────────────────────
+
+/// The text of the declaration that starts at `at`, up to the line before:
+/// its documentation and attributes.
+fn header(source: &str, at: usize) -> &str {
+    let line = source[..at].rfind('\n').map_or(0, |i| i + 1);
+    let from = source[..line].rfind("\n\n").map_or(0, |i| i + 2);
+    &source[from..line]
+}
+
+/// Whether `header` derives `name`, by that name or by a path ending in it.
+fn derives(header: &str, name: &str) -> bool {
+    header.match_indices("derive(").any(|(at, _)| {
+        let list = &header[at + "derive(".len()..];
+        let list = &list[..list.find(')').unwrap_or(list.len())];
+        list.split(',')
+            .any(|derive| derive.trim().rsplit("::").next() == Some(name))
+    })
+}
+
+/// The `(line, name)` of every struct or enum of `source` whose header derives
+/// `derive`.
+fn declared_deriving(source: &str, derive: &str) -> Vec<(usize, String)> {
+    let mut found = Vec::new();
+    for keyword in ["struct ", "enum "] {
+        for (at, _) in source.match_indices(keyword) {
+            let line_start = source[..at].rfind('\n').map_or(0, |i| i + 1);
+            let prefix = source[line_start..at].trim();
+            if !(prefix.is_empty() || prefix == "pub" || prefix.starts_with("pub(")) {
+                continue;
+            }
+            let name: String = source[at + keyword.len()..]
+                .chars()
+                .take_while(|c| c.is_alphanumeric() || *c == '_')
+                .collect();
+            if !name.is_empty() && derives(header(source, at), derive) {
+                found.push((line_of(source, at), name));
+            }
+        }
+    }
+    found
+}
+
+/// What `declared` lists beyond `allowed`, and what `allowed` lists that is
+/// no longer declared, as problems to report.
+fn against_list(
+    declared: &[(String, usize, String)],
+    allowed: &[(&str, &str)],
+    list: &str,
+    advice: &str,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    let names: BTreeSet<&str> = declared.iter().map(|(_, _, name)| name.as_str()).collect();
+    for (path, line, name) in declared {
+        if !allowed.iter().any(|(listed, _)| listed == name) {
+            problems.push(format!("{path}:{line}: {name} {advice}"));
+        }
+    }
+    for (listed, _) in allowed {
+        if !names.contains(listed) {
+            problems.push(format!("{listed} no longer exists: remove it from {list}"));
+        }
+    }
+    problems
+}
+
+/// Response types the UI's client deserializes that are not yet the
+/// contract's: each is still a copy of a shape the server declares, and
+/// moves to `oxidgene-contract` with the family of its resource. The list
+/// only shrinks. A shape of the client alone (a request body, a page's own
+/// state) derives `Serialize` or nothing, and is not here.
+const UI_RESPONSES_NOT_YET_MOVED: &[(&str, &str)] = &[
+    ("AuthSession", "moves with the imports and exports family"),
+    ("SessionUser", "moves with the imports and exports family"),
+    ("LogoutAnswer", "moves with the page bundles family"),
+    ("PersonDetail", "moves with the page bundles family"),
+    ("TreeListItem", "moves with the page bundles family"),
+    ("ViewerAccessRead", "moves with the page bundles family"),
+    ("HeldSource", "moves with the media and galleries family"),
+    (
+        "WirePortraitImage",
+        "moves with the media and galleries family",
+    ),
+    ("PedigreeEntry", "moves with the page bundles family"),
+    ("RelationLabels", "moves with the page bundles family"),
+    (
+        "GalleryPdfPage",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GallerySources",
+        "moves with the media and galleries family",
+    ),
+    (
+        "WireGalleryMedia",
+        "moves with the media and galleries family",
+    ),
+    (
+        "WireGalleryVignette",
+        "moves with the media and galleries family",
+    ),
+    ("MediaWithLink", "moves with the media and galleries family"),
+    (
+        "MediaDeletionStatus",
+        "moves with the media and galleries family",
+    ),
+    ("MediaListItem", "moves with the media and galleries family"),
+    ("MediaTagFacet", "moves with the media and galleries family"),
+    (
+        "MediaKindFacet",
+        "moves with the media and galleries family",
+    ),
+    (
+        "MediaCategoryFacet",
+        "moves with the media and galleries family",
+    ),
+    ("MediaFacets", "moves with the media and galleries family"),
+    ("GwInspection", "moves with the imports and exports family"),
+    (
+        "IndexedArchive",
+        "moves with the imports and exports family",
+    ),
+    ("ArchiveIndex", "moves with the imports and exports family"),
+    (
+        "GeneanetSession",
+        "moves with the imports and exports family",
+    ),
+    (
+        "GeneanetSessionContents",
+        "moves with the imports and exports family",
+    ),
+    ("NeededMedia", "moves with the imports and exports family"),
+    ("GeneanetPlan", "moves with the imports and exports family"),
+    (
+        "GeneanetPreview",
+        "moves with the imports and exports family",
+    ),
+    (
+        "ImportProgress",
+        "moves with the imports and exports family",
+    ),
+    (
+        "GeneanetImportResult",
+        "moves with the imports and exports family",
+    ),
+    (
+        "GeneanetIsolatedPerson",
+        "moves with the imports and exports family",
+    ),
+    ("ImportResult", "moves with the imports and exports family"),
+    (
+        "FileImportJobStatus",
+        "moves with the imports and exports family",
+    ),
+    (
+        "ImportJobStarted",
+        "moves with the imports and exports family",
+    ),
+    (
+        "ExportDestination",
+        "moves with the imports and exports family",
+    ),
+    (
+        "DestinationReport",
+        "moves with the imports and exports family",
+    ),
+    ("ExportLoss", "moves with the imports and exports family"),
+    ("ExportLimit", "moves with the imports and exports family"),
+    (
+        "ExportJobStarted",
+        "moves with the imports and exports family",
+    ),
+    (
+        "ExportJobStatus",
+        "moves with the imports and exports family",
+    ),
+    (
+        "DownloadableExport",
+        "moves with the imports and exports family",
+    ),
+    ("PersonDetailBundle", "moves with the page bundles family"),
+    ("SourceHolding", "moves with the page bundles family"),
+    ("SourceLink", "moves with the page bundles family"),
+    ("CoupleDetailBundle", "moves with the page bundles family"),
+    (
+        "MediaViewerBundle",
+        "moves with the media and galleries family",
+    ),
+    (
+        "MediaViewerPerson",
+        "moves with the media and galleries family",
+    ),
+    (
+        "ProfileMediaTile",
+        "moves with the media and galleries family",
+    ),
+    (
+        "EventMediaTile",
+        "moves with the media and galleries family",
+    ),
+    ("EventVignette", "moves with the media and galleries family"),
+    ("TreeRecentPersons", "moves with the page bundles family"),
+];
+
+/// A type the UI's client deserializes is a type of `oxidgene-contract`: a
+/// body it reads is the declaration the server writes, never a copy.
+#[test]
+fn the_ui_client_declares_no_response_of_its_own() {
+    let mut declared = Vec::new();
+    for path in files("crates/oxidgene-ui/src", "rs") {
+        let relative = relative(&path);
+        let in_client = relative.ends_with("src/api.rs") || relative.contains("src/api/");
+        if !in_client {
+            continue;
+        }
+        let source = std::fs::read_to_string(&path).unwrap();
+        let source = without_test_modules(&source);
+        for (line, name) in declared_deriving(source, "Deserialize") {
+            declared.push((relative.clone(), line, name));
+        }
+    }
+    let problems = against_list(
+        &declared,
+        UI_RESPONSES_NOT_YET_MOVED,
+        "UI_RESPONSES_NOT_YET_MOVED",
+        "is a response the client deserializes: declare it in oxidgene-contract and use it",
+    );
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// Response bodies of REST that are not yet the contract's, as the list
+/// above. Each names the module that declares it.
+const REST_RESPONSES_NOT_YET_MOVED: &[(&str, &str)] = &[
+    ("PersonDetailResponse", "moves with the page bundles family"),
+    ("HeldSource", "moves with the media and galleries family"),
+    (
+        "MediaLinkListRow",
+        "moves with the media and galleries family",
+    ),
+    ("MediaWithLink", "moves with the media and galleries family"),
+    (
+        "FileImportStartedResponse",
+        "moves with the imports and exports family",
+    ),
+    (
+        "ExportJobStartedResponse",
+        "moves with the imports and exports family",
+    ),
+    (
+        "ProfileRebuildResponse",
+        "moves with the page bundles family",
+    ),
+    ("ProfileDropResponse", "moves with the page bundles family"),
+    (
+        "InspectGenewebResponse",
+        "moves with the imports and exports family",
+    ),
+    (
+        "IndexedArchive",
+        "moves with the imports and exports family",
+    ),
+    (
+        "IndexArchivesResponse",
+        "moves with the imports and exports family",
+    ),
+    (
+        "GeneanetPreviewResponse",
+        "moves with the imports and exports family",
+    ),
+    (
+        "DecodeSessionResponse",
+        "moves with the imports and exports family",
+    ),
+    (
+        "ReadSessionResponse",
+        "moves with the imports and exports family",
+    ),
+    ("NeededMedia", "moves with the imports and exports family"),
+    (
+        "GeneanetPlanResponse",
+        "moves with the imports and exports family",
+    ),
+    (
+        "ErrorBody",
+        "REST's own error envelope: GraphQL reports errors through its own `errors` array",
+    ),
+    ("AcceptedInvitation", "moves with the page bundles family"),
+];
+
+/// A response body of REST is a type of `oxidgene-contract` (or of the core,
+/// for a record): a handler returns the declaration GraphQL derives from and
+/// the client reads, not a DTO of its own.
+#[test]
+fn rest_declares_no_response_body_of_its_own() {
+    let mut declared = Vec::new();
+    for path in files("crates/oxidgene-api/src/rest", "rs") {
+        let source = std::fs::read_to_string(&path).unwrap();
+        let source = without_test_modules(&source);
+        for (line, name) in declared_deriving(source, "Serialize") {
+            declared.push((relative(&path), line, name));
+        }
+    }
+    let problems = against_list(
+        &declared,
+        REST_RESPONSES_NOT_YET_MOVED,
+        "REST_RESPONSES_NOT_YET_MOVED",
+        "is a response body of REST: declare it in oxidgene-contract and return it",
+    );
+    assert!(problems.is_empty(), "{}", problems.join("\n"));
+}
+
+/// GraphQL output objects that are not a record's wrapper and not yet a
+/// contract type derived behind `graphql`. The list only shrinks.
+const GRAPHQL_OBJECTS_NOT_YET_MOVED: &[(&str, &str)] = &[
+    (
+        "GqlNotificationEdge",
+        "the edge of a connection, whose `cursor` and `node` are GraphQL's envelope",
+    ),
+    (
+        "GqlNotificationConnection",
+        "a connection, whose `edges` and `pageInfo` are GraphQL's envelope beside the unread count",
+    ),
+    ("GqlPersonWithDepth", "moves with the page bundles family"),
+    (
+        "GqlFamilySpouseDetail",
+        "moves with the page bundles family",
+    ),
+    ("GqlFamilyChildDetail", "moves with the page bundles family"),
+    (
+        "GqlArchiveTarget",
+        "GraphQL's flat view of `oxidgene_archives::ArchiveTarget`, a tagged union REST writes as it is",
+    ),
+    (
+        "GqlRenumbering",
+        "a member of `GqlArchiveTarget`'s view of the archives crate's union",
+    ),
+    (
+        "GqlArchiveView",
+        "a member of `GqlArchiveTarget`'s view of the archives crate's union",
+    ),
+    (
+        "GqlArchiveImage",
+        "a member of `GqlArchiveTarget`'s view of the archives crate's union",
+    ),
+    (
+        "GqlMediaDownload",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlMediaWithLink",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlTreeMediaLink",
+        "moves with the media and galleries family",
+    ),
+    ("GqlMediaEdge", "moves with the media and galleries family"),
+    (
+        "GqlMediaConnection",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlMediaTagFacet",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlMediaKindFacet",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlMediaCategoryFacet",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlMediaFacets",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlImportResult",
+        "moves with the imports and exports family",
+    ),
+    (
+        "GqlDestinationReport",
+        "moves with the imports and exports family",
+    ),
+    ("GqlExportLoss", "moves with the imports and exports family"),
+    (
+        "GqlExportLimit",
+        "moves with the imports and exports family",
+    ),
+    (
+        "GqlBackgroundJobStarted",
+        "moves with the imports and exports family",
+    ),
+    (
+        "GqlExportJobStatus",
+        "moves with the imports and exports family",
+    ),
+    (
+        "GqlDownloadableExport",
+        "moves with the imports and exports family",
+    ),
+    (
+        "GqlImportJobStatus",
+        "moves with the imports and exports family",
+    ),
+    (
+        "GqlGeneanetInspection",
+        "moves with the imports and exports family",
+    ),
+    (
+        "GqlGeneanetPreview",
+        "moves with the imports and exports family",
+    ),
+    (
+        "GqlGeneanetNeededMedia",
+        "moves with the imports and exports family",
+    ),
+    (
+        "GqlGeneanetDepositSize",
+        "a pair of the deposit sizes REST sends as a JSON object: GraphQL has no map",
+    ),
+    (
+        "GqlGeneanetSessionContents",
+        "moves with the imports and exports family",
+    ),
+    (
+        "GqlGeneanetImportResult",
+        "moves with the imports and exports family",
+    ),
+    (
+        "GqlGeneanetIsolatedPerson",
+        "moves with the imports and exports family",
+    ),
+    ("GqlTreeRecentPersons", "moves with the page bundles family"),
+    ("GqlPortrait", "moves with the media and galleries family"),
+    (
+        "GqlPortraitImage",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlGalleryBundle",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlGalleryMedia",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlGalleryPdfPage",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlGalleryVignette",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlPersonDetailBundle",
+        "moves with the page bundles family",
+    ),
+    (
+        "GqlCoupleDetailBundle",
+        "moves with the page bundles family",
+    ),
+    (
+        "GqlMediaViewerBundle",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlMediaViewerPerson",
+        "moves with the media and galleries family",
+    ),
+    ("GqlRelationLabels", "moves with the page bundles family"),
+    ("GqlSourceHolding", "moves with the page bundles family"),
+    ("GqlSourceLink", "moves with the page bundles family"),
+    (
+        "GqlEventMediaTile",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlEventVignette",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlProfileMediaTile",
+        "moves with the media and galleries family",
+    ),
+    (
+        "GqlProfileRebuildResult",
+        "moves with the page bundles family",
+    ),
+    ("GqlPedigreeEntry", "moves with the page bundles family"),
+];
+
+/// A GraphQL output object of `oxidgene-api` is either a wrapper — it flattens
+/// the contract or core record it shows and adds resolvers, whatever it
+/// skips — or the connection envelope of one, which a macro declares; it is
+/// never a field-by-field copy of a payload (docs/api.md, Contract types).
+#[test]
+fn graphql_objects_are_wrappers_not_copies() {
+    let mut declared = Vec::new();
+    for path in files("crates/oxidgene-api/src/graphql", "rs") {
+        let source = std::fs::read_to_string(&path).unwrap();
+        let source = without_test_modules(&source);
+        for (line, name) in declared_deriving(source, "SimpleObject") {
+            if !name.starts_with("Gql") {
+                continue;
+            }
+            // A wrapper's fields all say they are the record or are not shown.
+            let shown_of_its_own = struct_fields(source, &name)
+                .iter()
+                .any(|(_, flatten_or_skip)| !flatten_or_skip);
+            if shown_of_its_own {
+                declared.push((relative(&path), line, name));
+            }
+        }
+    }
+    let problems = against_list(
+        &declared,
+        GRAPHQL_OBJECTS_NOT_YET_MOVED,
+        "GRAPHQL_OBJECTS_NOT_YET_MOVED",
+        "is an output object with fields of its own: derive the contract type instead, \
+         or flatten it into a wrapper",
+    );
     assert!(problems.is_empty(), "{}", problems.join("\n"));
 }
 

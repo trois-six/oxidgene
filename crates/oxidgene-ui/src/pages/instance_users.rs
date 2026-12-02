@@ -437,6 +437,7 @@ mod tests {
         serde_json::from_value(serde_json::json!({
             "id": "0195c0de-0000-7000-8000-000000000001",
             "display_name": "Ada Example",
+            "email_verified": false,
             "instance_role": role,
             "can_create_trees": trees,
             "status": status,

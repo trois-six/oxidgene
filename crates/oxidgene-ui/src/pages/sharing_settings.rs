@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 use super::home_sharing::role_key;
 use super::settings::{SettingsCheck, parse_depth, root_person_row};
-use crate::api::sharing::{Invitation, Member, ScopeView, ShareLink};
+use crate::api::sharing::{InvitationView, MemberView, ScopeView, ShareLinkView};
 use crate::api::{ApiClient, ApiError};
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::copy_field::CopyField;
@@ -434,7 +434,7 @@ fn ShareForm(tree_id: Uuid) -> Element {
     let mut expiry = use_signal(String::new);
     let draft = use_signal(ScopeDraft::default);
     let mut error = use_signal(|| None::<String>);
-    let mut invited = use_signal(|| None::<Invitation>);
+    let mut invited = use_signal(|| None::<InvitationView>);
     let api_candidates = api.clone();
     let candidates = use_ui_resource("share_candidates", move || {
         let api = api_candidates.clone();
@@ -577,7 +577,7 @@ fn role_hint(role: TreeRole) -> &'static str {
 /// One member: their name, role, scope and expiry; the owner changes the
 /// role of another member, removes them, or hands them the tree.
 #[component]
-fn MemberRow(tree_id: Uuid, member: Member, error: Signal<Option<String>>) -> Element {
+fn MemberRow(tree_id: Uuid, member: MemberView, error: Signal<Option<String>>) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
     let mut confirm = use_signal(|| None::<&'static str>);
@@ -680,7 +680,11 @@ fn MemberRow(tree_id: Uuid, member: Member, error: Signal<Option<String>>) -> El
 /// One pending invitation: its address, role, scope and expiry, the link
 /// to send by hand, **Resend** and **Revoke**.
 #[component]
-fn InvitationRow(tree_id: Uuid, invitation: Invitation, error: Signal<Option<String>>) -> Element {
+fn InvitationRow(
+    tree_id: Uuid,
+    invitation: InvitationView,
+    error: Signal<Option<String>>,
+) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
     let id = invitation.id;
@@ -1012,7 +1016,7 @@ fn ShareLinksCard(tree_id: Uuid) -> Element {
 }
 
 #[component]
-fn ShareLinkRow(link: ShareLink, on_revoke: EventHandler<Uuid>) -> Element {
+fn ShareLinkRow(link: ShareLinkView, on_revoke: EventHandler<Uuid>) -> Element {
     let i18n = use_i18n();
     let title = link
         .label

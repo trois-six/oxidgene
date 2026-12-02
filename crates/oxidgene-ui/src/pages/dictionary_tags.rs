@@ -381,7 +381,7 @@ fn TagRow(
                     tree_id,
                     tag_id: id,
                     tag_label: tag.label.clone(),
-                    counts: tag.counts.clone(),
+                    counts: tag.counts,
                 }
             }
         }

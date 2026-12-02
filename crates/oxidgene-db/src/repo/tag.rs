@@ -41,7 +41,7 @@ impl From<TagUsage> for TagView {
     fn from(usage: TagUsage) -> Self {
         let count = |kind| usage.count(kind);
         Self {
-            id: usage.tag.id.into(),
+            id: usage.tag.id,
             label: usage.tag.label.clone(),
             color: usage.tag.color,
             counts: TagCounts {

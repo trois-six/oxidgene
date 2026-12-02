@@ -28,11 +28,11 @@ use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_db::repo::{NotificationRepo, PaginationParams, encode_cursor};
 use oxidgene_db::sea_orm::ConnectionTrait;
-use serde::Serialize;
 use tokio::sync::{Semaphore, watch};
 use uuid::Uuid;
 
 use crate::service::account::require_user;
+pub use oxidgene_contract::notification::{UpdateEvent, Updates};
 
 /// The longest a request waits.
 pub const MAX_WAIT: Duration = Duration::from_secs(30);
@@ -47,23 +47,6 @@ pub const MAX_WAITERS: usize = 10_000;
 
 /// The most events one answer carries; the next request takes the rest.
 const MAX_EVENTS: u64 = 100;
-
-/// One event: what happened, by type and id.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct UpdateEvent {
-    /// `notification`.
-    #[serde(rename = "type")]
-    pub kind: &'static str,
-    pub id: Uuid,
-}
-
-/// What a long poll answers: the events after the cursor, and the cursor
-/// to ask from next.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct Updates {
-    pub events: Vec<UpdateEvent>,
-    pub cursor: String,
-}
 
 /// The channel of each user someone waits on.
 fn channels() -> MutexGuard<'static, HashMap<Uuid, watch::Sender<()>>> {
@@ -174,7 +157,7 @@ pub async fn wait(
                 events: events
                     .iter()
                     .map(|notification| UpdateEvent {
-                        kind: "notification",
+                        kind: "notification".to_string(),
                         id: notification.id,
                     })
                     .collect(),

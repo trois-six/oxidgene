@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-12-02T07:35:12Z }
+generated: { by: human:maintainer, at: 2026-12-02T11:03:02Z }
 ---
 
 
@@ -1850,7 +1850,9 @@ what a type is rather than by surface:
   about a transport shapes them.
 - `oxidgene-contract` holds the shapes of the operations: what a write
   takes (`NewPerson`, `EventPatch`, `PlaceMerge`…), the parameters and
-  enums of a read (`PersonSearchSort`, `SuggestionField`…), and the update
+  enums of a read (`PersonSearchSort`, `SuggestionField`…), what a read
+  returns that is no stored record (`TagView`, `DictionaryEntry`,
+  `TreeStatistics`, `NotificationView`, `MemberView`…), and the update
   convention they share (`patch::Patch`). It depends on
   `oxidgene-core` alone and on nothing of the server's, so it compiles to
   WASM for the UI.
@@ -1858,12 +1860,13 @@ what a type is rather than by surface:
 Both carry each surface's derives behind a feature, so that a build pays
 only for the surfaces it compiles: serde always; `schemars::JsonSchema`
 behind `schema`, which the `mcp` feature of `oxidgene-api` enables for the
-tool input schemas; `async_graphql::Enum` and the input derives behind
-`graphql`, which the `graphql` feature of `oxidgene-api` enables. The UI and
+tool input schemas; `async_graphql::Enum`, the input derives and the output
+object derive behind `graphql`, which the `graphql` feature of
+`oxidgene-api` enables. The UI and
 the desktop build neither `graphql` derive, which the web-only guard checks
 on the resolved graph. `oxidgene-db` takes the parameters it executes, such
 as a person search's sort order or a repository's patch, from the contract
-too. A guard keeps one declaration per name
+too, and returns its dictionary and tag rows as the contract's types. A guard keeps one declaration per name
 ([Development §2.8](development.md#28-guards)).
 
 **`oxidgene-ui` stays platform-free.** It is compiled for wasm as well as for

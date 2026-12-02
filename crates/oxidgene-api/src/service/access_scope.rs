@@ -21,11 +21,12 @@ use oxidgene_db::repo::{
     AccessScope, AccessScopeRepo, AncestryRepo, PersonRepo, RedactionRepo, TreeRepo, display_names,
 };
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::profile::ProfileService;
 use crate::service::scope::{TreeResource, begin_write, commit_tx, require_tree_resource};
+pub use oxidgene_contract::sharing::{ScopePreview, ScopeView};
 
 /// The live persons of `tree_id` and how their families link them: what a
 /// scope or an exclusion walks.
@@ -47,20 +48,6 @@ pub(crate) async fn kinship(
         }
     }
     Ok((Kinship::of_families(families.values()), live))
-}
-
-/// A scope as the sharing surfaces show it: its definition, its root's
-/// name, and whether the root is deleted, which leaves the scope empty until
-/// the root is restored.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct ScopeView {
-    pub id: Uuid,
-    #[serde(flatten)]
-    pub definition: ScopeDefinition,
-    /// The root's display name; none when they have none.
-    pub person_name: Option<String>,
-    /// The root is deleted: the scope reaches nobody until it is restored.
-    pub person_deleted: bool,
 }
 
 /// The views of `scope_ids`, by scope; a scope not found is left out.
@@ -230,21 +217,6 @@ fn scope_not_found(id: Uuid) -> OxidGeneError {
 pub struct ScopePreviewRequest {
     #[serde(default)]
     pub scope: Option<ScopeDefinition>,
-}
-
-/// What a scope reaches (docs/authorization.md §6.5, Preview).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct ScopePreview {
-    /// The persons the definition reaches, or the tree's live persons
-    /// without one.
-    pub person_count: u64,
-    /// Of those, the persons a Visitor sees: neither excluded from sharing,
-    /// nor private, nor contemporary under the tree's settings
-    /// (docs/privacy.md §3.1). What the visibility settings announce before
-    /// saving (§6.4).
-    pub visitor_count: u64,
-    /// Of those, the persons excluded from sharing, whom no share reaches.
-    pub excluded_count: u64,
 }
 
 /// The persons `request` reaches in `tree_id`, writing nothing.

@@ -3,7 +3,7 @@ type: "API Specification"
 title: "API Contract"
 description: "REST and GraphQL contract for OxidGene, including endpoints, pagination, and payload conventions."
 tags: [oxidgene, specification, api, contract]
-generated: { by: human:maintainer, at: 2026-12-02T07:48:17Z }
+generated: { by: human:maintainer, at: 2026-12-02T11:03:02Z }
 ---
 
 
@@ -83,8 +83,13 @@ MCP tools, the UI's client and GraphQL use that declaration
   update and `…Merge` for a merge (`NewEvent`, `EventPatch`,
   `PlaceMerge`), the enums only an operation uses (`PersonSearchSort`,
   `SuggestionField`, `BulkTagAction`, `MediaFidelity`, `EmailPreference`,
-  `Delivery`, `PlaceKind`), and the update convention
-  ([Update semantics](#update-semantics--omitted-vs-null)).
+  `Delivery`, `PlaceKind`), the update convention
+  ([Update semantics](#update-semantics--omitted-vs-null)), and what a
+  read returns that is no stored record: a tag with its counts, a
+  dictionary entry, the statistics, a notification, a member, an
+  invitation. REST and the MCP tools serialize it, the UI deserializes it,
+  and GraphQL derives its object from it behind `graphql`, under the `Gql…`
+  name the SDL has always had.
 
 A surface adds nothing to these shapes but its envelope: REST puts the
 identifiers of its path in the path, an MCP tool flattens the shape beside
@@ -106,8 +111,8 @@ import, and the Geneanet preview, whose deposit sizes are pairs where REST
 sends a JSON object), are declared in `crates/oxidgene-api/src/graphql/`:
 no other input object exists on GraphQL alone, and a guard keeps it so.
 
-A GraphQL output object is the record itself, never a copy of its
-fields. The pattern, applied record by record:
+A GraphQL output object is the record or the payload itself, never a copy
+of its fields. The pattern, applied record by record:
 
 - The record derives `async_graphql::SimpleObject` behind core's (or the
   contract's) `graphql` feature. One GraphQL shows as it is takes its SDL
@@ -132,6 +137,19 @@ fields. The pattern, applied record by record:
 - An enum with data GraphQL shows as an object with one field per variant
   has that view beside the helpers, in `oxidgene_core::graphql`
   (`RecordSnapshotView`, the SDL's `GqlRecordSnapshot`).
+- A payload is declared as a record is. Its identifiers are `Uuid`, shown
+  as `ID` by derived fields; a field typed by a core enum (`TreeRole`,
+  `Sex`, `DateQualifier`) is that enum on every surface, where GraphQL used
+  to show the text of it; a payload that flattens a record on REST
+  (`#[serde(flatten)]`) shows it as a field of its own in GraphQL (the
+  place of a `PlaceDictionaryEntry`). One whose GraphQL object has nested
+  resolvers takes the wrapper of a record: `GqlSourceDictionaryEntry`
+  flattens `SourceDictionaryEntry`, whose `source` it skips, and adds the
+  `source` resolver; `GqlUserProfile` adds `avatarUrl` to `UserProfile`.
+- A connection (`edges`, `pageInfo`, `totalCount`) is GraphQL's own
+  envelope around the payload of a REST page, declared by the `connection!`
+  macro of `oxidgene-api/src/graphql/`; the notification list, which adds
+  its unread count, writes its own.
 
 An object of its own wraps a record only to add fields the record does
 not have — a tree's import state and viewer access, which a read already

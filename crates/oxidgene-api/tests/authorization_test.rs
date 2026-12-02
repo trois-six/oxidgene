@@ -865,7 +865,7 @@ async fn members_leave_the_owner_hands_over_and_cannot_leave() {
         )
         .await;
     assert_eq!(
-        answer["data"]["transferTreeOwnership"]["role"], "owner",
+        answer["data"]["transferTreeOwnership"]["role"], "OWNER",
         "{answer}"
     );
     assert_eq!(

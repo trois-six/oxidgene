@@ -288,7 +288,10 @@ async fn follow_account(
     };
     api.set_csrf_token(session.csrf_token.as_deref());
     let mut unauthorized = api.watch_unauthorized();
-    let me = api.me().await.unwrap_or_else(|_| Me::from_session(&user));
+    let me = api
+        .me()
+        .await
+        .unwrap_or_else(|_| crate::api::account::me_from_session(&user));
     apply_account_language(me.locale.as_deref(), language).await;
     state.set(AccountState::SignedIn(Box::new(SignedIn {
         me,
@@ -353,7 +356,7 @@ mod tests {
 
     fn signed_in(role: InstanceRole) -> AccountState {
         AccountState::SignedIn(Box::new(SignedIn {
-            me: Me::from_session(&SessionUser {
+            me: crate::api::account::me_from_session(&SessionUser {
                 id: Uuid::nil(),
                 display_name: Some("Ada Example".into()),
                 email: None,

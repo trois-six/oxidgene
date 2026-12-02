@@ -7,14 +7,31 @@
 //! `oidc` (`crate::account`). Nothing here is cached: every answer describes
 //! a session or an account that another device may change at any time.
 
-use chrono::{DateTime, Utc};
 use oxidgene_contract::account::{IdentityRebind, ProfilePatch, UserPatch};
-use oxidgene_core::access::{InstanceRole, UserStatus};
+use oxidgene_core::access::InstanceRole;
 use oxidgene_core::types::Connection;
 use serde::Deserialize;
 use uuid::Uuid;
 
+pub use oxidgene_contract::account::{AvatarInfo, ManagedUser, Me, SessionView};
+
 use super::{ApiClient, ApiError};
+
+/// The account as far as `/auth/session` describes it, before — or without —
+/// `/me`: no avatar and no provider's name.
+pub fn me_from_session(user: &SessionUser) -> Me {
+    Me {
+        id: user.id,
+        display_name: user.display_name.clone(),
+        provider_name: None,
+        avatar: None,
+        email: user.email.clone(),
+        email_verified: user.email_verified,
+        locale: user.locale.clone(),
+        instance_role: user.instance_role,
+        can_create_trees: user.can_create_trees,
+    }
+}
 
 /// What `GET /auth/session` answers, always with `200`.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -55,59 +72,6 @@ pub struct SessionUser {
     pub can_create_trees: bool,
 }
 
-/// An uploaded avatar's version; `None` where the avatar is generated.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct AvatarInfo {
-    /// The version its address carries (`docs/architecture.md` §4.3).
-    pub version: String,
-    pub updated_at: DateTime<Utc>,
-}
-
-/// The signed-in user's own account: `GET /api/v1/me`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Me {
-    pub id: Uuid,
-    #[serde(default)]
-    pub display_name: Option<String>,
-    /// The provider's name, which returns when the user clears their own.
-    #[serde(default)]
-    pub provider_name: Option<String>,
-    #[serde(default)]
-    pub avatar: Option<AvatarInfo>,
-    #[serde(default)]
-    pub email: Option<String>,
-    #[serde(default)]
-    pub email_verified: bool,
-    #[serde(default)]
-    pub locale: Option<String>,
-    pub instance_role: InstanceRole,
-    #[serde(default)]
-    pub can_create_trees: bool,
-}
-
-impl Me {
-    /// The account as far as `/auth/session` describes it, before — or
-    /// without — `/me`: no avatar and no provider's name.
-    pub fn from_session(user: &SessionUser) -> Self {
-        Self {
-            id: user.id,
-            display_name: user.display_name.clone(),
-            provider_name: None,
-            avatar: None,
-            email: user.email.clone(),
-            email_verified: user.email_verified,
-            locale: user.locale.clone(),
-            instance_role: user.instance_role,
-            can_create_trees: user.can_create_trees,
-        }
-    }
-
-    /// Whether the user is an instance administrator.
-    pub fn is_admin(&self) -> bool {
-        self.instance_role == InstanceRole::Admin
-    }
-}
-
 /// The square of the upright image an avatar is cut from, in its pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AvatarCrop {
@@ -116,49 +80,11 @@ pub struct AvatarCrop {
     pub size: u32,
 }
 
-/// One of the signed-in user's sessions: `GET /api/v1/me/sessions`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct SessionEntry {
-    pub id: Uuid,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: DateTime<Utc>,
-    pub client_id: String,
-    /// `firefox`, `chrome`, `edge`, `safari`, `opera` or `other`.
-    pub browser: String,
-    pub current: bool,
-}
-
 /// What a sign-out answers: the provider's end-session address, if any.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 pub struct LogoutAnswer {
     #[serde(default)]
     pub logout_url: Option<String>,
-}
-
-/// A user as an administrator manages them: `GET /api/v1/admin/users`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct ManagedUser {
-    pub id: Uuid,
-    #[serde(default)]
-    pub display_name: Option<String>,
-    #[serde(default)]
-    pub username: Option<String>,
-    #[serde(default)]
-    pub email: Option<String>,
-    #[serde(default)]
-    pub email_verified: bool,
-    #[serde(default)]
-    pub issuer: Option<String>,
-    #[serde(default)]
-    pub subject: Option<String>,
-    #[serde(default)]
-    pub avatar: Option<AvatarInfo>,
-    pub instance_role: InstanceRole,
-    #[serde(default)]
-    pub can_create_trees: bool,
-    pub status: UserStatus,
-    pub created_at: DateTime<Utc>,
-    pub last_sign_in_at: DateTime<Utc>,
 }
 
 /// The size of the administrator's user pages.
@@ -246,7 +172,7 @@ impl ApiClient {
         ))
     }
 
-    pub async fn my_sessions(&self) -> Result<Vec<SessionEntry>, ApiError> {
+    pub async fn my_sessions(&self) -> Result<Vec<SessionView>, ApiError> {
         self.get_fresh("/api/v1/me/sessions").await
     }
 
@@ -397,7 +323,7 @@ mod tests {
         .unwrap();
         assert!(signed.signs_in());
         assert_eq!(signed.csrf_token.as_deref(), Some("c"));
-        let me = Me::from_session(signed.user.as_ref().unwrap());
+        let me = me_from_session(signed.user.as_ref().unwrap());
         assert_eq!(me.display_name.as_deref(), Some("Ada Example"));
         assert!(!me.is_admin());
     }

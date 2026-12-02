@@ -2,8 +2,7 @@
 //! of the web build (docs/authorization.md §5, §9.2, §10), calling the same
 //! services as REST with the request's viewer.
 
-use async_graphql::{Context, ID, Object, Result, SimpleObject};
-use chrono::{DateTime, Utc};
+use async_graphql::{Context, ID, Object, Result};
 use oxidgene_db::repo::{AccessEvent, PaginationParams};
 
 use super::scope::{boxed, live_tree, uuid, viewer_from_ctx};
@@ -12,10 +11,6 @@ use crate::service::access_log;
 use crate::service::membership::{self, AdminTree, MemberView};
 use oxidgene_contract::member::MemberPatch;
 
-fn id(uuid: uuid::Uuid) -> ID {
-    ID(uuid.to_string())
-}
-
 fn params(first: Option<i32>, after: Option<String>) -> PaginationParams {
     PaginationParams {
         first: first.map_or(25, |first| u64::try_from(first).unwrap_or(0)),
@@ -23,120 +18,24 @@ fn params(first: Option<i32>, after: Option<String>) -> PaginationParams {
     }
 }
 
-/// A member of a tree: REST `GET /trees/{tree_id}/members`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlTreeMember {
-    pub user_id: ID,
-    pub display_name: Option<String>,
-    /// `owner`, `editor` or `guest`.
-    pub role: String,
-    /// The part of the tree the member is limited to; none for the whole
-    /// tree.
-    pub scope: Option<super::sharing::GqlAccessScope>,
-    pub self_person_id: Option<ID>,
-    pub expires_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-impl From<MemberView> for GqlTreeMember {
-    fn from(member: MemberView) -> Self {
-        Self {
-            user_id: id(member.user_id),
-            display_name: member.display_name,
-            role: member.role.as_str().to_string(),
-            scope: member.scope.map(Into::into),
-            self_person_id: member.self_person_id.map(id),
-            expires_at: member.expires_at,
-            created_at: member.created_at,
-            updated_at: member.updated_at,
-        }
-    }
-}
-
 connection!(
     GqlTreeMemberEdge,
     GqlTreeMemberConnection,
-    GqlTreeMember,
+    MemberView,
     MemberView
 );
-
-/// A tree as an administrator sees it: REST `GET /admin/trees`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlAdminTree {
-    pub id: ID,
-    pub name: String,
-    pub owner_id: Option<ID>,
-    pub owner_name: Option<String>,
-    pub person_count: i64,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-impl From<AdminTree> for GqlAdminTree {
-    fn from(tree: AdminTree) -> Self {
-        Self {
-            id: id(tree.id),
-            name: tree.name,
-            owner_id: tree.owner_id.map(id),
-            owner_name: tree.owner_name,
-            person_count: tree.person_count,
-            created_at: tree.created_at,
-            updated_at: tree.updated_at,
-        }
-    }
-}
 
 connection!(
     GqlAdminTreeEdge,
     GqlAdminTreeConnection,
-    GqlAdminTree,
+    AdminTree,
     AdminTree
 );
-
-/// One event of the access log: REST `GET /trees/{tree_id}/access-log`
-/// and `GET /admin/access-log`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlAccessEvent {
-    pub id: ID,
-    pub occurred_at: DateTime<Utc>,
-    pub kind: String,
-    pub principal_kind: String,
-    pub user_id: Option<ID>,
-    pub api_client_id: Option<ID>,
-    pub share_link_id: Option<ID>,
-    pub client_id: Option<String>,
-    pub tree_id: Option<ID>,
-    pub route: Option<String>,
-    pub permission: Option<String>,
-    pub outcome: String,
-    pub request_id: Option<String>,
-}
-
-impl From<AccessEvent> for GqlAccessEvent {
-    fn from(event: AccessEvent) -> Self {
-        Self {
-            id: id(event.id),
-            occurred_at: event.occurred_at,
-            kind: event.kind,
-            principal_kind: event.principal_kind,
-            user_id: event.user_id.map(id),
-            api_client_id: event.api_client_id.map(id),
-            share_link_id: event.share_link_id.map(id),
-            client_id: event.client_id,
-            tree_id: event.tree_id.map(id),
-            route: event.route,
-            permission: event.permission,
-            outcome: event.outcome,
-            request_id: event.request_id,
-        }
-    }
-}
 
 connection!(
     GqlAccessEventEdge,
     GqlAccessEventConnection,
-    GqlAccessEvent,
+    AccessEvent,
     AccessEvent
 );
 
@@ -249,7 +148,7 @@ impl MemberMutation {
         tree_id: ID,
         user_id: ID,
         input: MemberPatch,
-    ) -> Result<GqlTreeMember> {
+    ) -> Result<MemberView> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let member = membership::update_member(
@@ -262,7 +161,7 @@ impl MemberMutation {
                 input,
             )
             .await?;
-            Ok(member.into())
+            Ok(member)
         })
         .await
     }
@@ -296,7 +195,7 @@ impl MemberMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         user_id: ID,
-    ) -> Result<GqlTreeMember> {
+    ) -> Result<MemberView> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let owner = membership::transfer_ownership(
@@ -308,7 +207,7 @@ impl MemberMutation {
                 uuid(&user_id)?,
             )
             .await?;
-            Ok(owner.into())
+            Ok(owner)
         })
         .await
     }
@@ -319,7 +218,7 @@ impl MemberMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         user_id: ID,
-    ) -> Result<GqlTreeMember> {
+    ) -> Result<MemberView> {
         boxed(async move {
             let owner = membership::assign_owner(
                 viewer_from_ctx(ctx),
@@ -329,7 +228,7 @@ impl MemberMutation {
                 uuid(&user_id)?,
             )
             .await?;
-            Ok(owner.into())
+            Ok(owner)
         })
         .await
     }

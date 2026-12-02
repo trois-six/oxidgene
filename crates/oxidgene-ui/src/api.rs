@@ -48,6 +48,7 @@ pub use oxidgene_contract::dictionary::{
     SourceDictionaryGroup,
 };
 pub use oxidgene_contract::duplicates::{DuplicatePair, LifeDates, PotentialDuplicates};
+pub use oxidgene_contract::exclusion::ExclusionView;
 pub use oxidgene_contract::place::PlaceSuggestion;
 pub use oxidgene_contract::reference::{
     GivenNameReference, GivenNameReferenceMatch, OccupationReference, OccupationReferenceMatch,
@@ -214,24 +215,6 @@ impl std::ops::Deref for TreeListItem {
     fn deref(&self) -> &Self::Target {
         &self.tree
     }
-}
-
-/// An exclusion from sharing, as the tree's list shows it
-/// (`docs/privacy.md` §6).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Exclusion {
-    pub id: Uuid,
-    pub kind: oxidgene_core::ExclusionKind,
-    pub person_id: Uuid,
-    pub depth: Option<i32>,
-    pub include_root: bool,
-    pub include_spouses: bool,
-    /// The root's display name.
-    pub person_name: Option<String>,
-    /// The root is deleted: the exclusion covers nobody until it is restored.
-    pub person_deleted: bool,
-    /// The persons it covers now.
-    pub person_count: u64,
 }
 
 #[derive(Debug, Serialize)]
@@ -2039,7 +2022,7 @@ impl ApiClient {
 
     /// The exclusions from sharing of tree `tree_id`, oldest first. Read
     /// fresh each time: the persons they cover follow the family links.
-    pub async fn list_exclusions(&self, tree_id: Uuid) -> Result<Vec<Exclusion>, ApiError> {
+    pub async fn list_exclusions(&self, tree_id: Uuid) -> Result<Vec<ExclusionView>, ApiError> {
         self.get_fresh(&format!("/api/v1/trees/{tree_id}/exclusions"))
             .await
     }
@@ -2049,7 +2032,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         body: &NewExclusion,
-    ) -> Result<Exclusion, ApiError> {
+    ) -> Result<ExclusionView, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/exclusions"), body)
             .await
     }

@@ -3,24 +3,19 @@
 //! access scope, calling the same services as REST with the request's
 //! viewer. Web build only, and absent from the `none` mode.
 
-use async_graphql::{Context, ID, Object, Result, SimpleObject};
-use chrono::{DateTime, Utc};
-use oxidgene_contract::sharing::Delivery;
-use oxidgene_core::sharing::{ScopeDefinition, ScopeKind};
+use async_graphql::{Context, ID, Object, Result};
+use oxidgene_core::sharing::ScopeDefinition;
 use oxidgene_db::repo::PaginationParams;
 
 use super::account::auth_from_ctx;
-use super::member::GqlTreeMember;
+
 use super::scope::{boxed, live_tree, uuid, viewer_from_ctx};
 use super::types::{db_from_ctx, profiles_from_ctx, reader_from_ctx};
 use crate::service::access_scope::{self, ScopePreview, ScopePreviewRequest, ScopeView};
 use crate::service::share_link::{self, CreatedShareLink, ShareLinkView};
-use crate::service::sharing::{self, InvitationView, MyInvitation, ShareCandidate};
+use crate::service::sharing::{self, InvitationView, MyInvitation, ShareCandidate, ShareOutcome};
+use oxidgene_contract::member::MemberView;
 use oxidgene_contract::sharing::{NewShareLinkRequest, ShareLinkPatch, ShareRequest};
-
-fn id(uuid: uuid::Uuid) -> ID {
-    ID(uuid.to_string())
-}
 
 fn params(first: Option<i32>, after: Option<String>) -> PaginationParams {
     PaginationParams {
@@ -29,200 +24,19 @@ fn params(first: Option<i32>, after: Option<String>) -> PaginationParams {
     }
 }
 
-/// A scope as it is shown: REST's `scope` object.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlAccessScope {
-    pub id: ID,
-    pub kind: ScopeKind,
-    pub person_id: ID,
-    pub depth: Option<i32>,
-    pub include_self: bool,
-    pub include_spouses: bool,
-    pub collateral: bool,
-    pub person_name: Option<String>,
-    pub person_deleted: bool,
-}
-
-impl From<ScopeView> for GqlAccessScope {
-    fn from(view: ScopeView) -> Self {
-        Self {
-            id: id(view.id),
-            kind: view.definition.kind,
-            person_id: id(view.definition.person_id.uuid()),
-            depth: view
-                .definition
-                .depth
-                .and_then(|depth| i32::try_from(depth).ok()),
-            include_self: view.definition.include_self,
-            include_spouses: view.definition.include_spouses,
-            collateral: view.definition.collateral,
-            person_name: view.person_name,
-            person_deleted: view.person_deleted,
-        }
-    }
-}
-
-/// A pending invitation: REST `GET /trees/{tree_id}/invitations`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlTreeInvitation {
-    pub id: ID,
-    pub email: String,
-    pub role: String,
-    pub scope: Option<GqlAccessScope>,
-    pub membership_expires_at: Option<DateTime<Utc>>,
-    pub expires_at: DateTime<Utc>,
-    pub created_at: DateTime<Utc>,
-    pub last_sent_at: Option<DateTime<Utc>>,
-    pub link: String,
-    pub delivery: Delivery,
-}
-
-impl From<InvitationView> for GqlTreeInvitation {
-    fn from(view: InvitationView) -> Self {
-        Self {
-            id: id(view.id),
-            email: view.email,
-            role: view.role.as_str().to_string(),
-            scope: view.scope.map(Into::into),
-            membership_expires_at: view.membership_expires_at,
-            expires_at: view.expires_at,
-            created_at: view.created_at,
-            last_sent_at: view.last_sent_at,
-            link: view.link,
-            delivery: view.delivery,
-        }
-    }
-}
-
 connection!(
     GqlTreeInvitationEdge,
     GqlTreeInvitationConnection,
-    GqlTreeInvitation,
+    InvitationView,
     InvitationView
 );
-
-/// An invitation the signed-in user may accept: REST `GET /me/invitations`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlMyInvitation {
-    pub id: ID,
-    pub tree_id: ID,
-    pub tree_name: String,
-    pub inviter_name: Option<String>,
-    pub role: String,
-    pub scoped: bool,
-    pub membership_expires_at: Option<DateTime<Utc>>,
-    pub expires_at: DateTime<Utc>,
-    pub created_at: DateTime<Utc>,
-}
-
-impl From<MyInvitation> for GqlMyInvitation {
-    fn from(view: MyInvitation) -> Self {
-        Self {
-            id: id(view.id),
-            tree_id: id(view.tree_id),
-            tree_name: view.tree_name,
-            inviter_name: view.inviter_name,
-            role: view.role.as_str().to_string(),
-            scoped: view.scoped,
-            membership_expires_at: view.membership_expires_at,
-            expires_at: view.expires_at,
-            created_at: view.created_at,
-        }
-    }
-}
-
-/// One of the people the owner already shares with.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlShareCandidate {
-    pub user_id: ID,
-    pub display_name: Option<String>,
-}
-
-impl From<ShareCandidate> for GqlShareCandidate {
-    fn from(candidate: ShareCandidate) -> Self {
-        Self {
-            user_id: id(candidate.user_id),
-            display_name: candidate.display_name,
-        }
-    }
-}
-
-/// What sharing made: REST `POST /trees/{tree_id}/members`, a membership
-/// (`201`) or an invitation (`202`).
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlShareOutcome {
-    pub member: Option<GqlTreeMember>,
-    pub invitation: Option<GqlTreeInvitation>,
-}
-
-/// A share link: REST `GET /trees/{tree_id}/share-links`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlShareLink {
-    pub id: ID,
-    pub label: Option<String>,
-    pub scope: Option<GqlAccessScope>,
-    pub expires_at: Option<DateTime<Utc>>,
-    pub expired: bool,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: Option<DateTime<Utc>>,
-    pub use_count: i64,
-}
-
-impl From<ShareLinkView> for GqlShareLink {
-    fn from(view: ShareLinkView) -> Self {
-        Self {
-            id: id(view.id),
-            label: view.label,
-            scope: view.scope.map(Into::into),
-            expires_at: view.expires_at,
-            expired: view.expired,
-            created_at: view.created_at,
-            last_used_at: view.last_used_at,
-            use_count: view.use_count,
-        }
-    }
-}
 
 connection!(
     GqlShareLinkEdge,
     GqlShareLinkConnection,
-    GqlShareLink,
+    ShareLinkView,
     ShareLinkView
 );
-
-/// A link just created, with its URL, shown once.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlCreatedShareLink {
-    pub link: GqlShareLink,
-    pub url: String,
-}
-
-impl From<CreatedShareLink> for GqlCreatedShareLink {
-    fn from(created: CreatedShareLink) -> Self {
-        Self {
-            link: created.link.into(),
-            url: created.url,
-        }
-    }
-}
-
-/// What a scope reaches: REST `POST /trees/{tree_id}/access-scopes/preview`.
-#[derive(Debug, Clone, Copy, SimpleObject)]
-pub struct GqlScopePreview {
-    pub person_count: u64,
-    pub visitor_count: u64,
-    pub excluded_count: u64,
-}
-
-impl From<ScopePreview> for GqlScopePreview {
-    fn from(preview: ScopePreview) -> Self {
-        Self {
-            person_count: preview.person_count,
-            visitor_count: preview.visitor_count,
-            excluded_count: preview.excluded_count,
-        }
-    }
-}
 
 /// The sharing queries.
 #[derive(Default)]
@@ -231,11 +45,11 @@ pub struct SharingQuery;
 #[Object]
 impl SharingQuery {
     /// The pending invitations of the signed-in user's verified address.
-    async fn my_invitations(&self, ctx: &Context<'_>) -> Result<Vec<GqlMyInvitation>> {
+    async fn my_invitations(&self, ctx: &Context<'_>) -> Result<Vec<MyInvitation>> {
         boxed(async move {
             auth_from_ctx(ctx).sharing_env()?;
             let list = sharing::my_invitations(viewer_from_ctx(ctx), reader_from_ctx(ctx)).await?;
-            Ok(list.into_iter().map(Into::into).collect())
+            Ok(list.into_iter().collect())
         })
         .await
     }
@@ -245,14 +59,14 @@ impl SharingQuery {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-    ) -> Result<Vec<GqlShareCandidate>> {
+    ) -> Result<Vec<ShareCandidate>> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             auth_from_ctx(ctx).sharing_env()?;
             let list =
                 sharing::share_candidates(viewer_from_ctx(ctx), reader_from_ctx(ctx), tree_id)
                     .await?;
-            Ok(list.into_iter().map(Into::into).collect())
+            Ok(list.into_iter().collect())
         })
         .await
     }
@@ -303,16 +117,12 @@ impl SharingQuery {
 
     /// The scope a tree's Visitors are limited to; `null` for the whole
     /// tree.
-    async fn visitor_scope(
-        &self,
-        ctx: &Context<'_>,
-        tree_id: ID,
-    ) -> Result<Option<GqlAccessScope>> {
+    async fn visitor_scope(&self, ctx: &Context<'_>, tree_id: ID) -> Result<Option<ScopeView>> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             auth_from_ctx(ctx).sharing_env()?;
             let scope = access_scope::visitor_scope(reader_from_ctx(ctx), tree_id).await?;
-            Ok(scope.map(Into::into))
+            Ok(scope)
         })
         .await
     }
@@ -324,7 +134,7 @@ impl SharingQuery {
         ctx: &Context<'_>,
         tree_id: ID,
         scope: Option<ScopeDefinition>,
-    ) -> Result<GqlScopePreview> {
+    ) -> Result<ScopePreview> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             auth_from_ctx(ctx).sharing_env()?;
@@ -332,7 +142,7 @@ impl SharingQuery {
             let preview =
                 access_scope::preview(db_from_ctx(ctx), profiles_from_ctx(ctx), tree_id, &request)
                     .await?;
-            Ok(preview.into())
+            Ok(preview)
         })
         .await
     }
@@ -352,17 +162,14 @@ impl SharingMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         input: ShareRequest,
-    ) -> Result<GqlShareOutcome> {
+    ) -> Result<ShareOutcome> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let env = auth_from_ctx(ctx).sharing_env()?;
-            let outcome =
+            Ok(
                 sharing::share(viewer_from_ctx(ctx), db_from_ctx(ctx), &env, tree_id, input)
-                    .await?;
-            Ok(GqlShareOutcome {
-                member: outcome.member.map(Into::into),
-                invitation: outcome.invitation.map(Into::into),
-            })
+                    .await?,
+            )
         })
         .await
     }
@@ -373,7 +180,7 @@ impl SharingMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         invitation_id: ID,
-    ) -> Result<GqlTreeInvitation> {
+    ) -> Result<InvitationView> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let env = auth_from_ctx(ctx).sharing_env()?;
@@ -385,7 +192,7 @@ impl SharingMutation {
                 uuid(&invitation_id)?,
             )
             .await?;
-            Ok(invitation.into())
+            Ok(invitation)
         })
         .await
     }
@@ -414,11 +221,7 @@ impl SharingMutation {
 
     /// Accept an invitation addressed to the signed-in user's verified
     /// address: it becomes their membership.
-    async fn accept_invitation(
-        &self,
-        ctx: &Context<'_>,
-        invitation_id: ID,
-    ) -> Result<GqlTreeMember> {
+    async fn accept_invitation(&self, ctx: &Context<'_>, invitation_id: ID) -> Result<MemberView> {
         boxed(async move {
             let env = auth_from_ctx(ctx).sharing_env()?;
             let member = sharing::accept_invitation(
@@ -428,7 +231,7 @@ impl SharingMutation {
                 uuid(&invitation_id)?,
             )
             .await?;
-            Ok(member.into())
+            Ok(member)
         })
         .await
     }
@@ -454,14 +257,14 @@ impl SharingMutation {
         ctx: &Context<'_>,
         tree_id: ID,
         input: NewShareLinkRequest,
-    ) -> Result<GqlCreatedShareLink> {
+    ) -> Result<CreatedShareLink> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             let env = auth_from_ctx(ctx).sharing_env()?;
             let created =
                 share_link::create(viewer_from_ctx(ctx), db_from_ctx(ctx), &env, tree_id, input)
                     .await?;
-            Ok(created.into())
+            Ok(created)
         })
         .await
     }
@@ -473,7 +276,7 @@ impl SharingMutation {
         tree_id: ID,
         link_id: ID,
         input: ShareLinkPatch,
-    ) -> Result<GqlShareLink> {
+    ) -> Result<ShareLinkView> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             auth_from_ctx(ctx).sharing_env()?;
@@ -486,7 +289,7 @@ impl SharingMutation {
                 input,
             )
             .await?;
-            Ok(link.into())
+            Ok(link)
         })
         .await
     }

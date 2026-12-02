@@ -979,7 +979,7 @@ impl DictionaryRepo {
             .map(|&person_id| {
                 let name = name_by_person.get(&person_id);
                 PersonUsageEntry {
-                    person_id: person_id.into(),
+                    person_id,
                     given_names: name.and_then(|n| trimmed(n.given_names.as_deref())),
                     // Full surname: this feeds a display list, not a filing key.
                     surname: name.and_then(|n| {

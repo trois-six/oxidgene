@@ -6,64 +6,21 @@
 use std::time::Duration;
 
 use async_graphql::{Context, ID, Object, Result, SimpleObject};
-use chrono::{DateTime, Utc};
-use oxidgene_contract::notification::{KindPreference, PreferencesPatch};
+use oxidgene_contract::notification::PreferencesPatch;
 use oxidgene_db::repo::PaginationParams;
 
 use super::account::auth_from_ctx;
 use super::scope::{boxed, uuids, viewer_from_ctx};
 use super::types::{db_from_ctx, reader_from_ctx};
 use crate::service::notification::{
-    self, MarkRead, NotificationKind, NotificationPage, NotificationPreferences, NotificationView,
+    self, MarkRead, NotificationPage, NotificationPreferences, NotificationView,
 };
-use crate::service::updates::{self, UpdateEvent, Updates};
-
-fn id(uuid: uuid::Uuid) -> ID {
-    ID(uuid.to_string())
-}
-
-/// A notification: REST `GET /me/notifications`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlNotification {
-    pub id: ID,
-    pub kind: NotificationKind,
-    pub tree_id: Option<ID>,
-    pub tree_name: Option<String>,
-    pub tree_unavailable: bool,
-    pub actor_id: Option<ID>,
-    pub actor_name: Option<String>,
-    pub subject_id: Option<ID>,
-    pub subject_name: Option<String>,
-    pub outcome: Option<String>,
-    pub count: i32,
-    pub created_at: DateTime<Utc>,
-    pub read_at: Option<DateTime<Utc>>,
-}
-
-impl From<NotificationView> for GqlNotification {
-    fn from(view: NotificationView) -> Self {
-        Self {
-            id: id(view.id),
-            kind: view.kind,
-            tree_id: view.tree_id.map(id),
-            tree_name: view.tree_name,
-            tree_unavailable: view.tree_unavailable,
-            actor_id: view.actor_id.map(id),
-            actor_name: view.actor_name,
-            subject_id: view.subject_id.map(id),
-            subject_name: view.subject_name,
-            outcome: view.outcome,
-            count: view.count,
-            created_at: view.created_at,
-            read_at: view.read_at,
-        }
-    }
-}
+use crate::service::updates::{self, Updates};
 
 #[derive(Debug, Clone, SimpleObject)]
 pub struct GqlNotificationEdge {
     pub cursor: String,
-    pub node: GqlNotification,
+    pub node: NotificationView,
 }
 
 /// A page of notifications, newest first, and how many are unread.
@@ -84,64 +41,12 @@ impl From<NotificationPage> for GqlNotificationConnection {
                 .into_iter()
                 .map(|edge| GqlNotificationEdge {
                     cursor: edge.cursor,
-                    node: edge.node.into(),
+                    node: edge.node,
                 })
                 .collect(),
             page_info: page.page.page_info,
             total_count: page.page.total_count,
             unread_count: i64::try_from(page.unread_count).unwrap_or(i64::MAX),
-        }
-    }
-}
-
-/// The preferences: REST `GET /me/notification-preferences`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlNotificationPreferences {
-    pub email_available: bool,
-    pub email_enabled: bool,
-    pub kinds: Vec<KindPreference>,
-}
-
-impl From<NotificationPreferences> for GqlNotificationPreferences {
-    fn from(preferences: NotificationPreferences) -> Self {
-        Self {
-            email_available: preferences.email_available,
-            email_enabled: preferences.email_enabled,
-            kinds: preferences.kinds,
-        }
-    }
-}
-
-/// One event of the long poll: its type and id.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlUpdateEvent {
-    /// `notification`.
-    #[graphql(name = "type")]
-    pub kind: String,
-    pub id: ID,
-}
-
-impl From<UpdateEvent> for GqlUpdateEvent {
-    fn from(event: UpdateEvent) -> Self {
-        Self {
-            kind: event.kind.to_string(),
-            id: id(event.id),
-        }
-    }
-}
-
-/// What the long poll answers: REST `GET /me/updates`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlUpdates {
-    pub events: Vec<GqlUpdateEvent>,
-    pub cursor: String,
-}
-
-impl From<Updates> for GqlUpdates {
-    fn from(updates: Updates) -> Self {
-        Self {
-            events: updates.events.into_iter().map(Into::into).collect(),
-            cursor: updates.cursor,
         }
     }
 }
@@ -173,10 +78,7 @@ impl NotificationQuery {
     }
 
     /// The signed-in user's notification preferences.
-    async fn notification_preferences(
-        &self,
-        ctx: &Context<'_>,
-    ) -> Result<GqlNotificationPreferences> {
+    async fn notification_preferences(&self, ctx: &Context<'_>) -> Result<NotificationPreferences> {
         boxed(async move {
             let preferences = notification::preferences(
                 viewer_from_ctx(ctx),
@@ -184,7 +86,7 @@ impl NotificationQuery {
                 auth_from_ctx(ctx).mailing(),
             )
             .await?;
-            Ok(preferences.into())
+            Ok(preferences)
         })
         .await
     }
@@ -196,7 +98,7 @@ impl NotificationQuery {
         ctx: &Context<'_>,
         after: Option<String>,
         wait: Option<i32>,
-    ) -> Result<GqlUpdates> {
+    ) -> Result<Updates> {
         boxed(async move {
             let wait = wait.map_or(updates::DEFAULT_WAIT, |seconds| {
                 Duration::from_secs(u64::try_from(seconds).unwrap_or(0))
@@ -208,7 +110,7 @@ impl NotificationQuery {
                 wait,
             )
             .await?;
-            Ok(updates.into())
+            Ok(updates)
         })
         .await
     }
@@ -242,7 +144,7 @@ impl NotificationMutation {
         &self,
         ctx: &Context<'_>,
         input: PreferencesPatch,
-    ) -> Result<GqlNotificationPreferences> {
+    ) -> Result<NotificationPreferences> {
         boxed(async move {
             let preferences = notification::update_preferences(
                 viewer_from_ctx(ctx),
@@ -251,7 +153,7 @@ impl NotificationMutation {
                 input,
             )
             .await?;
-            Ok(preferences.into())
+            Ok(preferences)
         })
         .await
     }

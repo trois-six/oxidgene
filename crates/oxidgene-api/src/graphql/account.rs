@@ -12,13 +12,12 @@ use std::sync::Arc;
 
 use async_graphql::{ComplexObject, Context, ID, InputObject, Object, Result, SimpleObject};
 use base64::Engine as _;
-use chrono::{DateTime, Utc};
 use oxidgene_db::repo::PaginationParams;
 
 use super::scope::{boxed, uuid, viewer_from_ctx};
 use super::types::{db_from_ctx, media_from_ctx, reader_from_ctx};
 use crate::auth::{Auth, Principal};
-use crate::service::account::{self, AvatarInfo, ManagedUser, Me, SessionView, UserProfile};
+use crate::service::account::{self, AccountData, ManagedUser, Me, SessionView, UserProfile};
 use crate::service::avatar;
 use oxidgene_contract::account::{IdentityRebind, ProfilePatch, UserPatch};
 
@@ -42,61 +41,18 @@ fn sign_out(ctx: &Context<'_>) {
     ctx.insert_http_header(cookie::CLEAR_SITE_DATA, cookie::CLEAR_CACHE);
 }
 
-/// An uploaded avatar's version.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlUserAvatar {
-    /// The version its address carries.
-    pub version: String,
-    pub updated_at: DateTime<Utc>,
-}
-
-impl From<AvatarInfo> for GqlUserAvatar {
-    fn from(avatar: AvatarInfo) -> Self {
-        Self {
-            version: avatar.version,
-            updated_at: avatar.updated_at,
-        }
-    }
-}
-
-/// The signed-in user's own account: REST `GET /me`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlMe {
-    pub id: ID,
-    pub display_name: Option<String>,
-    pub provider_name: Option<String>,
-    pub avatar: Option<GqlUserAvatar>,
-    pub email: Option<String>,
-    pub email_verified: bool,
-    pub locale: Option<String>,
-    /// `admin` or `user`.
-    pub instance_role: String,
-    pub can_create_trees: bool,
-}
-
-impl From<Me> for GqlMe {
-    fn from(me: Me) -> Self {
-        Self {
-            id: ID(me.id.to_string()),
-            display_name: me.display_name,
-            provider_name: me.provider_name,
-            avatar: me.avatar.map(Into::into),
-            email: me.email,
-            email_verified: me.email_verified,
-            locale: me.locale,
-            instance_role: me.instance_role.to_string(),
-            can_create_trees: me.can_create_trees,
-        }
-    }
-}
-
 /// Another user as their viewers see them: REST `GET /users/{user_id}`.
 #[derive(Debug, Clone, SimpleObject)]
 #[graphql(complex)]
 pub struct GqlUserProfile {
-    pub id: ID,
-    pub display_name: Option<String>,
-    pub avatar: Option<GqlUserAvatar>,
+    #[graphql(flatten)]
+    pub profile: UserProfile,
+}
+
+impl From<UserProfile> for GqlUserProfile {
+    fn from(profile: UserProfile) -> Self {
+        Self { profile }
+    }
 }
 
 #[ComplexObject]
@@ -105,142 +61,16 @@ impl GqlUserProfile {
     /// to fetch with the client's credentials; `null` with the generated
     /// avatar. Its `v` changes with the avatar.
     async fn avatar_url(&self, #[graphql(default = 256)] size: i32) -> Option<String> {
-        self.avatar.as_ref().map(|avatar| {
+        self.profile.avatar.as_ref().map(|avatar| {
             format!(
                 "/api/v1/users/{}/avatar?size={size}&v={}",
-                self.id.as_str(),
-                avatar.version
+                self.profile.id, avatar.version
             )
         })
     }
 }
 
-impl From<UserProfile> for GqlUserProfile {
-    fn from(profile: UserProfile) -> Self {
-        Self {
-            id: ID(profile.id.to_string()),
-            display_name: profile.display_name,
-            avatar: profile.avatar.map(Into::into),
-        }
-    }
-}
-
-/// A user as an administrator manages them: REST `GET /admin/users`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlUser {
-    pub id: ID,
-    pub display_name: Option<String>,
-    pub username: Option<String>,
-    pub email: Option<String>,
-    pub email_verified: bool,
-    pub issuer: Option<String>,
-    pub subject: Option<String>,
-    pub avatar: Option<GqlUserAvatar>,
-    pub instance_role: String,
-    pub can_create_trees: bool,
-    /// `active`, `deactivated` or `erased`.
-    pub status: String,
-    pub created_at: DateTime<Utc>,
-    pub last_sign_in_at: DateTime<Utc>,
-    pub deactivated_at: Option<DateTime<Utc>>,
-    pub erased_at: Option<DateTime<Utc>>,
-}
-
-impl From<ManagedUser> for GqlUser {
-    fn from(user: ManagedUser) -> Self {
-        Self {
-            id: ID(user.id.to_string()),
-            display_name: user.display_name,
-            username: user.username,
-            email: user.email,
-            email_verified: user.email_verified,
-            issuer: user.issuer,
-            subject: user.subject,
-            avatar: user.avatar.map(Into::into),
-            instance_role: user.instance_role.to_string(),
-            can_create_trees: user.can_create_trees,
-            status: user.status.to_string(),
-            created_at: user.created_at,
-            last_sign_in_at: user.last_sign_in_at,
-            deactivated_at: user.deactivated_at,
-            erased_at: user.erased_at,
-        }
-    }
-}
-
-connection!(GqlUserEdge, GqlUserConnection, GqlUser, ManagedUser);
-
-/// One of the signed-in user's sessions: REST `GET /me/sessions`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlUserSession {
-    pub id: ID,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: DateTime<Utc>,
-    pub client_id: String,
-    pub browser: String,
-    pub current: bool,
-}
-
-impl From<SessionView> for GqlUserSession {
-    fn from(session: SessionView) -> Self {
-        Self {
-            id: ID(session.id.to_string()),
-            created_at: session.created_at,
-            last_used_at: session.last_used_at,
-            client_id: session.client_id,
-            browser: session.browser,
-            current: session.current,
-        }
-    }
-}
-
-/// The account data export: REST `GET /me/export`.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlAccountData {
-    pub exported_at: DateTime<Utc>,
-    pub user: GqlUser,
-    pub display_name_set: Option<String>,
-    pub provider_name: Option<String>,
-    pub locale: Option<String>,
-    pub updated_at: DateTime<Utc>,
-    pub memberships: Vec<GqlAccountMembership>,
-    pub invitations: Vec<GqlAccountInvitation>,
-    pub notification_preferences: Vec<GqlAccountPreference>,
-    pub access_events: Vec<super::member::GqlAccessEvent>,
-}
-
-/// A notification preference the user changed, in their account data.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlAccountPreference {
-    /// A notification kind, or `all` for the switch of all email.
-    pub kind: String,
-    /// `off`, `immediate`, `daily`, or `on` for the switch.
-    pub email: String,
-}
-
-/// An invitation addressed to the user, in their account data.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlAccountInvitation {
-    pub tree_id: ID,
-    /// `editor` or `guest`.
-    pub role: String,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
-    pub accepted_at: Option<DateTime<Utc>>,
-    pub declined_at: Option<DateTime<Utc>>,
-    pub revoked_at: Option<DateTime<Utc>>,
-}
-
-/// One of the user's memberships, in their account data.
-#[derive(Debug, Clone, SimpleObject)]
-pub struct GqlAccountMembership {
-    pub tree_id: ID,
-    /// `owner`, `editor` or `guest`.
-    pub role: String,
-    pub self_person_id: Option<ID>,
-    pub expires_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-}
+connection!(GqlUserEdge, GqlUserConnection, ManagedUser, ManagedUser);
 
 /// REST `PUT /me/avatar`: the image and the crop square, in pixels of the
 /// upright image; without the square, the centred largest one.
@@ -266,68 +96,25 @@ pub struct AccountQuery;
 #[Object]
 impl AccountQuery {
     /// The signed-in user's own account.
-    async fn me(&self, ctx: &Context<'_>) -> Result<GqlMe> {
+    async fn me(&self, ctx: &Context<'_>) -> Result<Me> {
         boxed(async move {
             let user = account::me(reader_from_ctx(ctx), principal(ctx)).await?;
-            Ok(Me::from(&user).into())
+            Ok(Me::from(&user))
         })
         .await
     }
 
     /// Everything OxidGene holds about the signed-in user.
-    async fn my_account_data(&self, ctx: &Context<'_>) -> Result<GqlAccountData> {
-        boxed(async move {
-            let data = account::account_data(reader_from_ctx(ctx), principal(ctx)).await?;
-            Ok(GqlAccountData {
-                exported_at: data.exported_at,
-                user: data.user.into(),
-                display_name_set: data.display_name_set,
-                provider_name: data.provider_name,
-                locale: data.locale,
-                updated_at: data.updated_at,
-                memberships: data
-                    .memberships
-                    .into_iter()
-                    .map(|membership| GqlAccountMembership {
-                        tree_id: ID(membership.tree_id.to_string()),
-                        role: membership.role.as_str().to_string(),
-                        self_person_id: membership.self_person_id.map(|id| ID(id.to_string())),
-                        expires_at: membership.expires_at,
-                        created_at: membership.created_at,
-                    })
-                    .collect(),
-                invitations: data
-                    .invitations
-                    .into_iter()
-                    .map(|invitation| GqlAccountInvitation {
-                        tree_id: ID(invitation.tree_id.to_string()),
-                        role: invitation.role.as_str().to_string(),
-                        created_at: invitation.created_at,
-                        expires_at: invitation.expires_at,
-                        accepted_at: invitation.accepted_at,
-                        declined_at: invitation.declined_at,
-                        revoked_at: invitation.revoked_at,
-                    })
-                    .collect(),
-                notification_preferences: data
-                    .notification_preferences
-                    .into_iter()
-                    .map(|preference| GqlAccountPreference {
-                        kind: preference.kind,
-                        email: preference.email,
-                    })
-                    .collect(),
-                access_events: data.access_events.into_iter().map(Into::into).collect(),
-            })
-        })
-        .await
+    async fn my_account_data(&self, ctx: &Context<'_>) -> Result<AccountData> {
+        boxed(async move { Ok(account::account_data(reader_from_ctx(ctx), principal(ctx)).await?) })
+            .await
     }
 
     /// The signed-in user's sessions, newest first.
-    async fn my_sessions(&self, ctx: &Context<'_>) -> Result<Vec<GqlUserSession>> {
+    async fn my_sessions(&self, ctx: &Context<'_>) -> Result<Vec<SessionView>> {
         boxed(async move {
             let sessions = account::my_sessions(&auth_from_ctx(ctx), principal(ctx)).await?;
-            Ok(sessions.into_iter().map(Into::into).collect())
+            Ok(sessions.into_iter().collect())
         })
         .await
     }
@@ -365,11 +152,11 @@ impl AccountQuery {
     }
 
     /// One user, for an administrator; `null` when there is none.
-    async fn user(&self, ctx: &Context<'_>, user_id: ID) -> Result<Option<GqlUser>> {
+    async fn user(&self, ctx: &Context<'_>, user_id: ID) -> Result<Option<ManagedUser>> {
         boxed(async move {
             let id = uuid(&user_id)?;
             match account::managed_user(reader_from_ctx(ctx), principal(ctx), id).await {
-                Ok(user) => Ok(Some(ManagedUser::from(&user).into())),
+                Ok(user) => Ok(Some(ManagedUser::from(&user))),
                 Err(oxidgene_core::OxidGeneError::NotFound { .. }) => Ok(None),
                 Err(error) => Err(error.into()),
             }
@@ -385,10 +172,10 @@ pub struct AccountMutation;
 #[Object]
 impl AccountMutation {
     /// Change the signed-in user's display name or language.
-    async fn update_me(&self, ctx: &Context<'_>, input: ProfilePatch) -> Result<GqlMe> {
+    async fn update_me(&self, ctx: &Context<'_>, input: ProfilePatch) -> Result<Me> {
         boxed(async move {
             let user = account::update_profile(db_from_ctx(ctx), principal(ctx), input).await?;
-            Ok(Me::from(&user).into())
+            Ok(Me::from(&user))
         })
         .await
     }
@@ -396,7 +183,7 @@ impl AccountMutation {
     /// Replace the signed-in user's avatar. Mirrors `PUT /me/avatar`, the
     /// image base64-encoded as for `uploadMediaFile`, within the GraphQL
     /// body limit.
-    async fn upload_my_avatar(&self, ctx: &Context<'_>, input: UploadAvatarInput) -> Result<GqlMe> {
+    async fn upload_my_avatar(&self, ctx: &Context<'_>, input: UploadAvatarInput) -> Result<Me> {
         boxed(async move {
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(&input.content_base64)
@@ -425,7 +212,7 @@ impl AccountMutation {
                 crop,
             )
             .await?;
-            Ok(Me::from(&user).into())
+            Ok(Me::from(&user))
         })
         .await
     }
@@ -474,7 +261,7 @@ impl AccountMutation {
         ctx: &Context<'_>,
         user_id: ID,
         input: UserPatch,
-    ) -> Result<GqlUser> {
+    ) -> Result<ManagedUser> {
         boxed(async move {
             let id = uuid(&user_id)?;
             let user = account::update_user(
@@ -485,7 +272,7 @@ impl AccountMutation {
                 input,
             )
             .await?;
-            Ok(ManagedUser::from(&user).into())
+            Ok(ManagedUser::from(&user))
         })
         .await
     }
@@ -496,7 +283,7 @@ impl AccountMutation {
         ctx: &Context<'_>,
         user_id: ID,
         input: IdentityRebind,
-    ) -> Result<GqlUser> {
+    ) -> Result<ManagedUser> {
         boxed(async move {
             let id = uuid(&user_id)?;
             let user = account::rebind_identity(
@@ -507,7 +294,7 @@ impl AccountMutation {
                 input,
             )
             .await?;
-            Ok(ManagedUser::from(&user).into())
+            Ok(ManagedUser::from(&user))
         })
         .await
     }

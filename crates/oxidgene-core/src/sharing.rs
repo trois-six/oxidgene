@@ -126,8 +126,8 @@ fn default_true() -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(
     feature = "graphql",
-    derive(async_graphql::InputObject),
-    graphql(name = "AccessScopeInput")
+    derive(async_graphql::InputObject, async_graphql::SimpleObject),
+    graphql(name = "GqlScopeDefinition", input_name = "AccessScopeInput")
 )]
 pub struct ScopeDefinition {
     pub kind: ScopeKind,

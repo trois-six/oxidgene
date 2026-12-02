@@ -32,15 +32,15 @@ use oxidgene_db::repo::{
     SharedMembership, TreeInvitation, TreeRepo, UserStatus,
 };
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection, DatabaseTransaction};
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::authz;
-use crate::service::access_scope::{self, ScopeView};
+use crate::service::access_scope::{self};
 use crate::service::history::Change;
 use crate::service::membership::{MemberView, member_view};
 use crate::service::notification::{About, Mailing, Notices, NotificationKind};
 use crate::service::scope::{begin_tree_write, commit_tx};
+pub use oxidgene_contract::sharing::{InvitationView, MyInvitation, ShareCandidate, ShareOutcome};
 
 /// How long an invitation waits for an answer by default.
 pub const INVITATION_DAYS: i64 = 14;
@@ -146,55 +146,6 @@ impl SharingEnv {
 }
 
 // ── Views ───────────────────────────────────────────────────────────────
-
-/// An invitation as the owner's members section lists it.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct InvitationView {
-    pub id: Uuid,
-    pub email: String,
-    pub role: TreeRole,
-    pub scope: Option<ScopeView>,
-    pub membership_expires_at: Option<DateTime<Utc>>,
-    pub expires_at: DateTime<Utc>,
-    pub created_at: DateTime<Utc>,
-    pub last_sent_at: Option<DateTime<Utc>>,
-    /// The link to send by hand, `{public_url}/invitations`: it carries no
-    /// secret, and only the invited verified address accepts.
-    pub link: String,
-    pub delivery: Delivery,
-}
-
-/// An invitation as the invited user sees it on their home.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct MyInvitation {
-    pub id: Uuid,
-    pub tree_id: Uuid,
-    pub tree_name: String,
-    /// The display name of the owner who invited.
-    pub inviter_name: Option<String>,
-    pub role: TreeRole,
-    /// Whether the membership will be limited to a part of the tree.
-    pub scoped: bool,
-    pub membership_expires_at: Option<DateTime<Utc>>,
-    pub expires_at: DateTime<Utc>,
-    pub created_at: DateTime<Utc>,
-}
-
-/// One of the people the owner already shares with (§6.1): never their
-/// address.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct ShareCandidate {
-    pub user_id: Uuid,
-    pub display_name: Option<String>,
-}
-
-/// What sharing made: a membership (`201`), or an invitation (`202`) for
-/// an address no account has.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct ShareOutcome {
-    pub member: Option<MemberView>,
-    pub invitation: Option<InvitationView>,
-}
 
 /// Who a share names.
 enum Target {

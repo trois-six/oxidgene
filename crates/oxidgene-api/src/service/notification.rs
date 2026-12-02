@@ -27,11 +27,14 @@ use oxidgene_db::repo::{
     PaginationParams, TreeRepo, UserStatus,
 };
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use uuid::Uuid;
 
 use crate::mail::templates;
 use crate::service::account::require_user;
+pub use oxidgene_contract::notification::{
+    NotificationPage, NotificationPreferences, NotificationView, UnreadCount, Unsubscribed,
+};
 
 /// How long a notification is kept.
 pub const RETENTION_DAYS: i64 = 90;
@@ -272,18 +275,6 @@ fn effective(changed: &HashMap<String, String>, kind: NotificationKind) -> Email
         .unwrap_or_else(|| default_email(kind))
 }
 
-/// A user's notification preferences: in the application always; by
-/// email as each kind says, unless all email is off.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct NotificationPreferences {
-    /// Whether the deployment mails at all: without, the email preferences
-    /// are hidden.
-    pub email_available: bool,
-    /// The switch turning all email off.
-    pub email_enabled: bool,
-    pub kinds: Vec<KindPreference>,
-}
-
 async fn preferences_of(
     db: &impl ConnectionTrait,
     mailing: Mailing,
@@ -343,13 +334,6 @@ pub async fn update_preferences(
     preferences_of(db, mailing, identity.user_id).await
 }
 
-/// What a one-click unsubscribe turned off: a kind, or the digest's kinds.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct Unsubscribed {
-    /// The kind, or `digest`.
-    pub kind: String,
-}
-
 /// Turn off by email what `token` names (§2.3), without a session: one
 /// kind, or every kind its user wanted daily for a digest's token. An
 /// invalid token, or one of an erased user, is `validation`.
@@ -391,38 +375,6 @@ pub async fn unsubscribe(
 }
 
 // ── Reading ─────────────────────────────────────────────────────────────
-
-/// A notification as its reader sees it, what it names resolved under
-/// their access now.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct NotificationView {
-    pub id: Uuid,
-    pub kind: NotificationKind,
-    /// The tree it is about, while the reader sees it.
-    pub tree_id: Option<Uuid>,
-    pub tree_name: Option<String>,
-    /// Whether it is about a tree the reader no longer sees.
-    pub tree_unavailable: bool,
-    pub actor_id: Option<Uuid>,
-    pub actor_name: Option<String>,
-    pub subject_id: Option<Uuid>,
-    /// The user it is about, for `ownership_transferred`.
-    pub subject_name: Option<String>,
-    /// How the job ended, for `job_finished`: `import_completed`,
-    /// `import_failed`, `export_completed`, `export_failed` or `ended`.
-    pub outcome: Option<String>,
-    pub count: i32,
-    pub created_at: DateTime<Utc>,
-    pub read_at: Option<DateTime<Utc>>,
-}
-
-/// A page of notifications, newest first, and how many are unread.
-#[derive(Debug, Clone, Serialize)]
-pub struct NotificationPage {
-    #[serde(flatten)]
-    pub page: Connection<NotificationView>,
-    pub unread_count: u64,
-}
 
 /// The signed-in user's notifications, newest first.
 pub async fn list(
@@ -528,12 +480,6 @@ async fn view(
 pub struct MarkRead {
     #[serde(default)]
     pub ids: Option<Vec<Uuid>>,
-}
-
-/// How many notifications are left unread.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
-pub struct UnreadCount {
-    pub unread_count: u64,
 }
 
 /// Mark the signed-in user's notifications `request` names read — all of

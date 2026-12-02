@@ -9,123 +9,19 @@
 //! cached: the owner and the people they share with change it from other
 //! devices.
 
-use chrono::{DateTime, Utc};
 use oxidgene_contract::member::MemberPatch;
 use oxidgene_contract::sharing::{NewShareLinkRequest, ShareRequest};
-use oxidgene_core::access::TreeRole;
 use oxidgene_core::sharing::ScopeDefinition;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 use uuid::Uuid;
 
+pub use oxidgene_contract::member::MemberView;
+pub use oxidgene_contract::sharing::{
+    CreatedShareLink, InvitationView, MyInvitation, ScopePreview, ScopeView, ShareCandidate,
+    ShareLinkView, ShareOutcome,
+};
+
 use super::{ApiClient, ApiError};
-
-/// A stored scope: its definition, its root's name, and whether the root is
-/// deleted, which leaves the scope empty until it is restored.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct ScopeView {
-    pub id: Uuid,
-    #[serde(flatten)]
-    pub definition: ScopeDefinition,
-    pub person_name: Option<String>,
-    #[serde(default)]
-    pub person_deleted: bool,
-}
-
-/// A member of a tree.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Member {
-    pub user_id: Uuid,
-    pub display_name: Option<String>,
-    pub role: TreeRole,
-    #[serde(default)]
-    pub scope: Option<ScopeView>,
-    pub self_person_id: Option<Uuid>,
-    pub expires_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-    pub updated_at: DateTime<Utc>,
-}
-
-/// A pending invitation, as the owner sees it.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Invitation {
-    pub id: Uuid,
-    pub email: String,
-    pub role: TreeRole,
-    #[serde(default)]
-    pub scope: Option<ScopeView>,
-    pub membership_expires_at: Option<DateTime<Utc>>,
-    pub expires_at: DateTime<Utc>,
-    pub created_at: DateTime<Utc>,
-    pub last_sent_at: Option<DateTime<Utc>>,
-    /// The link to send by hand: it carries no secret.
-    pub link: String,
-    /// `email` when OxidGene mails invitations, `manual` otherwise.
-    pub delivery: String,
-}
-
-impl Invitation {
-    /// Whether the owner sends the link themselves.
-    pub fn manual(&self) -> bool {
-        self.delivery != "email"
-    }
-}
-
-/// An invitation addressed to the signed-in user.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct MyInvitation {
-    pub id: Uuid,
-    pub tree_id: Uuid,
-    pub tree_name: String,
-    pub inviter_name: Option<String>,
-    pub role: TreeRole,
-    pub scoped: bool,
-    pub membership_expires_at: Option<DateTime<Utc>>,
-    pub expires_at: DateTime<Utc>,
-}
-
-/// One of the people the owner already shares with.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct ShareCandidate {
-    pub user_id: Uuid,
-    pub display_name: Option<String>,
-}
-
-/// What sharing made: a membership, or an invitation.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct ShareOutcome {
-    pub member: Option<Member>,
-    pub invitation: Option<Invitation>,
-}
-
-/// A share link, never its token.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct ShareLink {
-    pub id: Uuid,
-    pub label: Option<String>,
-    #[serde(default)]
-    pub scope: Option<ScopeView>,
-    pub expires_at: Option<DateTime<Utc>>,
-    #[serde(default)]
-    pub expired: bool,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: Option<DateTime<Utc>>,
-    pub use_count: i64,
-}
-
-/// A link just created, with its URL: shown once.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct CreatedShareLink {
-    pub link: ShareLink,
-    pub url: String,
-}
-
-/// What a scope reaches.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-pub struct ScopePreview {
-    pub person_count: u64,
-    pub visitor_count: u64,
-    pub excluded_count: u64,
-}
 
 #[derive(Serialize)]
 struct PreviewBody<'a> {
@@ -142,7 +38,7 @@ const PAGE: u64 = 100;
 
 impl ApiClient {
     /// The members of tree `tree_id`: all of them for the owner.
-    pub async fn tree_members(&self, tree_id: Uuid) -> Result<Vec<Member>, ApiError> {
+    pub async fn tree_members(&self, tree_id: Uuid) -> Result<Vec<MemberView>, ApiError> {
         self.collect_fresh_pages(&format!("/api/v1/trees/{tree_id}/members"), PAGE)
             .await
     }
@@ -161,7 +57,7 @@ impl ApiClient {
         tree_id: Uuid,
         user_id: Uuid,
         body: &MemberPatch,
-    ) -> Result<Member, ApiError> {
+    ) -> Result<MemberView, ApiError> {
         self.put(&format!("/api/v1/trees/{tree_id}/members/{user_id}"), body)
             .await
     }
@@ -176,7 +72,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         user_id: Uuid,
-    ) -> Result<Member, ApiError> {
+    ) -> Result<MemberView, ApiError> {
         self.post(
             &format!("/api/v1/trees/{tree_id}/ownership"),
             &OwnershipBody { user_id },
@@ -189,7 +85,7 @@ impl ApiClient {
             .await
     }
 
-    pub async fn tree_invitations(&self, tree_id: Uuid) -> Result<Vec<Invitation>, ApiError> {
+    pub async fn tree_invitations(&self, tree_id: Uuid) -> Result<Vec<InvitationView>, ApiError> {
         self.collect_fresh_pages(&format!("/api/v1/trees/{tree_id}/invitations"), PAGE)
             .await
     }
@@ -198,7 +94,7 @@ impl ApiClient {
         &self,
         tree_id: Uuid,
         invitation_id: Uuid,
-    ) -> Result<Invitation, ApiError> {
+    ) -> Result<InvitationView, ApiError> {
         self.post(
             &format!("/api/v1/trees/{tree_id}/invitations/{invitation_id}/resend"),
             &serde_json::json!({}),
@@ -238,7 +134,7 @@ impl ApiClient {
         .await
     }
 
-    pub async fn share_links(&self, tree_id: Uuid) -> Result<Vec<ShareLink>, ApiError> {
+    pub async fn share_links(&self, tree_id: Uuid) -> Result<Vec<ShareLinkView>, ApiError> {
         self.collect_fresh_pages(&format!("/api/v1/trees/{tree_id}/share-links"), PAGE)
             .await
     }

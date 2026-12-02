@@ -12,7 +12,7 @@ use dioxus::prelude::*;
 use oxidgene_core::notification::NotificationKind;
 
 use crate::account::{set_me, sign_out, use_account, use_accounts};
-use crate::api::account::{AvatarCrop, Me, SessionEntry};
+use crate::api::account::{AvatarCrop, Me, SessionView};
 use crate::api::notification::NotificationPreferences;
 use crate::api::{ApiClient, ApiError};
 use crate::components::avatar_cropper::AvatarCropper;
@@ -498,7 +498,7 @@ pub(crate) fn SessionsSection() -> Element {
 
     let end = {
         let (api, accounts) = (api.clone(), accounts.clone());
-        move |session: SessionEntry| {
+        move |session: SessionView| {
             let (api, accounts) = (api.clone(), accounts.clone());
             spawn(async move {
                 error.set(None);
@@ -560,7 +560,7 @@ pub(crate) fn SessionsSection() -> Element {
 }
 
 #[component]
-fn SessionRow(session: SessionEntry, on_end: EventHandler<SessionEntry>) -> Element {
+fn SessionRow(session: SessionView, on_end: EventHandler<SessionView>) -> Element {
     let i18n = use_i18n();
     let created = format_timestamp(&i18n, session.created_at);
     let used = format_timestamp(&i18n, session.last_used_at);

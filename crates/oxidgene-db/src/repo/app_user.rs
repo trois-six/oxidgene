@@ -7,6 +7,7 @@
 //! keeps pointing at one anonymous author.
 
 use chrono::{DateTime, Utc};
+use oxidgene_contract::account::{AvatarInfo, ManagedUser, Me, UserProfile};
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::types::Connection;
 use sea_orm::entity::prelude::*;
@@ -118,6 +119,63 @@ impl AppUserChanges {
             active.status = Set(status.as_str().to_string());
         }
         set(&mut active.last_sign_in_at, self.last_sign_in_at);
+    }
+}
+
+// What the API shows of an account, read from the stored row.
+
+fn avatar_of(user: &AppUser) -> Option<AvatarInfo> {
+    Some(AvatarInfo {
+        version: oxidgene_core::types::version_of(user.avatar_sha256.as_deref()?),
+        updated_at: user.avatar_updated_at.unwrap_or(user.updated_at),
+    })
+}
+
+impl From<&AppUser> for UserProfile {
+    fn from(user: &AppUser) -> Self {
+        Self {
+            id: user.id,
+            display_name: user.shown_name().map(str::to_string),
+            avatar: avatar_of(user),
+        }
+    }
+}
+
+impl From<&AppUser> for Me {
+    fn from(user: &AppUser) -> Self {
+        Self {
+            id: user.id,
+            display_name: user.shown_name().map(str::to_string),
+            provider_name: user.provider_name.clone(),
+            avatar: avatar_of(user),
+            email: user.email.clone(),
+            email_verified: user.email_verified,
+            locale: user.locale.clone(),
+            instance_role: user.instance_role,
+            can_create_trees: user.can_create_trees,
+        }
+    }
+}
+
+impl From<&AppUser> for ManagedUser {
+    fn from(user: &AppUser) -> Self {
+        Self {
+            id: user.id,
+            display_name: user.shown_name().map(str::to_string),
+            username: user.username.clone(),
+            email: user.email.clone(),
+            email_verified: user.email_verified,
+            issuer: user.issuer.clone(),
+            subject: user.subject.clone(),
+            avatar: avatar_of(user),
+            instance_role: user.instance_role,
+            can_create_trees: user.can_create_trees,
+            status: user.status,
+            created_at: user.created_at,
+            last_sign_in_at: user.last_sign_in_at,
+            deactivated_at: user.deactivated_at,
+            erased_at: user.erased_at,
+        }
     }
 }
 

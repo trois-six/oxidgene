@@ -324,7 +324,7 @@ async fn members_leaving_and_ownership_notify_the_owner_and_the_new_owner() {
         )
         .await;
     assert_eq!(
-        transferred.json["data"]["transferTreeOwnership"]["role"], "owner",
+        transferred.json["data"]["transferTreeOwnership"]["role"], "OWNER",
         "{}",
         transferred.json
     );

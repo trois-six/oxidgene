@@ -985,7 +985,6 @@ impl TreeQuery {
                 dictionary::family_names(reader_from_ctx(ctx), &seen, tree_id)
                     .await?
                     .into_iter()
-                    .map(Into::into)
                     .collect(),
             )
         })
@@ -1005,7 +1004,6 @@ impl TreeQuery {
                 dictionary::occupations(reader_from_ctx(ctx), &seen, tree_id)
                     .await?
                     .into_iter()
-                    .map(Into::into)
                     .collect(),
             )
         })
@@ -1236,7 +1234,6 @@ impl TreeQuery {
                 dictionary::family_name_usage(reader_from_ctx(ctx), &seen, tree_id, &value)
                     .await?
                     .into_iter()
-                    .map(Into::into)
                     .collect(),
             )
         })
@@ -1288,7 +1285,6 @@ impl TreeQuery {
                 dictionary::occupation_usage(reader_from_ctx(ctx), &seen, tree_id, &value)
                     .await?
                     .into_iter()
-                    .map(Into::into)
                     .collect(),
             )
         })
@@ -1310,7 +1306,6 @@ impl TreeQuery {
                 dictionary::source_usage(reader_from_ctx(ctx), &seen, tree_id, source_id)
                     .await?
                     .into_iter()
-                    .map(Into::into)
                     .collect(),
             )
         })
@@ -1332,7 +1327,6 @@ impl TreeQuery {
                 dictionary::place_usage(reader_from_ctx(ctx), &seen, tree_id, place_id)
                     .await?
                     .into_iter()
-                    .map(Into::into)
                     .collect(),
             )
         })
@@ -1365,7 +1359,6 @@ impl TreeQuery {
             crate::reference::check_terms(&terms)?;
             Ok(crate::reference::lookup_occupations(language, &terms)
                 .into_iter()
-                .map(Into::into)
                 .collect())
         })
         .await
@@ -1397,7 +1390,6 @@ impl TreeQuery {
             crate::reference::check_terms(&terms)?;
             Ok(crate::reference::lookup_given_names(language, &terms)
                 .into_iter()
-                .map(Into::into)
                 .collect())
         })
         .await
@@ -1420,7 +1412,7 @@ impl TreeQuery {
             // The first search decompresses and indexes the dictionary, and
             // every search scans it: kept off the async workers.
             let places = crate::reference::search_places_off_thread(language, query, limit).await?;
-            Ok(places.into_iter().map(Into::into).collect())
+            Ok(places.into_iter().collect())
         })
         .await
     }
@@ -1464,7 +1456,6 @@ impl TreeQuery {
             )
             .await?
             .into_iter()
-            .map(Into::into)
             .collect())
         })
         .await
@@ -1535,7 +1526,7 @@ impl TreeQuery {
                 &target,
             )
             .await?;
-            Ok(counts.into())
+            Ok(counts)
         })
         .await
     }

@@ -3,92 +3,21 @@
 //! updates, and a mail's unsubscribe. Web build in `oidc` mode only; nothing
 //! here is cached.
 
-use chrono::{DateTime, Utc};
-use oxidgene_contract::notification::{KindPreference, PreferencesPatch};
-use oxidgene_core::notification::NotificationKind;
-use serde::{Deserialize, Serialize};
+use oxidgene_contract::notification::PreferencesPatch;
+use serde::Serialize;
 use uuid::Uuid;
 
+pub use oxidgene_contract::notification::{
+    NotificationPage, NotificationPreferences, NotificationView, UnreadCount, Unsubscribed,
+    UpdateEvent, Updates,
+};
+
 use super::{ApiClient, ApiError};
-
-/// A notification: `GET /api/v1/me/notifications`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Notification {
-    pub id: Uuid,
-    pub kind: NotificationKind,
-    #[serde(default)]
-    pub tree_id: Option<Uuid>,
-    #[serde(default)]
-    pub tree_name: Option<String>,
-    /// About a tree the reader no longer sees.
-    #[serde(default)]
-    pub tree_unavailable: bool,
-    #[serde(default)]
-    pub actor_name: Option<String>,
-    #[serde(default)]
-    pub subject_id: Option<Uuid>,
-    #[serde(default)]
-    pub subject_name: Option<String>,
-    /// How a job ended, for `job_finished`.
-    #[serde(default)]
-    pub outcome: Option<String>,
-    pub created_at: DateTime<Utc>,
-    #[serde(default)]
-    pub read_at: Option<DateTime<Utc>>,
-}
-
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-struct NotificationEdge {
-    node: Notification,
-}
-
-/// The latest notifications and how many are unread.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct NotificationPage {
-    edges: Vec<NotificationEdge>,
-    pub unread_count: u64,
-}
-
-impl NotificationPage {
-    pub fn into_notifications(self) -> Vec<Notification> {
-        self.edges.into_iter().map(|edge| edge.node).collect()
-    }
-}
-
-/// What the long poll answers: whether anything happened, and where to ask
-/// from next.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Updates {
-    pub events: Vec<serde_json::Value>,
-    pub cursor: String,
-}
-
-/// The notification preferences: `GET /api/v1/me/notification-preferences`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct NotificationPreferences {
-    /// Whether this server mails at all: without, the email preferences
-    /// are hidden.
-    pub email_available: bool,
-    pub email_enabled: bool,
-    pub kinds: Vec<KindPreference>,
-}
 
 #[derive(Serialize)]
 struct MarkRead<'a> {
     #[serde(skip_serializing_if = "Option::is_none")]
     ids: Option<&'a [Uuid]>,
-}
-
-/// How many notifications are left unread.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
-pub struct UnreadCount {
-    pub unread_count: u64,
-}
-
-/// What an unsubscribe turned off: a kind, or `digest`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-pub struct Unsubscribed {
-    pub kind: String,
 }
 
 /// How many notifications the bell's panel lists.

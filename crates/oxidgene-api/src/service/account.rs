@@ -19,12 +19,15 @@ use oxidgene_db::repo::{
     PaginationParams, UserStatus, begin_write, db_err,
 };
 use sea_orm::DatabaseConnection;
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::auth::{Auth, Identity, Principal};
 use crate::media::MediaStore;
 use crate::reference::ReferenceLang;
+pub use oxidgene_contract::account::{
+    AccountData, AccountInvitation, AccountMembership, AccountPreference, AvatarInfo, ManagedUser,
+    Me, SessionView, UserProfile,
+};
 
 /// Who gets an account at their first sign-in (`OXIDGENE_AUTH_SIGNUP`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -342,168 +345,6 @@ pub async fn refresh_claims(
 
 // ── Views ──────────────────────────────────────────────────────────────
 
-/// An uploaded avatar's version: the frontend fetches it by URL and caches
-/// it by this `etag`.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct AvatarInfo {
-    /// The version its address carries (`docs/architecture.md` §4.3).
-    pub version: String,
-    pub updated_at: DateTime<Utc>,
-}
-
-fn avatar_of(user: &AppUser) -> Option<AvatarInfo> {
-    Some(AvatarInfo {
-        version: oxidgene_core::types::version_of(user.avatar_sha256.as_deref()?),
-        updated_at: user.avatar_updated_at.unwrap_or(user.updated_at),
-    })
-}
-
-/// A user as those who may see them see them: `GET /users/{user_id}`.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct UserProfile {
-    pub id: Uuid,
-    /// The name the user set, else the provider's; `null` for an erased
-    /// user, shown as a former member.
-    pub display_name: Option<String>,
-    pub avatar: Option<AvatarInfo>,
-}
-
-impl From<&AppUser> for UserProfile {
-    fn from(user: &AppUser) -> Self {
-        Self {
-            id: user.id,
-            display_name: user.shown_name().map(str::to_string),
-            avatar: avatar_of(user),
-        }
-    }
-}
-
-/// The signed-in user's own account: `GET /me`.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct Me {
-    pub id: Uuid,
-    pub display_name: Option<String>,
-    /// The provider's name, which returns when the user clears their own.
-    pub provider_name: Option<String>,
-    pub avatar: Option<AvatarInfo>,
-    pub email: Option<String>,
-    pub email_verified: bool,
-    pub locale: Option<String>,
-    pub instance_role: &'static str,
-    pub can_create_trees: bool,
-}
-
-impl From<&AppUser> for Me {
-    fn from(user: &AppUser) -> Self {
-        Self {
-            id: user.id,
-            display_name: user.shown_name().map(str::to_string),
-            provider_name: user.provider_name.clone(),
-            avatar: avatar_of(user),
-            email: user.email.clone(),
-            email_verified: user.email_verified,
-            locale: user.locale.clone(),
-            instance_role: user.instance_role.as_str(),
-            can_create_trees: user.can_create_trees,
-        }
-    }
-}
-
-/// A user as an administrator manages them: `GET /admin/users`.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct ManagedUser {
-    pub id: Uuid,
-    pub display_name: Option<String>,
-    pub username: Option<String>,
-    pub email: Option<String>,
-    pub email_verified: bool,
-    pub issuer: Option<String>,
-    pub subject: Option<String>,
-    pub avatar: Option<AvatarInfo>,
-    pub instance_role: &'static str,
-    pub can_create_trees: bool,
-    /// `active`, `deactivated` or `erased`.
-    pub status: &'static str,
-    pub created_at: DateTime<Utc>,
-    pub last_sign_in_at: DateTime<Utc>,
-    pub deactivated_at: Option<DateTime<Utc>>,
-    pub erased_at: Option<DateTime<Utc>>,
-}
-
-impl From<&AppUser> for ManagedUser {
-    fn from(user: &AppUser) -> Self {
-        Self {
-            id: user.id,
-            display_name: user.shown_name().map(str::to_string),
-            username: user.username.clone(),
-            email: user.email.clone(),
-            email_verified: user.email_verified,
-            issuer: user.issuer.clone(),
-            subject: user.subject.clone(),
-            avatar: avatar_of(user),
-            instance_role: user.instance_role.as_str(),
-            can_create_trees: user.can_create_trees,
-            status: user.status.as_str(),
-            created_at: user.created_at,
-            last_sign_in_at: user.last_sign_in_at,
-            deactivated_at: user.deactivated_at,
-            erased_at: user.erased_at,
-        }
-    }
-}
-
-/// Everything OxidGene holds about the user, as JSON (GDPR Art. 15 and 20):
-/// `GET /me/export`. API clients and conversations join it as the phases
-/// that store them ship.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct AccountData {
-    pub exported_at: DateTime<Utc>,
-    pub user: ManagedUser,
-    pub display_name_set: Option<String>,
-    pub provider_name: Option<String>,
-    pub locale: Option<String>,
-    pub updated_at: DateTime<Utc>,
-    /// The trees the user holds a role on.
-    pub memberships: Vec<AccountMembership>,
-    /// The invitations addressed to the user's address, whatever their
-    /// state.
-    pub invitations: Vec<AccountInvitation>,
-    /// The notification preferences the user changed: a kind, or `all` for
-    /// the switch of all email, and `off`, `immediate`, `daily`, `on`.
-    pub notification_preferences: Vec<AccountPreference>,
-    /// The access log's events about the user, oldest first.
-    pub access_events: Vec<oxidgene_db::repo::AccessEvent>,
-}
-
-/// A notification preference the user changed, in their account data.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct AccountPreference {
-    pub kind: String,
-    pub email: String,
-}
-
-/// An invitation addressed to the user, in their account data.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct AccountInvitation {
-    pub tree_id: Uuid,
-    pub role: oxidgene_core::access::TreeRole,
-    pub created_at: DateTime<Utc>,
-    pub expires_at: DateTime<Utc>,
-    pub accepted_at: Option<DateTime<Utc>>,
-    pub declined_at: Option<DateTime<Utc>>,
-    pub revoked_at: Option<DateTime<Utc>>,
-}
-
-/// One of the user's memberships, in their account data.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct AccountMembership {
-    pub tree_id: Uuid,
-    pub role: oxidgene_core::access::TreeRole,
-    pub self_person_id: Option<Uuid>,
-    pub expires_at: Option<DateTime<Utc>>,
-    pub created_at: DateTime<Utc>,
-}
-
 // ── Who may see whom ───────────────────────────────────────────────────
 
 /// The signed-in user `principal` names: `401` for an anonymous viewer, and
@@ -680,21 +521,6 @@ pub async fn account_data(
 }
 
 // ── Sessions ───────────────────────────────────────────────────────────
-
-/// One of the signed-in user's sessions: `GET /me/sessions`.
-#[derive(Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct SessionView {
-    /// An opaque handle, by which the session is ended.
-    pub id: Uuid,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: DateTime<Utc>,
-    /// The client the session signed in through.
-    pub client_id: String,
-    /// `firefox`, `chrome`, `edge`, `safari`, `opera` or `other`.
-    pub browser: String,
-    /// Whether it is the session of this request.
-    pub current: bool,
-}
 
 /// The signed-in user's sessions, newest first.
 pub async fn my_sessions(

@@ -10,7 +10,7 @@
 //! grants Visitor access only: a holder is not identified, so contemporaries
 //! stay hidden (open decision 4).
 
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::history::{AuditAction, AuditEntity};
@@ -19,42 +19,20 @@ use oxidgene_db::repo::{
     NewShareLink, PaginationParams, ShareLink, ShareLinkChanges, ShareLinkRepo,
 };
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection};
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::authz;
-use crate::service::access_scope::{self, ScopeView};
+use crate::service::access_scope::{self};
 use crate::service::scope::{begin_tree_write, commit_tx};
 use crate::service::sharing::{SharingEnv, future, record};
 use crate::tree_cache::TreeCache;
+pub use oxidgene_contract::sharing::{CreatedShareLink, ShareLinkView};
 use oxidgene_contract::sharing::{NewShareLinkRequest, ShareLinkPatch};
 
 /// The prefix of every share-link token.
 pub const TOKEN_PREFIX: &str = "ogs_";
 /// The longest label a link may carry.
 pub const MAX_LABEL: usize = 100;
-
-/// A share link as the owner's sharing section lists it: never its token.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct ShareLinkView {
-    pub id: Uuid,
-    pub label: Option<String>,
-    pub scope: Option<ScopeView>,
-    pub expires_at: Option<DateTime<Utc>>,
-    /// Whether the link has expired: it grants nothing any more.
-    pub expired: bool,
-    pub created_at: DateTime<Utc>,
-    pub last_used_at: Option<DateTime<Utc>>,
-    pub use_count: i64,
-}
-
-/// A link just created, with its URL: shown once.
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct CreatedShareLink {
-    pub link: ShareLinkView,
-    /// `{public_url}/auth/share/{token}`.
-    pub url: String,
-}
 
 /// `label`, trimmed; none when blank; refused when longer than
 /// [`MAX_LABEL`].

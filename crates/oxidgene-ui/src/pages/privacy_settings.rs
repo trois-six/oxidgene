@@ -462,7 +462,7 @@ fn ExclusionsCard(tree_id: Uuid) -> Element {
 
 /// What an exclusion covers, in a line: its kind, its depth and the number
 /// of persons it covers now.
-fn exclusion_summary(i18n: &crate::i18n::I18n, row: &crate::api::Exclusion) -> String {
+fn exclusion_summary(i18n: &crate::i18n::I18n, row: &crate::api::ExclusionView) -> String {
     let kind = i18n.t(&format!("settings.exclusion_kind.{}", row.kind.as_str()));
     let depth = match row.depth {
         Some(depth) if row.kind != ExclusionKind::Person => {

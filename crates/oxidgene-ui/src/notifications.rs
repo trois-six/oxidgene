@@ -12,7 +12,7 @@
 use dioxus::prelude::*;
 use oxidgene_core::notification::NotificationKind;
 
-use crate::api::notification::Notification;
+use crate::api::notification::NotificationView;
 use crate::api::{ApiClient, ApiError};
 use crate::backoff::Backoff;
 use crate::i18n::I18n;
@@ -31,7 +31,7 @@ pub struct Notifications {
     pub loaded: bool,
     pub unread: u64,
     /// The latest notifications, newest first.
-    pub latest: Vec<Notification>,
+    pub latest: Vec<NotificationView>,
 }
 
 /// The bell's state in the Dioxus context, provided by
@@ -105,7 +105,7 @@ async fn until_shown() {
 }
 
 /// The sentence of `notification` in the language of its reader, `reader`.
-pub fn text(i18n: &I18n, notification: &Notification, reader: uuid::Uuid) -> String {
+pub fn text(i18n: &I18n, notification: &NotificationView, reader: uuid::Uuid) -> String {
     if notification.tree_unavailable || notification.tree_name.is_none() {
         return i18n.t("notifications.no_longer_shared");
     }
@@ -156,7 +156,7 @@ fn job_key(outcome: Option<&str>) -> &'static str {
 }
 
 /// Where opening `notification` leads: its tree while the reader sees it.
-pub fn target(notification: &Notification) -> Route {
+pub fn target(notification: &NotificationView) -> Route {
     match notification
         .tree_id
         .filter(|_| !notification.tree_unavailable)
@@ -184,13 +184,15 @@ mod tests {
     use super::*;
     use crate::i18n::Language;
 
-    fn notification(kind: NotificationKind) -> Notification {
-        Notification {
+    fn notification(kind: NotificationKind) -> NotificationView {
+        NotificationView {
             id: uuid::Uuid::now_v7(),
             kind,
             tree_id: Some(uuid::Uuid::now_v7()),
             tree_name: Some("Fictive tree".into()),
             tree_unavailable: false,
+            actor_id: None,
+            count: 1,
             actor_name: Some("Ada Fictive".into()),
             subject_id: None,
             subject_name: None,

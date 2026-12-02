@@ -20,32 +20,12 @@ use oxidgene_core::history::{AuditEntity, AuditSubject};
 use oxidgene_core::privacy::{ExclusionScope, Kinship};
 use oxidgene_db::repo::{Exclusion, ExclusionRepo, RedactionRepo, display_names};
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection};
-use serde::Serialize;
 use uuid::Uuid;
 
 use crate::service::history::Change;
 use crate::service::scope::{TreeResource, begin_tree_write, commit_tx, require_tree_resource};
 use crate::service::tag_bulk::{MAX_DEPTH, MIN_DEPTH};
-
-/// An exclusion as its list shows it.
-#[derive(Debug, Clone, Serialize)]
-pub struct ExclusionView {
-    pub id: Uuid,
-    pub kind: ExclusionKind,
-    pub person_id: Uuid,
-    pub depth: Option<i32>,
-    pub include_root: bool,
-    pub include_spouses: bool,
-    pub created_by: Option<Uuid>,
-    pub created_at: chrono::DateTime<Utc>,
-    /// The root's display name; none when they have none.
-    pub person_name: Option<String>,
-    /// Whether the root is deleted: the exclusion covers nobody until it is
-    /// restored.
-    pub person_deleted: bool,
-    /// The persons it covers now.
-    pub person_count: u64,
-}
+pub use oxidgene_contract::exclusion::ExclusionView;
 
 /// What `exclusion` names.
 fn scope_of(exclusion: &Exclusion) -> ExclusionScope {
