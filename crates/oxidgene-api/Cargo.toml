@@ -21,7 +21,7 @@ graphql = ["dep:async-graphql", "dep:async-graphql-axum", "oxidgene-contract/gra
 s3 = ["dep:object_store"]
 telemetry-context = ["dep:oxidgene-observability", "oxidgene-db/telemetry-context"]
 # MCP server over stdio — only the desktop binary opts in.
-mcp = ["dep:rmcp", "dep:schemars", "oxidgene-db/schema", "oxidgene-contract/schema"]
+mcp = ["dep:rmcp", "dep:schemars", "oxidgene-contract/schema"]
 # Authentication, sessions and accounts of the web build — the server and the
 # worker opt in; the desktop never does, and a guard keeps it so
 # (docs/authentication.md §7).

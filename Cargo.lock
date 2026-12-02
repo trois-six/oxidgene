@@ -5521,7 +5521,6 @@ dependencies = [
  "oxidgene-contract",
  "oxidgene-core",
  "oxidgene-observability",
- "schemars",
  "sea-orm",
  "sea-orm-migration",
  "serde",
