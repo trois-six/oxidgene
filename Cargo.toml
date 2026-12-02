@@ -6,6 +6,7 @@ members = [
     "crates/oxidgene-archives",
     "crates/oxidgene-db",
     "crates/oxidgene-service",
+    "crates/oxidgene-config",
     "crates/oxidgene-api",
     "crates/oxidgene-gedcom",
     "crates/oxidgene-geneanet",
@@ -58,7 +59,7 @@ oxidgene-gedcom = { path = "crates/oxidgene-gedcom" }
 oxidgene-geneanet = { path = "crates/oxidgene-geneanet" }
 oxidgene-observability = { path = "crates/oxidgene-observability" }
 oxidgene-ui = { path = "crates/oxidgene-ui" }
-oxidgene-server = { path = "apps/oxidgene-server" }
+oxidgene-config = { path = "crates/oxidgene-config" }
 
 # Async runtime — minimal base; each crate adds only what it needs
 tokio = { version = "1", features = ["rt", "rt-multi-thread", "macros"] }

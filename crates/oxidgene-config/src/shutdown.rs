@@ -1,4 +1,4 @@
-//! Graceful shutdown shared by the HTTP server and background worker.
+//! Graceful shutdown shared by the HTTP server and the background worker.
 
 use tokio::signal;
 use tracing::info;

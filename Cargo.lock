@@ -5475,6 +5475,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxidgene-config"
+version = "0.1.0"
+dependencies = [
+ "config",
+ "oxidgene-observability",
+ "oxidgene-service",
+ "serde",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "oxidgene-contract"
 version = "0.1.0"
 dependencies = [
@@ -5635,6 +5647,7 @@ dependencies = [
  "axum",
  "config",
  "oxidgene-api",
+ "oxidgene-config",
  "oxidgene-observability",
  "oxidgene-service",
  "serde",
@@ -5746,8 +5759,8 @@ dependencies = [
 name = "oxidgene-worker"
 version = "0.1.0"
 dependencies = [
+ "oxidgene-config",
  "oxidgene-observability",
- "oxidgene-server",
  "oxidgene-service",
  "tokio",
  "tracing",

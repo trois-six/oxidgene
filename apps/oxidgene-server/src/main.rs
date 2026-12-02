@@ -11,10 +11,14 @@
 //! - Structured tracing
 //! - Graceful shutdown on SIGINT/SIGTERM
 
+mod http;
+mod http_config;
+
 use std::sync::Arc;
 
 use oxidgene_api::startup::header_value_or_exit;
 use oxidgene_api::{AppState, build_router};
+use oxidgene_config::{MediaBackend, WebConfig, shutdown_signal};
 use oxidgene_observability::init;
 use oxidgene_service::auth::Auth;
 use oxidgene_service::mail::MailOutbox;
@@ -24,9 +28,8 @@ use oxidgene_service::startup::{
 use tokio::net::TcpListener;
 use tracing::{error, info, warn};
 
-use oxidgene_server::config::{MediaBackend, ServerConfig};
-use oxidgene_server::http::Exposure;
-use oxidgene_server::shutdown::shutdown_signal;
+use http::Exposure;
+use http_config::HttpConfig;
 
 #[tokio::main]
 async fn main() {
@@ -35,7 +38,12 @@ async fn main() {
     oxidgene_service::memory::tune();
 
     // ── Load configuration ───────────────────────────────────────────
-    let cfg = ServerConfig::load().unwrap_or_else(|_| {
+    let cfg = WebConfig::load().unwrap_or_else(|_| {
+        eprintln!("Failed to load configuration");
+        std::process::exit(1);
+    });
+    // What only this server reads, from the same sources.
+    let http_cfg = HttpConfig::load().unwrap_or_else(|_| {
         eprintln!("Failed to load configuration");
         std::process::exit(1);
     });
@@ -57,8 +65,8 @@ async fn main() {
     });
 
     info!(
-        host = %cfg.host,
-        port = %cfg.port,
+        host = %http_cfg.host,
+        port = %http_cfg.port,
         log_level = %cfg.log_level,
         media_backend = cfg.media_backend.as_str(),
         "Starting OxidGene server"
@@ -66,7 +74,7 @@ async fn main() {
 
     // ── Authentication and mail ──────────────────────────────────────
     let (auth, access_log_retention, mail) = start_auth().await;
-    refuse_exposure_without_auth(&cfg, &auth).await;
+    refuse_exposure_without_auth(&http_cfg, &auth).await;
 
     // ── Database and migrations ──────────────────────────────────────
     let reference_warmup = ReferenceWarmup::start();
@@ -134,9 +142,9 @@ async fn main() {
     oxidgene_service::service::job_watch::listen(&state.db);
     oxidgene_service::service::updates::listen(&state.db);
     let mut api_router = build_router(state);
-    if cfg.graphiql && auth.mode_name() == "none" {
+    if http_cfg.graphiql && auth.mode_name() == "none" {
         api_router = api_router.layer(axum::Extension(oxidgene_api::graphql::GraphiQl));
-    } else if cfg.graphiql {
+    } else if http_cfg.graphiql {
         // Its page runs scripts of a public CDN on the origin the session
         // cookie belongs to: never beside signed-in users.
         warn!(
@@ -147,20 +155,22 @@ async fn main() {
     }
     reference_warmup.finish().await;
 
-    let app = oxidgene_server::http::app(api_router, exposure(&cfg, &auth));
+    let app = http::app(api_router, exposure(&http_cfg, &auth));
 
     // ── Bind and serve ───────────────────────────────────────────────
     // A host name (`localhost`) resolves as well as an IP literal; a host
     // that does neither is a startup error like any other, not a panic.
-    let listener = bind(&cfg.host, cfg.port).await.unwrap_or_else(|_| {
-        error!(
-            error = "listener_bind",
-            host = %cfg.host,
-            port = cfg.port,
-            "Failed to bind TCP listener"
-        );
-        std::process::exit(1);
-    });
+    let listener = bind(&http_cfg.host, http_cfg.port)
+        .await
+        .unwrap_or_else(|_| {
+            error!(
+                error = "listener_bind",
+                host = %http_cfg.host,
+                port = http_cfg.port,
+                "Failed to bind TCP listener"
+            );
+            std::process::exit(1);
+        });
     let addr = listener.local_addr().unwrap_or_else(|_| {
         error!(error = "listener_bind", "Failed to read the bound address");
         std::process::exit(1);
@@ -169,7 +179,7 @@ async fn main() {
     info!(%addr, "Listening");
 
     or_exit(
-        oxidgene_server::http::serve(listener, app, shutdown_signal()).await,
+        http::serve(listener, app, shutdown_signal()).await,
         "server_runtime",
         "Server error",
     );
@@ -191,7 +201,7 @@ async fn main() {
 async fn start_auth() -> (Arc<Auth>, std::time::Duration, Option<MailSetup>) {
     let settings = or_exit(
         // Its text may quote a value, and is not logged.
-        ServerConfig::load_auth().map_err(|error| error.to_string()),
+        WebConfig::load_auth().map_err(|error| error.to_string()),
         "auth_config_invalid",
         "Failed to load the authentication settings",
     );
@@ -202,7 +212,7 @@ async fn start_auth() -> (Arc<Auth>, std::time::Duration, Option<MailSetup>) {
         .access_log_retention()
         .unwrap_or_else(|failure| invalid_auth(failure));
     let mail_settings = or_exit(
-        ServerConfig::load_mail().map_err(|error| error.to_string()),
+        WebConfig::load_mail().map_err(|error| error.to_string()),
         "mail_config_invalid",
         "Failed to load the mail settings",
     );
@@ -254,7 +264,7 @@ fn warn_disabled() {
 /// unasked: there, whoever reaches the port reads and writes every tree.
 /// `OXIDGENE_EXPOSE_WITHOUT_AUTH=true` acknowledges it — a container, whose
 /// only address is its network's, behind something that authenticates.
-async fn refuse_exposure_without_auth(cfg: &ServerConfig, auth: &Auth) {
+async fn refuse_exposure_without_auth(cfg: &HttpConfig, auth: &Auth) {
     if auth.mode_name() != "none" || !cfg.listens_beyond_loopback().await {
         return;
     }
@@ -283,7 +293,7 @@ fn exit_exposed_without_auth() -> ! {
 /// Where browsers reach the API from: the public URL alone in `oidc`, which
 /// serves the frontend and the API under one origin with no CORS; the one
 /// trusted CORS origin in `none`.
-fn exposure(cfg: &ServerConfig, auth: &Auth) -> Exposure {
+fn exposure(cfg: &HttpConfig, auth: &Auth) -> Exposure {
     // The setting is named, never its value.
     let proxies = cfg.trusted_proxies().unwrap_or_else(|_| {
         error!(

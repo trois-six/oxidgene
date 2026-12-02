@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-12-02T17:12:30Z }
+generated: { by: human:maintainer, at: 2026-12-02T20:02:01Z }
 ---
 
 # Development Environment and Workflows
@@ -744,7 +744,7 @@ failing).
 
 | Check | Tier | Command | CI job | What it guards |
 |---|---|---|---|---|
-| Layering | 1 | `just test` (`oxidgene-guards`) | Repository guards | `oxidgene-service` names no transport crate (`axum`, `tower`, `tower-http`, `http`, `async-graphql`, `async-graphql-axum`, `rmcp`) nor `oxidgene-api`, in its sources and its manifest, and its resolved graph with every feature reaches none of them but below the HTTP clients it speaks to other servers through (`reqwest`, `object_store`, `opentelemetry-otlp`); REST handlers and GraphQL mutations call no repository write and open no transaction |
+| Layering | 1 | `just test` (`oxidgene-guards`) | Repository guards | `oxidgene-service`, `oxidgene-config` and `oxidgene-worker` name no transport crate (`axum`, `tower`, `tower-http`, `http`, `async-graphql`, `async-graphql-axum`, `rmcp`) nor `oxidgene-api`, in their manifests (and `oxidgene-service` in its sources), and their resolved graphs with every feature reach none of them but below the HTTP clients they speak to other servers through (`reqwest`, `object_store`, `opentelemetry-otlp`); REST handlers and GraphQL mutations call no repository write and open no transaction |
 | One declaration per wire type | 1 | `just test` (`oxidgene-guards`) | Repository guards | No crate speaking the API declares a type under the name of one of `oxidgene-contract`'s, nor the API, its services or the UI under the name of an enum `oxidgene-core` derives GraphQL on; no GraphQL enum is derived in `oxidgene-api/src/graphql/` but the GraphQL-only ones the guard lists, no GraphQL input object there is declared but the ones the guard lists (a file sent as base64, which REST takes as a multipart upload) and none converts into a contract type, and no output object named after a core or contract record (`GqlPerson`) declares any of that record's fields beside the flattened record; the UI client declares no response it deserializes, REST no response body and GraphQL no output object of fields of its own (a wrapper flattens or skips what it shows), beyond the few the guard lists with their reason: REST's error envelope, the connection envelopes, GraphQL's view of the archives crate's union and the shapes only GraphQL has ([API Contract, Contract types](api.md#contract-types)) |
 | Migration policy | 1 | `just test` (`oxidgene-guards`) | Repository guards | The initial migration is the only one until a release (`RELEASED` lifts it) |
 | Web-only features | 1 | `just test` (`oxidgene-guards`) | Repository guards | The desktop's resolved dependency graph enables neither `oxidgene-api`'s `auth` nor its `graphql` feature, nor `oxidgene-service`'s `auth`, and links neither `jsonwebtoken` nor `redis` ([Authentication §7](authentication.md#7-web-build-only-the-desktop-is-unchanged)) |

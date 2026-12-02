@@ -1,19 +1,14 @@
-//! Server configuration loaded from environment variables and optional config file.
+//! Configuration and graceful shutdown of the web build's processes, the
+//! server and the worker: the settings they share, loaded from environment
+//! variables and an optional config file.
 //!
 //! Environment variables (all prefixed with `OXIDGENE_`):
 //!
 //! | Variable                         | Default                                    | Description                 |
 //! |----------------------------------|--------------------------------------------|-----------------------------|
-//! | `OXIDGENE_HOST`                  | `127.0.0.1`                                | Bind address                |
-//! | `OXIDGENE_PORT`                  | `8080`                                     | Bind port                   |
 //! | `OXIDGENE_DATABASE_URL`          | `postgres://oxidgene:oxidgene@localhost/oxidgene` | Database connection URL |
 //! | `OXIDGENE_LOG_LEVEL`             | `info`                                     | Tracing filter              |
 //! | `OXIDGENE_LOG_FORMAT`            | `text`                                     | Console format, or `json`   |
-//! | `OXIDGENE_CORS_ORIGIN`           | `http://127.0.0.1:8081`                    | Allowed CORS origin         |
-//! | `OXIDGENE_ALLOWED_HOSTS`         | unset                                      | More `Host` names to answer |
-//! | `OXIDGENE_TRUSTED_PROXIES`       | unset                                      | Reverse proxies believed on the client's address |
-//! | `OXIDGENE_GRAPHIQL`              | `false`                                    | Serve GraphiQL at `GET /graphql`, in the `none` mode |
-//! | `OXIDGENE_EXPOSE_WITHOUT_AUTH`   | `false`                                    | Let the `none` mode listen beyond loopback |
 //! | `OXIDGENE_MEDIA_BACKEND`         | `filesystem`                               | `filesystem` or `s3`        |
 //! | `OXIDGENE_MEDIA_ROOT`            | platform data dir (see below)              | Filesystem media root       |
 //! | `OXIDGENE_WORK_DIR`              | user cache dir (see below)                 | Job scratch, staged uploads |
@@ -28,22 +23,16 @@
 //! | `OXIDGENE_CACHE_MIB`             | `256`                                      | Tree cache budget, MiB      |
 //! | `OXIDGENE_CACHE_IDLE_SECS`       | `300`                                      | Tree cache idle delay, s    |
 //!
+//! The settings only the HTTP server reads — its bind address, CORS origin,
+//! allowed hosts, trusted proxies, GraphiQL and exposure acknowledgement —
+//! are the server's own, typed by `oxidgene-api`, which this crate does not
+//! depend on: the worker links no web framework. The server reads them from
+//! the same sources through [`load`].
+//!
 //! The tree cache (see `oxidgene_service::tree_cache`) keeps the trees in use
 //! within `OXIDGENE_CACHE_MIB` mebibytes of estimated memory, the least
 //! recently used dropped first, and drops a tree no request has used for
 //! `OXIDGENE_CACHE_IDLE_SECS` seconds. A budget of `0` keeps nothing.
-//!
-//! The server answers only requests whose `Host` is a loopback name, the
-//! host of `OXIDGENE_CORS_ORIGIN` (of `OXIDGENE_PUBLIC_URL` in the `oidc`
-//! mode), or one of the comma-separated `OXIDGENE_ALLOWED_HOSTS` (see
-//! `oxidgene_api::access::allowed_hosts`).
-//!
-//! The rate limits per address count a request under the address of its
-//! connection, unless that is one of the comma-separated addresses or CIDR
-//! ranges of `OXIDGENE_TRUSTED_PROXIES`: a reverse proxy, whose
-//! `X-Forwarded-For` then names the client (see
-//! `oxidgene_api::auth::client`). Behind a proxy that is not named, every
-//! visitor counts as one.
 //!
 //! What the server and the worker take in is bounded
 //! (`oxidgene_service::limits::IntakeLimits`): a genealogy text by
@@ -55,9 +44,9 @@
 //! The authentication settings — `OXIDGENE_AUTH_MODE`, `OXIDGENE_PUBLIC_URL`,
 //! `OXIDGENE_OIDC_*`, `OXIDGENE_AUTH_*`, `OXIDGENE_SESSION_*`,
 //! `OXIDGENE_REDIS_URL` — are read from the same sources by
-//! [`ServerConfig::load_auth`] (docs/authentication.md §3.2), and the SMTP
+//! [`WebConfig::load_auth`] (docs/authentication.md §3.2), and the SMTP
 //! relay's — `OXIDGENE_SMTP_*`, `OXIDGENE_MAIL_FROM` — by
-//! [`ServerConfig::load_mail`] (docs/messaging.md §3.2).
+//! [`WebConfig::load_mail`] (docs/messaging.md §3.2).
 //!
 //! `OXIDGENE_MEDIA_ROOT` defaults to the platform's user-data directory —
 //! `~/.local/share/oxidgene/media` on Linux. A containerised deployment
@@ -78,8 +67,6 @@ use std::time::Duration;
 
 use config::builder::DefaultState;
 use config::{Config, ConfigBuilder, Environment, File};
-use oxidgene_api::access::AllowedHosts;
-use oxidgene_api::auth::client::{InvalidTrustedProxies, TrustedProxies};
 use oxidgene_observability::{InvalidLogFormat, LogFormat};
 use oxidgene_service::auth::AuthSettings;
 use oxidgene_service::limits::{IntakeLimits, parse_size};
@@ -89,6 +76,10 @@ use oxidgene_service::startup::DatabaseSettings;
 use oxidgene_service::tree_cache::CacheSettings;
 use oxidgene_service::workdir::WorkDir;
 use serde::Deserialize;
+
+pub mod shutdown;
+
+pub use shutdown::shutdown_signal;
 
 #[derive(Debug, Clone, Copy, Default, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
@@ -107,20 +98,12 @@ impl MediaBackend {
     }
 }
 
-/// Application configuration.
+/// The configuration the server and the worker share.
 ///
 /// Its `Debug` output redacts the credentials it holds: the database URL's
 /// password and the S3 secret key.
 #[derive(Clone, Deserialize)]
-pub struct ServerConfig {
-    /// Bind address (default: loopback only).
-    #[serde(default = "default_host")]
-    pub host: String,
-
-    /// Bind port (default: `8080`).
-    #[serde(default = "default_port")]
-    pub port: u16,
-
+pub struct WebConfig {
     /// Database connection URL.
     #[serde(default = "default_database_url")]
     pub database_url: String,
@@ -134,33 +117,6 @@ pub struct ServerConfig {
     /// with a stable category rather than echoed by the config loader.
     #[serde(default = "default_log_format")]
     pub log_format: String,
-
-    /// Allowed CORS origin (default: `http://127.0.0.1:8081`).
-    #[serde(default = "default_cors_origin")]
-    pub cors_origin: String,
-
-    /// Further host names the API answers under, comma-separated, beyond
-    /// the loopback names and the host of [`Self::cors_origin`].
-    #[serde(default)]
-    pub allowed_hosts: String,
-
-    /// The reverse proxies in front of the server, as comma-separated
-    /// addresses and CIDR ranges: the only peers whose `X-Forwarded-For`
-    /// names the client the rate limits count.
-    #[serde(default)]
-    pub trusted_proxies: String,
-
-    /// Whether `GET /graphql` serves GraphiQL (default: off). The page loads
-    /// its scripts from a public CDN, so it is a development convenience,
-    /// and never served in the `oidc` mode.
-    #[serde(default)]
-    pub graphiql: bool,
-
-    /// Acknowledges that the `none` mode listens on an address other than
-    /// loopback, where whoever reaches the port owns every tree: without
-    /// it the server refuses to start so (docs/authentication.md §2).
-    #[serde(default)]
-    pub expose_without_auth: bool,
 
     /// Directory uploaded media files are stored under.
     #[serde(default = "default_media_root")]
@@ -245,19 +201,12 @@ pub struct ServerConfig {
     pub db_idle_in_transaction_timeout_secs: Option<u64>,
 }
 
-impl std::fmt::Debug for ServerConfig {
+impl std::fmt::Debug for WebConfig {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("ServerConfig")
-            .field("host", &self.host)
-            .field("port", &self.port)
+        f.debug_struct("WebConfig")
             .field("database_url", &redact_url_password(&self.database_url))
             .field("log_level", &self.log_level)
             .field("log_format", &self.log_format)
-            .field("cors_origin", &self.cors_origin)
-            .field("allowed_hosts", &self.allowed_hosts)
-            .field("trusted_proxies", &self.trusted_proxies)
-            .field("graphiql", &self.graphiql)
-            .field("expose_without_auth", &self.expose_without_auth)
             .field("media_root", &self.media_root)
             .field("work_dir", &self.work_dir)
             .field("media_backend", &self.media_backend)
@@ -318,10 +267,6 @@ fn redact_url_password(url: &str) -> String {
     }
 }
 
-fn default_host() -> String {
-    "127.0.0.1".to_string()
-}
-
 fn default_import_gedcom_max() -> String {
     "350M".to_string()
 }
@@ -349,10 +294,6 @@ fn default_worker_shutdown_grace_secs() -> u64 {
     20
 }
 
-fn default_port() -> u16 {
-    8080
-}
-
 fn default_database_url() -> String {
     "postgres://oxidgene:oxidgene@localhost/oxidgene".to_string()
 }
@@ -363,10 +304,6 @@ fn default_log_level() -> String {
 
 fn default_log_format() -> String {
     "text".to_string()
-}
-
-fn default_cors_origin() -> String {
-    "http://127.0.0.1:8081".to_string()
 }
 
 fn default_media_root() -> PathBuf {
@@ -381,32 +318,22 @@ fn default_s3_region() -> String {
     "us-east-1".to_string()
 }
 
-impl ServerConfig {
+impl WebConfig {
     /// Load configuration from optional `oxidgene.toml` file and environment
     /// variables prefixed with `OXIDGENE_`.
     pub fn load() -> Result<Self, config::ConfigError> {
-        sources().build()?.try_deserialize()
+        load()
     }
 
     /// Load the authentication settings from the same sources.
     pub fn load_auth() -> Result<AuthSettings, config::ConfigError> {
-        sources().build()?.try_deserialize()
+        load()
     }
 
     /// Load the SMTP relay's settings (`OXIDGENE_SMTP_*`,
     /// `OXIDGENE_MAIL_FROM`, docs/messaging.md §3.2) from the same sources.
     pub fn load_mail() -> Result<MailSettings, config::ConfigError> {
-        sources().build()?.try_deserialize()
-    }
-
-    /// The host names the API answers under: loopback, the frontend's
-    /// origin's host — the public URL in `oidc`, the CORS origin otherwise —
-    /// and [`Self::allowed_hosts`].
-    pub fn allowed_hosts(&self, public_origin: Option<&str>) -> AllowedHosts {
-        AllowedHosts::new(
-            std::iter::once(public_origin.unwrap_or(&self.cors_origin))
-                .chain(self.allowed_hosts.split(',')),
-        )
+        load()
     }
 
     /// What the server and the worker take in: the bounds
@@ -430,25 +357,6 @@ impl ServerConfig {
             archive_entries: self.import_archive_entries,
             tree_media_bytes: (quota > 0).then_some(quota),
         })
-    }
-
-    /// Whether the server, bound to [`Self::host`], would answer callers
-    /// other than this machine's: the host is, or resolves to, an address
-    /// that is not loopback. A host that does not resolve answers nobody;
-    /// binding it reports that.
-    pub async fn listens_beyond_loopback(&self) -> bool {
-        tokio::net::lookup_host((self.host.as_str(), self.port))
-            .await
-            .is_ok_and(|mut addresses| addresses.any(|address| !address.ip().is_loopback()))
-    }
-
-    /// The reverse proxies `OXIDGENE_TRUSTED_PROXIES` names.
-    ///
-    /// # Errors
-    ///
-    /// When an entry is neither an address nor a CIDR range.
-    pub fn trusted_proxies(&self) -> Result<TrustedProxies, InvalidTrustedProxies> {
-        TrustedProxies::parse(&self.trusted_proxies)
     }
 
     /// The console log format `OXIDGENE_LOG_FORMAT` selects.
@@ -541,8 +449,18 @@ impl ServerConfig {
     }
 }
 
-/// The optional `oxidgene.toml` of the working directory, then the
-/// `OXIDGENE_*` environment, which overrides it.
+/// Read a group of settings from the optional `oxidgene.toml` of the working
+/// directory, then the `OXIDGENE_*` environment, which overrides it: each
+/// group takes the keys it names and ignores the others, so the server's own
+/// settings and the shared ones come from the same sources.
+///
+/// # Errors
+///
+/// When a key holds a value its type refuses.
+pub fn load<T: serde::de::DeserializeOwned>() -> Result<T, config::ConfigError> {
+    sources().build()?.try_deserialize()
+}
+
 fn sources() -> ConfigBuilder<DefaultState> {
     Config::builder()
         .add_source(File::with_name("oxidgene").required(false))
@@ -582,12 +500,6 @@ impl std::error::Error for MediaConfigError {}
 mod tests {
     use super::*;
 
-    #[test]
-    fn network_defaults_do_not_expose_the_unauthenticated_backend() {
-        assert_eq!(default_host(), "127.0.0.1");
-        assert_eq!(default_cors_origin(), "http://127.0.0.1:8081");
-    }
-
     /// Unset, the `OXIDGENE_DB_*` variables leave each process its own
     /// limits; set, they replace them, `0` lifting a session timeout.
     #[test]
@@ -599,7 +511,7 @@ mod tests {
             }
             builder
                 .build()
-                .and_then(Config::try_deserialize::<ServerConfig>)
+                .and_then(Config::try_deserialize::<WebConfig>)
                 .expect("a configuration")
         };
         assert_eq!(
@@ -649,7 +561,7 @@ mod tests {
             }
             builder
                 .build()
-                .and_then(Config::try_deserialize::<ServerConfig>)
+                .and_then(Config::try_deserialize::<WebConfig>)
                 .expect("a configuration")
                 .intake_limits()
         };
@@ -684,36 +596,11 @@ mod tests {
         );
     }
 
-    /// What the `none` mode may not do unasked: answer another machine.
-    #[tokio::test]
-    async fn only_a_loopback_host_keeps_the_server_to_this_machine() {
-        let listening_on = |host: &str| {
-            Config::builder()
-                .set_override("host", host)
-                .and_then(|builder| builder.build())
-                .and_then(Config::try_deserialize::<ServerConfig>)
-                .expect("a configuration")
-        };
-        for local in ["127.0.0.1", "::1", "localhost"] {
-            assert!(
-                !listening_on(local).listens_beyond_loopback().await,
-                "{local}"
-            );
-        }
-        for exposed in ["0.0.0.0", "::", "192.0.2.10"] {
-            assert!(
-                listening_on(exposed).listens_beyond_loopback().await,
-                "{exposed}"
-            );
-        }
-        assert!(!listening_on("127.0.0.1").expose_without_auth);
-    }
-
     /// The reason names the missing variable, so the operator knows which
     /// one to set, and no value.
     #[test]
     fn a_missing_s3_key_is_named() {
-        let config: ServerConfig = Config::builder()
+        let config: WebConfig = Config::builder()
             .set_override("media_backend", "s3")
             .and_then(|builder| builder.set_override("s3_access_key_id", "AKEXAMPLE"))
             .and_then(|builder| builder.build())
@@ -733,17 +620,8 @@ mod tests {
     }
 
     #[test]
-    fn graphiql_is_off_unless_asked_for() {
-        let config: ServerConfig = Config::builder()
-            .build()
-            .and_then(Config::try_deserialize)
-            .expect("every field has a default");
-        assert!(!config.graphiql);
-    }
-
-    #[test]
     fn the_work_dir_is_the_one_configured_or_the_users_cache() {
-        let configured: ServerConfig = Config::builder()
+        let configured: WebConfig = Config::builder()
             .set_override("work_dir", "/srv/oxidgene-work")
             .and_then(|builder| builder.build())
             .and_then(Config::try_deserialize)
@@ -752,7 +630,7 @@ mod tests {
             configured.work_dir().root(),
             std::path::Path::new("/srv/oxidgene-work")
         );
-        let unset: ServerConfig = Config::builder()
+        let unset: WebConfig = Config::builder()
             .build()
             .and_then(Config::try_deserialize)
             .expect("every field has a default");
@@ -761,12 +639,12 @@ mod tests {
 
     #[test]
     fn the_tree_cache_defaults_to_its_budget_and_idle_delay() {
-        let unset: ServerConfig = Config::builder()
+        let unset: WebConfig = Config::builder()
             .build()
             .and_then(Config::try_deserialize)
             .expect("every field has a default");
         assert_eq!(unset.cache(), CacheSettings::default());
-        let configured: ServerConfig = Config::builder()
+        let configured: WebConfig = Config::builder()
             .set_override("cache_mib", 64)
             .and_then(|builder| builder.set_override("cache_idle_secs", 30))
             .and_then(|builder| builder.build())
@@ -785,7 +663,7 @@ mod tests {
 
     #[test]
     fn debug_output_redacts_credentials() {
-        let mut config: ServerConfig = Config::builder()
+        let mut config: WebConfig = Config::builder()
             .build()
             .and_then(Config::try_deserialize)
             .expect("every field has a default");

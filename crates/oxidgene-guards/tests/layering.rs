@@ -7,7 +7,9 @@
 //! other drifts away from it; and the application crate naming a transport
 //! type — an Axum extractor, a tower layer, a GraphQL context, an MCP
 //! tool — or depending on their crates, which ties the shared logic to one
-//! surface and recompiles every service when a handler changes.
+//! surface and recompiles every service when a handler changes; and the
+//! worker, or the configuration it shares with the server, reaching those
+//! crates, which makes an edit of a handler recompile the worker.
 //!
 //! Fixing a failure: move the write, with its transaction, into a function
 //! of `oxidgene-service`'s `service/` (or `profile/` for projections) that
@@ -23,7 +25,8 @@ use std::process::Command;
 use oxidgene_guards::{files, line_of, read, relative, without_test_modules};
 
 /// The crates of the transports: HTTP, its server framework and middleware,
-/// GraphQL and MCP. None may be a dependency of `oxidgene-service`.
+/// GraphQL and MCP. None may be a dependency of `oxidgene-service`, of
+/// `oxidgene-config` or of `oxidgene-worker`.
 const TRANSPORT_CRATES: &[&str] = &[
     "axum",
     "tower",
@@ -100,15 +103,24 @@ fn the_application_names_no_transport() {
     );
 }
 
-/// The packages of `oxidgene-service`'s graph with every feature, for every
-/// target, the HTTP clients pruned, one per line.
-fn application_graph() -> String {
+/// The packages that serve no request, each with its manifest: the
+/// application layer, the configuration the server shares with the worker,
+/// and the worker.
+const TRANSPORT_FREE: &[(&str, &str)] = &[
+    ("oxidgene-service", "crates/oxidgene-service/Cargo.toml"),
+    ("oxidgene-config", "crates/oxidgene-config/Cargo.toml"),
+    ("oxidgene-worker", "apps/oxidgene-worker/Cargo.toml"),
+];
+
+/// The packages of `package`'s graph with every feature, for every target,
+/// the HTTP clients pruned, one per line.
+fn graph_of(package: &str) -> String {
     let cargo = std::env::var("CARGO").unwrap_or_else(|_| "cargo".to_string());
     let mut args = vec![
         "tree",
         "--locked",
         "--package",
-        "oxidgene-service",
+        package,
         "--all-features",
         "--edges",
         "normal,build",
@@ -135,7 +147,13 @@ fn application_graph() -> String {
 
 #[test]
 fn the_application_depends_on_no_transport() {
-    let manifest = read("crates/oxidgene-service/Cargo.toml");
+    for (package, manifest) in TRANSPORT_FREE {
+        assert_no_transport(package, manifest);
+    }
+}
+
+fn assert_no_transport(package: &str, manifest: &str) {
+    let manifest = read(manifest);
     let declared: Vec<&str> = manifest
         .lines()
         .filter_map(|line| line.split_once('=').map(|(name, _)| name.trim()))
@@ -143,13 +161,13 @@ fn the_application_depends_on_no_transport() {
         .collect();
     assert!(
         declared.is_empty(),
-        "oxidgene-service's manifest names {declared:?}: the transports are \
+        "{package}'s manifest names {declared:?}: the transports are \
          oxidgene-api's; move the code that needs them there"
     );
-    let graph = application_graph();
+    let graph = graph_of(package);
     assert!(
         graph.lines().any(|line| line.starts_with("oxidgene-db v")),
-        "the guard no longer reads oxidgene-service's graph"
+        "the guard no longer reads {package}'s graph"
     );
     let reached: Vec<&str> = TRANSPORT_CRATES
         .iter()
@@ -163,11 +181,12 @@ fn the_application_depends_on_no_transport() {
         .collect();
     assert!(
         reached.is_empty(),
-        "oxidgene-service depends on {reached:?} (`cargo tree -p oxidgene-service \
+        "{package} depends on {reached:?} (`cargo tree -p {package} \
          --all-features -i <crate>` shows through what): the transports are \
          oxidgene-api's — move the code that needs them there, or put it \
          behind a feature of the crate that brings them which only the \
-         binaries enable"
+         binaries enable; a setting only the server reads belongs to the \
+         server, not to oxidgene-config"
     );
 }
 

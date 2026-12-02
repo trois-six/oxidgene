@@ -2,9 +2,8 @@
 
 use std::sync::Arc;
 
+use oxidgene_config::{WebConfig, shutdown_signal};
 use oxidgene_observability::init;
-use oxidgene_server::config::ServerConfig;
-use oxidgene_server::shutdown::shutdown_signal;
 use oxidgene_service::profile::ProfileService;
 use oxidgene_service::service::background_job::BackgroundJobWorker;
 use oxidgene_service::startup::{DatabaseSettings, MailSetup, connect_and_migrate};
@@ -16,7 +15,7 @@ async fn main() {
     // see `oxidgene_service::memory`.
     oxidgene_service::memory::tune();
 
-    let config = ServerConfig::load().unwrap_or_else(|_| {
+    let config = WebConfig::load().unwrap_or_else(|_| {
         eprintln!("Failed to load configuration");
         std::process::exit(1);
     });
@@ -55,7 +54,7 @@ async fn main() {
     // Its maintenance passes, the first at start, sweep what a crashed run
     // left in the working directory.
     // Its maintenance also deletes the access events past their retention.
-    let auth = ServerConfig::load_auth().unwrap_or_else(|_| {
+    let auth = WebConfig::load_auth().unwrap_or_else(|_| {
         error!(
             error = "auth_config_invalid",
             "Failed to load the authentication settings"
@@ -103,7 +102,7 @@ async fn main() {
 /// An invalid setting ends the process with its category and variable,
 /// never its value.
 fn mail_setup(auth: &oxidgene_service::auth::AuthSettings) -> Option<MailSetup> {
-    let settings = ServerConfig::load_mail().unwrap_or_else(|_| {
+    let settings = WebConfig::load_mail().unwrap_or_else(|_| {
         error!(
             error = "mail_config_invalid",
             "Failed to load the mail settings"

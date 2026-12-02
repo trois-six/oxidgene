@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
+generated: { by: human:maintainer, at: 2026-12-02T17:25:29Z }
 ---
 
 
@@ -1809,6 +1809,7 @@ oxidgene/
 │   ├── oxidgene-db/        # SeaORM entities + migrations
 │   ├── oxidgene-service/   # Application layer: services, profiles, authz, media
 │   ├── oxidgene-api/       # Transport: Axum handlers, GraphQL resolvers, MCP tools
+│   ├── oxidgene-config/    # Configuration and shutdown shared by the server and the worker
 │   ├── oxidgene-gedcom/    # GEDCOM import/export + GeneWeb .gw import
 │   ├── oxidgene-geneanet/  # Geneanet person↔photo recovery (join, key, archives)
 │   ├── oxidgene-archives/  # Archive catalogue, citation recognition, portal adapters
@@ -1843,10 +1844,12 @@ oxidgene-service          oxidgene-core, oxidgene-contract, oxidgene-db,
                           oxidgene-archives, oxidgene-observability?
 oxidgene-api              oxidgene-service, oxidgene-core, oxidgene-contract,
                           oxidgene-db, oxidgene-geneanet, oxidgene-archives
+oxidgene-config           oxidgene-service, oxidgene-observability
 oxidgene-ui               oxidgene-core, oxidgene-contract, oxidgene-archives
 
-oxidgene-server           oxidgene-api, oxidgene-service, oxidgene-observability
-oxidgene-worker           oxidgene-server, oxidgene-service, oxidgene-observability
+oxidgene-server           oxidgene-api, oxidgene-config, oxidgene-service,
+                          oxidgene-observability
+oxidgene-worker           oxidgene-config, oxidgene-service, oxidgene-observability
 oxidgene-web              oxidgene-ui
 oxidgene-desktop          oxidgene-api, oxidgene-service, oxidgene-db, oxidgene-ui,
                           oxidgene-geneanet, oxidgene-archives,
@@ -1861,10 +1864,16 @@ enable, and through the desktop's default `telemetry` feature. Its `http`
 feature — the spans and the request-duration metric of an HTTP server,
 over Axum — is enabled by the binaries that serve HTTP only, so that the
 trace context `oxidgene-service` carries through its jobs brings no web
-framework into it. The worker links the server crate to reuse its
-configuration and shutdown handling; it calls `oxidgene-service` alone, and
-reaches `oxidgene-api` only through that crate's configuration types (the
-allowed hosts, the trusted proxies).
+framework into it. The server and the worker share
+`oxidgene-config`, the settings both read (database, media store,
+authentication, mail, intake limits, tree cache, working directory, logs,
+worker grace) and the shutdown signal; the settings only the server reads
+(bind address, CORS origin, allowed hosts, trusted proxies) stay in the
+server, which types them with `oxidgene-api`. The worker thus calls
+`oxidgene-service` alone and links no web framework, so that a change to a
+handler recompiles nothing of it; a guard checks the resolved graphs of the
+worker and `oxidgene-config` as it does `oxidgene-service`'s
+([Development §2.8](development.md#28-guards)).
 
 **Application and transport.** `oxidgene-service` is the application
 layer: every service, read model, authorization rule, the tree cache,

@@ -14,7 +14,7 @@ workspace = true
 [dependencies]
 oxidgene-service = { workspace = true, features = ["auth", "postgres", "s3", "telemetry-context"] }
 oxidgene-observability = { workspace = true }
-oxidgene-server = { workspace = true }
+oxidgene-config = { workspace = true }
 tokio = { workspace = true, features = ["signal"] }
 tracing = { workspace = true }
 uuid = { workspace = true }

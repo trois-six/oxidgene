@@ -13,10 +13,11 @@ workspace = true
 
 [dependencies]
 oxidgene-api = { workspace = true, features = ["auth", "graphql", "postgres", "s3", "telemetry-context"] }
+oxidgene-config = { workspace = true }
 oxidgene-service = { workspace = true }
 oxidgene-observability = { workspace = true, features = ["http"] }
 axum = { workspace = true }
-tokio = { workspace = true, features = ["net", "signal"] }
+tokio = { workspace = true, features = ["net"] }
 tower-http = { workspace = true }
 tracing = { workspace = true }
 config = { workspace = true }
