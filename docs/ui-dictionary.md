@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Dictionary"
 description: "Index of family names, sources, places, and occupations with usage counts, and the bulk editors: family names (rename, merge, particle), occupations (rename, merge), places and repositories (edit, merge field by field)."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-11-27T21:52:01Z }
+generated: { by: human:maintainer, at: 2026-12-03T06:04:00Z }
 ---
 
 
@@ -937,7 +937,9 @@ belongs to.
   takes the record off the tag with no confirmation; the record's own tag menu
   puts it back. The line goes at once, the vocabulary is read again so the
   counts are the server's, and a kind whose count reaches zero drops its
-  heading. A failed removal brings the line back with a translated error under
+  heading. The line stays hidden until the list is read again after the server
+  took the record off the tag; that read shows the line again if the record was
+  put back on the tag meanwhile. A failed removal brings the line back with a translated error under
   the kind's heading, and the focus returns to the line's button. The button's
   tooltip and label read "Remove <record> from <tag>". While the line leaves,
   the focus moves to the next line's button, else the previous line's, else the

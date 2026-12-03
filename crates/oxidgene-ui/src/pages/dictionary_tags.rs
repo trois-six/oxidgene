@@ -4,6 +4,9 @@
 //! unfolds the records carrying the tag, grouped by kind; a record's line takes
 //! the record off the tag, and the row edits or deletes the tag itself.
 
+use std::cell::Cell;
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 use oxidgene_core::search::fold_words;
 use oxidgene_core::types::{RecordKind, TAG_LABEL_MAX, tag_key};
@@ -441,27 +444,45 @@ fn TaggedKind(tree_id: Uuid, tag_id: Uuid, tag_label: String, kind: RecordKind) 
     // Read again after each write to the tree, a removal from here among
     // them; the vocabulary's counts follow the same write.
     let writes = use_write_generations();
+    // The lines taken off the tag, hidden until the list is read again.
+    let mut taken = use_signal(TakenLines::default);
+    // How many first pages were asked for, and the last one of them that
+    // arrived: a removal that succeeded is told apart from the reads that
+    // began before it, which may still carry its line.
+    let started = use_hook(|| Rc::new(Cell::new(0_u64)));
+    let landed = use_hook(|| Rc::new(Cell::new(0_u64)));
+    let (read_started, read_landed) = (Rc::clone(&started), Rc::clone(&landed));
     let records = use_paged_list("tag_records", move |cursor: Option<String>| {
         let api = api_page.clone();
         let _written = writes.tree(tree_id);
+        let index = cursor.is_none().then(|| {
+            read_started.set(read_started.get() + 1);
+            read_started.get()
+        });
+        let read_landed = Rc::clone(&read_landed);
         async move {
-            api.list_tagged_records(tree_id, tag_id, kind, RECORDS_PAGE, cursor.as_deref())
+            let page = api
+                .list_tagged_records(tree_id, tag_id, kind, RECORDS_PAGE, cursor.as_deref())
                 .await
-                .map_err(|err| err.message(&i18n))
+                .map_err(|err| err.message(&i18n));
+            if let (Some(index), Ok(_)) = (index, &page) {
+                read_landed.set(index);
+            }
+            page
         }
     });
     let first = records.first;
-    // The lines taken off the tag, hidden until the list is read again: a
-    // successful removal reads the list, and a line the list no longer
-    // carries leaves this set, so a record put back shows again.
-    let mut taken = use_signal(Vec::<Uuid>::new);
     let mut untag_error = use_signal(|| None::<String>);
     // The element to focus once the frame that moved a line is drawn.
     let mut refocus = use_signal(|| None::<String>);
-    let listed = records.clone();
+    // A line leaves the hidden ones once a list read after its removal is
+    // drawn, whether that list still carries it (a record put back on the
+    // tag meanwhile shows again) or not.
+    let landed_read = Rc::clone(&landed);
     use_effect(move || {
-        let present: Vec<Uuid> = listed.items().iter().map(|record| record.id).collect();
-        taken.with_mut(|ids| ids.retain(|id| present.contains(id)));
+        let _read = first.read();
+        let landed = landed_read.get();
+        taken.with_mut(|lines| lines.read_landed(landed));
     });
     use_effect(move || {
         let target = refocus();
@@ -478,7 +499,7 @@ fn TaggedKind(tree_id: Uuid, tag_id: Uuid, tag_label: String, kind: RecordKind) 
     let items: Vec<TaggedRecord> = records
         .items()
         .into_iter()
-        .filter(|record| !taken().contains(&record.id))
+        .filter(|record| !taken.read().hides(record.id))
         .collect();
     let row_focus = tag_row_id(tag_id);
     let tree = tree_id.to_string();
@@ -509,6 +530,7 @@ fn TaggedKind(tree_id: Uuid, tag_id: Uuid, tag_label: String, kind: RecordKind) 
                         &[("record", &record_name), ("tag", &tag_label)],
                     );
                     let api = api.clone();
+                    let started = Rc::clone(&started);
                     rsx! {
                         div { key: "{record_id}", class: "dict-accordion-line",
                             if let Some(entry) = &record.person {
@@ -525,16 +547,20 @@ fn TaggedKind(tree_id: Uuid, tag_id: Uuid, tag_label: String, kind: RecordKind) 
                                     aria_label: "{remove_label}",
                                     onclick: move |_| {
                                         let api = api.clone();
-                                        taken.write().push(record_id);
+                                        let started = Rc::clone(&started);
+                                        taken.write().take(record_id);
                                         untag_error.set(None);
                                         // The line leaves at once, so the focus moves on with it; a
                                         // failure brings the line back and the focus with it.
                                         refocus.set(Some(focus_on.clone()));
                                         spawn(async move {
-                                            if let Err(err) = api.untag_record(tree_id, tag_id, kind, record_id).await {
-                                                taken.with_mut(|ids| ids.retain(|id| *id != record_id));
-                                                untag_error.set(Some(error_message(&i18n, &err)));
-                                                refocus.set(Some(untag_button_id(record_id)));
+                                            match api.untag_record(tree_id, tag_id, kind, record_id).await {
+                                                Ok(()) => taken.write().confirm(record_id, started.get()),
+                                                Err(err) => {
+                                                    taken.write().fail(record_id);
+                                                    untag_error.set(Some(error_message(&i18n, &err)));
+                                                    refocus.set(Some(untag_button_id(record_id)));
+                                                }
                                             }
                                         });
                                     },
@@ -555,6 +581,55 @@ fn TaggedKind(tree_id: Uuid, tag_id: Uuid, tag_label: String, kind: RecordKind) 
                 }
             }
         }
+    }
+}
+
+/// The lines of an unfolded kind taken off the tag, and what hides them.
+#[derive(Debug, Default)]
+struct TakenLines {
+    lines: Vec<(Uuid, Taking)>,
+}
+
+/// How far a line's removal has got.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Taking {
+    /// The request is in flight.
+    Asked,
+    /// The server took the record off the tag. A list read that began after
+    /// `reads` first pages had been asked for answers for it; one that began
+    /// before may still carry the line.
+    Done { reads: u64 },
+}
+
+impl TakenLines {
+    /// A removal is asked: the line is hidden.
+    fn take(&mut self, id: Uuid) {
+        self.fail(id);
+        self.lines.push((id, Taking::Asked));
+    }
+
+    /// The server took the record off the tag, `reads` first pages having
+    /// been asked for so far.
+    fn confirm(&mut self, id: Uuid, reads: u64) {
+        if let Some((_, taking)) = self.lines.iter_mut().find(|(line, _)| *line == id) {
+            *taking = Taking::Done { reads };
+        }
+    }
+
+    /// The removal failed: the line is shown again.
+    fn fail(&mut self, id: Uuid) {
+        self.lines.retain(|(line, _)| *line != id);
+    }
+
+    /// The first page asked for as the `read`th arrived and is drawn: the
+    /// lines removed before it began leave, whatever it carries.
+    fn read_landed(&mut self, read: u64) {
+        self.lines
+            .retain(|(_, taking)| !matches!(taking, Taking::Done { reads } if *reads < read));
+    }
+
+    fn hides(&self, id: Uuid) -> bool {
+        self.lines.iter().any(|(line, _)| *line == id)
     }
 }
 
@@ -906,5 +981,63 @@ fn TagEditor(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(n: u128) -> Uuid {
+        Uuid::from_u128(n)
+    }
+
+    #[test]
+    fn a_line_stays_hidden_until_a_read_begun_after_its_removal_lands() {
+        let mut lines = TakenLines::default();
+        lines.take(id(1));
+        assert!(lines.hides(id(1)));
+        // Three first pages were asked for when the server answered.
+        lines.confirm(id(1), 3);
+        // A read begun before, landing late, leaves the line hidden.
+        lines.read_landed(3);
+        assert!(lines.hides(id(1)));
+        // The next one answers for the removal: the line leaves the hidden
+        // ones, so a record put back on the tag meanwhile shows again.
+        lines.read_landed(4);
+        assert!(!lines.hides(id(1)));
+    }
+
+    #[test]
+    fn a_line_whose_removal_is_in_flight_is_not_shown_by_a_read() {
+        let mut lines = TakenLines::default();
+        lines.take(id(1));
+        lines.read_landed(9);
+        assert!(lines.hides(id(1)));
+    }
+
+    #[test]
+    fn a_refused_removal_shows_the_line_again() {
+        let mut lines = TakenLines::default();
+        lines.take(id(1));
+        lines.take(id(2));
+        lines.fail(id(1));
+        assert!(!lines.hides(id(1)));
+        assert!(lines.hides(id(2)));
+    }
+
+    #[test]
+    fn a_line_removed_again_waits_for_its_own_read() {
+        let mut lines = TakenLines::default();
+        lines.take(id(1));
+        lines.confirm(id(1), 1);
+        lines.read_landed(2);
+        assert!(!lines.hides(id(1)));
+        lines.take(id(1));
+        lines.confirm(id(1), 2);
+        lines.read_landed(2);
+        assert!(lines.hides(id(1)));
+        lines.read_landed(3);
+        assert!(!lines.hides(id(1)));
     }
 }

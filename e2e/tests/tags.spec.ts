@@ -790,9 +790,13 @@ test("brings a line back with the error and the focus when its removal is refuse
     expect(kept.total_count).toBe(2);
 
     // Once the server accepts it, the line goes; a record put back on the tag
-    // meanwhile shows again when the next removal reads the list.
+    // meanwhile shows again when the next removal reads the list. The record
+    // is put back once the server has taken it off, never before: the test's
+    // request would otherwise reach the server ahead of the page's.
     await page.unroute(refusedUrl);
+    const removed = page.waitForResponse((response) => response.request().method() === "DELETE" && response.url().endsWith(`/records/person/${tree.anchorId}`));
     await removeAnchor.click();
+    expect((await removed).status()).toBe(204);
     await expect(anchor).toHaveCount(0);
     await expect(row.locator("xpath=..").locator(".dict-accordion").getByRole("alert")).toHaveCount(0);
     await tagPerson(request, tree.treeId, tagId, tree.anchorId);
@@ -800,6 +804,49 @@ test("brings a line back with the error and the focus when its removal is refuse
     await expect(dorian).toHaveCount(0);
     await expect(anchor).toBeVisible();
     await expect(row.locator(".dict-row-count")).toHaveText("1 person");
+});
+
+test("shows a record put back on the tag before the list is read again after its removal", async ({ page, request, tree }) => {
+    const tagId = await createTag(request, tree.treeId, "Fictional return");
+    await tagPerson(request, tree.treeId, tagId, tree.anchorId);
+    await tagPerson(request, tree.treeId, tagId, await personIdOf(request, tree.treeId, "Dorian"));
+
+    await page.goto(`/trees/${tree.treeId}/dictionary`);
+    await page.getByRole("tab", { name: "Tags", exact: true }).click();
+    const row = page.locator(".dict-row").filter({ hasText: "Fictional return" });
+    await row.click();
+    const anchor = page.getByRole("link", { name: /Anchor/ });
+    const removeAnchor = page.getByRole("button", { name: /^Remove .*Anchor.* from Fictional return$/ });
+    await expect(anchor).toBeVisible();
+
+    // The list read that follows the removal is held until the record has
+    // been put back, so that it answers with the record on the tag again.
+    const recordsUrl = `**/api/v1/trees/${tree.treeId}/tags/${tagId}/records?*`;
+    let held!: () => void;
+    const asked = new Promise<void>((resolve) => (held = resolve));
+    let putBack!: () => void;
+    const back = new Promise<void>((resolve) => (putBack = resolve));
+    await page.route(`**/api/v1/trees/${tree.treeId}/tags/${tagId}/records/person/${tree.anchorId}`, async (route) => {
+        if (route.request().method() === "DELETE") {
+            await page.route(recordsUrl, async (read) => {
+                if (read.request().method() !== "GET") {
+                    await read.fallback();
+                    return;
+                }
+                held();
+                await back;
+                await read.fallback();
+            });
+        }
+        await route.fallback();
+    });
+    await removeAnchor.click();
+    await asked;
+    await expect(anchor).toHaveCount(0);
+    await tagPerson(request, tree.treeId, tagId, tree.anchorId);
+    putBack();
+
+    await expect(anchor).toBeVisible();
 });
 
 test("draws the Tags tab's rows and unfolded lists with the Occupations tab's classes and styles", async ({ page, request, tree }) => {
