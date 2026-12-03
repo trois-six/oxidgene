@@ -2,8 +2,9 @@ name: Rust build cache
 description: >-
   Restores a job's build so that Cargo compiles only what the change touched:
   the dependencies, whole (Swatinem/rust-cache, keyed on the lockfile), then
-  the workspace crates of the last build of `main`, whose source files left
-  unchanged since are dated back so Cargo finds them fresh. The job saves the
+  the workspace crates of the last build of `main` with what their build
+  scripts wrote beside the sources, whose source files left unchanged since
+  are dated back so Cargo finds them fresh. The job saves the
   workspace crates with actions/cache/save, under the `key` and `path` given
   as outputs, once its build passed on `main`.
 
@@ -46,6 +47,11 @@ runs:
           echo 'target/**/.fingerprint/oxidgene-*'
           echo 'target/**/build/oxidgene-*'
           echo 'target/**/deps/*oxidgene_*'
+          # What a workspace build script writes beside the sources: the UI's
+          # derived locale files and stylesheet. A restored build script that
+          # Cargo finds fresh does not run again, so its output must come back
+          # with it, or the crates reading it find nothing.
+          echo 'crates/oxidgene-ui/assets/web'
           echo EOF
         } >> "$GITHUB_OUTPUT"
 

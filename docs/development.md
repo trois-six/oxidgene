@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-12-02T20:02:01Z }
+generated: { by: human:maintainer, at: 2026-12-03T20:39:41Z }
 ---
 
 # Development Environment and Workflows
@@ -730,7 +730,9 @@ repository's ten gigabytes.
 A push recompiles only what it touched. Each CI job that compiles restores
 its build through `.github/actions/rust-build-cache`: the dependencies
 whole, keyed on the lockfile, then the workspace crates as the last build of
-`main` left them, keyed on its commit. The sources that commit compiled
+`main` left them, keyed on its commit, with the files their build scripts
+write beside the sources (`crates/oxidgene-ui/assets/web/`): a build script
+Cargo finds fresh does not run again. The sources that commit compiled
 unchanged are dated back, so Cargo rebuilds only the crates the change
 touched and those depending on them; a change to a manifest, the toolchain,
 the justfile or the CI workflow starts the workspace crates afresh. Only `main` saves its
