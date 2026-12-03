@@ -3,7 +3,7 @@ type: "API Specification"
 title: "Assistant Access (MCP)"
 description: "Model Context Protocol server built into the desktop binary: tools that each name their tree, read-only by default and writing only when the launch command opts in, stdio transport, consent, history, and its relation to REST and GraphQL."
 tags: [oxidgene, specification, api, mcp, privacy]
-generated: { by: human:maintainer, at: 2026-12-01T22:53:54Z }
+generated: { by: human:maintainer, at: 2026-12-03T06:56:43Z }
 ---
 
 # Assistant Access (MCP)
@@ -191,6 +191,10 @@ and is offered in every session.
 | `list_notes` | `tree_id`, `person_id`, `event_id`, `family_id`, `source_id`, `first`, `after` | `GET /trees/{tree_id}/notes` | Note connection; each note carries its `tags` |
 | `list_dictionary` | `tree_id`, `kind` (`family_names`, `occupations`, `places`, `sources`), `prefix` (`sources` only) | `GET /trees/{tree_id}/dictionary/{kind}` | Values or records with usage counts |
 | `dictionary_usage` | `tree_id`, `kind`, then `value` (`family_names`, `occupations`) or `id` (`places`, `sources`) | The matching `…/usage` endpoint | `PersonUsageEntry` list |
+| `get_anomalies` | `tree_id`, `tag` | `GET /trees/{tree_id}/anomalies` | `TreeAnomalies`: the rules that found something (dates, filiation, unions, witnesses, data quality), each with its severity, count and the persons concerned, under the tree's thresholds ([Tools](ui-tools.md)) |
+| `get_potential_duplicates` | `tree_id` | `GET /trees/{tree_id}/duplicates` | `PotentialDuplicates`: the pairs of persons that may be one, each with its score and reasons |
+| `get_unlocated_places` | `tree_id` | `GET /trees/{tree_id}/unlocated-places` | `PlaceUsage` list: the places without coordinates, with their use |
+| `get_ancestry_completeness` | `tree_id`, `generations` (1–15, 8 by default) | `GET /trees/{tree_id}/ancestry-completeness` | `AncestryCompleteness`: the SOSA root's ancestors known and missing, per generation |
 
 Bounds:
 

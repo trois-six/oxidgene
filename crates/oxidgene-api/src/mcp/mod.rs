@@ -64,6 +64,7 @@ use oxidgene_service::profile::service::SEARCH_DEFAULT_LIMIT;
 use oxidgene_service::service::dictionary;
 use oxidgene_service::service::relation_labels::load_relation_labels;
 use oxidgene_service::service::scope::{TreeResource, require_tree_resource};
+use oxidgene_service::service::{ancestry, anomalies, duplicates};
 
 pub use oxidgene_service::service::pedigrees::MAX_PEDIGREE_DEPTH;
 
@@ -379,6 +380,22 @@ pub struct DictionaryUsageParams {
     pub value: Option<String>,
     /// `places` and `sources`: the place or source ID.
     pub id: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct AnomaliesParams {
+    /// ID of the tree, from `list_trees`.
+    pub tree_id: Uuid,
+    /// Only the anomalies naming a person who carries this tag, from `list_tags`.
+    pub tag: Option<Uuid>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct AncestryParams {
+    /// ID of the tree, from `list_trees`.
+    pub tree_id: Uuid,
+    /// Generations to cover, the SOSA root's included: 1 to 15, 8 when omitted.
+    pub generations: Option<i64>,
 }
 
 // ── Tools ────────────────────────────────────────────────────────────────────
@@ -806,6 +823,64 @@ impl OxidGeneMcp {
         })
         .await
     }
+
+    /// Check the tree for anomalies: impossible or unlikely dates, filiations, unions,
+    /// witnesses and data quality, each rule with its severity (`error` for the
+    /// impossible, `warning` for the unlikely), its count and the persons concerned.
+    /// The thresholds are the tree's own settings.
+    #[tool(annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false))]
+    async fn get_anomalies(&self, params: Parameters<AnomaliesParams>) -> CallToolResult {
+        let p = params.0;
+        respond("get_anomalies", async {
+            self.tree(p.tree_id).await?;
+            let seen = self.seen(p.tree_id).await?;
+            anomalies::load(&self.db, &self.profiles, &seen, p.tree_id, p.tag).await
+        })
+        .await
+    }
+
+    /// List the pairs of persons that may be the same person entered twice, with the
+    /// score and the reasons of each pair.
+    #[tool(annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false))]
+    async fn get_potential_duplicates(&self, params: Parameters<TreeParams>) -> CallToolResult {
+        let p = params.0;
+        respond("get_potential_duplicates", async {
+            self.tree(p.tree_id).await?;
+            let seen = self.seen(p.tree_id).await?;
+            duplicates::load_potential_duplicates(&self.db, &self.profiles, &seen, p.tree_id).await
+        })
+        .await
+    }
+
+    /// List the places used by the tree that have no coordinates, with how often each
+    /// is used.
+    #[tool(annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false))]
+    async fn get_unlocated_places(&self, params: Parameters<TreeParams>) -> CallToolResult {
+        let p = params.0;
+        respond("get_unlocated_places", async {
+            self.tree(p.tree_id).await?;
+            let seen = self.seen(p.tree_id).await?;
+            anomalies::load_unlocated_places(&self.db, &self.profiles, &seen, p.tree_id).await
+        })
+        .await
+    }
+
+    /// Measure how complete the SOSA root's ancestry is, generation by generation: the
+    /// ancestors known, and those missing.
+    #[tool(annotations(read_only_hint = true, idempotent_hint = true, open_world_hint = false))]
+    async fn get_ancestry_completeness(
+        &self,
+        params: Parameters<AncestryParams>,
+    ) -> CallToolResult {
+        let p = params.0;
+        respond("get_ancestry_completeness", async {
+            let generations = ancestry::generations(p.generations)?;
+            self.tree(p.tree_id).await?;
+            let seen = self.seen(p.tree_id).await?;
+            ancestry::load(&self.db, &self.profiles, &seen, p.tree_id, generations).await
+        })
+        .await
+    }
 }
 
 /// The persons behind the dictionary entry `p` names, as `seen` shows them,
@@ -898,6 +973,22 @@ const TOOL_OPERATIONS: &[(&str, &str, &str)] = &[
         "dictionary_usage",
         "GET",
         "/trees/{tree_id}/dictionary/family-names/usage",
+    ),
+    ("get_anomalies", "GET", "/trees/{tree_id}/anomalies"),
+    (
+        "get_potential_duplicates",
+        "GET",
+        "/trees/{tree_id}/duplicates",
+    ),
+    (
+        "get_unlocated_places",
+        "GET",
+        "/trees/{tree_id}/unlocated-places",
+    ),
+    (
+        "get_ancestry_completeness",
+        "GET",
+        "/trees/{tree_id}/ancestry-completeness",
     ),
     ("create_person", "POST", "/trees/{tree_id}/persons"),
     (

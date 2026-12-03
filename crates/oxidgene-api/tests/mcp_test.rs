@@ -333,6 +333,57 @@ async fn tree_scoped_reads_follow_the_rest_representation() {
         "validation_error"
     );
 
+    // The Tools page's reads answer as REST does; a death before the
+    // birth is an anomaly of severity `error`.
+    for (event_type, date) in [("birth", "1900"), ("death", "1890")] {
+        harness
+            .created(
+                &format!("/api/v1/trees/{tree_id}/events"),
+                json!({ "event_type": event_type, "date_value": date, "person_id": father }),
+            )
+            .await;
+    }
+    for (tool, route) in [
+        ("get_anomalies", "anomalies"),
+        ("get_potential_duplicates", "duplicates"),
+        ("get_unlocated_places", "unlocated-places"),
+        ("get_ancestry_completeness", "ancestry-completeness"),
+    ] {
+        let uri = format!("/api/v1/trees/{tree_id}/{route}");
+        let (status, rest) = harness.rest(Method::GET, &uri, None).await;
+        assert_eq!(status, StatusCode::OK, "{uri}: {rest}");
+        let rest = if rest.is_array() {
+            json!({ "items": rest })
+        } else {
+            rest
+        };
+        assert_eq!(
+            harness.ok(tool, json!({ "tree_id": tree_id })).await,
+            rest,
+            "{tool}"
+        );
+    }
+    let anomalies = harness
+        .ok("get_anomalies", json!({ "tree_id": tree_id }))
+        .await;
+    assert!(
+        anomalies["rules"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|rule| rule["severity"] == "error"),
+        "{anomalies}"
+    );
+    assert_eq!(
+        harness
+            .error_code(
+                "get_ancestry_completeness",
+                json!({ "tree_id": tree_id, "generations": 16 }),
+            )
+            .await,
+        "validation_error"
+    );
+
     // The SOSA root is unset, so no number resolves.
     assert_eq!(
         harness

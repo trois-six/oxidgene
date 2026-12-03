@@ -1450,6 +1450,68 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
+    "description": "Measure how complete the SOSA root's ancestry is, generation by generation: the\nancestors known, and those missing.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "generations": {
+          "description": "Generations to cover, the SOSA root's included: 1 to 15, 8 when omitted.",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_ancestry_completeness"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "Check the tree for anomalies: impossible or unlikely dates, filiations, unions,\nwitnesses and data quality, each rule with its severity (`error` for the\nimpossible, `warning` for the unlikely), its count and the persons concerned.\nThe thresholds are the tree's own settings.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "tag": {
+          "description": "Only the anomalies naming a person who carries this tag, from `list_tags`.",
+          "format": "uuid",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_anomalies"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
     "description": "Get a family (a couple): its privacy and tags, its spouse links (person, role) and\nits child links (person, relation type). Each link's `id` is what `remove_spouse`\nand `remove_child` take.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1647,6 +1709,29 @@
       "openWorldHint": false,
       "readOnlyHint": true
     },
+    "description": "List the pairs of persons that may be the same person entered twice, with the\nscore and the reasons of each pair.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_potential_duplicates"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
     "description": "Load the names of a set of persons, and the spouses of a set of families, in one call:\nfor example to name the children listed by a profile. At most 1,024 IDs in total.",
     "inputSchema": {
       "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -1733,6 +1818,29 @@
       "type": "object"
     },
     "name": "get_tree"
+  },
+  {
+    "annotations": {
+      "idempotentHint": true,
+      "openWorldHint": false,
+      "readOnlyHint": true
+    },
+    "description": "List the places used by the tree that have no coordinates, with how often each\nis used.",
+    "inputSchema": {
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "tree_id": {
+          "description": "ID of the tree, from `list_trees`.",
+          "format": "uuid",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tree_id"
+      ],
+      "type": "object"
+    },
+    "name": "get_unlocated_places"
   },
   {
     "annotations": {
