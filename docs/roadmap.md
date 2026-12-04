@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
+generated: { by: human:maintainer, at: 2026-12-04T10:51:09Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -719,9 +719,13 @@ of the whole application called for, ticked once delivered:
 - [x] A warning style for toasts, beside the error one, among the design
   tokens (`--warning`, `--warning-text`): the dangling-reference notice and
   the lost connection use it ([Common UI §4.21](ui-common.md#421-toasts)).
-- [ ] Re-baseline the desktop, server and worker size budgets once (`just
-  budgets --update`); the web bundle's are file by file since its locales
-  and fonts became versioned files.
+- [x] Re-baseline the desktop, server and worker size budgets once (`just
+  budgets --update`), after the crate split; the web bundle's are file by
+  file since its locales and fonts became versioned files.
+- [x] The worker depends on no transport: the configuration and shutdown
+  it shares with the server live in `oxidgene-config`, and the layering
+  guard checks its resolved graph as it does the service crate's
+  ([Architecture §9.2](architecture.md#92-crate-dependency-graph)).
 - [x] Make `e2e/tests/request-budgets.spec.ts` independent of the
   machine's load: it fails when a loaded client starts the second request
   of a page after the first has answered.
