@@ -207,6 +207,24 @@ impl ViewStateCache {
             generation.set(next);
         }
     }
+
+    /// Point the saved view of `tid`, if there is one, at `root` — `None`
+    /// for the tree's default root — keeping its depths. The chart fits
+    /// itself around its root when it opens, so the next visit is framed on
+    /// `root`.
+    fn refocus(&self, tid: Uuid, root: Option<Uuid>) {
+        let saved_here = self
+            .state
+            .peek()
+            .as_ref()
+            .is_some_and(|view| view.tree_id == tid && view.selected_root != root);
+        if saved_here {
+            let mut sig = self.state;
+            if let Some(view) = sig.write().as_mut() {
+                view.selected_root = root;
+            }
+        }
+    }
 }
 
 /// Call once in the application shell.
@@ -251,6 +269,34 @@ impl CurrentPerson {
             state.set(Some((tree_id, person_id)));
         }
     }
+
+    /// Make `person_id` the one shown in `tree_id` if it is the tree last
+    /// shown; `None` forgets it, so the tree's root takes its place.
+    fn refocus(&self, tree_id: Uuid, person_id: Option<Uuid>) {
+        let current = *self.state.peek();
+        if current.is_some_and(|(tid, _)| tid == tree_id) {
+            let next = person_id.map(|pid| (tree_id, pid));
+            if current != next {
+                let mut state = self.state;
+                state.set(next);
+            }
+        }
+    }
+}
+
+/// Lead the next visit of tree `tree_id`'s pedigree to its new SOSA root
+/// `root` (`None`: the root was cleared, and the server's default root
+/// stands in): the saved view and the person last shown of that tree, which
+/// would otherwise reopen the chart where it was left, now name it
+/// (docs/ui-genealogy-tree.md §1).
+pub fn refocus_on_sosa_root(
+    view: ViewStateCache,
+    current: CurrentPerson,
+    tree_id: Uuid,
+    root: Option<Uuid>,
+) {
+    view.refocus(tree_id, root);
+    current.refocus(tree_id, root);
 }
 
 /// Call once in the application shell.
@@ -291,4 +337,123 @@ pub async fn fetch_tree_cached(
     let t = api.get_tree(tid).await?;
     cache.store_tree(tid, generation, t.clone());
     Ok(t)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::RefCell;
+
+    use super::*;
+
+    const TREE: Uuid = Uuid::from_u128(1);
+    const OTHER_TREE: Uuid = Uuid::from_u128(2);
+    const OLD_ROOT: Uuid = Uuid::from_u128(10);
+    const NEW_ROOT: Uuid = Uuid::from_u128(11);
+
+    /// What tree `TREE`'s pedigree would open on: the saved view's root and
+    /// depths, and the person its sidebars lead to.
+    #[derive(Debug, PartialEq)]
+    struct Opening {
+        saved_root: Option<Option<Uuid>>,
+        saved_depths: Option<(usize, usize)>,
+        current: Option<Uuid>,
+    }
+
+    /// What a test does to the view cache and the person last shown.
+    type Steps = fn(ViewStateCache, CurrentPerson);
+
+    thread_local! {
+        static STEPS: RefCell<Option<Steps>> = const { RefCell::new(None) };
+        static OPENING: RefCell<Option<Opening>> = const { RefCell::new(None) };
+    }
+
+    fn view_of(tree_id: Uuid, root: Uuid) -> PedigreeViewState {
+        PedigreeViewState {
+            tree_id,
+            offset_x: 40.0,
+            offset_y: -12.0,
+            scale: 0.8,
+            ancestor_levels: 6,
+            descendant_levels: 2,
+            selected_root: Some(root),
+        }
+    }
+
+    #[component]
+    fn Probe() -> Element {
+        let view = use_init_view_state_cache();
+        let current = use_init_current_person();
+        use_hook(|| {
+            let steps = STEPS.with_borrow(|steps| steps.expect("steps"));
+            steps(view, current);
+            let saved = view.get_untracked(TREE);
+            let opening = Opening {
+                saved_root: saved.as_ref().map(|s| s.selected_root),
+                saved_depths: saved.map(|s| (s.ancestor_levels, s.descendant_levels)),
+                current: current.get(TREE),
+            };
+            OPENING.with_borrow_mut(|slot| *slot = Some(opening));
+        });
+        rsx! {}
+    }
+
+    /// Runs `steps` against a fresh view cache and person last shown.
+    fn opening_after(steps: Steps) -> Opening {
+        STEPS.with_borrow_mut(|slot| *slot = Some(steps));
+        VirtualDom::new(Probe).rebuild_in_place();
+        OPENING
+            .with_borrow_mut(Option::take)
+            .expect("the probe ran")
+    }
+
+    #[test]
+    fn a_new_sosa_root_is_where_the_pedigree_reopens_with_its_depths() {
+        let opening = opening_after(|view, current| {
+            view.save(view_of(TREE, OLD_ROOT));
+            current.set(TREE, OLD_ROOT);
+            refocus_on_sosa_root(view, current, TREE, Some(NEW_ROOT));
+        });
+        assert_eq!(
+            opening,
+            Opening {
+                saved_root: Some(Some(NEW_ROOT)),
+                saved_depths: Some((6, 2)),
+                current: Some(NEW_ROOT),
+            }
+        );
+    }
+
+    #[test]
+    fn a_cleared_sosa_root_leaves_the_pedigree_to_the_default_root() {
+        let opening = opening_after(|view, current| {
+            view.save(view_of(TREE, OLD_ROOT));
+            current.set(TREE, OLD_ROOT);
+            refocus_on_sosa_root(view, current, TREE, None);
+        });
+        assert_eq!(
+            opening,
+            Opening {
+                saved_root: Some(None),
+                saved_depths: Some((6, 2)),
+                current: None,
+            }
+        );
+    }
+
+    #[test]
+    fn another_tree_s_view_and_person_are_left_alone() {
+        let opening = opening_after(|view, current| {
+            view.save(view_of(TREE, OLD_ROOT));
+            current.set(TREE, OLD_ROOT);
+            refocus_on_sosa_root(view, current, OTHER_TREE, Some(NEW_ROOT));
+        });
+        assert_eq!(
+            opening,
+            Opening {
+                saved_root: Some(Some(OLD_ROOT)),
+                saved_depths: Some((6, 2)),
+                current: Some(OLD_ROOT),
+            }
+        );
+    }
 }

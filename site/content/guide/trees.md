@@ -70,7 +70,7 @@ The SOSA root is the person from whom the tree's ancestors are numbered with the
 2. In **Tree & Roots**, find the **Root Person (SOSA 1)** card.
 3. Click **Change**, search for the person and select them.
 
-The choice is saved immediately. **Clear** removes it; the card then reads **No root person selected**.
+The choice is saved immediately. **Clear** removes it; the card then reads **No root person selected**. The next time you open the tree view, it is centred on the new root, even if you had left it on someone else.
 
 ## Say who you are
 

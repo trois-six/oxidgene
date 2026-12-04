@@ -1,4 +1,4 @@
-import { expect, test } from "./fixtures";
+import { expect, personIdOf, test } from "./fixtures";
 
 test("draws the SOSA root's ancestors and opens a card's context menu", async ({ page, tree }) => {
     await page.goto(`/trees/${tree.treeId}`);
@@ -172,4 +172,32 @@ test("clicking the root's disc of the wheel selects it without a new page of his
     await page.mouse.click(box!.x + box!.width * 0.75, box!.y + box!.height / 2);
     await expect(page.locator(".context-menu")).toBeHidden();
     expect(await page.evaluate(() => history.length)).toBe(before);
+});
+
+test("a SOSA root chosen in the settings is where the pedigree reopens", async ({ page, request, tree }) => {
+    const dorianId = await personIdOf(request, tree.treeId, "Dorian");
+    const base = `/trees/${tree.treeId}`;
+    const sidebar = page.locator("nav.tree-icon-sidebar");
+    const focus = page.locator(".ev-panel .evp-person");
+    await page.goto(base);
+    await expect(focus).toContainText(/Anchor\s*Ashdown/i);
+
+    await sidebar.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${base}/settings$`));
+    const rootCard = page.locator(".settings-card", { hasText: "Root Person (SOSA 1)" });
+    await rootCard.getByRole("button", { name: "Change", exact: true }).click();
+    await rootCard.getByPlaceholder("Search for a person...").fill("Dorian");
+    await rootCard.getByRole("button", { name: /^Ashdown Dorian\b/ }).first().click();
+    await expect(page.getByText("Root person saved.")).toBeVisible();
+
+    // The sidebar leads to the new root, not to the person last shown.
+    await sidebar.getByRole("button", { name: "Tree view", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${base}\\?person=${dorianId}$`));
+    await expect(focus).toContainText(/Dorian\s*Ashdown/i);
+
+    // The tree's link, which names nobody, reopens the saved view on it too.
+    await sidebar.getByRole("button", { name: "Settings", exact: true }).click();
+    await expect(page).toHaveURL(new RegExp(`${base}/settings$`));
+    await page.locator(".td-bc-link", { hasText: tree.name }).click();
+    await expect(focus).toContainText(/Dorian\s*Ashdown/i);
 });

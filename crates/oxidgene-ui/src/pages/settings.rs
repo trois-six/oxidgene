@@ -19,7 +19,9 @@ use crate::components::search_person::{PersonSearchSummary, render_person_search
 use crate::components::tags::{TagSelect, carried_tags};
 use crate::components::text_field::{TextArea, TextInput};
 use crate::components::toast::use_toasts;
-use crate::components::tree_cache::use_tree_cache;
+use crate::components::tree_cache::{
+    refocus_on_sosa_root, use_current_person, use_tree_cache, use_view_state_cache,
+};
 use crate::components::tree_page::{ToolPageFrame, use_tree_page};
 use crate::i18n::{I18n, Language, use_i18n};
 use crate::pages::app_settings::{
@@ -986,12 +988,17 @@ fn TreePersonCard(tree_id: Uuid, setting: TreePerson, stored: Option<Uuid>) -> E
         }
     });
 
+    let view_cache = use_view_state_cache();
+    let current_person = use_current_person();
     let set_person = use_callback(move |person: Option<Uuid>| {
         let api = api.clone();
         error.set(None);
         spawn(async move {
             match api.update_tree(tree_id, &setting.update(person)).await {
                 Ok(_) => {
+                    if setting == TreePerson::SosaRoot {
+                        refocus_on_sosa_root(view_cache, current_person, tree_id, person);
+                    }
                     local.set(Some(person));
                     toasts.success(i18n.t(saved));
                 }

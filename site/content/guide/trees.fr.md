@@ -70,7 +70,7 @@ La racine SOSA est la personne à partir de laquelle les ancêtres de l’arbre 
 2. Dans **Arbre et racines**, repérez la carte **Personne racine (SOSA 1)**.
 3. Cliquez sur **Modifier**, recherchez la personne et sélectionnez-la.
 
-Le choix est enregistré immédiatement. **Effacer** le retire ; la carte affiche alors **Aucune personne racine sélectionnée**.
+Le choix est enregistré immédiatement. **Effacer** le retire ; la carte affiche alors **Aucune personne racine sélectionnée**. La prochaine fois que vous ouvrez la vue arbre, elle est centrée sur la nouvelle racine, même si vous l’aviez laissée sur une autre personne.
 
 ## Indiquer qui vous êtes
 
