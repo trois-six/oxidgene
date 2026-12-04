@@ -28,7 +28,6 @@ pub(super) fn MediaFacts(
 ) -> Element {
     let i18n = use_i18n();
     let file_media = page.clone().unwrap_or_else(|| media.clone());
-    let displayed_media_id = file_media.id;
     let document_media_id = page.as_ref().map(|_| media.id);
     let date = format_date(
         &i18n,
@@ -89,8 +88,10 @@ pub(super) fn MediaFacts(
                 }
             }
 
+            // No key of its own: Dioxus honours a key only on a template's
+            // first root, and the viewer already keys this column by the
+            // page on screen, which remounts these relations with it.
             MediaRelations {
-                key: "{displayed_media_id}",
                 tree_id,
                 document_media_id,
                 page_number,
