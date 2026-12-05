@@ -24,6 +24,9 @@
 //!    candidates carrying the cited call number are parts of one register,
 //!    each dated by where it starts: the cited number is tried before the
 //!    period among them.
+//! 3. refuses the one candidate left when its period does not hold the
+//!    cited register period and its image count is another: a register
+//!    sharing the cited call number, returned in place of the cited one.
 //!
 //! The period helpers read the period texts portals display, segments,
 //! act codes, notes and Republican years included.
@@ -87,6 +90,59 @@ pub(crate) fn select<'c, T>(
 /// count, lets its adapter read that part from each remaining register and
 /// select again.
 pub(crate) fn narrow<'c, T>(
+    candidates: &'c [Candidate<T>],
+    citation: &CitationParts,
+    localities: &[&str],
+) -> Vec<&'c Candidate<T>> {
+    let kept = narrow_by_parts(candidates, citation, localities);
+    if let [only] = kept.as_slice()
+        && another_register(only, citation)
+    {
+        return Vec::new();
+    }
+    kept
+}
+
+/// Whether the one register the citation's parts left shows both a period
+/// that does not hold the cited one and another image count than the cited
+/// one: a neighbour sharing the call number (a parish's yearly registers
+/// under one `3E73/1`), chosen because the cited register is missing from
+/// the results, rather than the cited register. A register cited with a
+/// period it holds, or with its own image count, is never refused.
+fn another_register<T>(candidate: &Candidate<T>, citation: &CitationParts) -> bool {
+    let Some(cited) = cited_span(citation) else {
+        return false;
+    };
+    let Some(period) = candidate.period.as_deref() else {
+        return false;
+    };
+    let holds = period_spans(period)
+        .into_iter()
+        .any(|span| span.0 <= cited.0 && cited.1 <= span.1);
+    let other_count = citation
+        .view_count
+        .is_some_and(|count| candidate.images.is_some_and(|images| images != count));
+    !holds && other_count
+}
+
+/// The cited period's bounds, `yyyymmdd`, when it is a register's own
+/// period rather than one whole year.
+fn cited_span(citation: &CitationParts) -> Option<(u32, u32)> {
+    citation
+        .period
+        .as_deref()
+        .map(period_spans)
+        .and_then(|spans| {
+            let first = spans.iter().map(|span| span.0).min()?;
+            let last = spans.iter().map(|span| span.1).max()?;
+            Some((first, last))
+        })
+        .filter(|&(first, last)| !(first % 10_000 == 101 && last == first + 1130))
+}
+
+/// [`narrow`] by the citation's parts, before the check that the one
+/// register left is not another.
+fn narrow_by_parts<'c, T>(
     candidates: &'c [Candidate<T>],
     citation: &CitationParts,
     localities: &[&str],
@@ -401,16 +457,7 @@ fn criteria<'c, T>(
     citation: &'c CitationParts,
     parts_of_register: bool,
 ) -> [Option<Criterion<'c, T>>; 8] {
-    let cited = citation
-        .period
-        .as_deref()
-        .map(period_spans)
-        .and_then(|spans| {
-            let first = spans.iter().map(|span| span.0).min()?;
-            let last = spans.iter().map(|span| span.1).max()?;
-            Some((first, last))
-        })
-        .filter(|&(first, last)| !(first % 10_000 == 101 && last == first + 1130));
+    let cited = cited_span(citation);
     let spanning = move |test: fn((u32, u32), (u32, u32)) -> bool| {
         cited.map(|cited| {
             Box::new(move |candidate: &Candidate<T>| {
@@ -969,6 +1016,51 @@ mod tests {
             Selection::One(candidate) => Selection::Many(usize::from(candidate.payload) + 100),
             Selection::Many(count) => Selection::Many(count),
         }
+    }
+
+    #[test]
+    fn a_neighbour_sharing_the_call_number_is_not_the_cited_register() {
+        // A parish's yearly registers share one call number; the search for
+        // the cited year returns the previous register only, which ends in
+        // January of that year.
+        let candidates = [candidate(
+            "Exampleville",
+            "3E99/1",
+            "Baptêmes, mariages et sépultures",
+            "1692-1693 (janvier)",
+            23,
+            1,
+        )];
+        assert_eq!(
+            chosen(
+                &candidates,
+                "AB12 - Exampleville - Saint-Exemple - BMS - 1693-1694 (janvier) - 3E99/1 - vue 13g/20"
+            ),
+            Selection::Many(0)
+        );
+        // Its own period, or its own image count, keeps it.
+        assert_eq!(
+            chosen(
+                &candidates,
+                "AB12 - Exampleville - Saint-Exemple - BMS - 1692-1693 (janvier) - 3E99/1 - vue 13g/20"
+            ),
+            Selection::Many(101)
+        );
+        assert_eq!(
+            chosen(
+                &candidates,
+                "AB12 - Exampleville - Saint-Exemple - BMS - 1693-1694 (janvier) - 3E99/1 - vue 13g/23"
+            ),
+            Selection::Many(101)
+        );
+        // A year alone is no register period: the call number decides.
+        assert_eq!(
+            chosen(
+                &candidates,
+                "AB12 - Exampleville - Saint-Exemple - BMS - 1693 - 3E99/1 - vue 13g/20"
+            ),
+            Selection::Many(101)
+        );
     }
 
     #[test]

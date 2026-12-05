@@ -762,7 +762,11 @@ Resolution:
    that no row carries ends the selection with the results, unless exactly
    one row covers the cited year with the cited image count; a lone row
    showing both another call number and another image count than the cited
-   ones is no match either (a citation of an older digitisation).
+   ones is no match either (a citation of an older digitisation), nor is
+   the one row left whose period does not hold the cited register period
+   and whose image count is another (a parish's yearly registers sharing
+   one call number, the cited year's missing from the results and the
+   previous one, ending in its January, returned alone).
    Several rows carrying the cited call number are parts of one register,
    each dated by where it starts (the Paris cemeteries' daily registers, in
    parts of some 600 entries, `04/01/1918 (n° d'ordre 601)` to
