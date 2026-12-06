@@ -65,8 +65,11 @@ WEB_FILES = [
 
 
 def cargo(*args):
+    # Never coloured: CI sets CARGO_TERM_COLOR=always, and `cargo tree` then
+    # wraps its `(*)` marks in escape codes, which made every crate seen twice
+    # count twice.
     return subprocess.run(
-        ["cargo", *args], cwd=ROOT, capture_output=True, text=True, check=True
+        ["cargo", "--color", "never", *args], cwd=ROOT, capture_output=True, text=True, check=True
     ).stdout
 
 

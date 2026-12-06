@@ -441,9 +441,12 @@ test-desktop-api:
 # libFuzzer on synthetic inputs, for SECONDS; needs the nightly toolchain and
 # cargo-fuzz (`just setup`). The weekly workflow runs it: a crash is fixed
 # with a minimal anonymized regression test (docs/development.md §5.7).
+# The target is the host's: cargo-fuzz otherwise builds for the one it was
+# itself built for, musl when it comes prebuilt, and the sanitizers refuse
+# its statically linked libc.
 # Fuzz the Geneanet session decoder for a time budget
 fuzz seconds="60":
-    cargo +nightly fuzz run --fuzz-dir crates/oxidgene-geneanet/fuzz session_decode -- -max_total_time={{ seconds }}
+    cargo +nightly fuzz run --target "$(rustc +nightly -vV | sed -n 's/^host: //p')" --fuzz-dir crates/oxidgene-geneanet/fuzz session_decode -- -max_total_time={{ seconds }}
 
 # Import a generated, fictitious tree of PERSONS persons the way the
 # application does, in release mode, then time a rebuild, the tree-wide
