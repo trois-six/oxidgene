@@ -4358,7 +4358,11 @@ fn a_gedzip_keeps_the_media_it_cannot_carry_as_extensions() {
         Uuid::now_v7(),
     );
     assert_eq!(page_paths(&back.result).len(), 3);
-    assert!(page_paths(&back.result).contains(&"C:\\Photos\\portrait 1.jpg".to_string()));
+    assert!(
+        page_paths(&back.result)
+            .iter()
+            .any(|path| path == "C:\\Photos\\portrait 1.jpg")
+    );
     assert_eq!(back.result.media_links.len(), 3);
     assert_restored_as_the_ged_reads_them(&back.result, &from_ged);
 }
