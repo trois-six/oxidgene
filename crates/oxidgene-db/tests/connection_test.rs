@@ -1,14 +1,17 @@
 //! The PostgreSQL pool's session limits and the migrations of processes
-//! starting together. These need PostgreSQL: on SQLite they end at once.
-//! All data is fictitious.
+//! starting together, which need PostgreSQL: on SQLite they end at once;
+//! and the query planner statistics the connections to a SQLite file plan
+//! with. All data is fictitious.
 
 use std::time::Duration;
 
+use oxidgene_core::enums::{ChildType, Sex, SpouseRole};
 use oxidgene_core::error::{DatabaseErrorKind, OxidGeneError};
 use oxidgene_db::repo::{
-    DatabaseSettings, TreeRepo, begin_tree_write, connect_with, run_migrations,
+    DatabaseSettings, FamilyChildRepo, FamilyRepo, FamilySpouseRepo, PersonRepo, TreeRepo,
+    begin_tree_write, connect, connect_with, refresh_statistics, run_migrations,
 };
-use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement};
+use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement, TransactionTrait};
 use uuid::Uuid;
 
 use crate::common::fresh_postgres_schema;
@@ -157,4 +160,108 @@ async fn a_sqlite_database_connects_with_any_settings() {
         .expect("tree");
     let (first, second) = tokio::join!(TreeRepo::get(&db, tree_id), TreeRepo::get(&db, tree_id));
     assert!(first.is_ok() && second.is_ok());
+}
+
+/// A kinship's ancestry read: the child links of two persons in a tree.
+const ANCESTRY_READ: &str = "SELECT fc.family_id FROM family_child fc \
+                             JOIN family f ON f.id = fc.family_id \
+                             WHERE f.tree_id = ?1 AND fc.person_id IN (?2, ?3)";
+
+/// Run [`ANCESTRY_READ`] for `children` in tree `tree_id` on a connection of
+/// `db`: what checks the connection's schema against the file's, and
+/// reloads it when the schema version moved.
+async fn read_ancestry(db: &DatabaseConnection, tree_id: Uuid, children: [Uuid; 2]) {
+    db.query_all_raw(Statement::from_sql_and_values(
+        DbBackend::Sqlite,
+        ANCESTRY_READ,
+        [tree_id.into(), children[0].into(), children[1].into()],
+    ))
+    .await
+    .expect("the read");
+}
+
+/// The plan a connection of `db` makes of [`ANCESTRY_READ`] once it has run
+/// it. `EXPLAIN` reads no table: it plans with whatever schema and
+/// statistics the connection holds, and is asked once, as a prepared
+/// statement kept and run again would give the plan it was prepared with.
+async fn ancestry_plan(db: &DatabaseConnection, tree_id: Uuid, children: [Uuid; 2]) -> String {
+    read_ancestry(db, tree_id, children).await;
+    let rows = db
+        .query_all_raw(Statement::from_sql_and_values(
+            DbBackend::Sqlite,
+            format!("EXPLAIN QUERY PLAN {ANCESTRY_READ}"),
+            [tree_id.into(), children[0].into(), children[1].into()],
+        ))
+        .await
+        .expect("a plan");
+    rows.iter()
+        .map(|row| row.try_get_by_index::<String>(3).expect("a step"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// A connection to a SQLite file plans with the statistics another
+/// connection's write transaction gathered once it commits, though it
+/// loaded the schema before: a connection of the read pool opened before an
+/// import, as one of another process. `ANALYZE` loads them into its own
+/// connection only: such a connection walked every family of the tree for
+/// each person of the list, and a kinship's ancestry reads took seconds on
+/// a tree of 100,000 persons.
+#[tokio::test]
+async fn a_connection_plans_with_the_statistics_gathered_after_it_opened() {
+    let directory = std::env::temp_dir().join(format!("oxidgene-plans-{}", Uuid::now_v7()));
+    std::fs::create_dir_all(&directory).expect("directory");
+    let url = format!("sqlite://{}?mode=rwc", directory.join("plans.db").display());
+    let writer = connect(&url).await.expect("connect");
+    run_migrations(&writer).await.expect("migrations");
+    let tree_id = Uuid::now_v7();
+    TreeRepo::create(&writer, tree_id, "Fictional tree".into(), None)
+        .await
+        .expect("tree");
+    let mut children = Vec::new();
+    for _ in 0..200 {
+        let family_id = Uuid::now_v7();
+        FamilyRepo::create(&writer, family_id, tree_id)
+            .await
+            .expect("family");
+        for (order, role) in [(0, SpouseRole::Husband), (1, SpouseRole::Wife)] {
+            let spouse = PersonRepo::create(&writer, Uuid::now_v7(), tree_id, Sex::Unknown)
+                .await
+                .expect("spouse");
+            FamilySpouseRepo::create(&writer, Uuid::now_v7(), family_id, spouse.id, role, order)
+                .await
+                .expect("spouse link");
+            let child = PersonRepo::create(&writer, Uuid::now_v7(), tree_id, Sex::Unknown)
+                .await
+                .expect("child");
+            FamilyChildRepo::create(
+                &writer,
+                Uuid::now_v7(),
+                family_id,
+                child.id,
+                ChildType::Biological,
+                order,
+            )
+            .await
+            .expect("child link");
+            children.push(child.id);
+        }
+    }
+    let children = [children[0], children[1]];
+    // A pool of one connection, so that every statement below runs on the
+    // one that loads the schema now, with statistics that know nothing of
+    // the families.
+    let other = connect(&url).await.expect("another connection");
+    read_ancestry(&other, tree_id, children).await;
+
+    let txn = writer.begin().await.expect("a transaction");
+    refresh_statistics(&txn).await;
+    txn.commit().await.expect("commit");
+
+    let plan = ancestry_plan(&other, tree_id, children).await;
+    let _ = std::fs::remove_dir_all(&directory);
+    assert!(
+        plan.starts_with("SEARCH fc USING INDEX idx_family_child_person_id"),
+        "the child links are read by person, not the tree's families one by one:\n{plan}"
+    );
 }

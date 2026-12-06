@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-12-02T17:25:29Z }
+generated: { by: human:maintainer, at: 2026-12-06T12:06:41Z }
 ---
 
 
@@ -200,6 +200,21 @@ runs the job, on REST and GraphQL alike, and the tree guard skips its lookup
 for that one request, so the poll waits for nothing even on a single
 connection. A cancellation request is answered the same way
 ([§6.3](#63-job-cancellation)).
+
+**Query planner statistics.** SQLite plans a statement from statistics
+`ANALYZE` gathers, and without them reads `tree_id = ? AND person_id IN (…)`
+from the tree's whole index instead of one lookup per identifier. A whole-tree
+rebuild — an import's, a duplication's — gathers them in its transaction, as
+its last bulk write (`refresh_statistics`). `ANALYZE` loads them into its own
+connection only, and a connection keeps those it loaded with the schema: a
+connection of the read pool opened before an import would plan with the
+empty tables' for as long as it lives. So the rebuild moves the schema
+version with them — the schema itself unchanged —, and at its commit every
+connection to the file, of this process or another, reloads the schema and
+the statistics before its next statement, and replans what it keeps
+prepared. A process starting re-analyzes the tables whose size drifted since
+(`PRAGMA optimize`), before its read pool opens. PostgreSQL keeps its
+statistics itself.
 
 A request takes little from the pool. It runs at most four statements at
 once — what the read pool of a SQLite file holds, and what leaves a

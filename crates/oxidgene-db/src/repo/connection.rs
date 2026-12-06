@@ -348,6 +348,17 @@ async fn migrate(db: &DatabaseConnection) -> Result<(), DbErr> {
 /// that calls it. Callers run it after their last bulk write: statistics
 /// gathered before it describe the tables without its rows.
 ///
+/// `ANALYZE` loads the statistics it gathers into its own connection only:
+/// another connection keeps planning with those it loaded with the schema
+/// until it reloads the schema. A connection of the read pool opened before
+/// an import would plan with the empty database's — none — for as long as it
+/// lives: a kinship's ancestry reads, `tree_id = ? AND person_id IN (…)`
+/// over the family links, took seconds on such a connection of a
+/// 100,000-person tree instead of a millisecond. So the schema version moves
+/// one up with the statistics: at the caller's commit, every connection, of
+/// this process or another, reloads the schema and the statistics with it
+/// before its next statement, and replans the statements it keeps prepared.
+///
 /// PostgreSQL keeps its own statistics: autovacuum re-analyzes a table once a
 /// tenth of its rows have changed, which every import exceeds, within its
 /// one-minute nap. Best effort: a failure leaves the previous statistics in
@@ -356,12 +367,41 @@ pub async fn refresh_statistics(db: &impl ConnectionTrait) {
     if db.get_database_backend() != DatabaseBackend::Sqlite {
         return;
     }
-    if db.execute_unprepared("ANALYZE").await.is_err() {
-        warn!(
-            error = "sqlite_analyze",
-            "could not refresh query planner statistics"
-        );
+    if let Err(error) = analyze(db).await {
+        warn!(error, "could not refresh query planner statistics");
     }
+}
+
+/// `ANALYZE`, then [`move_schema_version`]; the step that failed, as the
+/// log names it. Once `ANALYZE` succeeded, a failure leaves the other
+/// connections with the statistics they had.
+async fn analyze(db: &impl ConnectionTrait) -> Result<(), &'static str> {
+    db.execute_unprepared("ANALYZE")
+        .await
+        .map_err(|_| "sqlite_analyze")?;
+    move_schema_version(db)
+        .await
+        .map_err(|_| "sqlite_schema_version")
+}
+
+/// Add one to SQLite's schema version, as any change of the schema does:
+/// what makes the other connections reload the schema, and the statistics
+/// with it, before their next statement. The schema itself is unchanged.
+///
+/// Read and written in the caller's write transaction, which every caller
+/// of [`refresh_statistics`] holds, so no other write moves it in between.
+async fn move_schema_version(db: &impl ConnectionTrait) -> Result<(), DbErr> {
+    let version: i64 = db
+        .query_one_raw(Statement::from_string(
+            DatabaseBackend::Sqlite,
+            "PRAGMA schema_version",
+        ))
+        .await?
+        .ok_or_else(|| DbErr::RecordNotFound("PRAGMA schema_version".to_owned()))?
+        .try_get_by_index(0)?;
+    db.execute_unprepared(&format!("PRAGMA schema_version = {}", version + 1))
+        .await?;
+    Ok(())
 }
 
 /// Let SQLite re-analyze, at startup, the tables whose statistics have
