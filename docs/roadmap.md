@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-12-04T10:51:09Z }
+generated: { by: human:maintainer, at: 2026-12-06T10:41:18Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -507,8 +507,15 @@ Later phases, in order:
 - [x] A read-only tool over the kinship operation, so an assistant can say how
   two persons are related, with `get_family` and `list_event_witnesses`
   giving the link IDs the removals take.
-- [ ] Streamable HTTP on `/mcp` with MCP authorization mapped to per-tree
-  access, in the web build: EPIC G phase 6 (§8).
+- [ ] MCP for the web build: Streamable HTTP on `/mcp`, authorized with
+  OAuth as the MCP specification requires — protected resource metadata,
+  an assistant client signing the user in through the deployment's
+  identity provider (Authorization Code with PKCE, the bundled Rauthy or an
+  external OIDC provider), audience-bound bearer tokens, the `tree:read` and
+  `tree:write` scopes cut down to the user's per-tree access — so that an
+  assistant reads and, when allowed, writes the trees a web user may
+  ([Authorization §8](authorization.md#8-assistant-access-over-http-mcp));
+  EPIC G phase 6 (§8).
 - [ ] Bounded thumbnail image content.
 - [ ] Output schemas, once the result types carry JSON Schema derives.
 
@@ -634,6 +641,18 @@ Backups and exchange:
   backend takes and restores one. It follows the backend's snapshots.
 - [ ] Synchronisation between a desktop tree and a web deployment, after
   the backups.
+- [ ] Two-way synchronisation with a Geneanet tree, for every kind of
+  change — persons, names, events, families, notes, sources, media and
+  their links to persons and events: what changed on either side since the
+  last synchronisation is listed, then applied to the other side, and a
+  change made on both sides is resolved by the reader. The specification
+  starts from these constraints: Geneanet offers no public write API, so
+  writes, like reads today, go through the desktop's Geneanet login window
+  (`oxidgene-geneanet` performs no HTTP, and Cloudflare refuses direct
+  clients), at the pace of a person; the desktop only; Geneanet's terms of
+  use checked first; each record matched by its Geneanet identity, the
+  GeneWeb reference the media import already joins on
+  ([Geneanet Media Import](geneanet-media-import.md)).
 - [ ] Re-import as a merge: update an existing tree from a newer GEDCOM or
   Geneanet export instead of creating another.
 - [ ] Import Gramps XML and GEDCOM X.
