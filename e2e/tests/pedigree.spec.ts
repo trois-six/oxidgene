@@ -125,6 +125,29 @@ test("pans the chart from anywhere on the canvas, again and again", async ({ pag
     await expect(page).not.toHaveURL(/person=/);
 });
 
+test("draws the chart only where its opening fit places it", async ({ page, tree }) => {
+    // Every transform the chart is drawn with while it is shown, frame by
+    // frame from the first one.
+    await page.addInitScript(() => {
+        const drawn: string[] = [];
+        (window as unknown as { chartDrawnAt: string[] }).chartDrawnAt = drawn;
+        const frame = () => {
+            const inner = document.querySelector(".pedigree-viewport .pedigree-inner");
+            if (inner && getComputedStyle(inner).visibility === "visible") {
+                const transform = getComputedStyle(inner).transform;
+                if (drawn.at(-1) !== transform) drawn.push(transform);
+            }
+            requestAnimationFrame(frame);
+        };
+        requestAnimationFrame(frame);
+    });
+    await page.goto(`/trees/${tree.treeId}`);
+    await expect(page.locator("g.ped-card").filter({ hasText: /Anchor\s*ASHDOWN/ }).first()).toBeVisible();
+    const fitted = await page.locator(".pedigree-viewport .pedigree-inner").evaluate((element) => getComputedStyle(element).transform);
+    // Never first at full size in the top left corner, then moved.
+    await expect.poll(() => page.evaluate(() => (window as unknown as { chartDrawnAt: string[] }).chartDrawnAt)).toEqual([fitted]);
+});
+
 test("goes back to each person made the focus, one at a time", async ({ page, tree }) => {
     await page.goto(`/trees/${tree.treeId}`);
     const cards = page.locator("g.ped-card");

@@ -129,6 +129,9 @@ for (const viewport of [
             await page.goto(`/trees/${tree.treeId}`);
             const triggers = page.locator(".chart-menu-button");
             await expect(triggers).toHaveCount(1);
+            // Shown once the opening fit has placed the chart: measured
+            // before, the card and its ⋮ would not be where they end up.
+            await expect(triggers.first()).toBeVisible();
             // The frame, not the card's group, which holds the ⋮ too.
             const card = await box(page.locator("g.ped-card-focus .ped-card-rect").first());
             const trigger = await box(triggers.first());

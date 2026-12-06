@@ -145,6 +145,9 @@
         transform-origin: 0 0;
     }
 
+    /* Hidden until the fit that places it has landed (docs/ui-genealogy-tree.md). */
+    .pedigree-unframed { visibility: hidden; }
+
     .pedigree-tree {
         position: relative;
         display: flex;

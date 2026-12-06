@@ -47,16 +47,21 @@ impl ViewSaver {
     }
 
     /// Frames `target` once the DOM has drawn the viewport, saves the view,
-    /// and lets transitions animate again.
+    /// shows the chart if it waited for this fit hidden (`framed`), and lets
+    /// transitions animate again.
     pub async fn fit(
         self,
         viewport_rect: Signal<ViewportRect>,
         target: FitTarget,
         mut animating: Signal<bool>,
+        mut framed: Signal<bool>,
     ) {
         crate::utils::sleep_ms(30).await;
         fit_graph_in_viewport(self.transform, viewport_rect, target).await;
         self.save();
+        if !*framed.peek() {
+            framed.set(true);
+        }
         crate::utils::sleep_ms(20).await;
         animating.set(true);
     }

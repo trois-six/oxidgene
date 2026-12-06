@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Genealogy Tree"
 description: "Pedigree canvas with person cards, connectors, navigation, the events sidebar, and the other charts it can draw."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-04T12:07:27Z }
+generated: { by: human:maintainer, at: 2026-12-06T11:26:43Z }
 ---
 
 
@@ -91,8 +91,12 @@ unchanged: sizes, fit, zoom limits and the exported SVG still cover the whole
 tree.
 
 Initial fitting waits until the saved pedigree theme and the right events
-sidebar state have been applied. Opening, closing, or resizing that sidebar
-refits the graph against the canvas space that remains visible.
+sidebar state have been applied. Until a fit that jumps has landed — the one
+that opens the chart, and the one after a new root, depth, theme or view —
+the chart is hidden, so that it is never drawn for a few frames where it stood
+before (at full size in the top left corner, when the page opens). Opening,
+closing, or resizing that sidebar refits the graph against the canvas space
+that remains visible, the chart staying shown.
 
 ---
 

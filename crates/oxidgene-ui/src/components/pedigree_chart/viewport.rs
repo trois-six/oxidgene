@@ -229,6 +229,9 @@ pub(super) async fn fit_graph_in_viewport(
 pub(super) fn PedigreeTransform(
     transform: Signal<ViewportTransform>,
     animating: Signal<bool>,
+    /// False while a fit that jumps is pending: the chart is hidden until it
+    /// lands, rather than drawn for a few frames where it stood before.
+    framed: Signal<bool>,
     children: Element,
 ) -> Element {
     let current = transform();
@@ -236,10 +239,10 @@ pub(super) fn PedigreeTransform(
         "translate({}px, {}px) scale({})",
         current.x, current.y, current.scale
     );
-    let class = if animating() {
-        "pedigree-inner pedigree-animated"
-    } else {
-        "pedigree-inner"
+    let class = match (animating(), framed()) {
+        (_, false) => "pedigree-inner pedigree-unframed",
+        (true, true) => "pedigree-inner pedigree-animated",
+        (false, true) => "pedigree-inner",
     };
 
     rsx! {

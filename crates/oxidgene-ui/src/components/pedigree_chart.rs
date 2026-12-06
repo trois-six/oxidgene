@@ -449,6 +449,11 @@ pub fn PedigreeChart(props: PedigreeChartProps) -> Element {
     // Also fit when explicitly requested via center_gen > 0 (e.g. navigation
     // from search results), even when there is saved pan/zoom state.
     let mut needs_fit = use_signal(|| true);
+    // Whether the fit that jumps (the opening one, or the one after a new
+    // root or shape) has landed: until then the chart is hidden, so that it
+    // never shows a frame where it stood before (at full size in the top
+    // left corner, when the page opens).
+    let mut framed = use_signal(|| false);
     let saver = controls::ViewSaver {
         cache: view_cache,
         tree_id: tid_parsed,
@@ -470,6 +475,7 @@ pub fn PedigreeChart(props: PedigreeChartProps) -> Element {
         animating.set(false);
         reset_scale(viewport_transform);
         needs_fit.set(true);
+        framed.set(false);
     }
 
     // ── Fetch as soon as the requested depth changes ──
@@ -494,6 +500,7 @@ pub fn PedigreeChart(props: PedigreeChartProps) -> Element {
     if changed(prev_shape, shape_now) {
         animating.set(false);
         needs_fit.set(true);
+        framed.set(false);
     }
 
     // ── Compute layout, only when something it depends on changes ──
@@ -533,7 +540,7 @@ pub fn PedigreeChart(props: PedigreeChartProps) -> Element {
     // ── Fit graph in viewport when needed ──
     if needs_fit() && panel_ready() {
         needs_fit.set(false);
-        spawn(saver.fit(viewport_rect, fit_target, animating));
+        spawn(saver.fit(viewport_rect, fit_target, animating, framed));
     }
 
     rsx! {
@@ -581,6 +588,7 @@ pub fn PedigreeChart(props: PedigreeChartProps) -> Element {
                 PedigreeTransform {
                     transform: viewport_transform,
                     animating,
+                    framed,
                     PedigreeScene {
                         match scene {
                             ChartScene::Tree(layout) => rsx! {
