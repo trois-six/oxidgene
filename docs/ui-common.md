@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Common UI"
 description: "Shared layout, navigation, design tokens, components, accessibility, and responsive behavior."
 tags: [oxidgene, specification, ui, ux, design-system]
-generated: { by: human:maintainer, at: 2026-12-01T19:44:07Z }
+generated: { by: human:maintainer, at: 2026-12-06T10:45:26Z }
 ---
 
 # Visual & Functional Specifications — Common UI
@@ -1256,8 +1256,17 @@ that carries tags ([Tags](tags.md)):
   opened by that button or by a menu entry. It holds a filter field over the
   tree's vocabulary (folded for case and accents), a `listbox` of checkable
   options with the record's own tags first, and a create line when no tag
-  folds to the typed text. A checked option is written at once; a failed write
-  unchecks it and shows the translated reason under the field. Arrows move,
+  folds to the typed text. A checked or unchecked option is written at once,
+  and the writes of one tag on one record go one after the other, in the
+  order the reader made them: while one is unanswered, only the reader's
+  latest choice for that tag is kept, and it is sent when the answer comes,
+  unless the server then holds it already. The record's other tags are
+  written independently. A refused write puts the option back as the server
+  holds it, drops the choice kept behind it (nothing is sent again), and
+  shows the translated reason under the field, or in an error toast once the
+  picker is closed. The writes outlive the picker: a choice made just before
+  it closes is still sent. A tag created from the picker is put on the record
+  the same way. Arrows move,
   Space or Enter toggles, Escape closes and returns the focus to what opened
   the picker.
 - **TagBadges** is the one way a record's tags are shown, in every list, every

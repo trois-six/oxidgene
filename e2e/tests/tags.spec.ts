@@ -1,5 +1,5 @@
 import { apiUrl, createTag, expect, expectedConsoleError, importGedcom, personIdOf, tagPerson, tagVocabularyRequests, test } from "./fixtures";
-import type { APIRequestContext, Locator } from "@playwright/test";
+import type { APIRequestContext, Locator, Page } from "@playwright/test";
 
 /// Create one source per title in `treeId`, in batches, and return their ids in
 /// the order of `titles`.
@@ -1326,4 +1326,132 @@ test("a restored highlight whose tag read fails says the tag is unavailable, dra
     await page.keyboard.press("Escape");
     await expect(page.locator(".tag-highlight-chip")).toContainText("Fictional mark");
     await expect(anchor.locator(".ped-tag-dot")).toHaveCount(1);
+});
+
+/// Watches the writes of one tag on one record as they reach the server:
+/// the methods in the order they start, and whether one started while
+/// another was in flight. The first write is held until `release` answers
+/// it: passed through to the server, or with `refusal` when one is given.
+async function watchTagWrites(page: Page, treeId: string, tagId: string, personId: string) {
+    const methods: string[] = [];
+    const answered: Array<Promise<void>> = [];
+    let inFlight = 0;
+    let overlapped = false;
+    let release!: (refusal?: number) => void;
+    const released = new Promise<number | undefined>((resolve) => (release = resolve));
+    await page.route(`**/api/v1/trees/${treeId}/tags/${tagId}/records/person/${personId}`, async (route) => {
+        const method = route.request().method();
+        if (method !== "PUT" && method !== "DELETE") {
+            await route.fallback();
+            return;
+        }
+        overlapped ||= inFlight > 0;
+        inFlight += 1;
+        let done!: () => void;
+        answered.push(new Promise<void>((resolve) => (done = resolve)));
+        const refusal = methods.push(method) === 1 ? await released : undefined;
+        if (refusal !== undefined) {
+            await route.fulfill({
+                status: refusal,
+                headers: { "access-control-allow-origin": "*" },
+                contentType: "application/json",
+                body: JSON.stringify({ error: { code: "internal", message: "refused" } }),
+            });
+        } else {
+            await route.fulfill({ response: await route.fetch() });
+        }
+        inFlight -= 1;
+        done();
+    });
+    return {
+        methods,
+        release,
+        overlapped: () => overlapped,
+        /// Resolves once the `count`th write has been answered.
+        answered: async (count: number) => {
+            await expect.poll(() => answered.length).toBeGreaterThanOrEqual(count);
+            await answered[count - 1];
+        },
+    };
+}
+
+/// How many persons carry the tag, as the server holds it.
+async function carriers(request: APIRequestContext, treeId: string, tagId: string): Promise<number> {
+    const listed = await (await request.get(`${apiUrl}/api/v1/trees/${treeId}/tags/${tagId}/records?kind=person&first=10`)).json();
+    return listed.total_count as number;
+}
+
+test("sends a tag's quick changes on a record one after the other, and the server keeps the last", async ({ page, request, tree }) => {
+    const raced = await createTag(request, tree.treeId, "Fictional race");
+    const other = await createTag(request, tree.treeId, "Fictional bystander");
+    const writes = await watchTagWrites(page, tree.treeId, raced, tree.anchorId);
+
+    await page.goto(`/trees/${tree.treeId}/persons/${tree.anchorId}`);
+    await page.getByRole("button", { name: "Tags…", exact: true }).click();
+    const option = page.getByRole("option", { name: "Fictional race" });
+    const bystander = page.getByRole("option", { name: "Fictional bystander" });
+
+    // The tag goes on, and its write is held; taken off again at once, the
+    // chip follows the reader while the first write is still unanswered.
+    await option.click();
+    await expect(option).toHaveAttribute("aria-checked", "true");
+    await expect.poll(() => writes.methods).toEqual(["PUT"]);
+    await option.click();
+    await expect(option).toHaveAttribute("aria-checked", "false");
+
+    // Another tag of the same record is written at once, whatever the first
+    // one waits for.
+    const otherWritten = page.waitForResponse(
+        (response) => response.request().method() === "PUT" && response.url().includes(`/tags/${other}/records/person/`),
+    );
+    await bystander.click();
+    expect((await otherWritten).status()).toBe(204);
+    await expect(bystander).toHaveAttribute("aria-checked", "true");
+
+    // The picker closes before the first write is answered: the reader's
+    // last choice is sent all the same, after it.
+    await page.keyboard.press("Escape");
+    await expect(option).toBeHidden();
+    writes.release();
+    await writes.answered(2);
+    expect(writes.methods).toEqual(["PUT", "DELETE"]);
+    expect(writes.overlapped()).toBe(false);
+    expect(await carriers(request, tree.treeId, raced)).toBe(0);
+    expect(await carriers(request, tree.treeId, other)).toBe(1);
+    await expect(page.locator(".tag-badges-header .tag-badge")).toHaveCount(1);
+    await expect(page.locator(".tag-badges-header .tag-badge")).toHaveAttribute("title", "Fictional bystander");
+});
+
+test("rolls a refused tag write back to the server's state, without sending the choices made meanwhile", async ({ page, request, tree }) => {
+    test.info().annotations.push({ type: expectedConsoleError, description: "status of 500" });
+    const tagId = await createTag(request, tree.treeId, "Fictional refused race");
+    const writes = await watchTagWrites(page, tree.treeId, tagId, tree.anchorId);
+
+    await page.goto(`/trees/${tree.treeId}/persons/${tree.anchorId}`);
+    await page.getByRole("button", { name: "Tags…", exact: true }).click();
+    const option = page.getByRole("option", { name: "Fictional refused race" });
+
+    // On, off and on again while the first write is held: the chip ends on.
+    await option.click();
+    await expect.poll(() => writes.methods).toEqual(["PUT"]);
+    await option.click();
+    await option.click();
+    await expect(option).toHaveAttribute("aria-checked", "true");
+
+    // The server refuses the first write: the chip goes back to what the
+    // server holds and says why; nothing is sent again behind the refusal.
+    writes.release(500);
+    await writes.answered(1);
+    await expect(option).toHaveAttribute("aria-checked", "false");
+    await expect(page.locator(".tag-picker").getByRole("alert")).toHaveText("The tag could not be saved. Try again.");
+    expect(await carriers(request, tree.treeId, tagId)).toBe(0);
+
+    // The reader's next choice is the next write.
+    await option.click();
+    await writes.answered(2);
+    expect(writes.methods).toEqual(["PUT", "PUT"]);
+    expect(writes.overlapped()).toBe(false);
+    await expect(option).toHaveAttribute("aria-checked", "true");
+    await expect(page.locator(".tag-picker").getByRole("alert")).toHaveCount(0);
+    expect(await carriers(request, tree.treeId, tagId)).toBe(1);
 });

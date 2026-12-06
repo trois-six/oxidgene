@@ -123,6 +123,167 @@ fn picker_options(vocabulary: &[TagView], carried: &[TagRef], typed: &str) -> (V
     (options, create)
 }
 
+/// A tag and the record it is put on or taken off.
+type TagOnRecord = (Uuid, Uuid);
+
+/// The write of one tag on one record that is unanswered.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TagWrite {
+    /// Whether the write asks for the tag carried.
+    sent: bool,
+    /// The reader's latest choice, sent once the write is answered when it
+    /// differs from what the server then holds.
+    wanted: bool,
+}
+
+/// The writes of each tag on each record, one at a time in the order the
+/// reader made them (docs/ui-common.md §4.18): while one is unanswered, only
+/// the reader's latest choice is kept. Without it a PUT and a DELETE of the
+/// same tag could reach the server in either order, and leave it holding
+/// the opposite of what the picker shows.
+#[derive(Debug, Default)]
+struct TagWrites {
+    unanswered: HashMap<TagOnRecord, TagWrite>,
+}
+
+impl TagWrites {
+    /// The reader wants the tag carried (`on`) or not. Returns the write to
+    /// send now, or `None` when one of that tag on that record is in flight:
+    /// the choice then waits for its answer.
+    fn want(&mut self, key: TagOnRecord, on: bool) -> Option<bool> {
+        if let Some(write) = self.unanswered.get_mut(&key) {
+            write.wanted = on;
+            return None;
+        }
+        self.unanswered.insert(
+            key,
+            TagWrite {
+                sent: on,
+                wanted: on,
+            },
+        );
+        Some(on)
+    }
+
+    /// The server accepted the write in flight: it holds what was sent.
+    /// Returns the reader's later choice to send next, or `None` when the
+    /// server holds the latest one.
+    fn accepted(&mut self, key: TagOnRecord) -> Option<bool> {
+        let write = self.unanswered.get_mut(&key)?;
+        if write.wanted == write.sent {
+            self.unanswered.remove(&key);
+            return None;
+        }
+        write.sent = write.wanted;
+        Some(write.sent)
+    }
+
+    /// The server refused the write in flight: it holds what it held before.
+    /// A choice kept behind it is dropped, never sent again.
+    fn refused(&mut self, key: TagOnRecord) {
+        self.unanswered.remove(&key);
+    }
+}
+
+thread_local! {
+    /// The application's unanswered tag writes. They outlive the picker that
+    /// started them, and a picker opened again on the record finds them.
+    static TAG_WRITES: std::cell::RefCell<TagWrites> = std::cell::RefCell::default();
+}
+
+/// What a picker's writes of a record's tags act on: the record, the list
+/// the picker shows and the line saying why a write failed. Each is read
+/// through `try_write`, the writes outliving the picker.
+#[derive(Clone)]
+struct RecordTagWriter {
+    api: ApiClient,
+    i18n: I18n,
+    tree_id: Uuid,
+    kind: RecordKind,
+    record_id: Uuid,
+    carried: Signal<Vec<TagRef>>,
+    error: Signal<Option<String>>,
+    /// Where a refusal is said once the picker is closed.
+    toasts: Option<crate::components::toast::Toasts>,
+}
+
+impl RecordTagWriter {
+    /// Puts `tag` on the record or takes it off: the picker shows the choice
+    /// at once, and it is written after the tag's write in flight, if any.
+    fn toggle(&self, tag: TagRef) {
+        let on = !self
+            .carried
+            .peek()
+            .iter()
+            .any(|carried| carried.id == tag.id);
+        self.show(&tag, on);
+        if let Some(first) =
+            TAG_WRITES.with_borrow_mut(|writes| writes.want((tag.id, self.record_id), on))
+        {
+            // Not tied to the picker: a choice made as it closes is still
+            // written.
+            dioxus::core::spawn_forever(self.clone().send(tag, first));
+        }
+    }
+
+    /// Sends the writes of `tag`, starting with `first`, one after the other
+    /// until the server holds the reader's latest choice or refuses one; a
+    /// refusal puts the tag back as the server holds it.
+    async fn send(self, tag: TagRef, first: bool) {
+        let key = (tag.id, self.record_id);
+        let mut on = first;
+        loop {
+            let written = if on {
+                self.api
+                    .tag_record(self.tree_id, tag.id, self.kind, self.record_id)
+                    .await
+            } else {
+                self.api
+                    .untag_record(self.tree_id, tag.id, self.kind, self.record_id)
+                    .await
+            };
+            if let Err(err) = written {
+                TAG_WRITES.with_borrow_mut(|writes| writes.refused(key));
+                self.show(&tag, !on);
+                self.say(Some(error_message(&self.i18n, &err)));
+                return;
+            }
+            self.say(None);
+            match TAG_WRITES.with_borrow_mut(|writes| writes.accepted(key)) {
+                Some(next) => on = next,
+                None => return,
+            }
+        }
+    }
+
+    /// Shows `tag` carried or not in the picker's list, while it is open.
+    fn show(&self, tag: &TagRef, on: bool) {
+        let mut carried = self.carried;
+        let Ok(mut list) = carried.try_write() else {
+            return;
+        };
+        list.retain(|carried| carried.id != tag.id);
+        if on {
+            list.push(tag.clone());
+            sort_tags(&mut list);
+        }
+    }
+
+    /// Says why a write failed under the picker's field, or in a toast once
+    /// the picker is closed; `None` clears the line.
+    fn say(&self, message: Option<String>) {
+        let mut error = self.error;
+        match error.try_write() {
+            Ok(mut line) => *line = message,
+            Err(_) => {
+                if let (Some(message), Some(toasts)) = (message, self.toasts) {
+                    toasts.error(message);
+                }
+            }
+        }
+    }
+}
+
 /// What a failed tag write says, translated from the server's error code.
 pub(crate) fn error_message(i18n: &I18n, error: &ApiError) -> String {
     let key = match error.code().as_deref() {
@@ -191,7 +352,7 @@ pub fn TagPicker(props: TagPickerProps) -> Element {
         })
     };
 
-    let mut carried = use_signal(|| {
+    let carried = use_signal(|| {
         let mut tags = props.tags.clone();
         sort_tags(&mut tags);
         tags
@@ -212,46 +373,27 @@ pub fn TagPicker(props: TagPickerProps) -> Element {
     let active_index = active().min(count.saturating_sub(1));
     let active_id = (count > 0).then(|| option_id(active_index));
 
-    // Checks or unchecks a tag: the line follows at once, and a failed
-    // write takes it back and says why.
-    let api_for_create = api.clone();
-    let toggle = use_callback(move |tag: TagRef| {
-        let api = api.clone();
-        let on = !carried.read().iter().any(|carried| carried.id == tag.id);
-        carried.with_mut(|list| {
-            if on {
-                list.push(tag.clone());
-                sort_tags(list);
-            } else {
-                list.retain(|carried| carried.id != tag.id);
-            }
-        });
-        spawn(async move {
-            let written = if on {
-                api.tag_record(tree_id, tag.id, kind, record_id).await
-            } else {
-                api.untag_record(tree_id, tag.id, kind, record_id).await
-            };
-            match written {
-                Ok(()) => error.set(None),
-                Err(err) => {
-                    carried.with_mut(|list| {
-                        if on {
-                            list.retain(|carried| carried.id != tag.id);
-                        } else {
-                            list.push(tag.clone());
-                            sort_tags(list);
-                        }
-                    });
-                    error.set(Some(error_message(&i18n, &err)));
-                }
-            }
-        });
-    });
+    // Checks or unchecks a tag: the line follows at once, the writes of one
+    // tag go one after the other, and a refused one takes the line back and
+    // says why.
+    let writer = RecordTagWriter {
+        api: api.clone(),
+        i18n,
+        tree_id,
+        kind,
+        record_id,
+        carried,
+        error,
+        toasts: try_use_context::<crate::components::toast::Toasts>(),
+    };
+    let toggle_writer = writer.clone();
+    let toggle = use_callback(move |tag: TagRef| toggle_writer.toggle(tag));
 
-    // Creates the typed label and checks it on the record.
+    // Creates the typed label and checks it on the record, as a click on
+    // its line would.
     let create_tag = use_callback(move |label: String| {
-        let api = api_for_create.clone();
+        let api = api.clone();
+        let writer = writer.clone();
         spawn(async move {
             let summary = match api.create_tag(tree_id, &label, None).await {
                 Ok(summary) => summary,
@@ -260,25 +402,13 @@ pub fn TagPicker(props: TagPickerProps) -> Element {
                     return;
                 }
             };
-            let tag = TagRef {
+            query.set(String::new());
+            active.set(0);
+            writer.toggle(TagRef {
                 id: summary.id,
                 label: summary.label,
                 color: summary.color,
-            };
-            match api.tag_record(tree_id, tag.id, kind, record_id).await {
-                Ok(()) => {
-                    carried.with_mut(|list| {
-                        if !list.iter().any(|carried| carried.id == tag.id) {
-                            list.push(tag);
-                            sort_tags(list);
-                        }
-                    });
-                    query.set(String::new());
-                    active.set(0);
-                    error.set(None);
-                }
-                Err(err) => error.set(Some(error_message(&i18n, &err))),
-            }
+            });
         });
     });
 
@@ -1848,5 +1978,73 @@ mod tests {
     fn the_confirmation_threshold_is_more_than_one_hundred_persons() {
         assert!(!needs_confirmation(CONFIRM_ABOVE));
         assert!(needs_confirmation(CONFIRM_ABOVE + 1));
+    }
+
+    fn tag_on_record() -> TagOnRecord {
+        (Uuid::now_v7(), Uuid::now_v7())
+    }
+
+    #[test]
+    fn a_tag_choice_made_while_its_write_is_unanswered_is_sent_after_it() {
+        let mut writes = TagWrites::default();
+        let key = tag_on_record();
+        assert_eq!(writes.want(key, true), Some(true));
+        // Taken off before the PUT is answered: nothing is sent yet.
+        assert_eq!(writes.want(key, false), None);
+        // The PUT answered, the DELETE follows, and once it is answered
+        // nothing is left to send.
+        assert_eq!(writes.accepted(key), Some(false));
+        assert_eq!(writes.accepted(key), None);
+        assert!(writes.unanswered.is_empty());
+        // The next choice is sent at once.
+        assert_eq!(writes.want(key, true), Some(true));
+    }
+
+    #[test]
+    fn only_the_latest_choice_waits_and_none_is_sent_when_the_server_holds_it() {
+        let mut writes = TagWrites::default();
+        let key = tag_on_record();
+        assert_eq!(writes.want(key, true), Some(true));
+        assert_eq!(writes.want(key, false), None);
+        assert_eq!(writes.want(key, true), None);
+        // On, off, on: the server holds the latest choice once the PUT is
+        // answered.
+        assert_eq!(writes.accepted(key), None);
+
+        assert_eq!(writes.want(key, false), Some(false));
+        for on in [true, false, true, false, true] {
+            assert_eq!(writes.want(key, on), None);
+        }
+        assert_eq!(writes.accepted(key), Some(true));
+        assert_eq!(writes.accepted(key), None);
+    }
+
+    #[test]
+    fn a_refused_tag_write_drops_the_choice_kept_behind_it() {
+        let mut writes = TagWrites::default();
+        let key = tag_on_record();
+        assert_eq!(writes.want(key, true), Some(true));
+        assert_eq!(writes.want(key, false), None);
+        assert_eq!(writes.want(key, true), None);
+        writes.refused(key);
+        assert!(writes.unanswered.is_empty());
+        // Nothing is resent: the reader's next choice is the next write.
+        assert_eq!(writes.accepted(key), None);
+        assert_eq!(writes.want(key, true), Some(true));
+    }
+
+    #[test]
+    fn the_writes_of_other_tags_and_records_are_independent() {
+        let mut writes = TagWrites::default();
+        let (tag, record) = tag_on_record();
+        let other_tag = (Uuid::now_v7(), record);
+        let other_record = (tag, Uuid::now_v7());
+        assert_eq!(writes.want((tag, record), true), Some(true));
+        assert_eq!(writes.want(other_tag, true), Some(true));
+        assert_eq!(writes.want(other_record, false), Some(false));
+        writes.refused(other_tag);
+        assert_eq!(writes.want((tag, record), false), None);
+        assert_eq!(writes.accepted(other_record), None);
+        assert_eq!(writes.accepted((tag, record)), Some(false));
     }
 }

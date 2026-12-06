@@ -17,7 +17,7 @@ Pour un événement, ouvrez **Étiquettes…** depuis sa ligne dans la frise chr
 Le sélecteur liste les étiquettes de l’arbre, celles déjà posées sur la fiche en premier :
 
 - Saisissez dans le champ pour réduire la liste. Les accents et les majuscules ne comptent pas.
-- **Cochez** une étiquette pour la poser sur la fiche, et **décochez-la** pour la retirer. Chaque changement est enregistré aussitôt : il n’y a pas de bouton **Enregistrer**.
+- **Cochez** une étiquette pour la poser sur la fiche, et **décochez-la** pour la retirer. Chaque changement est enregistré aussitôt : il n’y a pas de bouton **Enregistrer**. Si vous cochez puis décochez vite une étiquette, c’est votre dernier choix qui est enregistré. Si un changement est refusé, l’étiquette revient à son état enregistré et le sélecteur en donne la raison.
 - Quand aucune étiquette ne correspond à ce que vous avez saisi, choisissez **Créer** pour en créer une et la poser sur la fiche. Une nouvelle étiquette reçoit une couleur que les autres étiquettes de l’arbre n’utilisent pas encore. Vous pourrez la changer plus tard dans le Dictionnaire.
 - Au clavier, les flèches déplacent la sélection, Espace ou Entrée coche une étiquette, et Échap ferme le sélecteur.
 

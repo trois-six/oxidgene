@@ -17,7 +17,7 @@ On an event, open **Tags…** from the event's row in the timeline: click the **
 The picker lists the tree's tags, with the ones already on the record first:
 
 - Type in the field to narrow the list. Accents and capital letters do not matter.
-- **Check** a tag to put it on the record, and **uncheck** it to take it off. Each change is saved at once: there is no **Save** button.
+- **Check** a tag to put it on the record, and **uncheck** it to take it off. Each change is saved at once: there is no **Save** button. If you check and uncheck a tag quickly, your last choice is the one saved. If a change is refused, the tag goes back to how it was saved and the picker says why.
 - When no tag matches what you typed, choose **Create** to make a new tag and put it on the record. A new tag gets a colour that the tree's other tags do not use yet. You can change the colour later in the Dictionary.
 - With the keyboard, the arrow keys move, Space or Enter checks a tag, and Escape closes the picker.
 
