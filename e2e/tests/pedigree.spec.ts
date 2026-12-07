@@ -224,3 +224,22 @@ test("a SOSA root chosen in the settings is where the pedigree reopens", async (
     await page.locator(".td-bc-link", { hasText: tree.name }).click();
     await expect(focus).toContainText(/Dorian\s*Ashdown/i);
 });
+
+test("the zoom buttons animate the chart's move, and a drag follows the pointer without one", async ({ page, tree }) => {
+    await page.goto(`/trees/${tree.treeId}`);
+    const inner = page.locator(".pedigree-viewport .pedigree-inner");
+    const duration = () => inner.evaluate((element) => getComputedStyle(element).transitionDuration);
+    await expect(page.locator("g.ped-card").first()).toBeVisible();
+
+    await page.locator("nav.tree-icon-sidebar").getByRole("button", { name: "Zoom in", exact: true }).click();
+    await expect(inner).toHaveClass(/pedigree-animated/);
+    expect(await duration()).toBe("0.3s");
+
+    // A press on the canvas turns the transition off for the drag.
+    const box = (await page.locator(".pedigree-viewport").boundingBox())!;
+    await page.mouse.move(box.x + 20, box.y + 20);
+    await page.mouse.down();
+    await expect(inner).not.toHaveClass(/pedigree-animated/);
+    expect(await duration()).toBe("0s");
+    await page.mouse.up();
+});

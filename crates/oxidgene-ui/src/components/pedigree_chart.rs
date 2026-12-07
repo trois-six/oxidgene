@@ -557,7 +557,14 @@ pub fn PedigreeChart(props: PedigreeChartProps) -> Element {
                 },
                 on_pedigree_view: move |_| {},
                 on_add_person: props.on_add_person,
-                controls::PedigreeTools { view, saver, viewport_rect, max_zoom, fit_target }
+                controls::PedigreeTools {
+                    view,
+                    saver,
+                    viewport_rect,
+                    animating,
+                    max_zoom,
+                    fit_target,
+                }
                 // A Visitor knows no tags: there is nothing to highlight by.
                 IfCan { permission: Permission::ReadTags,
                     HighlightTool {

@@ -358,7 +358,8 @@
 
     /* ── Animated transitions ──────────────────────────────────── */
 
-    .pedigree-animated .pedigree-inner {
+    /* Both classes sit on the moving element itself. */
+    .pedigree-inner.pedigree-animated {
         transition: transform 0.3s ease;
     }
 

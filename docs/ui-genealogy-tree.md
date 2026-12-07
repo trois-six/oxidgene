@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Genealogy Tree"
 description: "Pedigree canvas with person cards, connectors, navigation, the events sidebar, and the other charts it can draw."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-06T11:26:43Z }
+generated: { by: human:maintainer, at: 2026-12-07T06:02:33Z }
 ---
 
 
@@ -603,9 +603,7 @@ which is why zooming does not drift sideways when the panel is open.
 
 ### Focus Change
 
-**Person already visible in the tree**: layout recalculated and recentered, animated transition.
-
-**Person outside the current tree** (via search): tree entirely rebuilt around the new focus, no transition.
+**Any new focus** — a person already in the tree or one found by a search: the tree is laid out around them and fitted while hidden (§1), with no transition. The zoom buttons and the fit button animate the move (0.3 s); a drag, a pinch and the wheel follow the pointer without one.
 
 ---
 

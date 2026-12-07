@@ -62,7 +62,9 @@ impl ViewSaver {
         if !*framed.peek() {
             framed.set(true);
         }
-        crate::utils::sleep_ms(20).await;
+        // Transitions come back once the fitted transform has been drawn,
+        // so that the fit itself never animates.
+        crate::browser::page::frames(2).await;
         animating.set(true);
     }
 }
@@ -73,12 +75,16 @@ pub(super) fn PedigreeTools(
     view: PedigreeView,
     saver: ViewSaver,
     viewport_rect: Signal<ViewportRect>,
+    /// Whether moves animate: a button's move does, after a drag or a wheel
+    /// turned it off.
+    mut animating: Signal<bool>,
     max_zoom: f64,
     fit_target: FitTarget,
 ) -> Element {
     let i18n = use_i18n();
-    let zoom = move |factor: f64| {
+    let mut zoom = move |factor: f64| {
         let transform = saver.transform;
+        animating.set(true);
         // A button has no cursor to anchor to, so it holds the middle of the
         // viewport still.
         if let Some(new_scale) = zoom_step(transform().scale, factor, max_zoom) {
@@ -134,6 +140,7 @@ pub(super) fn PedigreeTools(
             title: "{i18n.t(\"pedigree.fit_screen\")}",
             "aria-label": "{i18n.t(\"pedigree.fit_screen\")}",
             onclick: move |_| {
+                animating.set(true);
                 spawn(async move {
                     fit_graph_in_viewport(saver.transform, viewport_rect, fit_target).await;
                     saver.save();
