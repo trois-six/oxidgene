@@ -3,7 +3,7 @@ type: "API Reference"
 title: "Geneanet Upload — API Specification"
 description: "Reverse-engineered reference for the Geneanet Upload app's api.geneanet.org surface, Cloudflare behavior per HTTP client, originals versus renditions, login, and the online editing API and histories of gw.geneanet.org."
 tags: [oxidgene, reference, geneanet, api]
-generated: { by: human:maintainer, at: 2026-12-07T16:59:44Z }
+generated: { by: human:maintainer, at: 2026-12-07T17:49:41Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api — server-side source of the GeneWeb plugin API"
@@ -778,7 +778,7 @@ name. The [Geneanet Synchronisation](geneanet-sync.md) is built on them.
 
 ### The plugin in production
 
-The website's editing form loads `/<base>/api/api_saisie_write.proto`, which
+The website's editing form loads `…/api/api_saisie_write.proto`, which
 is byte-for-byte the file of the plugin's `gnt` branch[^geneweb-plugin-api-gnt];
 its `main` branch, unchanged since 2023, differs from it by 114 lines. The
 `gnt` branch is the contract; §8's mode table holds for it, with the
@@ -787,7 +787,7 @@ its `main` branch, unchanged since 2023, differs from it by 114 lines. The
 ### Calls
 
 ```http
-POST /<base>/api/index.php?sourcename=<base>&type=w&lang=fr&iz=<index>&arbre=edit_person
+POST /setup/api/index.php?sourcename=<base>&type=w&lang=fr&iz=<index>&arbre=edit_person
 Content-Type: application/x-www-form-urlencoded; charset=UTF-8
 X-Requested-With: XMLHttpRequest
 
@@ -805,6 +805,10 @@ data=%08%8C%01
   and mother as `SimplePerson` with their `PersonReference{n, p, oc}`.
 - The form also loads its `Config` message (event, calendar, precision and
   witness labels, and `gwf_place_format`) through the same endpoint.
+- The proxy ignores `output=json` (and `input`): the answer stays
+  `application/octet-stream`, the same protobuf.
+- The form is opened from the tree view, addressed by the person's key
+  (`/<base>_w?n=&p=&oc=&type=tree`), which already holds the index `iz`.
 - The session is the website's: `gntsess5` or `REMEMBERME`.
 
 ### Edit history
@@ -844,7 +848,7 @@ family change is listed under one of its persons.
 ### Media history
 
 ```http
-GET /<base>/api/history/media?basename=<base>&limit=50&offset=0
+GET /…/api/history/media?basename=<base>&limit=50&offset=0
 ```
 
 Each element has `editor`, `date`, a `modification_type` string

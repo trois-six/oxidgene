@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-07T16:59:44Z }
+generated: { by: human:maintainer, at: 2026-12-07T17:49:41Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -82,8 +82,8 @@ header. `<base>` is the user's GeneWeb base name.
 | Purpose | Request | Format |
 |---|---|---|
 | Changes to persons and families | `GET /my-tree/api/history/editing?basename=<base>&limit=&offset=` | JSON, newest first |
-| Changes to media | `GET /<base>/api/history/media?basename=<base>&limit=&offset=` | JSON, newest first |
-| Read and write records | `POST /<base>/api/index.php?sourcename=<base>&type=w&lang=<lang>&iz=<index>&arbre=<mode>` with the form body `data=<message>` | protobuf messages of `api_saisie_write.proto` |
+| Changes to media | `GET /…/api/history/media?basename=<base>&limit=&offset=` (first path segment to confirm, §12 V8) | JSON, newest first |
+| Read and write records | `POST /setup/api/index.php?sourcename=<base>&type=w&lang=<lang>&iz=<index>&arbre=<mode>` with the form body `data=<message>` | protobuf messages of `api_saisie_write.proto` |
 | Media and their links | `www.geneanet.org/media/api/…` | JSON ([Geneanet Media Import §4](geneanet-media-import.md)) |
 | A whole tree | the GeneWeb export the user downloads | `.gw` |
 
@@ -108,11 +108,11 @@ Modes used:
 | `API_DEL_FAMILY_OK` | `IndexPersonAndFamily` → `ModificationStatus` | Delete a family |
 | `API_ADD_CHILD_OK`, `API_ADD_PARENTS_OK` | as their requests | Link a child or parents created with the family |
 
-The payload format is protobuf, as the website sends it. If the proxy
-honours `input=json&output=json`, which the plugin supports, JSON replaces it
-and no protobuf code is needed (§12, V1); otherwise `oxidgene-geneanet`
-declares the subset of messages it uses as Rust structures with
-`prost`'s derive macros, without a build script or `protoc`.
+The payload format is protobuf, as the website sends it. The plugin
+itself also speaks JSON, but the proxy ignores `output=json` and answers
+protobuf (verified 2026-12-07). `oxidgene-geneanet` therefore declares the
+subset of messages it uses as Rust structures with `prost`'s derive macros,
+without a build script or `protoc`.
 
 ## 4. Data kept by OxidGene
 
@@ -471,13 +471,14 @@ thing, on the user's own tree:
 
 | | Question | Needed by |
 |---|---|---|
-| V1 | Does `index.php` honour `input=json` and `output=json`? | Phase 1 (JSON instead of protobuf) |
+| V1 | Does `index.php` honour `input=json` and `output=json`? **No** for `output` (2026-12-07): protobuf | Done |
 | V2 | The `edit_person_ok` request and its answer, accepted and refused on a stale digest | Phase 3 |
 | V3 | Reading and writing a family; adding a child and parents; deleting | Phase 3 |
 | V4 | How a key is resolved to an index without the person's page (the plugin's `API_REF_PERSON_FROM_ID` goes the other way) | Phase 1 |
 | V5 | After "Remplacer l'arbre" with the same keys: are the occurrences and media links kept, and what does the history show? | Phase 2 |
 | V6 | The website's upload of a new deposit, and the deletion of a reference and of a deposit | Phase 3 media |
 | V7 | Does the edit history show the user's own writes made through the API, and under which editor? | Phase 3 |
+| V8 | The first path segment of the media history (`/setup/` like `index.php`, or the base name) | Phase 1 |
 
 ## 13. Delivery phases
 
