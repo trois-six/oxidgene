@@ -61,7 +61,7 @@ services:
   # API, sign-in and assistant paths to the server, everything else to the
   # web bundle, which the release image calls on its own origin.
   ingress:
-    image: caddy:2.11.7
+    image: caddy:2.11.9
     configs:
       - source: caddyfile
         target: /etc/caddy/Caddyfile
