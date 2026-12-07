@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-12-06T12:06:41Z }
+generated: { by: human:maintainer, at: 2026-12-07T21:14:41Z }
 ---
 
 
@@ -1826,7 +1826,7 @@ oxidgene/
 │   ├── oxidgene-api/       # Transport: Axum handlers, GraphQL resolvers, MCP tools
 │   ├── oxidgene-config/    # Configuration and shutdown shared by the server and the worker
 │   ├── oxidgene-gedcom/    # GEDCOM import/export + GeneWeb .gw import
-│   ├── oxidgene-geneanet/  # Geneanet person↔photo recovery (join, key, archives)
+│   ├── oxidgene-geneanet/  # Geneanet: person↔photo recovery (join, key, archives); the sync's protocol, canonical form and merge
 │   ├── oxidgene-archives/  # Archive catalogue, citation recognition, portal adapters
 │   ├── oxidgene-observability/  # Shared OpenTelemetry initialization
 │   ├── oxidgene-ui/        # Dioxus components (shared web/desktop)

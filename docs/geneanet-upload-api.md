@@ -3,7 +3,7 @@ type: "API Reference"
 title: "Geneanet Upload — API Specification"
 description: "Reverse-engineered reference for the Geneanet Upload app's api.geneanet.org surface, Cloudflare behavior per HTTP client, originals versus renditions, login, and the online editing API and histories of gw.geneanet.org."
 tags: [oxidgene, reference, geneanet, api]
-generated: { by: human:maintainer, at: 2026-12-07T20:42:12Z }
+generated: { by: human:maintainer, at: 2026-12-07T21:16:16Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api — server-side source of the GeneWeb plugin API"
@@ -799,7 +799,8 @@ data=%08%8C%01
   configuration), which the plugin uses only to number Sosas; `type=w` the
   owner's (wizard) access.
 - `data` is the request message as raw protobuf bytes, percent-encoded:
-  here `Index{index = 140}`.
+  here `IndexPerson{index = 140}`, the request message the plugin parses
+  for this mode.
 - The answer is `application/octet-stream`: the `Person` message, which
   decodes whole against the served `.proto` — `digest` (32 characters),
   index, names, sex, death type, events (type, date with precision and day,
@@ -849,7 +850,8 @@ The fields are those of `HistoryEntry` and `HistoryPerson` of the plugin's
 `api.proto`, and `modification_type` is its `ModificationType`: person
 added, modified, deleted, merged (1-4), image received, deleted (5-6),
 family added, modified, deleted, inverted, merged (7-11), children's names
-changed (12), parents added (13), notes, place, source modified (14-16).
+changed (12), parents added (13), notes, place, source modified (14-16),
+occupation modified (17).
 Newest first, paged by offset, no date filter; the whole history since the
 tree's creation is kept (tens of thousands of entries on a large tree). A
 family change is listed under one of its persons.

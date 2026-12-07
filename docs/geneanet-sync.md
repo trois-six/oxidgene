@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-07T20:42:12Z }
+generated: { by: human:maintainer, at: 2026-12-07T21:44:12Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -68,7 +68,10 @@ web build.
 4. **Pace.** One request at a time, never two in flight, with at least one
    second between two requests, and a sync's reads bounded by what changed
    (§6.2). A whole-tree read happens only at the link (§5) and is the
-   user's GeneWeb export, which they download themselves.
+   user's GeneWeb export, which they download themselves. The window keeps
+   the pace itself: every script that sends a request waits its turn on a
+   queue the page holds, a second after the previous request ended, so that
+   no way of calling the scripts can send two closer together.
 5. **The user is the author.** Writes on Geneanet are made under their
    account and appear in Geneanet's history as theirs. Writes in OxidGene go
    through the ordinary services, with their projections, triggers and
@@ -90,24 +93,36 @@ header. `<base>` is the user's GeneWeb base name.
 | A whole tree | the GeneWeb export the user downloads | `.gw` |
 
 The `arbre` parameter carries the plugin's mode in lower case without its
-`API_` prefix: `edit_person` is `API_EDIT_PERSON`. The message names the
-record (`Index{index}` for a person); `iz` is the base's Sosa reference
-(`indexz`), which the plugin only uses to number Sosas and which the tree
-page gives in its configuration. The served
+`API_` prefix: `edit_person` is `API_EDIT_PERSON`. The proxy maps these
+names, and not always so: the website calls `API_GRAPH_TREE_V2`
+`graph_v2`. The other modes' names follow the rule until observed (§12,
+V10). The message names the record (`IndexPerson{index}` for a person, of
+the same shape as `api.proto`'s `Index`); `iz` is the base's Sosa
+reference (`indexz`), which the plugin only uses to number Sosas and which
+the tree page gives in its configuration. The served
 `api_saisie_write.proto` is identical to the one of the plugin's `gnt`
 branch[^geneweb-plugin-api], which is therefore the contract;
-`oxidgene-geneanet` keeps a test that pins the messages it reads and writes
-to that file, the first to fail if Geneanet changes them.
+the repository declares no licence, so its files are not copied into
+OxidGene's. `oxidgene-geneanet` states the field numbers and types it uses
+in its declarations, which its default tests prove with hand-written wire
+expectations, and an opt-in test checks every field and enum value of them
+against the `.proto` files of a clone of the branch (`just
+geneanet-proto-pin`, [Development §3](development.md)), the first to fail
+if Geneanet changes them. The declarations were pinned against the branch
+at commit `8d59ec03` (2026-11-19).
 
 Modes used:
 
 | Mode | Message sent → received | Use |
 |---|---|---|
-| `API_EDIT_PERSON` | `Index` → `Person` | Read a person with its `digest` |
+| `API_EDIT_PERSON` | `IndexPerson` → `Person` | Read a person with its `digest` and the indexes of their families |
 | `API_EDIT_PERSON_OK` | `Person` → `ModificationStatus` | Write a person |
 | `API_ADD_PERSON_OK` | `Person` → `ModificationStatus` | Create a person alone |
 | `API_DEL_PERSON_OK` | `Index` → `ModificationStatus` | Delete a person |
-| `API_EDIT_FAMILY_REQUEST` | `IndexPersonAndFamily` → `EditFamily` | Read a family |
+| `API_EDIT_FAMILY` | `IndexPersonAndFamily` → `EditFamily` | Read a family through one of its spouses: its spouses whole, each with their `digest`; the family's own `digest` is always empty |
+| `API_EDIT_FAMILY_REQUEST` | `AddChildRequest` → `EditFamilyRequest` | List a person's families, each with its index and the other spouse, the first one whole |
+| `API_GRAPH_TREE_V2` | `GraphTreeParams` → `GraphTree` | Find a person's index from their key (§6.2) |
+| `API_GET_CONFIG` | nothing → `Config` | The tree's place format (§5) |
 | `API_EDIT_FAMILY_OK` | `EditFamily` → `ModificationStatus` | Write a family |
 | `API_ADD_FAMILY_OK` | `EditFamily` → `ModificationStatus` | Create a family |
 | `API_DEL_FAMILY_OK` | `IndexPersonAndFamily` → `ModificationStatus` | Delete a family |
@@ -239,10 +254,28 @@ whether the person still exists[^geneweb-plugin-api]. It is read 25 entries
 at a time from the newest until an entry older than the cursor, or of the
 cursor's date past its count, is reached; one request is the usual case.
 The history keeps everything since the tree was created, and a sync that
-has not run for a long time reads more pages, not more records.
+has not run for a long time reads more pages, not more records. Entries of
+one second keep their order, the newest first, so the new entries of the
+cursor's second are the first of it. At the link (§5) nothing is new: the
+newest entry's date and the number of entries of that date become the
+cursor.
+
+The new entries name the records to read, each key once:
+
+- a person added, modified, merged, or whose image, occupation, notes,
+  place or source changed, and an entry of a kind the plugin's
+  `ModificationType` does not list: the person;
+- a family added, modified, deleted, inverted or merged, its children's
+  names changed or parents added: the families of the person it is listed
+  under;
+- a key that no longer exists (`exists` false): a deletion when a `person
+  deleted` entry names it, otherwise the first half of a rename (§6.3); a
+  key no identity holds is a person created on Geneanet or the second half.
 
 Each person named is read with `API_EDIT_PERSON`, which takes the
-person's index; each family named with `API_EDIT_FAMILY_REQUEST`. A
+person's index; each family with `API_EDIT_FAMILY`, through one of its
+spouses, by the spouse's index and the family's, which the spouse's
+`families` list. A
 person whose identity has no index yet, or whose key the history names for
 the first time, is first found by its key with `API_GRAPH_TREE_V2`: the
 plugin resolves `IdentifierPerson{n, p, oc}` to the person, and every node
@@ -254,7 +287,10 @@ synchronisation reads them this way, for the persons it reads only.
 The edit history dates its entries with their offset
 (`2026-01-01T10:00:00+01:00`) and its cursor keeps them in UTC; the media
 history writes Geneanet's local time without an offset
-(`2026-01-01 10:00:00`) and its cursor keeps it as written. A `place modified`, `source modified` or `notes
+(`2026-01-01 10:00:00`) and its cursor keeps it as written: across the
+autumn's change of time, an entry of the repeated hour may look older than
+the one before it and end the walk early, which the media collection that
+follows (§10.1) makes up for. A `place modified`, `source modified` or `notes
 modified` entry names no record: the persons of the tree that use that place
 or source string are those of the last export and of the bases, whose
 strings are compared again (§7.4). A deleted person is not read: its absence
@@ -294,32 +330,44 @@ The review takes time, during which either side may change.
 
 ## 7. The canonical form
 
-Both sides are compared in the GeneWeb model, which holds less than
-OxidGene's. `oxidgene-geneanet` defines it as plain structures (`GwPerson`,
-`GwFamily`, `GwEvent`, `GwDate`…) with the fields below;
-`oxidgene-service` projects a local record onto it and applies a change of
-it back. What only OxidGene can say is never sent, never compared and never
+Both sides are compared in the GeneWeb model, cut down to what both
+models hold and both sides say alike. `oxidgene-geneanet` defines it as
+plain structures (`GwPerson`, `GwFamily`, `GwEvent`, `GwDate`…) with the
+fields below, and projects onto it a record read from Geneanet and an
+OxidGene record, which `oxidgene-service` hands it with what it links to
+already read (names, events, place names, citations, notes, and every
+other person it names as the reference their identity gives);
+`oxidgene-service` applies a change of it back, through the same mappings
+(`oxidgene_geneanet::sync::vocabulary`), so that a record written from the
+canonical form projects back onto it. The mappings are those of an import
+of a `.gw` file: a tree imported from Geneanet projects onto the remote
+records. What only OxidGene can say is never sent, never compared and never
 overwritten: tags, research items, place coordinates and hierarchy,
 repositories, source records' own fields, citation quality, media links to
-events, families and sources, DNA, and everything the GeneWeb model has no
-field for.
+events, families and sources, DNA, name prefixes and suffixes, event
+causes, ages and agencies, and everything the GeneWeb model has no field
+for. What only GeneWeb can say is not compared either, and phase 3's
+writes, which send the person read with only the changed fields replaced,
+keep it: a title's holder name, a related parent's source, a witness's
+note, an event's reason (which the plugin never sends), a date's `delta`.
 
 ### 7.1 Persons
 
 | GeneWeb | OxidGene |
 |---|---|
-| `lastname`, `firstname`, `occ` | The primary name; `occ` is kept in the identity, never shown |
-| `public_name`, `qualifiers`, `aliases`, `firstname_aliases`, `surname_aliases` | The other names, by name type |
+| `lastname`, `firstname`, `occ` | The primary name, its surname with its particle; `occ` is kept in the identity, never shown |
+| `public_name`, `firstname_aliases`, `surname_aliases`, `aliases` | The other names, each a given name and a surname as an import makes them: the public name and the first-name aliases with the surname, the surname aliases with the first name, an alias whole as a given name; compared as a set |
+| `qualifiers` | The nicknames, the primary name's and the bynames'; compared as a set |
 | `sex` | Sex |
-| `occupation` | The occupation fact, its value only |
-| `titles` | Title facts, with their dates and `nth` |
-| `access`, `name_is_hidden`, `name_is_restricted` | The person's privacy |
-| `death_type` | Whether the person is known dead, alive or unknown |
+| `occupation` | The occupation fact that has a value and no date, place, note or citation, as an import makes it; its value only |
+| `titles` | Title facts: their value `title, fief, nth` and the period they were held |
+| `access` | Whether the person is private: GeneWeb's private access is OxidGene's private privacy, its public and if-titles accesses both OxidGene's default, as an import makes them. `name_is_hidden` and `name_is_restricted` are worked out by the plugin for the reader, are not stored, and are not compared |
+| `death_type` | Whether the person is known dead: dead, dead young, dead without a known date or of course dead, or a death, burial or cremation event; alive and not known both read as not known dead |
 | `notes` | The person's notes (§7.5) |
 | `psources` | The person's citations (§7.4) |
 | `image` | The portrait (§10) |
-| `pevents` | Individual events (§7.3) |
-| `rparents` | Adoptive, foster and recognising parents and godparents, with their source |
+| `pevents` | Individual events (§7.3). The plugin adds an empty birth to a person who has none, and an empty death to one not known alive: an empty birth or death is not compared |
+| `rparents` | Adoptive, recognising, candidate and foster parents, which the service reads from OxidGene's adoptions, and godparents, the birth's witnesses an import marks `GODF` and `GODM`; compared as a set |
 
 ### 7.2 Families
 
@@ -337,23 +385,39 @@ custom name in `event_perso`), date, place, reason, note, source string and
 witnesses with their type and note. GeneWeb events carry no identity: an
 event of the base is matched to an event of the new state by its type and
 its rank among the events of that type, and then by date and place when
-events of one type were added or removed. Event types map one to one where
-both models have one; the others travel as custom events with GeneWeb's
-label, and come back as the type they left.
+events of one type were added or removed. Events are compared in the order
+of their types, those of one type in the order each side gives them.
+Event types map one to one where both models have one, as an import maps
+them; the others travel as custom events under a fixed English name
+(`Probate`, `Christening`…), or the type's own name for an individual type
+on a family and a family type on a person, and come back as the type they
+left; an OxidGene `other` event travels under its description, and a
+GeneWeb custom event comes to OxidGene as an `other` event of that
+description. A witness's part maps to the relation an import records
+(`Witness`, `GODP`, `Civil officer`…), a relation GeneWeb has no part for
+reading as `other`.
 
 Dates map field for field: the calendar (Gregorian, Julian, French
 republican, Hebrew, Islamic), the precision (sure, about, maybe, before,
 after, or, between), day, month and year, the second date of a range, and a
 date in words. The plugin's read API keeps only the year of a range's second
 date[^geneweb-plugin-api]; the saisie `Date` carries the whole second date
-(`dmy2`), and is the one the synchronisation reads.
+(`dmy2`), and is the one the synchronisation reads. OxidGene's calculated
+and estimated dates read as `about`, an age without a date as no date, and
+a date in words drops the parentheses OxidGene keeps around it. OxidGene has
+no Islamic calendar: a remote Islamic date is not written to OxidGene, and
+the review shows it to be settled by hand. A date, an event's type and a
+witness's part are compared whole.
 
 ### 7.4 Places and sources
 
-GeneWeb holds both as strings. A place is rendered with the tree's
-`place_format`; a citation list as the sources' titles and pages joined the
-way the tree's GeneWeb export writes them. A changed string read from
-Geneanet becomes:
+GeneWeb holds both as strings. A place is compared as its name, which an
+import takes whole from GeneWeb's string; the tree's `place_format` is the
+form a place written to Geneanet takes (phase 3). A citation list is
+rendered as each citation's source title, followed by `, ` and its page
+when it has one, joined by `; `: an import of a GeneWeb source string makes
+one source titled by the whole string, without a page, which renders back
+as it came. A changed string read from Geneanet becomes:
 
 - the existing place or citations whose rendering it is, when there is one;
 - otherwise a new place, read by the place dictionary, or a new source named
@@ -365,6 +429,17 @@ A record with one note maps it to the GeneWeb note one to one. A record with
 several renders them joined by a blank line; a change made to that text on
 Geneanet is shown in the review against the local notes and is not split by
 guesswork: the reader keeps either side's text (§8.2).
+
+### 7.6 Format
+
+A record of the canonical form is stored as JSON in `geneanet_base.record`,
+under `format_version` 1, bumped whenever a field appears or changes
+meaning; a base of another version is not compared but read again. Every
+field is written, an absent value as `null`; strings are trimmed, Windows
+line breaks made plain, and an empty string is absent; the lists compared
+as sets are sorted, and events ordered as §7.3 says. Another person is
+named by their key (`n|p|oc`, the form of `geneanet_identity.remote_key`),
+or by `#<index>` when GeneWeb does not name them (`?`).
 
 ## 8. Merge
 
@@ -380,6 +455,18 @@ state R, each field and each list element is:
 | same | changed | Applied to OxidGene |
 | changed | changed, equal to L | Nothing; the base takes the new value |
 | changed | changed differently | **Conflict** |
+
+A change is reported where it happened, at the deepest field both sides
+still share. A list's elements are first matched to the base's (§7.3:
+within a kind, by rank when both have as many, otherwise by content); the
+elements the base does not have are then matched across the two sides by
+content alone, equal or of the same date or place, so that two additions of
+one type are two elements unless they look alike. A list whose order means
+something, a family's children, also compares the order of the elements
+all three have: moved on one side, it takes that side's order; moved
+differently on both, the order is a conflict; an element added keeps its
+place before the element that followed it. A record found on both sides
+without a base, alike, only becomes the base.
 
 Record-level cases:
 
@@ -511,6 +598,7 @@ thing, on the user's own tree:
 | V7 | Does the edit history show the user's own writes made through the API, and under which editor? | Phase 3 |
 | V8 | The first path segment of the media history: `/my-tree/`, as the edit history's (2026-12-07) | Done |
 | V9 | Does the proxy answer `API_ALL_PERSONS` (every person with its key and index, paged) and `API_LAST_MODIFIED_PERSONS` (a date range)? Either would save requests at the first synchronisation; §6.2 does without them | Phase 1 |
+| V10 | The `arbre` names of `API_EDIT_FAMILY`, `API_EDIT_FAMILY_REQUEST` and `API_GET_CONFIG` (`edit_family`, `edit_family_request`, `get_config` by the rule of §3, which `graph_v2` breaks), and whether `API_GRAPH_TREE_V2` resolves a key folded as `oxidgene-geneanet` folds it | Phase 1 |
 
 ## 13. Delivery phases
 

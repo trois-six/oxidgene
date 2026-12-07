@@ -37,6 +37,65 @@ pub fn identity_key(surname: &str, first_name: &str, occ: u32) -> Option<String>
     (!unknown(surname) && !unknown(first_name)).then(|| geneanet_key(surname, first_name, occ))
 }
 
+/// A person's GeneWeb key as the synchronisation handles it: the folded
+/// surname `n`, the folded first name `p` and the occurrence `oc`, written
+/// `n|p|oc` as [`geneanet_key`] writes it (an occurrence of zero left
+/// empty), which is the form `geneanet_identity.remote_key` stores.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct RemoteKey {
+    /// The folded surname.
+    pub n: String,
+    /// The folded first name.
+    pub p: String,
+    /// The occurrence number.
+    pub oc: u32,
+}
+
+impl RemoteKey {
+    /// The key of a person GeneWeb names, from their names as written; `None`
+    /// for one it does not (see [`identity_key`]).
+    pub fn named(surname: &str, first_name: &str, occ: u32) -> Option<Self> {
+        identity_key(surname, first_name, occ)?;
+        Some(Self::folded(surname, first_name, occ))
+    }
+
+    /// The key of names Geneanet already folded (the histories' `n` and `p`,
+    /// a graph node's): folded again, which leaves a folded name as it is
+    /// and evens out any difference between GeneWeb's folding and ours.
+    pub fn folded(n: &str, p: &str, oc: u32) -> Self {
+        Self {
+            n: fold(n),
+            p: fold(p),
+            oc,
+        }
+    }
+
+    /// Reads the `n|p|oc` form back; `None` when it is not one.
+    pub fn parse(text: &str) -> Option<Self> {
+        let mut parts = text.split('|');
+        let (n, p, oc) = (parts.next()?, parts.next()?, parts.next()?);
+        if parts.next().is_some() {
+            return None;
+        }
+        let oc = if oc.is_empty() { 0 } else { oc.parse().ok()? };
+        Some(Self {
+            n: n.to_owned(),
+            p: p.to_owned(),
+            oc,
+        })
+    }
+}
+
+impl std::fmt::Display for RemoteKey {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}|{}|", self.n, self.p)?;
+        if self.oc != 0 {
+            write!(f, "{}", self.oc)?;
+        }
+        Ok(())
+    }
+}
+
 /// Folds a name the way Geneanet does before putting it in a reference: the
 /// application's own folding (`oxidgene_core::search::fold_text`), with
 /// Geneanet's word breaks. GeneWeb writes spaces as `_` in a .gw file, and
@@ -129,6 +188,19 @@ mod tests {
         // `? ?` in a .gw becomes `nn` on Geneanet's side; these are never
         // joinable anyway, but the key must not blow up.
         assert_eq!(geneanet_key("?", "?", 0), "?|?|");
+    }
+
+    #[test]
+    fn a_remote_key_writes_and_reads_the_identity_form() {
+        let key = RemoteKey::named("BRANCH_A", "Jean-Marie", 2).expect("named");
+        assert_eq!(key.to_string(), "branch a|jean marie|2");
+        assert_eq!(RemoteKey::parse("branch a|jean marie|2"), Some(key));
+        let zero = RemoteKey::folded("branch a", "person a", 0);
+        assert_eq!(zero.to_string(), "branch a|person a|");
+        assert_eq!(RemoteKey::parse("branch a|person a|"), Some(zero));
+        assert_eq!(RemoteKey::parse("a|b"), None);
+        assert_eq!(RemoteKey::parse("a|b|c"), None);
+        assert_eq!(RemoteKey::named("?", "person a", 0), None);
     }
 
     #[test]

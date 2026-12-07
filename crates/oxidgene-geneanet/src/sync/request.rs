@@ -1,0 +1,213 @@
+//! The calls of the saisie API, built and decoded without any I/O
+//! (docs/geneanet-sync.md §3).
+//!
+//! A call is a `POST` of `/setup/api/index.php` on `gw.geneanet.org`, its
+//! query naming the base, the plugin's mode and the base's Sosa reference,
+//! its form body carrying the request message as percent-encoded protobuf
+//! bytes. This module builds the URL and the body; the login window sends
+//! them ([`crate::script::ipc_saisie`]) and hands the answer's bytes back,
+//! which [`decode`] reads as the mode's answer message.
+
+use anyhow::{Context, Result};
+use prost::Message;
+
+use super::proto::{read, write};
+use crate::key::RemoteKey;
+
+/// The path every saisie call is posted to, on `gw.geneanet.org`.
+pub const SAISIE_PATH: &str = "/setup/api/index.php";
+
+/// The plugin modes the synchronisation's reads use.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    /// `API_EDIT_PERSON`: [`write::IndexPerson`] → [`write::Person`].
+    EditPerson,
+    /// `API_EDIT_FAMILY`: [`write::IndexPersonAndFamily`] →
+    /// [`write::EditFamily`].
+    EditFamily,
+    /// `API_EDIT_FAMILY_REQUEST`: [`write::AddChildRequest`] →
+    /// [`write::EditFamilyRequest`], every family of a person.
+    EditFamilyRequest,
+    /// `API_GRAPH_TREE_V2`: [`read::GraphTreeParams`] → [`read::GraphTree`].
+    GraphTreeV2,
+    /// `API_GET_CONFIG`: nothing → [`write::Config`].
+    GetConfig,
+}
+
+impl Mode {
+    /// The `arbre` value: the mode in lower case without its `API_` prefix,
+    /// but for `API_GRAPH_TREE_V2`, which the website calls `graph_v2`.
+    pub fn arbre(self) -> &'static str {
+        match self {
+            Self::EditPerson => "edit_person",
+            Self::EditFamily => "edit_family",
+            Self::EditFamilyRequest => "edit_family_request",
+            // Observed on the website (2026-12-07): the proxy's name for
+            // the mode, not the rule's `graph_tree_v2`.
+            Self::GraphTreeV2 => "graph_v2",
+            Self::GetConfig => "get_config",
+        }
+    }
+}
+
+/// What every call of a linked tree's sync shares.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Base {
+    /// The GeneWeb base name (`sourcename`).
+    pub name: String,
+    /// The language of the answers' labels (`lang`), the user's.
+    pub lang: String,
+    /// The base's Sosa reference (`iz`), which the plugin uses only to
+    /// number Sosas; left out when unknown.
+    pub sosa_reference: Option<i32>,
+}
+
+/// One call, ready for the window: the path with its query, and the form
+/// body.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Call {
+    /// The mode, which says how to decode the answer.
+    pub mode: Mode,
+    /// `/setup/api/index.php?…`, relative to `https://gw.geneanet.org`.
+    pub url: String,
+    /// `data=<percent-encoded protobuf>`, of content type
+    /// `application/x-www-form-urlencoded`.
+    pub body: String,
+}
+
+impl Base {
+    /// The call of `mode` with `message` as its request.
+    pub fn call(&self, mode: Mode, message: &impl Message) -> Call {
+        let mut url = format!(
+            "{SAISIE_PATH}?sourcename={}&type=w&lang={}",
+            percent_encode(self.name.as_bytes()),
+            percent_encode(self.lang.as_bytes())
+        );
+        if let Some(iz) = self.sosa_reference {
+            url.push_str(&format!("&iz={iz}"));
+        }
+        url.push_str("&arbre=");
+        url.push_str(mode.arbre());
+        Call {
+            mode,
+            url,
+            body: format!("data={}", percent_encode(&message.encode_to_vec())),
+        }
+    }
+
+    /// Reads a person and their `digest` by index.
+    pub fn read_person(&self, index: i32) -> Call {
+        self.call(Mode::EditPerson, &write::IndexPerson { index })
+    }
+
+    /// Reads one family whole, through one of its spouses.
+    pub fn read_family(&self, person_index: i32, family_index: i32) -> Call {
+        let request = write::IndexPersonAndFamily {
+            index_person: person_index,
+            index_family: family_index,
+        };
+        self.call(Mode::EditFamily, &request)
+    }
+
+    /// Lists a person's families, the first of them whole.
+    pub fn list_families(&self, person_index: i32) -> Call {
+        let request = write::AddChildRequest {
+            index: person_index,
+            index_family: None,
+            sex: None,
+        };
+        self.call(Mode::EditFamilyRequest, &request)
+    }
+
+    /// Finds a person by key: the graph of their parents, spouses and
+    /// children, one generation each way, with every index
+    /// ([`indexes`] reads them).
+    pub fn resolve_key(&self, key: &RemoteKey) -> Call {
+        let request = read::GraphTreeParams {
+            identifier_person: read::IdentifierPerson {
+                index: None,
+                n: Some(key.n.clone()),
+                p: Some(key.p.clone()),
+                oc: Some(i32::try_from(key.oc).unwrap_or(i32::MAX)),
+                track_visit: None,
+            },
+            nb_asc: Some(2),
+            nb_desc: Some(2),
+            indexz: None,
+        };
+        self.call(Mode::GraphTreeV2, &request)
+    }
+
+    /// Reads the tree's editing configuration, for its place format.
+    pub fn read_config(&self) -> Call {
+        self.call(Mode::GetConfig, &())
+    }
+}
+
+/// Decodes an answer's bytes as the mode's answer message.
+///
+/// # Errors
+///
+/// When the bytes are not that message: an HTML error page, or a mode
+/// answered with something else.
+pub fn decode<M: Message + Default>(bytes: &[u8]) -> Result<M> {
+    M::decode(bytes).context("the saisie answer is not the expected protobuf message")
+}
+
+/// A node's person found by [`Base::resolve_key`], with the family it
+/// belongs to for a spouse or a child.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Located {
+    /// The person's key; `None` for one GeneWeb does not name, or whose
+    /// name the base hides.
+    pub key: Option<RemoteKey>,
+    /// Their index in the base.
+    pub index: i32,
+    /// The family through which the node was reached (a spouse's or a
+    /// child's), when there is one.
+    pub family_index: Option<i64>,
+}
+
+/// Every person of a graph with their index, the person asked for first.
+pub fn indexes(graph: &read::GraphTree) -> Vec<Located> {
+    let nodes = graph
+        .nodes_asc
+        .iter()
+        .chain(&graph.nodes_desc)
+        .chain(&graph.nodes_siblings)
+        .chain(&graph.nodes_siblings_before)
+        .chain(&graph.nodes_siblings_after);
+    let mut out: Vec<Located> = Vec::new();
+    for node in nodes {
+        let person = &node.person;
+        let located = Located {
+            key: (!person.n.is_empty() && !person.p.is_empty())
+                .then(|| RemoteKey::folded(&person.n, &person.p, oc(person.occ))),
+            index: person.index,
+            family_index: node.ifam,
+        };
+        if !out.contains(&located) {
+            out.push(located);
+        }
+    }
+    out
+}
+
+/// An occurrence number as the plugin sends it, never negative.
+pub(crate) fn oc(occ: i32) -> u32 {
+    u32::try_from(occ).unwrap_or(0)
+}
+
+/// Percent-encodes bytes for a query or a form body: unreserved characters
+/// as they are, every other byte as `%XX`.
+pub fn percent_encode(bytes: &[u8]) -> String {
+    let mut out = String::with_capacity(bytes.len() * 3);
+    for &byte in bytes {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(byte));
+        } else {
+            out.push_str(&format!("%{byte:02X}"));
+        }
+    }
+    out
+}

@@ -1,6 +1,6 @@
 [package]
 name = "oxidgene-geneanet"
-description = "Recovers the Geneanet person↔media links that no export carries"
+description = "Geneanet: the person↔media links no export carries, and the protocol, canonical form and merge of the two-way synchronisation"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -18,6 +18,9 @@ oxidgene-core = { workspace = true }
 # Media cross the wire base64-encoded (IPC carries text); a session archive
 # stores them as the bytes they are.
 base64 = { workspace = true }
+# The histories of the synchronisation date their entries, one with an
+# offset and one without; the cursors compare them.
+chrono = { workspace = true }
 geneweb = { workspace = true }
 # Decoding archive entries and renditions so they can be perceptually hashed
 # (see `phash`). Already in the tree for media thumbnails.
@@ -26,12 +29,17 @@ image = { workspace = true }
 # which `image` does not expose. Pure Rust, no transitive weight, and already
 # in the tree.
 jpeg-decoder = { workspace = true }
+# The messages of Geneanet's online editing (`sync::proto`) are protobuf,
+# declared with the derive macros: no `protoc`, no build script.
+prost = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 zip = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+# The synchronisation's tests build OxidGene records, whose ids are UUIDs.
+uuid = { workspace = true }
 zune-core = { workspace = true }
 zune-jpeg = { workspace = true }
 

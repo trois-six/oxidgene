@@ -96,6 +96,19 @@ const DETAILS: &str = r"
   };
 ";
 
+/// Bytes as base64, for an IPC message, which carries text.
+const ENCODE: &str = r"
+  const encode = (buffer) => {
+    const bytes = new Uint8Array(buffer);
+    let binary = '';
+    // Chunked: `apply` on a several-megabyte array overflows the call stack.
+    for (let i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    }
+    return btoa(binary);
+  };
+";
+
 /// Pre-ticks "Remember me" on the login form, and changes nothing else.
 ///
 /// Why tick it: after sign-in the window stops being something the user
@@ -289,16 +302,7 @@ pub fn ipc_fetch(urls: &[String]) -> String {
   const send = (m) => window.ipc.postMessage(JSON.stringify(m));
   const urls = {urls_json};
 
-  const encode = (buffer) => {{
-    const bytes = new Uint8Array(buffer);
-    let binary = '';
-    // Chunked: `apply` on a several-megabyte array overflows the call stack.
-    for (let i = 0; i < bytes.length; i += 0x8000) {{
-      binary += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
-    }}
-    return btoa(binary);
-  }};
-
+{ENCODE}
   for (let i = 0; i < urls.length; i += 1) {{
     const url = urls[i];
     try {{
@@ -359,6 +363,182 @@ pub fn ipc_sizes(deposit_ids: &[i64]) -> String {
 }})();
 "
     )
+}
+
+/// The pace of the synchronisation's requests (docs/geneanet-sync.md §2):
+/// one at a time, never two in flight, and at least one second between the
+/// end of one and the start of the next.
+///
+/// The pacing lives in the page, not in the caller: the queue and the time
+/// of the last request are kept on the window's `window` object, which
+/// every script evaluated in it shares, so that no way of calling these
+/// scripts — two evaluated at once, one right after another — can make two
+/// requests closer than that. A navigation clears them, and takes longer
+/// than a second.
+const PACED: &str = r"
+  const paced = (request) => {
+    const state = window.__oxidgeneSync ||
+      (window.__oxidgeneSync = { queue: Promise.resolve(), last: 0 });
+    const run = state.queue.then(async () => {
+      const wait = state.last + 1000 - Date.now();
+      if (wait > 0) await new Promise((resolve) => setTimeout(resolve, wait));
+      try {
+        return await request();
+      } finally {
+        state.last = Date.now();
+      }
+    });
+    state.queue = run.catch(() => {});
+    return run;
+  };
+";
+
+/// One call of the saisie API ([`crate::sync::request::Call`]), its
+/// answer's bytes sent back base64-encoded: `{kind: 'saisie', id, status,
+/// data}`, or `{kind: 'saisie', id, status, error}` for an HTTP error or a
+/// network failure ([`SyncReply`]). `id` is the caller's, to tell the
+/// answers apart.
+///
+/// Evaluated on a page of `gw.geneanet.org`, whose session cookie the
+/// request carries (`credentials: 'same-origin'`).
+pub fn ipc_saisie(id: u64, call: &crate::sync::request::Call) -> String {
+    let url = json_string(&call.url);
+    let body = json_string(&call.body);
+    format!(
+        r"
+(async () => {{
+  const send = (m) => window.ipc.postMessage(JSON.stringify(m));
+{PACED}{ENCODE}
+  try {{
+    const answer = await paced(async () => {{
+      const r = await fetch({url}, {{
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {{
+          'X-Requested-With': 'XMLHttpRequest',
+          'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8'
+        }},
+        body: {body}
+      }});
+      return {{ ok: r.ok, status: r.status, bytes: await r.arrayBuffer() }};
+    }});
+    if (answer.ok) {{
+      send({{ kind: 'saisie', id: {id}, status: answer.status, data: encode(answer.bytes) }});
+    }} else {{
+      send({{ kind: 'saisie', id: {id}, status: answer.status, error: 'HTTP ' + answer.status }});
+    }}
+  }} catch (e) {{
+    send({{ kind: 'saisie', id: {id}, error: String(e && e.message ? e.message : e) }});
+  }}
+}})();
+"
+    )
+}
+
+/// One of Geneanet's two histories (docs/geneanet-sync.md §3).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HistoryFeed {
+    /// Persons and families: `/my-tree/api/history/editing`.
+    Editing,
+    /// Media: `/my-tree/api/history/media`.
+    Media,
+}
+
+impl HistoryFeed {
+    /// The feed's path on `gw.geneanet.org`.
+    pub fn path(self) -> &'static str {
+        match self {
+            Self::Editing => "/my-tree/api/history/editing",
+            Self::Media => "/my-tree/api/history/media",
+        }
+    }
+}
+
+/// One page of a history, its JSON text sent back: `{kind: 'history', id,
+/// status, data}`, or `{…, error}` ([`SyncReply`]), paced as [`ipc_saisie`]
+/// is.
+pub fn ipc_history(id: u64, feed: HistoryFeed, base: &str, limit: u32, offset: u32) -> String {
+    let url = json_string(&format!(
+        "{}?basename={}&limit={limit}&offset={offset}",
+        feed.path(),
+        crate::sync::request::percent_encode(base.as_bytes())
+    ));
+    format!(
+        r"
+(async () => {{
+  const send = (m) => window.ipc.postMessage(JSON.stringify(m));
+{PACED}
+  try {{
+    const answer = await paced(async () => {{
+      const r = await fetch({url}, {{
+        credentials: 'same-origin',
+        headers: {{ 'X-Requested-With': 'XMLHttpRequest' }}
+      }});
+      return {{ ok: r.ok, status: r.status, text: await r.text() }};
+    }});
+    if (answer.ok) {{
+      send({{ kind: 'history', id: {id}, status: answer.status, data: answer.text }});
+    }} else {{
+      send({{ kind: 'history', id: {id}, status: answer.status, error: 'HTTP ' + answer.status }});
+    }}
+  }} catch (e) {{
+    send({{ kind: 'history', id: {id}, error: String(e && e.message ? e.message : e) }});
+  }}
+}})();
+"
+    )
+}
+
+/// What [`ipc_saisie`] and [`ipc_history`] send back over IPC.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum SyncReply {
+    /// A saisie call's answer.
+    Saisie(SyncAnswer),
+    /// A history page.
+    History(SyncAnswer),
+}
+
+/// An answer of the window: the caller's id, the HTTP status when there
+/// was one, and the data or the error.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct SyncAnswer {
+    /// The caller's id.
+    pub id: u64,
+    /// The HTTP status, absent after a network failure.
+    #[serde(default)]
+    pub status: Option<u16>,
+    /// A saisie answer's bytes in base64, a history page's JSON.
+    #[serde(default)]
+    pub data: Option<String>,
+    /// What went wrong.
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+impl SyncAnswer {
+    /// A saisie answer's bytes.
+    ///
+    /// # Errors
+    ///
+    /// The window's error, or base64 that does not decode.
+    pub fn bytes(&self) -> anyhow::Result<Vec<u8>> {
+        use base64::Engine as _;
+        Ok(base64::engine::general_purpose::STANDARD.decode(self.data()?)?)
+    }
+
+    /// A history page's JSON.
+    ///
+    /// # Errors
+    ///
+    /// The window's error, or an answer without data.
+    pub fn data(&self) -> anyhow::Result<&str> {
+        match (&self.data, &self.error) {
+            (Some(data), None) => Ok(data),
+            (_, Some(error)) => anyhow::bail!("Geneanet answered: {error}"),
+            (None, None) => anyhow::bail!("Geneanet's answer carried nothing"),
+        }
+    }
 }
 
 #[cfg(test)]

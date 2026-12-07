@@ -485,6 +485,14 @@ session-check:
 geneanet-harness *args:
     cargo nextest run --release -p oxidgene-geneanet --run-ignored only --no-capture {{ args }}
 
+# Check the declared Geneanet saisie messages against the plugin's .proto
+# files, in CLONE, a local clone of geneanet/geneweb-plugin-api's `gnt`
+# branch: the repository declares no licence, so its files stay out of
+# ours (docs/development.md §3, *Geneanet protocol pin*).
+# Pin the Geneanet saisie messages to a clone of the plugin
+geneanet-proto-pin CLONE:
+    OXIDGENE_GNT_PROTO_DIR="{{ CLONE }}/src/assets" cargo nextest run -p oxidgene-geneanet --test integration --run-ignored only -E 'test(/^proto_pin::/)'
+
 # Write an HTML preview of every theme's pedigree card to OXIDGENE_PREVIEW_DIR
 # (default: the current directory).
 theme-preview:

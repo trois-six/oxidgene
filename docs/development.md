@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-12-03T20:39:41Z }
+generated: { by: human:maintainer, at: 2026-12-07T21:44:12Z }
 ---
 
 # Development Environment and Workflows
@@ -102,6 +102,7 @@ the repository root.
 | `just scale-large [PERSONS]` | Import a generated, fictitious tree of PERSONS persons, 100,000 by default, in release mode, time every tree-wide operation on it with its peak memory, and fail over the budgets the size has (§2.1). |
 | `just session-check` | Stream the private Geneanet session archive named by `OXIDGENE_GENEANET_SESSION` through REST (§5.7). |
 | `just geneanet-harness [args]` | Run the Geneanet content-matching harnesses on your own archives, in release mode (§3, *Geneanet content matching*). |
+| `just geneanet-proto-pin CLONE` | Check the Geneanet saisie messages `oxidgene-geneanet` declares against the `.proto` files of CLONE, a local clone of the plugin's `gnt` branch (§3, *Geneanet protocol pin*). |
 | `just archives-live [archive…]` | Check every catalogued archive with an adapter, or those named (`fr-ad44`), against its real portal, archives sharing a portal address paused apart: the live end-to-end checks (§2.7, [Archive Portals §9.1](archives.md#91-live-checks)). |
 | `just theme-preview` | Write an HTML preview of every theme's pedigree card to `OXIDGENE_PREVIEW_DIR`. |
 | `just graphql-schema` | Rewrite `docs/schema.graphql`, the committed SDL of the GraphQL schema, after an intended schema change ([API Contract](api.md#schema)). |
@@ -449,7 +450,8 @@ rather than by a nextest filter, so each category builds only its own test
 binaries. Other `#[ignore]`d tests need private data, PostgreSQL or RustFS, or
 only time something; each one's ignore reason names the `just` recipe that
 runs it (`just bench`, `just test-postgres`, `just test-s3`, `just test-redis`,
-`just session-check`, `just geneanet-harness`, `just theme-preview`,
+`just session-check`, `just geneanet-harness`, `just geneanet-proto-pin`,
+`just theme-preview`,
 `just real-import`, `just scaling`, `just scale-large`, `just import-memory`, `just crop-bench`,
 `just archives-live`), and a guard fails on a reason that names none.
 
@@ -489,6 +491,7 @@ The opt-in tests and the golden checks read these variables:
 | `OXIDGENE_EXPORT_MEMORY_PERSONS` | `export_memory_test.rs`: the number of persons of the generated tree, which `just export-memory` sets; unset, the run skips itself. Its database and files go under `target/tmp/export-memory-N`, deleted afterwards |
 | `OXIDGENE_REAL_*` | `just real-import` (§3, *Real-data import check*), which also sets `OXIDGENE_REAL_WORKDIR` to its staging directory under `target/` |
 | `OXIDGENE_GENEANET_ARCHIVES`, `OXIDGENE_RENDITION_WIDTH` | `oxidgene-geneanet`'s `phash_separation` (§3, *Geneanet content matching*); the width of the simulated rendition defaults to 600 pixels |
+| `OXIDGENE_GNT_PROTO_DIR` | `oxidgene-geneanet`'s `proto_pin`: the `src/assets/` directory of a clone of the GeneWeb plugin's `gnt` branch, which `just geneanet-proto-pin` sets |
 | `OXIDGENE_GW`, `OXIDGENE_REFERENCES` | `oxidgene-geneanet`'s `unkeyed_references`: a `.gw` export and a dump of Geneanet's media references, to measure which unkeyed references the name alone would join |
 | `OXIDGENE_PHASH_JPEG` | The `compare_jpeg_phash_decode_strategies` test of `oxidgene-geneanet`'s `phash` module: a JPEG, or a ZIP holding one, to time the decode strategies on |
 | `OXIDGENE_PREVIEW_DIR` | The `theme_preview` test of `oxidgene-ui`, which writes an HTML preview of every theme there (default: the current directory) |
@@ -1039,6 +1042,24 @@ OXIDGENE_GENEANET_SESSION=/path/geneanet-session.zip \
 OXIDGENE_GENEANET_ARCHIVES=/path/a.zip:/path/b.zip \
 OXIDGENE_GENEANET_PAIRING_OUT=/tmp/pairing-reference.tsv \
   just geneanet-harness phash_real_session
+```
+
+### Geneanet protocol pin
+
+`oxidgene-geneanet` declares the protobuf messages of Geneanet's online
+editing it reads with `prost`'s derive macros ([Geneanet Synchronisation
+§3](geneanet-sync.md#3-geneanet-surfaces-used)). The contract is the
+`.proto` files of the GeneWeb plugin's `gnt` branch, whose repository
+declares no licence: they are not copied into this one. The default suite
+proves every declared field's number and wire type with hand-written
+expectations (`sync_wire`); the opt-in `proto_pin` reads the `.proto` files
+of a clone and checks every declared field's number, label and type and
+every enum value against them, and fails when Geneanet changes them. Run it
+after changing a declaration, and before a release:
+
+```bash
+git clone -b gnt https://github.com/geneanet/geneweb-plugin-api /tmp/gnt
+just geneanet-proto-pin /tmp/gnt
 ```
 
 ### Real-data import check

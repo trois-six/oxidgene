@@ -14,6 +14,10 @@
 //! `geneanet-media` subcommands) and the API (the import wizard's steps). It
 //! deliberately holds no UI, no database and no `.gdz` writer: the CLI keeps
 //! the archive builder, and the API keeps the persistence.
+//!
+//! It also holds the pure core of the two-way synchronisation with the
+//! user's Geneanet tree ([`sync`], `docs/geneanet-sync.md`): the protocol's
+//! messages and calls, the histories, the canonical form and the merge.
 
 pub mod archive;
 pub mod join;
@@ -22,6 +26,7 @@ pub mod model;
 pub mod phash;
 pub mod script;
 pub mod session;
+pub mod sync;
 
 use anyhow::{Result, bail};
 

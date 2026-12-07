@@ -1,0 +1,281 @@
+//! The saisie calls, their messages on the wire and the window's scripts
+//! and replies (docs/geneanet-sync.md §3).
+
+use oxidgene_geneanet::key::RemoteKey;
+use oxidgene_geneanet::script::{HistoryFeed, SyncReply, ipc_history, ipc_saisie};
+use oxidgene_geneanet::sync::proto::{read, write};
+use oxidgene_geneanet::sync::request::{self, Base, Mode};
+use prost::Message;
+
+use crate::sync_fixtures::remote_person;
+
+fn base() -> Base {
+    Base {
+        name: "base_a".to_owned(),
+        lang: "fr".to_owned(),
+        sosa_reference: Some(1),
+    }
+}
+
+#[test]
+fn reading_a_person_posts_its_index_as_the_website_does() {
+    // The website's own call for `Index{index = 140}` sends `data=%08%8C%01`
+    // (docs/geneanet-upload-api.md §14): field 1, varint 140.
+    let call = base().read_person(140);
+    assert_eq!(call.mode, Mode::EditPerson);
+    assert_eq!(
+        call.url,
+        "/setup/api/index.php?sourcename=base_a&type=w&lang=fr&iz=1&arbre=edit_person"
+    );
+    assert_eq!(call.body, "data=%08%8C%01");
+}
+
+#[test]
+fn every_mode_is_named_as_the_proxy_takes_it() {
+    let names = [
+        (Mode::EditPerson, "edit_person"),
+        (Mode::EditFamily, "edit_family"),
+        (Mode::EditFamilyRequest, "edit_family_request"),
+        (Mode::GraphTreeV2, "graph_v2"),
+        (Mode::GetConfig, "get_config"),
+    ];
+    for (mode, arbre) in names {
+        assert_eq!(mode.arbre(), arbre);
+    }
+    let without_reference = Base {
+        sosa_reference: None,
+        ..base()
+    };
+    assert!(!without_reference.read_config().url.contains("iz="));
+    assert_eq!(without_reference.read_config().body, "data=");
+}
+
+#[test]
+fn a_family_is_read_through_one_of_its_spouses() {
+    let call = base().read_family(7, 5);
+    assert!(call.url.ends_with("&arbre=edit_family"));
+    // index_person = 7 (field 1), index_family = 5 (field 2).
+    assert_eq!(call.body, "data=%08%07%10%05");
+}
+
+#[test]
+fn a_key_is_resolved_with_one_generation_each_way() {
+    let key = RemoteKey::named("BRANCH_A", "Person_a", 2).unwrap();
+    let call = base().resolve_key(&key);
+    assert!(call.url.ends_with("&arbre=graph_v2"));
+    let bytes = percent_decode(call.body.strip_prefix("data=").unwrap());
+    let params = read::GraphTreeParams::decode(bytes.as_slice()).unwrap();
+    assert_eq!(params.identifier_person.n.as_deref(), Some("branch a"));
+    assert_eq!(params.identifier_person.p.as_deref(), Some("person a"));
+    assert_eq!(params.identifier_person.oc, Some(2));
+    assert_eq!(params.identifier_person.index, None);
+    assert_eq!((params.nb_asc, params.nb_desc), (Some(2), Some(2)));
+}
+
+fn percent_decode(text: &str) -> Vec<u8> {
+    let bytes = text.as_bytes();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'%' {
+            let hex = std::str::from_utf8(&bytes[at + 1..at + 3]).unwrap();
+            out.push(u8::from_str_radix(hex, 16).unwrap());
+            at += 3;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    out
+}
+
+#[test]
+fn hand_written_bytes_decode_as_a_person() {
+    // digest "d" (1), create_link LINK (2), index 7 (3), sex FEMALE (4),
+    // lastname "A" (5), firstname "B" (6), occ 1 (7), death_type DEAD (14),
+    // families [5] (24, unpacked), is_contemporary true (25), and the two
+    // name booleans false (26, 27).
+    let bytes = [
+        0x0A, 0x01, b'd', // 1: digest
+        0x10, 0x01, // 2: create_link
+        0x18, 0x07, // 3: index
+        0x20, 0x01, // 4: sex
+        0x2A, 0x01, b'A', // 5: lastname
+        0x32, 0x01, b'B', // 6: firstname
+        0x38, 0x01, // 7: occ
+        0x70, 0x01, // 14: death_type
+        0xC0, 0x01, 0x05, // 24: families
+        0xC8, 0x01, 0x01, // 25: is_contemporary
+        0xD0, 0x01, 0x00, // 26: name_is_hidden
+        0xD8, 0x01, 0x00, // 27: name_is_restricted
+    ];
+    let person: write::Person = request::decode(&bytes).unwrap();
+    assert_eq!(person.digest, "d");
+    assert_eq!(person.index, 7);
+    assert_eq!(person.sex, write::Sex::Female as i32);
+    assert_eq!(
+        (person.lastname.as_str(), person.firstname.as_str()),
+        ("A", "B")
+    );
+    assert_eq!(person.occ, Some(1));
+    assert_eq!(person.death_type, write::DeathType::Dead as i32);
+    assert_eq!(person.families, [5]);
+    assert!(person.is_contemporary);
+    // The access left out reads as the `.proto`'s default.
+    assert_eq!(person.access(), write::Access::AccessIftitles);
+    // Encoding writes the same bytes back: same numbers, same wire types,
+    // the repeated integers unpacked as proto2 writes them.
+    let mut again = person.clone();
+    again.access = None;
+    assert_eq!(again.encode_to_vec(), bytes);
+}
+
+#[test]
+fn a_person_survives_encoding_and_decoding() {
+    let person = remote_person();
+    let decoded: write::Person = request::decode(&person.encode_to_vec()).unwrap();
+    assert_eq!(decoded, person);
+}
+
+#[test]
+fn a_family_answer_decodes_with_its_spouses_whole() {
+    let mut mother = remote_person();
+    mother.index = 8;
+    mother.firstname = "Person_c".to_owned();
+    mother.sex = write::Sex::Female as i32;
+    let family = write::EditFamily {
+        person_lastname: "BRANCH_A".to_owned(),
+        person_firstname: "Person_a".to_owned(),
+        family: write::Family {
+            digest: String::new(),
+            index: 5,
+            fevents: vec![write::Fevent {
+                fevent_type: Some(write::FeventName::EfamMarriage as i32),
+                date: Some(crate::sync_fixtures::date(
+                    1,
+                    6,
+                    1875,
+                    write::Precision::Sure,
+                )),
+                place: Some("Town B".to_owned()),
+                reason: None,
+                note: None,
+                src: None,
+                witnesses: Vec::new(),
+                event_perso: None,
+            }],
+            fsources: None,
+            origin_file: Some("base_a.gw".to_owned()),
+            comment: None,
+            father: remote_person(),
+            mother,
+            children: vec![crate::sync_fixtures::link(9, "BRANCH_A", "Child_a", None)],
+            old_witnesses: Vec::new(),
+        },
+    };
+    let decoded: write::EditFamily = request::decode(&family.encode_to_vec()).unwrap();
+    assert_eq!(decoded, family);
+    assert_eq!(decoded.family.mother.digest.len(), 32);
+}
+
+#[test]
+fn an_html_page_is_not_a_message() {
+    let page = b"<!DOCTYPE html><html><body>Forbidden</body></html>";
+    assert!(request::decode::<write::Person>(page).is_err());
+}
+
+#[test]
+fn a_graph_gives_every_index_the_person_first() {
+    let node = |id, index, n: &str, p: &str, ifam| read::Node {
+        id,
+        person: read::PersonTree {
+            index,
+            sex: read::Sex::Unknown as i32,
+            lastname: String::new(),
+            firstname: String::new(),
+            n: n.to_owned(),
+            p: p.to_owned(),
+            occ: 0,
+            dates: None,
+            image: None,
+            sosa: read::Sosa::NoSosa as i32,
+            has_more_infos: false,
+            baseprefix: "base_a".to_owned(),
+            name_is_hidden: false,
+            name_is_restricted: false,
+        },
+        ifam,
+    };
+    let graph = read::GraphTree {
+        nodes_asc: vec![
+            node(1, 7, "branch a", "person a", None),
+            node(2, 3, "branch a", "father a", None),
+        ],
+        edges_asc: Vec::new(),
+        nodes_desc: vec![
+            node(3, 8, "branch b", "person c", Some(5)),
+            node(4, 9, "", "", Some(5)),
+        ],
+        edges_desc: Vec::new(),
+        nodes_siblings: Vec::new(),
+        nodes_siblings_before: Vec::new(),
+        nodes_siblings_after: Vec::new(),
+    };
+    let decoded: read::GraphTree = request::decode(&graph.encode_to_vec()).unwrap();
+    let located = request::indexes(&decoded);
+    assert_eq!(located.len(), 4);
+    assert_eq!(located[0].index, 7);
+    assert_eq!(
+        located[0].key.as_ref().unwrap().to_string(),
+        "branch a|person a|"
+    );
+    assert_eq!(located[2].family_index, Some(5));
+    // A hidden name has no key: only its index tells it apart.
+    assert_eq!(located[3].key, None);
+}
+
+#[test]
+fn the_saisie_script_posts_the_call_paced_and_answers_in_base64() {
+    let call = base().read_person(140);
+    let script = ipc_saisie(42, &call);
+    assert!(script.contains("method: 'POST'"));
+    assert!(script.contains("X-Requested-With"));
+    assert!(script.contains("application/x-www-form-urlencoded"));
+    assert!(script.contains("credentials: 'same-origin'"));
+    assert!(script.contains(r#""data=%08%8C%01""#));
+    assert!(script.contains("kind: 'saisie', id: 42"));
+    // Paced in the page: one request at a time, a second apart.
+    assert!(script.contains("window.__oxidgeneSync"));
+    assert!(script.contains("state.last + 1000"));
+    assert!(script.contains("encode(answer.bytes)"));
+}
+
+#[test]
+fn the_history_script_reads_one_page_paced() {
+    let script = ipc_history(3, HistoryFeed::Media, "base_a", 25, 50);
+    assert!(script.contains(r#""/my-tree/api/history/media?basename=base_a&limit=25&offset=50""#));
+    assert!(script.contains("kind: 'history', id: 3"));
+    assert!(script.contains("state.last + 1000"));
+    assert!(!script.contains("method: 'POST'"));
+    let editing = ipc_history(4, HistoryFeed::Editing, "base_a", 25, 0);
+    assert!(editing.contains("/my-tree/api/history/editing?basename=base_a"));
+}
+
+#[test]
+fn the_window_replies_parse_into_bytes_or_an_error() {
+    let ok: SyncReply =
+        serde_json::from_str(r#"{"kind":"saisie","id":42,"status":200,"data":"CIwB"}"#).unwrap();
+    let SyncReply::Saisie(answer) = ok else {
+        panic!("a saisie reply");
+    };
+    assert_eq!(answer.id, 42);
+    assert_eq!(answer.bytes().unwrap(), [0x08, 0x8C, 0x01]);
+
+    let refused: SyncReply =
+        serde_json::from_str(r#"{"kind":"history","id":3,"status":403,"error":"HTTP 403"}"#)
+            .unwrap();
+    let SyncReply::History(answer) = refused else {
+        panic!("a history reply");
+    };
+    assert!(answer.data().unwrap_err().to_string().contains("HTTP 403"));
+}

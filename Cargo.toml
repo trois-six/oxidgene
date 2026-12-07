@@ -146,6 +146,11 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 # Base64 (GraphQL transport for binary .gw and media payloads)
 base64 = "0.23"
 
+# Protocol Buffers by derive alone, no `protoc` and no build script: the
+# messages of Geneanet's online editing that `oxidgene-geneanet::sync` reads.
+# Already in the tree through the gRPC transport of opentelemetry-otlp.
+prost = { version = "0.14", default-features = false, features = ["derive", "std"] }
+
 # Media storage (Sprint F.1)
 # Content addressing: the SHA-256 of a file is both its store key and its ETag.
 # 0.11, the release sqlx and rmcp depend on, so every binary links one; move
