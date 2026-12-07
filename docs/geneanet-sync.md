@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-07T17:49:41Z }
+generated: { by: human:maintainer, at: 2026-12-07T18:56:23Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -23,7 +23,8 @@ sources:
 
 ![OxidGene](../assets/brand/OxidGene.png)
 
-**Status: planned, nothing is implemented.** The delivery phases are in §13
+**Status: planned. Phase 0 is implemented — the tables of §4 and the
+identities imports record — and phases 1 to 3 are not.** The delivery phases are in §13
 and in the [Roadmap](roadmap.md). The surfaces of §3 were observed in a
 browser on 2026-12-07 and are recorded, anonymized, in [Geneanet Upload API
 §14](geneanet-upload-api.md).
@@ -126,7 +127,7 @@ synchronisation's own state.
 |---|---|
 | `tree_id` | The tree, unique |
 | `base` | The GeneWeb base name, as the history and the saisie API take it |
-| `editing_cursor` | The date and the number of entries at that date of the newest edit history entry the last sync read |
+| `editing_cursor` | The date and the number of entries at that date of the newest edit history entry the last sync read (two columns, [Data Model](data-model.md#geneanet-synchronisation)) |
 | `media_cursor` | The same for the media history |
 | `local_cursor` | The id of the newest `audit_entry` of the tree the last sync covered |
 | `synced_at` | When the last sync finished, or `null` before the first |
@@ -137,31 +138,44 @@ synchronisation's own state.
 
 | Column | Content |
 |---|---|
-| `tree_id`, `entity`, `entity_id` | The OxidGene record: a person, a family, a media, a media page, a media link or a vignette |
-| `remote_key` | A person's GeneWeb key `n`, `p`, `oc` as Geneanet folds it; a family's key is its spouses' |
+| `tree_id`, and one column per kind of record: `person_id`, `family_id`, `media_id`, `media_link_id`, `vignette_id` | The OxidGene record: a person, a family, a media or one of its pages, a media link or a vignette. Exactly one is set, a foreign key, so that the record's deletion deletes its identities whatever deletes it |
+| `remote_key` | A person's GeneWeb key `n`, `p`, `oc` as Geneanet folds it; a family has none of its own, its spouses' keys naming it |
 | `remote_index` | The person's or family's index in the GeneWeb base, when known |
-| `deposit_id`, `view_id`, `reference_id` | A media's deposit, a page's view, a link's or a vignette's reference |
+| `deposit_id`, `view_id`, `reference_id` | A media's deposit; a page's deposit and view; a link's or a vignette's deposit, view and reference |
 
-A remote identity names at most one record. A record has at most one
-identity, except after a merge in OxidGene: the person kept takes the
-identity of the person merged into it, and holds both until the next sync
-writes the merge to Geneanet (§8.1) and drops the second. A record deleted
-in OxidGene loses its identities with it; the base keeps its last state,
-from which the sync knows what to delete on Geneanet.
+A remote identity names one record, but for a reference, which names both
+the link it became and the vignette it drew, if any. A record has one
+identity, except:
+
+- after a merge in OxidGene, the person kept takes the identity of the
+  person merged into it, and holds both until the next sync writes the
+  merge to Geneanet (§8.1) and drops the second; a media link the merge
+  drops gives its identities to the kept person's link to that medium;
+- a media link standing for several references holds one per reference:
+  Geneanet links media to persons only, so a couple's link stands for both
+  spouses' references, and a person's link to a document for each page
+  naming them.
+
+The schema does not make a remote identity unique: the sync keeps it so.
+A record deleted in OxidGene loses its identities with it; the base keeps
+its last state, from which the sync knows what to delete on Geneanet. A
+restore from the change history does not bring identities back; the sync
+finds the record again (§6.3).
 
 The index changes when Geneanet rebuilds the base, which a full
 replacement does (§9); the key changes when the person is renamed. Both are
 kept, and §6.3 says how either is found again.
 
 **`geneanet_base`**: one per remote person and family the last sync
-agreed on, the base of the three-way merge: its remote key and index, the
+agreed on, the base of the three-way merge: whether it is a person or a
+family, its remote key and index, the
 local record's id (kept as a plain value, so that the row outlives the
 record's deletion), the record as both sides agreed on it at the end of the
 last sync in the canonical form of §7 (JSON, versioned by a
 `format_version`), and the Geneanet `digest` read at that moment. Media keep
-their base in `geneanet_identity` itself (the reference's person, box and
-the transcript's text hash), and a deleted medium's in the base of the
-persons it was linked to.
+their base beside their identity in `geneanet_identity` (the reference's
+person, box and the transcript's text hash, columns phase 1 adds), and a
+deleted medium's in the base of the persons it was linked to.
 
 ## 5. Linking a tree
 
@@ -176,8 +190,9 @@ A tree is linked once, from the Geneanet section of the tree's settings
    `API_GET_CONFIG`.
 3. **The matching.** Each person of the export is matched to a person of
    the tree:
-   - by the identity a Geneanet import recorded (§13 phase 0 makes every
-     Geneanet import record the GeneWeb key of each person it creates);
+   - by the identity an import recorded (§13 phase 0 makes every Geneanet
+     import and every `.gw` file import record the GeneWeb key of each
+     person it creates);
    - otherwise by the folded key against the tree's names, accepted only
      when the birth and death years and the parents' keys agree;
    - otherwise by the structural matching of §6.3.
@@ -484,7 +499,7 @@ thing, on the user's own tree:
 
 | Phase | Delivers |
 |---|---|
-| 0 | A Geneanet import records each person's GeneWeb key and index and its media identities; the three tables of §4 |
+| 0 | A Geneanet import records each person's GeneWeb key and its media identities, and a `.gw` file import each person's key; the three tables of §4. The index is not in a `.gw`: the link (§5) reads it |
 | 1 | Linking (§5), reading both histories and the changed records, the merge, the review and conflicts, and applying Geneanet's changes to OxidGene; local changes are listed as waiting for a push |
 | 2 | The full push (§9.2) and the re-link after a replacement |
 | 3 | Record-by-record writes of persons, families and media (§9.1, §10.3), behind the setting of §11.1 |

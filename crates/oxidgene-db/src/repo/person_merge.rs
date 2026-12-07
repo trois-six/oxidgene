@@ -6,7 +6,7 @@
 //! Deciding *whether* two persons may be merged is the caller's business; so
 //! is deleting the duplicate and refreshing projections afterwards.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use chrono::Utc;
 use oxidgene_core::error::OxidGeneError;
@@ -21,6 +21,7 @@ use crate::entities::{
     person_name, record_tag, tree, tree_membership, vignette,
 };
 use crate::repo::db_err;
+use crate::repo::geneanet::{GeneanetRecord, GeneanetRepo};
 use crate::repo::person_distinct::PersonDistinctRepo;
 
 /// Re-points a duplicate person's rows at the person kept in its place.
@@ -40,8 +41,11 @@ impl PersonMergeRepo {
     ///   same event, the same media — which is dropped rather than doubled. A
     ///   witness row on the kept person's own event is dropped as well: nobody
     ///   witnesses their own birth.
-    /// - **Tree roots**, the **members' "Who am I?"** and **distinct-person
-    ///   confirmations** move with them.
+    /// - **Tree roots**, the **members' "Who am I?"**, **distinct-person
+    ///   confirmations** and **Geneanet identities** move with them: the
+    ///   kept person then holds both persons' identities, and a link kept
+    ///   in place of a dropped one the dropped one's (docs/geneanet-sync.md
+    ///   §4).
     ///
     /// The duplicate itself is left in place, and is the caller's to delete.
     pub async fn absorb(
@@ -56,7 +60,25 @@ impl PersonMergeRepo {
         Self::absorb_witnesses(db, kept, duplicate).await?;
         Self::absorb_media_links(db, kept, duplicate).await?;
         Self::absorb_tags(db, kept, duplicate).await?;
+        Self::absorb_pointers(db, kept, duplicate).await?;
+        GeneanetRepo::repoint(
+            db,
+            GeneanetRecord::Person(duplicate),
+            GeneanetRecord::Person(kept),
+        )
+        .await?;
 
+        PersonDistinctRepo::transfer(db, tree_id, kept, duplicate).await
+    }
+
+    /// Re-point the rows naming the duplicate that nothing deduplicates:
+    /// their own events, notes, citations and identification boxes, the
+    /// tree's roots and the members' "Who am I?".
+    async fn absorb_pointers(
+        db: &impl ConnectionTrait,
+        kept: Uuid,
+        duplicate: Uuid,
+    ) -> Result<(), OxidGeneError> {
         repoint(
             db,
             event::Entity::update_many().filter(event::Column::PersonId.eq(duplicate)),
@@ -106,9 +128,7 @@ impl PersonMergeRepo {
             tree_membership::Column::SelfPersonId,
             kept,
         )
-        .await?;
-
-        PersonDistinctRepo::transfer(db, tree_id, kept, duplicate).await
+        .await
     }
 
     async fn absorb_person_fields(
@@ -355,13 +375,14 @@ impl PersonMergeRepo {
         kept: Uuid,
         duplicate: Uuid,
     ) -> Result<(), OxidGeneError> {
-        let mut linked: HashSet<Uuid> = media_link::Entity::find()
+        // The kept person's link to each medium.
+        let mut linked: HashMap<Uuid, Uuid> = media_link::Entity::find()
             .filter(media_link::Column::PersonId.eq(kept))
             .all(db)
             .await
             .map_err(db_err)?
             .into_iter()
-            .map(|link| link.media_id)
+            .map(|link| (link.media_id, link.id))
             .collect();
         for link in media_link::Entity::find()
             .filter(media_link::Column::PersonId.eq(duplicate))
@@ -369,13 +390,21 @@ impl PersonMergeRepo {
             .await
             .map_err(db_err)?
         {
-            if linked.contains(&link.media_id) {
+            if let Some(&kept_link) = linked.get(&link.media_id) {
+                // The kept link now stands for what the dropped one did on
+                // Geneanet.
+                GeneanetRepo::repoint(
+                    db,
+                    GeneanetRecord::MediaLink(link.id),
+                    GeneanetRecord::MediaLink(kept_link),
+                )
+                .await?;
                 media_link::Entity::delete_by_id(link.id)
                     .exec(db)
                     .await
                     .map_err(db_err)?;
             } else {
-                linked.insert(link.media_id);
+                linked.insert(link.media_id, link.id);
                 let mut active = link.into_active_model();
                 active.person_id = Set(Some(kept));
                 active.update(db).await.map_err(db_err)?;

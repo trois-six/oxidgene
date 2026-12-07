@@ -26,6 +26,7 @@ mod family;
 mod family_child;
 mod family_spouse;
 mod gedcom_kept;
+mod geneanet;
 mod hiding;
 pub use hiding::Unseen;
 mod history;
@@ -88,6 +89,9 @@ pub use family::FamilyRepo;
 pub use family_child::FamilyChildRepo;
 pub use family_spouse::FamilySpouseRepo;
 pub use gedcom_kept::GedcomKeptRepo;
+pub use geneanet::{
+    GeneanetBase, GeneanetIdentity, GeneanetLink, GeneanetRecord, GeneanetRepo, HistoryCursor,
+};
 pub use history::{AuditFilter, HistoryRepo, NewRecordVersion, VersionHead};
 pub use invitation::{InvitationEnd, InvitationRepo, NewInvitation, TreeInvitation};
 pub use mail_outbox::{MAIL_CHANNEL, MailOutboxRepo, MailStatus, NewMail, OutboxMail};

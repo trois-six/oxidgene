@@ -24,9 +24,9 @@ use oxidgene_core::OxidGeneError;
 use oxidgene_core::enums::{EventType, Privacy};
 use oxidgene_core::types::{Portrait, is_remote_url};
 use oxidgene_db::repo::{
-    MediaLinkRepo, MediaPatch, MediaRepo, NoteFilter, NoteRepo, PersonNamePieces, PersonNameRepo,
-    PersonRepo, PlaceRepo, TreeRepo, UploadedMedia, UploadedMediaMetadata, VignetteInput,
-    VignetteRepo,
+    GeneanetIdentity, GeneanetRecord, GeneanetRepo, MediaLinkRepo, MediaPatch, MediaRepo,
+    NoteFilter, NoteRepo, PersonNamePieces, PersonNameRepo, PersonRepo, PlaceRepo, TreeRepo,
+    UploadedMedia, UploadedMediaMetadata, VignetteInput, VignetteRepo,
 };
 use oxidgene_geneanet::Manifest;
 use oxidgene_geneanet::archive::{ArchiveSet, ContentIndex, LocalOriginals};
@@ -522,17 +522,28 @@ pub async fn import(
 
     // Parsing the `.gw` twice and joining it are seconds of CPU on a large
     // tree: off the async workers, as every file import's reader is.
-    let (mut import_result, manifest, joined) = parse_off_thread("geneanet", move || {
+    let (mut import_result, manifest, joined, keys) = parse_off_thread("geneanet", move || {
         let (database, _) = oxidgene_geneanet::parse_gw(&gw_bytes, &file_name)
             .map_err(|error| OxidGeneError::Validation(error.to_string()))?;
         let manifest = oxidgene_geneanet::manifest_from_collection(&collection_json)
             .map_err(|error| OxidGeneError::Validation(error.to_string()))?;
         let index = join::PersonIndex::from_database(&database);
         let joined = join::join(&manifest, &index);
+        let keys: Vec<Option<String>> = database
+            .persons
+            .iter()
+            .map(|person| {
+                oxidgene_geneanet::key::identity_key(
+                    &person.surname,
+                    &person.first_name,
+                    person.occ,
+                )
+            })
+            .collect();
         let import_result =
             oxidgene_gedcom::geneweb::import_geneweb(&gw_bytes, &file_name, tree_id)
                 .map_err(OxidGeneError::Gedcom)?;
-        Ok((import_result, manifest, joined))
+        Ok((import_result, manifest, joined, keys))
     })
     .await?;
 
@@ -554,6 +565,7 @@ pub async fn import(
         progress.check_cancelled()
     })
     .await?;
+    GeneanetRepo::insert_identities(db, person_identities(tree_id, keys, &person_by_xref)).await?;
 
     let mut summary = GeneanetImportSummary {
         receipt: people,
@@ -595,6 +607,56 @@ pub async fn import(
     progress.begin(ImportPhase::Finishing, 0);
 
     Ok(summary)
+}
+
+/// The Geneanet identities of the persons a `.gw` import wrote
+/// (docs/geneanet-sync.md §4): each person's GeneWeb key, `keys[i]` naming
+/// the individual with xref `@I{i+1}@`, which is how the conversion numbers
+/// the persons of a `.gw`. A person without a key, or that the import did
+/// not write, has none. The index in the base is not in a `.gw`: a sync
+/// reads it.
+pub(crate) fn person_identities(
+    tree_id: Uuid,
+    keys: Vec<Option<String>>,
+    person_by_xref: &HashMap<String, Uuid>,
+) -> Vec<GeneanetIdentity> {
+    keys.into_iter()
+        .enumerate()
+        .filter_map(|(index, key)| {
+            let key = key?;
+            let person_id = person_by_xref.get(&format!("@I{}@", index + 1))?;
+            Some(GeneanetIdentity {
+                remote_key: Some(key),
+                ..GeneanetIdentity::new(tree_id, GeneanetRecord::Person(*person_id))
+            })
+        })
+        .collect()
+}
+
+/// Record `identity`, what one medium, page, link or box the import wrote
+/// is on Geneanet.
+async fn record_identity(
+    db: &impl ConnectionTrait,
+    identity: GeneanetIdentity,
+) -> Result<(), OxidGeneError> {
+    GeneanetRepo::insert_identities(db, vec![identity]).await
+}
+
+/// The identity of `record`, a medium, page, link or box the import wrote,
+/// by the deposit, view and reference it comes from.
+fn media_identity(
+    tree_id: Uuid,
+    record: GeneanetRecord,
+    deposit_id: i64,
+    view_id: Option<i64>,
+    reference_id: Option<i64>,
+) -> GeneanetIdentity {
+    GeneanetIdentity {
+        deposit_id: Some(deposit_id),
+        view_id,
+        reference_id,
+        ..GeneanetIdentity::new(tree_id, record)
+    }
 }
 
 /// Report `error`, a failure to write one part of the media phase, as the
@@ -748,10 +810,14 @@ async fn attach_media(
             )
             .await?
         };
-        let Some((owner, pages)) = stored else {
+        let Some(stored) = stored else {
             continue;
         };
-        link_deposit(db, deposit_id, owner, &pages, &people, &references, summary).await?;
+        let deposit = DepositRef {
+            tree_id,
+            deposit_id,
+        };
+        link_deposit(db, deposit, &stored, &people, &references, summary).await?;
     }
     Ok(())
 }
@@ -818,18 +884,23 @@ impl Identities<'_> {
                 .portraits
                 .get(&xref)
                 .is_some_and(|view_id| *view_id == attachment.view_id);
+            let event = attachment
+                .event
+                .as_ref()
+                .and_then(|event| self.event_matcher.resolve(person_id, event));
             references.push(LinkReference {
                 person_id,
                 is_portrait,
-                event: attachment
-                    .event
-                    .as_ref()
-                    .and_then(|event| self.event_matcher.resolve(person_id, event)),
+                event,
             });
             people.push(Attached {
                 person_id,
                 is_portrait,
                 view_id: attachment.view_id,
+                reference_id: attachment.reference_id,
+                couple: event
+                    .and_then(|event| event.family_id)
+                    .filter(|_| !is_portrait),
                 face: attachment.face.clone(),
             });
         }
@@ -842,6 +913,8 @@ impl Identities<'_> {
                 person_id: self.isolated.get(&key).copied()?,
                 is_portrait: false,
                 view_id: unjoined.view_id,
+                reference_id: unjoined.reference_id,
+                couple: None,
                 face: unjoined.face.clone(),
             })
         }));
@@ -849,20 +922,34 @@ impl Identities<'_> {
     }
 }
 
-/// Links a stored deposit, `owner`, to the events, couples and people it
-/// documents, boxes each identification on its page, and sets the portraits
-/// it holds.
+/// A deposit of the collection, in the tree it is imported into.
+#[derive(Clone, Copy)]
+struct DepositRef {
+    tree_id: Uuid,
+    deposit_id: i64,
+}
+
+/// Links a stored deposit to the events, couples and people it documents,
+/// boxes each identification on its page, sets the portraits it holds, and
+/// records what each link and box stands for on Geneanet.
 async fn link_deposit(
     db: &impl ConnectionTrait,
-    deposit_id: i64,
-    owner: Uuid,
-    pages: &HashMap<i64, Uuid>,
+    DepositRef {
+        tree_id,
+        deposit_id,
+    }: DepositRef,
+    (owner, pages): &StoredDeposit,
     people: &[Attached],
     references: &[LinkReference],
     summary: &mut GeneanetImportSummary,
 ) -> Result<(), OxidGeneError> {
+    let owner = *owner;
     let plan = plan_deposit_links(references);
-    link_events_and_couples(db, deposit_id, owner, &plan, summary).await?;
+    let couple_links = link_events_and_couples(db, deposit_id, owner, &plan, summary).await?;
+    let mut identities = Vec::new();
+    let identity = |record, view_id, reference_id| {
+        media_identity(tree_id, record, deposit_id, Some(view_id), reference_id)
+    };
 
     // A person links to the document once, but every box remains on the
     // exact page where Geneanet drew it. The same person may therefore have
@@ -887,9 +974,15 @@ async fn link_deposit(
                 (identification.person_id, identification.view_id),
                 vignette_id,
             );
+            identities.push(identity(
+                GeneanetRecord::Vignette(vignette_id),
+                identification.view_id,
+                identification.reference_id,
+            ));
         }
     }
 
+    let mut person_links: HashMap<Uuid, Uuid> = HashMap::new();
     let own_links = linked_people(people)
         .into_iter()
         .filter(|(person_id, _)| !plan.filed_under_couple.contains(person_id));
@@ -915,6 +1008,7 @@ async fn link_deposit(
             }
         };
         summary.links_count += 1;
+        person_links.insert(person_id, link.id);
         // The portrait is a property of the person, so this writes the
         // person rather than the link — one row, and "at most one portrait"
         // needs no clearing pass. Boxed on the view the `.gw` named, the
@@ -932,17 +1026,36 @@ async fn link_deposit(
             }
         }
     }
-    Ok(())
+
+    // Each reference is, on Geneanet, the link it became here: its couple's
+    // for a couple event, its person's otherwise. A link standing for
+    // several references — a couple's, or one person's on several pages —
+    // holds an identity for each.
+    for attached in people {
+        let link = match attached.couple {
+            Some(family_id) => couple_links.get(&family_id),
+            None => person_links.get(&attached.person_id),
+        };
+        if let Some(link) = link {
+            identities.push(identity(
+                GeneanetRecord::MediaLink(*link),
+                attached.view_id,
+                attached.reference_id,
+            ));
+        }
+    }
+    GeneanetRepo::insert_identities(db, identities).await
 }
 
-/// Links a stored deposit, `owner`, to the events and couples of `plan`.
+/// Links a stored deposit, `owner`, to the events and couples of `plan`:
+/// the link written for each couple, by family.
 async fn link_events_and_couples(
     db: &impl ConnectionTrait,
     deposit_id: i64,
     owner: Uuid,
     plan: &DepositLinks,
     summary: &mut GeneanetImportSummary,
-) -> Result<(), OxidGeneError> {
+) -> Result<HashMap<Uuid, Uuid>, OxidGeneError> {
     for event_id in &plan.event_ids {
         match MediaLinkRepo::create(
             db,
@@ -962,6 +1075,7 @@ async fn link_events_and_couples(
             })?,
         }
     }
+    let mut couple_links = HashMap::new();
     for (order, family_id) in plan.family_ids.iter().enumerate() {
         match MediaLinkRepo::create(
             db,
@@ -975,13 +1089,16 @@ async fn link_events_and_couples(
         )
         .await
         {
-            Ok(_) => summary.links_count += 1,
+            Ok(link) => {
+                summary.links_count += 1;
+                couple_links.insert(*family_id, link.id);
+            }
             Err(err) => report_unless_fatal(err, &mut summary.skipped, |err| {
                 format!("deposit {deposit_id}: {err}")
             })?,
         }
     }
-    Ok(())
+    Ok(couple_links)
 }
 
 /// One person attached to a deposit, and what we know about their place on it.
@@ -991,6 +1108,11 @@ struct Attached {
     is_portrait: bool,
     /// The page they were identified on.
     view_id: i64,
+    /// The Geneanet reference identifying them, by its id.
+    reference_id: Option<i64>,
+    /// The couple the reference is filed under: the family of the couple
+    /// event it names (see [`plan_deposit_links`]).
+    couple: Option<Uuid>,
     face: Option<oxidgene_geneanet::model::FacePosition>,
 }
 
@@ -1072,6 +1194,7 @@ fn linked_people(identifications: &[Attached]) -> Vec<(Uuid, Option<i64>)> {
 struct PageIdentification<'a> {
     page_id: Uuid,
     view_id: i64,
+    reference_id: Option<i64>,
     person_id: Uuid,
     face: &'a oxidgene_geneanet::model::FacePosition,
 }
@@ -1086,6 +1209,7 @@ fn page_identifications<'a>(
             Some(PageIdentification {
                 page_id: *pages.get(&identification.view_id)?,
                 view_id: identification.view_id,
+                reference_id: identification.reference_id,
                 person_id: identification.person_id,
                 face: identification.face.as_ref()?,
             })
@@ -1461,10 +1585,17 @@ async fn store_single_page(
     let Some(id) = page else {
         return Ok(None);
     };
-    let transcript = deposit
-        .views
-        .first()
-        .and_then(|view| view.last_transcript.as_ref());
+    let view = deposit.views.first();
+    // The page is the deposit's only view on Geneanet.
+    let identity = media_identity(
+        tree_id,
+        GeneanetRecord::Media(id),
+        deposit.id,
+        view.map(|view| view.id),
+        None,
+    );
+    record_identity(db, identity).await?;
+    let transcript = view.and_then(|view| view.last_transcript.as_ref());
     import_transcript(db, tree_id, id, transcript, summary).await?;
     Ok(Some(id))
 }
@@ -1497,6 +1628,15 @@ async fn deposit_document(
     .await
     {
         Ok(_) => {
+            // The document is the deposit on Geneanet.
+            let identity = media_identity(
+                tree_id,
+                GeneanetRecord::Media(document_id),
+                deposit.id,
+                None,
+                None,
+            );
+            record_identity(db, identity).await?;
             let classification = media_classification(deposit);
             let privacy = geneanet_privacy(deposit);
             let updated =
@@ -1657,6 +1797,15 @@ async fn document(
             metadata: &metadata,
         };
         if let Some(page_id) = write_media(db, tree_id, write, summary).await? {
+            // The page is one view of the deposit on Geneanet.
+            let identity = media_identity(
+                tree_id,
+                GeneanetRecord::Media(page_id),
+                deposit.id,
+                Some(view.id),
+                None,
+            );
+            record_identity(db, identity).await?;
             prepared_pages.push((view, page_id));
         }
     }
@@ -2832,6 +2981,8 @@ mod tests {
                 person_id,
                 is_portrait: false,
                 view_id: 222,
+                reference_id: Some(1),
+                couple: None,
                 face: Some(oxidgene_geneanet::model::FacePosition {
                     x1: 10.0,
                     y1: 20.0,
@@ -2843,6 +2994,8 @@ mod tests {
                 person_id,
                 is_portrait: true,
                 view_id: 223,
+                reference_id: Some(2),
+                couple: None,
                 face: Some(oxidgene_geneanet::model::FacePosition {
                     x1: 50.0,
                     y1: 60.0,
@@ -2877,6 +3030,8 @@ mod tests {
             person_id,
             is_portrait: false,
             view_id: 222,
+            reference_id: None,
+            couple: None,
             face: Some(oxidgene_geneanet::model::FacePosition {
                 x1: 10.0,
                 y1: 20.0,

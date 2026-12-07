@@ -607,6 +607,13 @@ pub struct Importer {
 }
 
 impl Importer {
+    /// The UUID each individual of the file was given, by xref: every one
+    /// of them is a person the import wrote.
+    #[must_use]
+    pub fn person_ids(&self) -> &HashMap<String, Uuid> {
+        &self.ctx.indi_map
+    }
+
     fn new(mut index: Index, tree_id: Uuid) -> Self {
         let ctx = index.context(tree_id);
         let beyond = keeping::Beyond::new(

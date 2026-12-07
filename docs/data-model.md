@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
+generated: { by: human:maintainer, at: 2026-12-07T17:33:14Z }
 ---
 
 
@@ -65,14 +65,14 @@ database sees them; the constraint is what stays true when one does not.
 
 | Rule | Constraint |
 |---|---|
-| A record attached to other records names the right number of them: an event at most one owner, a note, a citation and a media link exactly one, a person at most one portrait | `CHECK` on `event` (`ck_event_owner`, `ck_event_related_family`), `note` (`ck_note_owner`), `citation` (`ck_citation_owner`), `media_link` (`ck_media_link_target`), `person` (`ck_person_portrait`) and `record_tag`; each table's section says which columns |
-| A row names records of its own tree only | Every table attached to a record carries `tree_id`, and its foreign keys are composite: `(person_id, tree_id)` references `person (id, tree_id)`, and likewise for families, events, sources, repositories, media, places, notes, citations, tags, family memberships and access scopes, each of which is unique on `(tree_id, id)`. It holds for `person_name`, `family_spouse`, `family_child`, `event_witness`, `event_spouse_age`, `citation`, `source_repository`, `media_link`, `vignette`, `access_scope_person`, and for the owner columns of `event`, `note` and `record_tag`. A `NULL` column is not checked, so an optional owner stays optional. The two `SET NULL` references of an event, its place and its related family, stay single-column: SQLite could only null the tree with them |
+| A record attached to other records names the right number of them: an event at most one owner, a note, a citation and a media link exactly one, a person at most one portrait | `CHECK` on `event` (`ck_event_owner`, `ck_event_related_family`), `note` (`ck_note_owner`), `citation` (`ck_citation_owner`), `media_link` (`ck_media_link_target`), `person` (`ck_person_portrait`), `record_tag` and `geneanet_identity` (`ck_geneanet_identity_record`); each table's section says which columns |
+| A row names records of its own tree only | Every table attached to a record carries `tree_id`, and its foreign keys are composite: `(person_id, tree_id)` references `person (id, tree_id)`, and likewise for families, events, sources, repositories, media, media links, identification boxes, places, notes, citations, tags, family memberships and access scopes, each of which is unique on `(tree_id, id)`. It holds for `person_name`, `family_spouse`, `family_child`, `event_witness`, `event_spouse_age`, `citation`, `source_repository`, `media_link`, `vignette`, `access_scope_person`, for the owner columns of `event`, `note` and `record_tag`, and for the record columns of `geneanet_identity`. A `NULL` column is not checked, so an optional owner stays optional. The two `SET NULL` references of an event, its place and its related family, stay single-column: SQLite could only null the tree with them |
 | A pointer names a row that exists | Foreign keys on `tree.sosa_root_person_id` and `self_person_id` (`SET NULL`), `tree.visitor_scope_id` (no action), `person.portrait_media_id` and `portrait_vignette_id` (`SET NULL`), `media.parent_media_id` (cascade), `media.place_id` (`SET NULL`), `note.media_id` (cascade) and `tree_membership.self_person_id` (`SET NULL`). The first five name a table created after their own: SQLite declares them in `CREATE TABLE`, which accepts a forward reference, and PostgreSQL adds them once every table exists |
 | A deletion leaves nothing behind | Every row naming a record is deleted with it or stops naming it, by the foreign keys' actions or by the deletion itself, in its transaction — see [Deletion](#deletion) |
 | A person is a spouse, and a child, of a family once | Unique `(family_id, person_id)` on `family_spouse` and on `family_child` |
 | A person witnesses an event once per relation | Unique `(event_id, person_id, COALESCE(relation, ''))` on `event_witness` |
 | A person has at most one primary name | Unique `(person_id)` on `person_name` where `is_primary` |
-| An enumerated column holds one of its enum's values | `CHECK … IN (…)` on every column stored from an enum of §2, on `media.document_category`, `privacy_exclusion.kind`, `record_version.record_type` and `audit_entry`'s `category`, `action`, `entity`, `subject` and `author_kind`, beside the access columns of §6. The migration writes each list from the Rust enum itself, so the two cannot differ |
+| An enumerated column holds one of its enum's values | `CHECK … IN (…)` on every column stored from an enum of §2, on `media.document_category`, `privacy_exclusion.kind`, `record_version.record_type`, `geneanet_base.kind` and `audit_entry`'s `category`, `action`, `entity`, `subject` and `author_kind`, beside the access columns of §6. The migration writes each list from the Rust enum itself, so the two cannot differ |
 
 The columns of the job, mail, notification and access-log tables that hold
 a kind or a status are written from enums too and carry no `CHECK` yet.
@@ -114,12 +114,19 @@ before the record's row goes. Per record deleted:
 | Place | Its tags | The events and media at it (`SET NULL`) |
 | Media | Its pages, links, identification boxes, notes and tags; its kept GEDCOM, written by the deletion; the stored files no other medium of the tree uses, and the crops of its boxes, once the deletion commits ([Architecture §4.2](architecture.md#42-stored-crops)) | Portraits naming it or one of its boxes (`SET NULL`) |
 
-Three references name a row by ID without a foreign key, by design, and are
+A person, a family, a medium or page, a media link and an identification box
+also take their [Geneanet identities](#geneanet-synchronisation) with them,
+by cascade — and so do the links and boxes that go with a person or a
+medium.
+
+Four references name a row by ID without a foreign key, by design, and are
 read knowing it may be gone: the change history's (`audit_entry.entity_id`
 and `subject_id`, `record_version.record_id`), which has to outlive what it
-records; the root of a sharing exclusion (`privacy_exclusion.person_id`); and
-the root an access scope's definition names. A notification names its
-subject by ID likewise (§6.11).
+records; the root of a sharing exclusion (`privacy_exclusion.person_id`);
+the root an access scope's definition names; and the Geneanet
+synchronisation's (`geneanet_base.entity_id`, `geneanet_link.local_cursor`),
+whose base outlives the record so that a sync knows to delete it on
+Geneanet. A notification names its subject by ID likewise (§6.11).
 
 A deletion versions, beside the record deleted, every record whose state it
 changes (§5.2): a person's relatives, whose unions and parent families no
@@ -188,6 +195,7 @@ everything it carried onto the kept person:
 | Tree SOSA root, "self" person, and members' "Who am I?" | Follow the duplicate onto the kept person |
 | Distinct confirmations | The duplicate's move to the kept person — whoever differs from one differs from the other — and the pair joining the two is dropped |
 | Kept GEDCOM | The duplicate's rows move to the kept person (see [GedcomKept](#gedcomkept)) |
+| Geneanet identities | The duplicate's move to the kept person, who then holds both until a sync writes the merge to Geneanet; a media link dropped because the kept person already has one to that medium gives its identities to that link (see [Geneanet synchronisation](#geneanet-synchronisation)) |
 
 A merge is refused when both are the same person, when they are spouses of the
 same family, or when one is an ancestor of the other: each would leave somebody
@@ -807,6 +815,85 @@ Lifecycle:
 
 Editing an entity leaves its rows in place.
 
+### Geneanet synchronisation
+
+The state of the synchronisation of a desktop tree with the user's own
+Geneanet tree ([Geneanet Synchronisation §4](geneanet-sync.md)): three
+tables, none of them a domain record a user edits nor a cache — what a sync
+needs to find a record again on the other side, and what both sides last
+agreed on. They have no REST, GraphQL or MCP surface.
+
+**`geneanet_link`** — one per linked tree.
+
+| Column | Type | Notes |
+|---|---|---|
+| `tree_id` | UUID v7 | PK; FK → Tree (cascade) |
+| `base` | String | The GeneWeb base name |
+| `editing_cursor_at`, `editing_cursor_count` | DateTime?, i32 | The date of the newest edit-history entry the last sync read, as Geneanet writes it (no time zone), and how many entries of that date it read |
+| `media_cursor_at`, `media_cursor_count` | DateTime?, i32 | The same for the media history |
+| `local_cursor` | UUID v7? | The newest `audit_entry` of the tree the last sync covered, by ID alone |
+| `synced_at` | DateTime? | When the last sync finished |
+| `record_writes` | bool | Whether record-by-record writes to Geneanet are on; `false` by default |
+| `place_format` | String? | Geneanet's place format for the tree |
+
+**`geneanet_identity`** — what names one record of the tree on Geneanet.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID v7 | PK |
+| `tree_id` | UUID v7 | FK → Tree (cascade) |
+| `person_id`, `family_id`, `media_id`, `media_link_id`, `vignette_id` | UUID v7? | FK → the record (cascade), paired with `tree_id`; exactly one is set (`ck_geneanet_identity_record`). `media_id` names a document or one of its pages |
+| `remote_key` | String? | A person's GeneWeb key, `surname\|first name\|occurrence` folded as Geneanet folds it ([Geneanet Media Import §6](geneanet-media-import.md)) |
+| `remote_index` | i64? | The person's or family's index in the GeneWeb base, once a sync has read it |
+| `deposit_id`, `view_id`, `reference_id` | i64? | A document's deposit; a page's deposit and view; a link's or an identification box's deposit, view and reference |
+
+Indexes: one per record column, which is a record's identities and what the
+cascade of its deletion reads; and, each led by `tree_id`, `remote_key`,
+`remote_index`, `(deposit_id, view_id)` and `reference_id`, the lookups of a
+sync. None is unique: two imports of one `.gw` into a tree give two persons
+the same key, and a sync settles which is the counterpart.
+
+A record holds one identity, except a person after a merge (the person
+merged's moves to the person kept), and a media link standing for several
+Geneanet references, which holds one per reference: a couple's link, made
+of both spouses' references, or a person's link on a document naming them
+on several pages. A reference whose person was boxed is also the box's
+identity.
+
+**`geneanet_base`** — one per remote person and family the last sync agreed
+on: the base of the three-way merge.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID v7 | PK |
+| `tree_id` | UUID v7 | FK → Tree (cascade) |
+| `kind` | String | `person` or `family` (`CHECK`) |
+| `entity_id` | UUID v7 | The local record, by ID alone: the row outlives its deletion |
+| `remote_key`, `remote_index` | String?, i64? | As on the identity |
+| `record` | Text | The record as both sides agreed on it, in the canonical form ([Geneanet Synchronisation §7](geneanet-sync.md)), as JSON |
+| `format_version` | i32 | The version of the canonical form `record` is written in |
+| `digest` | String? | The Geneanet `digest` read with the record |
+
+Indexes, each led by `tree_id`: `entity_id`, `remote_key`, `remote_index`.
+
+Lifecycle:
+
+- **Import**: a Geneanet import records, in its transaction, the key of each
+  person of its `.gw` and the deposit, view and reference of each document,
+  page, link and box it creates ([Geneanet Media Import §9](geneanet-media-import.md));
+  a `.gw` file import records the persons' keys. A `.ged` or `.gdz` records
+  none: GEDCOM carries no occurrence. No import writes a link or a base row.
+- **Deletion** of a record deletes its identities (cascade); its base row
+  stays.
+- **Person merge** moves the duplicate's identities, and those of a media
+  link it drops, as [Person merge](#person-merge) says.
+- **Tree duplication** copies none of the three: the copy is linked to
+  nothing.
+- **Restore** of a record from its history does not bring its identities
+  back: the next sync finds it again
+  ([Geneanet Synchronisation §6.3](geneanet-sync.md)).
+- **Purge** removes the three with their tree (cascade).
+
 ### Ancestry traversal (no table)
 
 There is no closure table. Ancestor and descendant traversal is a recursive
@@ -1011,6 +1098,14 @@ erDiagram
     Source ||--o{ GedcomKept : "kept GEDCOM"
     Repository ||--o{ GedcomKept : "kept GEDCOM"
     Media ||--o{ GedcomKept : "kept GEDCOM"
+
+    Tree ||--o| GeneanetLink : "linked to Geneanet"
+    Tree ||--o{ GeneanetBase : "sync base"
+    Person ||--o{ GeneanetIdentity : "named on Geneanet"
+    Family ||--o{ GeneanetIdentity : "named on Geneanet"
+    Media ||--o{ GeneanetIdentity : "named on Geneanet"
+    MediaLink ||--o{ GeneanetIdentity : "named on Geneanet"
+    Vignette ||--o{ GeneanetIdentity : "named on Geneanet"
 
 ```
 

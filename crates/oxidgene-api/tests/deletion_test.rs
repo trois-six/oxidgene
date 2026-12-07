@@ -23,13 +23,16 @@ use crate::common::populated::{Populated, populated_tree};
 use crate::common::{app_on, new_person, new_tree, ok, setup_db};
 
 /// The columns that may still name a deleted record: the change history's,
-/// which has to outlive what it records, and the root of a sharing
-/// exclusion, kept by id until a restore brings the root back.
+/// which has to outlive what it records, the root of a sharing exclusion,
+/// kept by id until a restore brings the root back, and the Geneanet
+/// synchronisation's base, whose last state of a deleted record is how a
+/// sync knows to delete it on Geneanet (docs/geneanet-sync.md §4).
 const KEPT_REFERENCES: &[(&str, &str)] = &[
     ("audit_entry", "entity_id"),
     ("audit_entry", "subject_id"),
     ("record_version", "record_id"),
     ("privacy_exclusion", "person_id"),
+    ("geneanet_base", "entity_id"),
 ];
 
 /// How a column can hold a record's id, and so how to look it up.

@@ -28,6 +28,15 @@ pub fn geneanet_key(surname: &str, first_name: &str, occ: u32) -> String {
     format!("{}|{}|{occurrence}", fold(surname), fold(first_name))
 }
 
+/// The key an import records as a person's Geneanet identity
+/// (docs/geneanet-sync.md §4), or `None` for a person GeneWeb does not name:
+/// one whose surname or first name is `?`, whom GeneWeb tells apart by their
+/// index in the base alone, and whom no key would find again.
+pub fn identity_key(surname: &str, first_name: &str, occ: u32) -> Option<String> {
+    let unknown = |name: &str| name.trim() == "?";
+    (!unknown(surname) && !unknown(first_name)).then(|| geneanet_key(surname, first_name, occ))
+}
+
 /// Folds a name the way Geneanet does before putting it in a reference: the
 /// application's own folding (`oxidgene_core::search::fold_text`), with
 /// Geneanet's word breaks. GeneWeb writes spaces as `_` in a .gw file, and
@@ -120,5 +129,16 @@ mod tests {
         // `? ?` in a .gw becomes `nn` on Geneanet's side; these are never
         // joinable anyway, but the key must not blow up.
         assert_eq!(geneanet_key("?", "?", 0), "?|?|");
+    }
+
+    #[test]
+    fn an_unknown_person_has_no_identity_key() {
+        assert_eq!(identity_key("?", "?", 0), None);
+        assert_eq!(identity_key("BRANCH_A", "?", 1), None);
+        assert_eq!(identity_key("?", "person_a", 0), None);
+        assert_eq!(
+            identity_key("BRANCH_A", "person_a", 2).as_deref(),
+            Some("branch a|person a|2")
+        );
     }
 }

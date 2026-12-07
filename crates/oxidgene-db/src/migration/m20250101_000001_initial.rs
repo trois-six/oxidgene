@@ -238,6 +238,9 @@ impl MigrationTrait for Migration {
             SosaState::Table.into_table_ref(),
             RecordTag::Table.into_table_ref(),
             Tag::Table.into_table_ref(),
+            GeneanetBase::Table.into_table_ref(),
+            GeneanetIdentity::Table.into_table_ref(),
+            GeneanetLink::Table.into_table_ref(),
             GedcomKept::Table.into_table_ref(),
             Vignette::Table.into_table_ref(),
             Note::Table.into_table_ref(),
@@ -901,6 +904,52 @@ enum GedcomKept {
 }
 
 #[derive(DeriveIden)]
+enum GeneanetLink {
+    Table,
+    TreeId,
+    Base,
+    EditingCursorAt,
+    EditingCursorCount,
+    MediaCursorAt,
+    MediaCursorCount,
+    LocalCursor,
+    SyncedAt,
+    RecordWrites,
+    PlaceFormat,
+}
+
+#[derive(DeriveIden, Clone, Copy)]
+enum GeneanetIdentity {
+    Table,
+    Id,
+    TreeId,
+    PersonId,
+    FamilyId,
+    MediaId,
+    MediaLinkId,
+    VignetteId,
+    RemoteKey,
+    RemoteIndex,
+    DepositId,
+    ViewId,
+    ReferenceId,
+}
+
+#[derive(DeriveIden)]
+enum GeneanetBase {
+    Table,
+    Id,
+    TreeId,
+    Kind,
+    EntityId,
+    RemoteKey,
+    RemoteIndex,
+    Record,
+    FormatVersion,
+    Digest,
+}
+
+#[derive(DeriveIden)]
 enum Vignette {
     Table,
     Id,
@@ -995,7 +1044,8 @@ async fn create_records(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
     create_media(manager).await?;
     create_notes_and_vignettes(manager).await?;
     create_tags(manager).await?;
-    create_gedcom_kept(manager).await
+    create_gedcom_kept(manager).await?;
+    create_geneanet(manager).await
 }
 
 /// What is derived from or kept beside the records: jobs and search,
@@ -2133,6 +2183,19 @@ async fn create_media(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
                 .to_owned(),
         )
         .await?;
+    // The target of `geneanet_identity`'s composite foreign key: an
+    // identity can only name a link of its own tree.
+    manager
+        .create_index(
+            Index::create()
+                .name("uq_media_link_tree_id")
+                .table(MediaLink::Table)
+                .col(MediaLink::TreeId)
+                .col(MediaLink::Id)
+                .unique()
+                .to_owned(),
+        )
+        .await?;
     Ok(())
 }
 
@@ -2329,6 +2392,19 @@ async fn create_notes_and_vignettes(manager: &SchemaManager<'_>) -> Result<(), D
             )
             .await?;
     }
+    // The target of `geneanet_identity`'s composite foreign key, as for a
+    // media link.
+    manager
+        .create_index(
+            Index::create()
+                .name("uq_vignette_tree_id")
+                .table(Vignette::Table)
+                .col(Vignette::TreeId)
+                .col(Vignette::Id)
+                .unique()
+                .to_owned(),
+        )
+        .await?;
 
     Ok(())
 }
@@ -2553,6 +2629,195 @@ async fn create_gedcom_kept(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
                 .to_owned(),
         )
         .await?;
+    Ok(())
+}
+
+/// The state of the synchronisation with a Geneanet tree
+/// (docs/geneanet-sync.md §4, docs/data-model.md, Geneanet
+/// synchronisation): the link of a tree, the remote identities of its
+/// records, and the base of the three-way merge.
+///
+/// `geneanet_identity` names its record as `record_tag` does: one nullable
+/// foreign key per kind of record, paired with `tree_id`, a `CHECK` that
+/// exactly one is set, and an index on each, so that deleting the record
+/// deletes its identities by cascade, whatever code path deletes it.
+/// `geneanet_base.entity_id` has no foreign key: the base outlives the
+/// local record's deletion, which is how a sync knows to delete it on
+/// Geneanet.
+async fn create_geneanet(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    manager
+        .create_table(
+            Table::create()
+                .table(GeneanetLink::Table)
+                .if_not_exists()
+                .col(uuid(GeneanetLink::TreeId).primary_key())
+                .col(string(GeneanetLink::Base))
+                .col(date_time_null(GeneanetLink::EditingCursorAt))
+                .col(integer(GeneanetLink::EditingCursorCount).default(0))
+                .col(date_time_null(GeneanetLink::MediaCursorAt))
+                .col(integer(GeneanetLink::MediaCursorCount).default(0))
+                .col(uuid_null(GeneanetLink::LocalCursor))
+                .col(timestamp_with_time_zone_null(GeneanetLink::SyncedAt))
+                .col(boolean(GeneanetLink::RecordWrites).default(false))
+                .col(string_null(GeneanetLink::PlaceFormat))
+                .foreign_key(
+                    ForeignKey::create()
+                        .name("fk_geneanet_link_tree")
+                        .from(GeneanetLink::Table, GeneanetLink::TreeId)
+                        .to(Tree::Table, Tree::Id)
+                        .on_delete(ForeignKeyAction::Cascade),
+                )
+                .to_owned(),
+        )
+        .await?;
+
+    let records = [
+        (GeneanetIdentity::PersonId, "person"),
+        (GeneanetIdentity::FamilyId, "family"),
+        (GeneanetIdentity::MediaId, "media"),
+        (GeneanetIdentity::MediaLinkId, "media_link"),
+        (GeneanetIdentity::VignetteId, "vignette"),
+    ];
+    let mut table = Table::create();
+    table
+        .table(GeneanetIdentity::Table)
+        .if_not_exists()
+        .col(uuid(GeneanetIdentity::Id).primary_key())
+        .col(uuid(GeneanetIdentity::TreeId))
+        .col(uuid_null(GeneanetIdentity::PersonId))
+        .col(uuid_null(GeneanetIdentity::FamilyId))
+        .col(uuid_null(GeneanetIdentity::MediaId))
+        .col(uuid_null(GeneanetIdentity::MediaLinkId))
+        .col(uuid_null(GeneanetIdentity::VignetteId))
+        .col(string_null(GeneanetIdentity::RemoteKey))
+        .col(big_integer_null(GeneanetIdentity::RemoteIndex))
+        .col(big_integer_null(GeneanetIdentity::DepositId))
+        .col(big_integer_null(GeneanetIdentity::ViewId))
+        .col(big_integer_null(GeneanetIdentity::ReferenceId))
+        // An identity names one record.
+        .check(exactly_one(
+            "geneanet_identity",
+            "record",
+            &[
+                "person_id",
+                "family_id",
+                "media_id",
+                "media_link_id",
+                "vignette_id",
+            ],
+        ))
+        .foreign_key(
+            ForeignKey::create()
+                .name("fk_geneanet_identity_tree")
+                .from(GeneanetIdentity::Table, GeneanetIdentity::TreeId)
+                .to(Tree::Table, Tree::Id)
+                .on_delete(ForeignKeyAction::Cascade),
+        );
+    for (column, name) in records {
+        // Composite, so an identity's record belongs to the identity's tree.
+        table.foreign_key(
+            ForeignKey::create()
+                .name(format!("fk_geneanet_identity_{name}"))
+                .from(GeneanetIdentity::Table, (column, GeneanetIdentity::TreeId))
+                .to(Alias::new(name), (Alias::new("id"), Alias::new("tree_id")))
+                .on_delete(ForeignKeyAction::Cascade),
+        );
+    }
+    manager.create_table(table.to_owned()).await?;
+    // A record's identities are one index range, which is also what the
+    // cascade of its deletion reads.
+    for (column, name) in records {
+        manager
+            .create_index(
+                Index::create()
+                    .name(format!("idx_geneanet_identity_{name}_id"))
+                    .table(GeneanetIdentity::Table)
+                    .col(column)
+                    .to_owned(),
+            )
+            .await?;
+    }
+    // The lookups of a sync: a person by their key or their index, a medium
+    // by its deposit and view, a link or a box by its reference. Each leads
+    // with the tree, which is what the tree's cascade reads.
+    let lookups: [(&str, &[GeneanetIdentity]); 4] = [
+        (
+            "idx_geneanet_identity_remote_key",
+            &[GeneanetIdentity::RemoteKey],
+        ),
+        (
+            "idx_geneanet_identity_remote_index",
+            &[GeneanetIdentity::RemoteIndex],
+        ),
+        (
+            "idx_geneanet_identity_deposit_view",
+            &[GeneanetIdentity::DepositId, GeneanetIdentity::ViewId],
+        ),
+        (
+            "idx_geneanet_identity_reference",
+            &[GeneanetIdentity::ReferenceId],
+        ),
+    ];
+    for (name, columns) in lookups {
+        let mut index = Index::create();
+        index
+            .name(name)
+            .table(GeneanetIdentity::Table)
+            .col(GeneanetIdentity::TreeId);
+        for column in columns {
+            index.col(*column);
+        }
+        manager.create_index(index.to_owned()).await?;
+    }
+
+    manager
+        .create_table(
+            Table::create()
+                .table(GeneanetBase::Table)
+                .if_not_exists()
+                .col(uuid(GeneanetBase::Id).primary_key())
+                .col(uuid(GeneanetBase::TreeId))
+                .col(string_len(GeneanetBase::Kind, 10))
+                // No foreign key: the row outlives the record's deletion.
+                .col(uuid(GeneanetBase::EntityId))
+                .col(string_null(GeneanetBase::RemoteKey))
+                .col(big_integer_null(GeneanetBase::RemoteIndex))
+                .col(text(GeneanetBase::Record))
+                .col(integer(GeneanetBase::FormatVersion))
+                .col(string_null(GeneanetBase::Digest))
+                .check(enum_check::<sea_enums::GeneanetBaseKind>(
+                    "geneanet_base",
+                    "kind",
+                ))
+                .foreign_key(
+                    ForeignKey::create()
+                        .name("fk_geneanet_base_tree")
+                        .from(GeneanetBase::Table, GeneanetBase::TreeId)
+                        .to(Tree::Table, Tree::Id)
+                        .on_delete(ForeignKeyAction::Cascade),
+                )
+                .to_owned(),
+        )
+        .await?;
+    // The base of a local record, of a remote key, of a remote index; each
+    // leads with the tree, as above.
+    let lookups = [
+        ("idx_geneanet_base_entity", GeneanetBase::EntityId),
+        ("idx_geneanet_base_remote_key", GeneanetBase::RemoteKey),
+        ("idx_geneanet_base_remote_index", GeneanetBase::RemoteIndex),
+    ];
+    for (name, column) in lookups {
+        manager
+            .create_index(
+                Index::create()
+                    .name(name)
+                    .table(GeneanetBase::Table)
+                    .col(GeneanetBase::TreeId)
+                    .col(column)
+                    .to_owned(),
+            )
+            .await?;
+    }
     Ok(())
 }
 

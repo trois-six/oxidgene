@@ -49,7 +49,7 @@ pub fn import_geneweb(
     tree_id: Uuid,
 ) -> Result<ImportResult, String> {
     let mut gedcom = Vec::new();
-    let mut warnings = write_gedcom(input, origin_file, &mut gedcom)?;
+    let mut warnings = write_gedcom(input, origin_file, &mut gedcom)?.warnings;
     let mut result = engine::collect_unkept(&mut engine::BytesSource(&gedcom), tree_id)
         .map_err(|error| format!("GeneWeb conversion error: {error}"))?;
     warnings.append(&mut result.warnings);
@@ -57,10 +57,32 @@ pub fn import_geneweb(
     Ok(result)
 }
 
+/// What GeneWeb names a person by, as the `.gw` file writes it: surname,
+/// first name and occurrence number. GeneWeb has no other identifier for a
+/// person; Geneanet folds the three into the key it shows
+/// (`oxidgene_geneanet::key`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GwKey {
+    pub surname: String,
+    pub first_name: String,
+    pub occ: u32,
+}
+
+/// What [`write_gedcom`] says besides the GEDCOM it writes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Converted {
+    /// The reader's own warnings, which point at source lines of the `.gw`
+    /// file and come before those of the GEDCOM import.
+    pub warnings: Vec<String>,
+    /// The key of each person, in file order: the person at position `i`
+    /// is the individual with xref `@I{i+1}@`, which the conversion
+    /// guarantees by construction.
+    pub keys: Vec<GwKey>,
+}
+
 /// Write the GEDCOM a GeneWeb `.gw` file converts to into `out`, one record
 /// at a time, as the shared GEDCOM import reads it — streamed, by an import
-/// job — and return the reader's own warnings, which point at source lines
-/// of the `.gw` file and come before those of the GEDCOM import.
+/// job — and return the reader's warnings and each person's GeneWeb key.
 ///
 /// The text is a faithful dump of the converted records (`oxidged`'s
 /// structures): reading it gives back the same records.
@@ -73,7 +95,7 @@ pub fn write_gedcom(
     input: &[u8],
     origin_file: &str,
     out: &mut dyn Write,
-) -> Result<Vec<String>, String> {
+) -> Result<Converted, String> {
     let (db, errors) = GwDatabase::read_lenient(input, origin_file);
 
     if db.persons.is_empty() && !errors.is_empty() {
@@ -90,6 +112,15 @@ pub fn write_gedcom(
     }
 
     let data = db.to_gedcom();
+    let keys = db
+        .persons
+        .iter()
+        .map(|person| GwKey {
+            surname: person.surname.clone(),
+            first_name: person.first_name.clone(),
+            occ: person.occ,
+        })
+        .collect();
     drop(db);
     let version = data.version();
     let written = (|| -> std::io::Result<()> {
@@ -105,10 +136,13 @@ pub fn write_gedcom(
     })();
     written.map_err(|error| format!("GeneWeb conversion error: {error}"))?;
 
-    Ok(errors
-        .iter()
-        .map(|e| format!("GeneWeb: {}", e.to_string().replace('\n', " ")))
-        .collect())
+    Ok(Converted {
+        warnings: errors
+            .iter()
+            .map(|e| format!("GeneWeb: {}", e.to_string().replace('\n', " ")))
+            .collect(),
+        keys,
+    })
 }
 
 #[cfg(test)]

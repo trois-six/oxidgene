@@ -1180,16 +1180,28 @@ impl BackgroundJobWorker {
                 let origin = safe_origin_file(job.original_filename.as_deref());
                 let converted = scratch.join("converted.ged");
                 let target = converted.clone();
-                let warnings = parse_off_thread("geneweb", move || {
+                let written = parse_off_thread("geneweb", move || {
                     let mut out = std::io::BufWriter::new(std::fs::File::create(&target)?);
-                    let warnings =
-                        oxidgene_gedcom::geneweb::write_gedcom(&input, &origin, &mut out)
-                            .map_err(OxidGeneError::Gedcom)?;
+                    let written = oxidgene_gedcom::geneweb::write_gedcom(&input, &origin, &mut out)
+                        .map_err(OxidGeneError::Gedcom)?;
                     std::io::Write::flush(&mut out)?;
-                    Ok(warnings)
+                    Ok(written)
                 })
                 .await?;
-                Ok(gedcom::ImportFile::Converted(converted, warnings))
+                // Each person's GeneWeb key, the identity a later Geneanet
+                // synchronisation finds them by (docs/geneanet-sync.md §4).
+                let keys = written
+                    .keys
+                    .iter()
+                    .map(|key| {
+                        oxidgene_geneanet::key::identity_key(&key.surname, &key.first_name, key.occ)
+                    })
+                    .collect();
+                Ok(gedcom::ImportFile::Converted(
+                    converted,
+                    written.warnings,
+                    keys,
+                ))
             }
             #[cfg(test)]
             "test-panic" => Ok(gedcom::ImportFile::Panicking),

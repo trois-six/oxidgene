@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-12-07T16:59:44Z }
+generated: { by: human:maintainer, at: 2026-12-07T17:33:14Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -641,17 +641,6 @@ Backups and exchange:
   backend takes and restores one. It follows the backend's snapshots.
 - [ ] Synchronisation between a desktop tree and a web deployment, after
   the backups.
-- [ ] Two-way synchronisation with a Geneanet tree, for every kind of
-  change, on the desktop ([Geneanet Synchronisation](geneanet-sync.md)):
-  - [ ] Phase 0: a Geneanet import records each person's GeneWeb key and
-    index and its media identities; the link, identity and base tables.
-  - [ ] Phase 1: linking a tree, reading Geneanet's edit and media histories
-    and the records they name, the three-way merge, the review with its
-    conflicts, and Geneanet's changes applied to OxidGene.
-  - [ ] Phase 2: the full push through "Remplacer l'arbre", and the re-link
-    after a replacement.
-  - [ ] Phase 3: record-by-record writes of persons, families and media,
-    behind a setting the user turns on.
 - [ ] Re-import as a merge: update an existing tree from a newer GEDCOM or
   Geneanet export instead of creating another.
 - [ ] Import Gramps XML and GEDCOM X.
@@ -747,6 +736,22 @@ of the whole application called for, ticked once delivered:
 - [x] Make `e2e/tests/request-budgets.spec.ts` independent of the
   machine's load: it fails when a loaded client starts the second request
   of a page after the first has answered.
+
+## 12d. Active: Geneanet synchronisation
+
+Two-way synchronisation with a Geneanet tree, for every kind of change, on
+the desktop ([Geneanet Synchronisation](geneanet-sync.md)):
+
+- [x] Phase 0: a Geneanet import records each person's GeneWeb key and its
+  media identities, a `.gw` file import each person's key; the link,
+  identity and base tables.
+- [ ] Phase 1: linking a tree, reading Geneanet's edit and media histories
+  and the records they name, the three-way merge, the review with its
+  conflicts, and Geneanet's changes applied to OxidGene.
+- [ ] Phase 2: the full push through "Remplacer l'arbre", and the re-link
+  after a replacement.
+- [ ] Phase 3: record-by-record writes of persons, families and media,
+  behind a setting the user turns on.
 
 ## 13. Definition of done
 

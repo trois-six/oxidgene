@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Media Import — recovering the person↔photo links"
 description: "Recovering the person↔photo links a Geneanet export drops, through the media API, the GeneWeb join key, and size matching."
 tags: [oxidgene, specification, geneanet, media, import]
-generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
+generated: { by: human:maintainer, at: 2026-12-07T17:33:14Z }
 ---
 
 # Geneanet Media Import — recovering the person↔photo links
@@ -651,6 +651,12 @@ the builder asserts before writing anything.
 A key matching **several** persons is never attached: it is reported as
 ambiguous, because putting the photo on one of them would be a coin toss.
 
+The same correspondence gives each imported person their Geneanet identity
+([Geneanet Synchronisation §4](geneanet-sync.md)): the key of `persons[i]`,
+folded as above, is recorded for the person created from `@I{i+1}@`. A
+person whose surname or first name is `?` gets none: GeneWeb tells such
+persons apart by their index alone, which a `.gw` does not carry.
+
 ## 7b. Where this lives
 
 The pipeline is `crates/oxidgene-geneanet`, shared so the CLI and the app
@@ -913,6 +919,25 @@ created before person links are written, so the portrait can name one.
 
 Exporting that tree to `.gdz` afterwards is a separate, already-supported
 operation.
+
+**Identities.** The import records, in its transaction, what each record it
+creates is on Geneanet (`geneanet_identity`, [Data Model](data-model.md#geneanet-synchronisation)),
+so that a later synchronisation finds them again
+([Geneanet Synchronisation §4](geneanet-sync.md)):
+
+| Record | Identity |
+|---|---|
+| Person of the `.gw` | Their GeneWeb key (§7); no index, which a `.gw` does not carry |
+| Document | Its deposit |
+| Page | Its deposit and view |
+| Identification box | Its deposit, view and reference |
+| Link to a person or a couple | The deposit, view and reference of each reference it stands for: a couple's link holds its spouses' references, a person's every reference naming them on the deposit |
+
+A reference's own `id`, which names it on its view, is read from both
+reference endpoints (§4) and kept in the manifest beside its key. A person
+created for an identification outside the tree, a link to an event and a
+transcript have no identity: Geneanet names the first by no key, and links
+media to persons only. Nothing else stores these ids.
 
 References without a GeneWeb key identify people outside the imported tree —
 Geneanet's media manager labels them "hors de l'arbre". The owner has stated

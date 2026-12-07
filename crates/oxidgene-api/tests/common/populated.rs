@@ -1,10 +1,12 @@
 //! A tree holding one record of every kind, for the guards that must see
 //! them all: cross-tree access, purge completeness, history, logs.
 //!
-//! Built through REST only, from the fictitious family-blocks GEDCOM plus a
+//! Built through REST, from the fictitious family-blocks GEDCOM plus a
 //! source, a repository and its link, a citation, a note, a two-page
 //! document with a scan, a media link, a vignette used as a portrait, a tag,
-//! a witness, an edit or two, and a completed export job. Every free text
+//! a witness, an edit or two, and a completed export job — and, through the
+//! repository, which no request writes, a link to a Geneanet tree with an
+//! identity on each kind of record and a base row. Every free text
 //! carries a `NOTE_MARKER`/`PLACE_MARKER` so a test can look for it.
 
 use std::collections::BTreeMap;
@@ -14,9 +16,14 @@ use axum::Router;
 use axum::body::Body;
 use axum::http::{Method, Request, header};
 use http_body_util::BodyExt;
+use oxidgene_db::entities::sea_enums::GeneanetBaseKind;
+use oxidgene_db::repo::{
+    GeneanetBase, GeneanetIdentity, GeneanetLink, GeneanetRecord, GeneanetRepo,
+};
 use oxidgene_db::sea_orm::DatabaseConnection;
 use serde_json::{Value, json};
 use tower::ServiceExt;
+use uuid::Uuid;
 
 use super::{all_profiles, family_blocks_gedcom, ok, worker_on};
 
@@ -282,6 +289,69 @@ impl Builder<'_> {
         }
     }
 
+    /// The tree linked to a fictitious Geneanet tree, with an identity on
+    /// each kind of record that holds one and a base row: written through
+    /// the repository, no request writing them.
+    async fn geneanet(&self, db: &DatabaseConnection) {
+        let tree_id: Uuid = self.tree_id.parse().unwrap();
+        let uuid = |key: &str| -> Uuid { self.id(key).parse().unwrap() };
+        GeneanetRepo::save_link(
+            db,
+            &GeneanetLink {
+                tree_id,
+                base: "fixture_base".to_owned(),
+                editing_cursor: None,
+                media_cursor: None,
+                local_cursor: None,
+                synced_at: None,
+                record_writes: false,
+                place_format: None,
+            },
+        )
+        .await
+        .expect("links the tree");
+        let identity = |record| GeneanetIdentity {
+            deposit_id: Some(1),
+            view_id: Some(10),
+            reference_id: Some(100),
+            ..GeneanetIdentity::new(tree_id, record)
+        };
+        let identities = vec![
+            GeneanetIdentity {
+                remote_key: Some("fixture|anchor|".to_owned()),
+                remote_index: Some(1),
+                ..GeneanetIdentity::new(tree_id, GeneanetRecord::Person(uuid("person_id")))
+            },
+            GeneanetIdentity {
+                remote_index: Some(2),
+                ..GeneanetIdentity::new(tree_id, GeneanetRecord::Family(uuid("family_id")))
+            },
+            identity(GeneanetRecord::Media(uuid("media_id"))),
+            identity(GeneanetRecord::Media(uuid("page_id"))),
+            identity(GeneanetRecord::MediaLink(uuid("media_link_id"))),
+            identity(GeneanetRecord::Vignette(uuid("vignette_id"))),
+        ];
+        GeneanetRepo::insert_identities(db, identities)
+            .await
+            .expect("records the identities");
+        GeneanetRepo::insert_base(
+            db,
+            &[GeneanetBase {
+                id: Uuid::now_v7(),
+                tree_id,
+                kind: GeneanetBaseKind::Person,
+                entity_id: uuid("person_id"),
+                remote_key: Some("fixture|anchor|".to_owned()),
+                remote_index: Some(1),
+                record: "{}".to_owned(),
+                format_version: 1,
+                digest: Some("fixture-digest".to_owned()),
+            }],
+        )
+        .await
+        .expect("records a base row");
+    }
+
     /// Two edits, so the history holds versions; a completed export job;
     /// the newest audit entry.
     async fn history_and_jobs(&mut self, db: &DatabaseConnection) {
@@ -331,6 +401,7 @@ pub async fn populated_tree(
     builder.people().await;
     builder.records().await;
     builder.media().await;
+    builder.geneanet(db).await;
     builder.history_and_jobs(db).await;
     Populated {
         tree_id: builder.tree_id,

@@ -50,6 +50,8 @@ pub struct Attachment {
     pub person: usize,
     pub deposit_id: i64,
     pub view_id: i64,
+    /// The Geneanet reference the attachment comes from, by its id.
+    pub reference_id: Option<i64>,
     /// Page number within a multi-page deposit, if any.
     pub page: Option<i64>,
     pub title: Option<String>,
@@ -75,6 +77,8 @@ pub struct Unjoined {
     pub face: Option<crate::model::FacePosition>,
     pub deposit_id: i64,
     pub view_id: i64,
+    /// The Geneanet reference, by its id.
+    pub reference_id: Option<i64>,
     pub reason: UnjoinedReason,
 }
 
@@ -207,6 +211,7 @@ pub fn join(manifest: &Manifest, index: &PersonIndex) -> Join {
                         face: reference.face.clone(),
                         deposit_id: deposit.id,
                         view_id: view.id,
+                        reference_id: reference.id,
                         reason: UnjoinedReason::NoKey,
                     });
                     continue;
@@ -220,6 +225,7 @@ pub fn join(manifest: &Manifest, index: &PersonIndex) -> Join {
                             person: *person,
                             deposit_id: deposit.id,
                             view_id: view.id,
+                            reference_id: reference.id,
                             page: view.page,
                             title: deposit.title.clone(),
                             extension: extension(deposit, view),
@@ -239,6 +245,7 @@ pub fn join(manifest: &Manifest, index: &PersonIndex) -> Join {
                     face: reference.face.clone(),
                     deposit_id: deposit.id,
                     view_id: view.id,
+                    reference_id: reference.id,
                     reason,
                 });
             }
@@ -307,6 +314,7 @@ mod tests {
 
     fn reference(key: Option<&str>) -> ManifestReference {
         ManifestReference {
+            id: Some(7),
             firstname: Some("person_a".to_string()),
             lastname: Some("BRANCH_A".to_string()),
             geneweb_ref: key.map(str::to_string),

@@ -34,6 +34,9 @@ const TABLES: &[&str] = &[
     "audit_entry",
     "record_version",
     "gedcom_kept",
+    "geneanet_link",
+    "geneanet_identity",
+    "geneanet_base",
 ];
 
 #[tokio::test]
@@ -195,6 +198,18 @@ async fn assert_tables_and_columns(db: &DatabaseConnection) {
         (
             "gedcom_kept",
             "id, tree_id, entity_kind, entity_id, nodes, created_at",
+        ),
+        (
+            "geneanet_link",
+            "tree_id, base, editing_cursor_at, editing_cursor_count, media_cursor_at, media_cursor_count, local_cursor, synced_at, record_writes, place_format",
+        ),
+        (
+            "geneanet_identity",
+            "id, tree_id, person_id, family_id, media_id, media_link_id, vignette_id, remote_key, remote_index, deposit_id, view_id, reference_id",
+        ),
+        (
+            "geneanet_base",
+            "id, tree_id, kind, entity_id, remote_key, remote_index, record, format_version, digest",
         ),
         ("note", "media_id"),
         (

@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Import"
 description: "The import modal for GEDCOM, GEDZIP, GeneWeb, and Geneanet trees with media."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-11-28T12:10:41Z }
+generated: { by: human:maintainer, at: 2026-12-07T17:33:14Z }
 ---
 
 
@@ -120,7 +120,11 @@ attach bytes to later. A file the archive turns out not to carry, or one no
 imported through the same mapping; what GeneWeb's own structures become is
 listed in [API Contract §4](api.md). A malformed block is skipped whole and
 is one warning on the result, so the rest of a partly broken export still
-imports.
+imports. Each person it creates keeps their GeneWeb key — surname, first
+name and occurrence, folded as Geneanet folds them — as their Geneanet
+identity, which a later link of the tree to Geneanet starts from
+([Geneanet Synchronisation §4](geneanet-sync.md)). A `.ged` and a `.gdz`
+record none: GEDCOM carries no occurrence, and none is invented.
 
 The association between an event and its media is standard GEDCOM: the event
 carries an `OBJE` reference to the global multimedia record. It therefore
@@ -692,6 +696,11 @@ after a failure.
 	answer, whatever paths the request carries.
 - A multi-page deposit imports as one document plus ordered page media.
 - Missing pages are reported by page number.
+- Each person of the `.gw` keeps their GeneWeb key, and each document, page,
+	identification box and link to a person or a couple the deposit, view and
+	reference it comes from, as its Geneanet identity
+	([Geneanet Media Import §9](geneanet-media-import.md)); nothing of it is
+	shown.
 
 The receipt replaces the import step in the modal, scrolled back to its top. It is the
 import receipt of the file tab (§3) — a check mark, **Import complete** and the

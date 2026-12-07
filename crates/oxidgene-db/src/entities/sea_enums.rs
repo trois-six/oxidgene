@@ -814,3 +814,15 @@ impl From<Confidence> for enums::Confidence {
         }
     }
 }
+
+/// What a row of `geneanet_base` is the base of: a remote person or family
+/// (docs/geneanet-sync.md §4) — stored as a string column. The
+/// synchronisation's own state, with no domain counterpart.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, EnumIter, DeriveActiveEnum)]
+#[sea_orm(rs_type = "String", db_type = "String(StringLen::N(10))")]
+pub enum GeneanetBaseKind {
+    #[sea_orm(string_value = "person")]
+    Person,
+    #[sea_orm(string_value = "family")]
+    Family,
+}

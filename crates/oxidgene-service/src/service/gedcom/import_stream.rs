@@ -3,10 +3,11 @@
 //! The file is read on a blocking thread, one record at a time
 //! (`oxidgene_gedcom::import::engine`), and its batches cross a bounded
 //! channel to the job's transaction, which writes each and lets it go: what
-//! the import holds is a batch or two, never the tree. Its kept GEDCOM
-//! follows the rows down the same channel once they are all read, and the
-//! media of a GEDZIP are copied from the archive to the store as the batch
-//! naming them is written, one file at a time.
+//! the import holds is a batch or two, never the tree. Its kept GEDCOM, or
+//! a GeneWeb file's Geneanet identities, follow the rows down the same
+//! channel once they are all read, and the media of a GEDZIP are copied
+//! from the archive to the store as the batch naming them is written, one
+//! file at a time.
 
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -15,7 +16,7 @@ use chrono::Utc;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::types::{Family, GedcomKept};
 use oxidgene_db::entities::{place, record_tag};
-use oxidgene_db::repo::{GedcomKeptRepo, TreeRepo, db_err};
+use oxidgene_db::repo::{GedcomKeptRepo, GeneanetIdentity, GeneanetRepo, TreeRepo, db_err};
 use oxidgene_gedcom::ImportResult;
 use oxidgene_gedcom::import::engine::{self, ImportBatch, Stopped, StreamError};
 use oxidgene_gedcom::import::{GedzipArchive, GedzipLimits};
@@ -39,9 +40,10 @@ pub(crate) enum ImportFile {
     /// A GEDZIP archive, read within its limits.
     Gedzip(PathBuf, GedzipLimits),
     /// A GEDCOM converted from another format, a GeneWeb `.gw`, with the
-    /// converter's warnings. Its structures are the converter's: nothing
-    /// is kept of them.
-    Converted(PathBuf, Vec<String>),
+    /// converter's warnings and each person's GeneWeb key, by position
+    /// (`None` for a person GeneWeb names by no key). Its structures are the
+    /// converter's: nothing is kept of them.
+    Converted(PathBuf, Vec<String>, Vec<Option<String>>),
     /// A reader that panics, standing in for one a crafted file crashes.
     #[cfg(test)]
     Panicking,
@@ -64,6 +66,9 @@ impl ImportFile {
 enum Message {
     Batch(Box<ImportBatch>),
     Kept(Vec<GedcomKept>),
+    /// The Geneanet identities of a GeneWeb file's persons, once every
+    /// person is written.
+    Identities(Vec<GeneanetIdentity>),
 }
 
 /// Import `file` into tree `tree_id` on `db`, a transaction the caller
@@ -85,7 +90,7 @@ pub(crate) async fn stream_import(
         _ => None,
     };
     let mut warnings = match &file {
-        ImportFile::Converted(_, warnings) => warnings.clone(),
+        ImportFile::Converted(_, warnings, _) => warnings.clone(),
         _ => Vec::new(),
     };
 
@@ -111,6 +116,7 @@ pub(crate) async fn stream_import(
             match message {
                 Message::Batch(batch) => writer.write(db, *batch).await?,
                 Message::Kept(rows) => GedcomKeptRepo::insert_many(db, &rows).await?,
+                Message::Identities(rows) => GeneanetRepo::insert_identities(db, rows).await?,
             }
         }
         Ok::<(), OxidGeneError>(())
@@ -189,9 +195,17 @@ fn read(
             let warnings = importer.keep(&mut source, &mut keep_sink)?;
             kept_warnings(warnings)
         }
-        ImportFile::Converted(path, _) => {
+        ImportFile::Converted(path, _, keys) => {
             let mut source = engine::FileSource(path);
-            engine::stream(&mut source, tree_id, &mut sink).map(drop)
+            let importer = engine::stream(&mut source, tree_id, &mut sink)?;
+            let identities =
+                crate::service::geneanet::person_identities(tree_id, keys, importer.person_ids());
+            if identities.is_empty() {
+                return Ok(());
+            }
+            sender
+                .blocking_send(Message::Identities(identities))
+                .map_err(|_| StreamError::Stopped)
         }
         #[cfg(test)]
         ImportFile::Panicking => panic!("a reader crashed"),

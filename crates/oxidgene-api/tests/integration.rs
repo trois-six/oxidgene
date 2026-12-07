@@ -37,6 +37,7 @@ mod family_name_descent_test;
 mod family_name_test;
 mod gedcom_place_test;
 mod gedcom_tag_test;
+mod geneanet_identity_test;
 mod geneanet_session_test;
 #[cfg(feature = "graphql")]
 mod graphql_test;

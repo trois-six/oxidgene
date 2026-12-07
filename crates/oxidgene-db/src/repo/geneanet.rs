@@ -1,0 +1,405 @@
+//! Repository for the state of the synchronisation with a Geneanet tree
+//! (docs/geneanet-sync.md §4): `geneanet_link`, `geneanet_identity` and
+//! `geneanet_base`.
+//!
+//! None of it is a domain record nor a cache: it is what a sync needs to
+//! find a record again on the other side, and the state both sides last
+//! agreed on. An identity goes with its record, by its foreign key's
+//! cascade; the three tables go with their tree.
+
+use chrono::{DateTime, NaiveDateTime, Utc};
+use oxidgene_core::error::OxidGeneError;
+use sea_orm::sea_query::{Expr, OnConflict};
+use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set};
+use uuid::Uuid;
+
+use crate::entities::sea_enums::GeneanetBaseKind;
+use crate::entities::{geneanet_base, geneanet_identity, geneanet_link};
+use crate::repo::db_err;
+
+/// Rows inserted per statement. An identity binds twelve values, so a
+/// chunk stays far inside SQLite's variable limit.
+const INSERT_CHUNK: usize = 500;
+
+/// The record of the tree a Geneanet identity names.
+///
+/// A media page is a [`GeneanetRecord::Media`] whose row has a parent: the
+/// document and each of its pages are media rows of their own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GeneanetRecord {
+    Person(Uuid),
+    Family(Uuid),
+    Media(Uuid),
+    MediaLink(Uuid),
+    Vignette(Uuid),
+}
+
+impl GeneanetRecord {
+    /// The record's id.
+    #[must_use]
+    pub const fn id(self) -> Uuid {
+        match self {
+            Self::Person(id)
+            | Self::Family(id)
+            | Self::Media(id)
+            | Self::MediaLink(id)
+            | Self::Vignette(id) => id,
+        }
+    }
+
+    /// The column naming a record of this kind.
+    const fn column(self) -> geneanet_identity::Column {
+        match self {
+            Self::Person(_) => geneanet_identity::Column::PersonId,
+            Self::Family(_) => geneanet_identity::Column::FamilyId,
+            Self::Media(_) => geneanet_identity::Column::MediaId,
+            Self::MediaLink(_) => geneanet_identity::Column::MediaLinkId,
+            Self::Vignette(_) => geneanet_identity::Column::VignetteId,
+        }
+    }
+}
+
+/// What names one record of the tree on Geneanet.
+///
+/// A person carries their GeneWeb key and, once a sync has read it, their
+/// index in the base; a medium its deposit, a page its deposit and view, a
+/// link or an identification box the deposit, view and reference it stands
+/// for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneanetIdentity {
+    pub id: Uuid,
+    pub tree_id: Uuid,
+    pub record: GeneanetRecord,
+    /// `surname|first name|occurrence`, folded as Geneanet folds it
+    /// (`oxidgene_geneanet::key`).
+    pub remote_key: Option<String>,
+    pub remote_index: Option<i64>,
+    pub deposit_id: Option<i64>,
+    pub view_id: Option<i64>,
+    pub reference_id: Option<i64>,
+}
+
+impl GeneanetIdentity {
+    /// A new identity of `record`, naming nothing remote yet.
+    #[must_use]
+    pub fn new(tree_id: Uuid, record: GeneanetRecord) -> Self {
+        Self {
+            id: Uuid::now_v7(),
+            tree_id,
+            record,
+            remote_key: None,
+            remote_index: None,
+            deposit_id: None,
+            view_id: None,
+            reference_id: None,
+        }
+    }
+
+    fn into_active(self) -> geneanet_identity::ActiveModel {
+        let (mut person, mut family, mut media, mut link, mut vignette) =
+            (None, None, None, None, None);
+        match self.record {
+            GeneanetRecord::Person(id) => person = Some(id),
+            GeneanetRecord::Family(id) => family = Some(id),
+            GeneanetRecord::Media(id) => media = Some(id),
+            GeneanetRecord::MediaLink(id) => link = Some(id),
+            GeneanetRecord::Vignette(id) => vignette = Some(id),
+        }
+        geneanet_identity::ActiveModel {
+            id: Set(self.id),
+            tree_id: Set(self.tree_id),
+            person_id: Set(person),
+            family_id: Set(family),
+            media_id: Set(media),
+            media_link_id: Set(link),
+            vignette_id: Set(vignette),
+            remote_key: Set(self.remote_key),
+            remote_index: Set(self.remote_index),
+            deposit_id: Set(self.deposit_id),
+            view_id: Set(self.view_id),
+            reference_id: Set(self.reference_id),
+        }
+    }
+
+    fn from_model(model: geneanet_identity::Model) -> Result<Self, OxidGeneError> {
+        let record = match (
+            model.person_id,
+            model.family_id,
+            model.media_id,
+            model.media_link_id,
+            model.vignette_id,
+        ) {
+            (Some(id), None, None, None, None) => GeneanetRecord::Person(id),
+            (None, Some(id), None, None, None) => GeneanetRecord::Family(id),
+            (None, None, Some(id), None, None) => GeneanetRecord::Media(id),
+            (None, None, None, Some(id), None) => GeneanetRecord::MediaLink(id),
+            (None, None, None, None, Some(id)) => GeneanetRecord::Vignette(id),
+            _ => {
+                return Err(OxidGeneError::Internal(format!(
+                    "geneanet_identity row {} names no single record",
+                    model.id
+                )));
+            }
+        };
+        Ok(Self {
+            id: model.id,
+            tree_id: model.tree_id,
+            record,
+            remote_key: model.remote_key,
+            remote_index: model.remote_index,
+            deposit_id: model.deposit_id,
+            view_id: model.view_id,
+            reference_id: model.reference_id,
+        })
+    }
+}
+
+/// Where a sync stopped reading one of Geneanet's histories: the date of
+/// the newest entry it read, as Geneanet writes it, and how many entries of
+/// that date it read.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct HistoryCursor {
+    pub at: NaiveDateTime,
+    pub count: i32,
+}
+
+/// A tree linked to the user's Geneanet tree.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneanetLink {
+    pub tree_id: Uuid,
+    /// The GeneWeb base name.
+    pub base: String,
+    pub editing_cursor: Option<HistoryCursor>,
+    pub media_cursor: Option<HistoryCursor>,
+    /// The newest `audit_entry` of the tree the last sync covered.
+    pub local_cursor: Option<Uuid>,
+    pub synced_at: Option<DateTime<Utc>>,
+    /// Whether record-by-record writes to Geneanet are on.
+    pub record_writes: bool,
+    /// Geneanet's place format for the tree.
+    pub place_format: Option<String>,
+}
+
+impl GeneanetLink {
+    fn from_model(model: geneanet_link::Model) -> Self {
+        let cursor = |at: Option<NaiveDateTime>, count| at.map(|at| HistoryCursor { at, count });
+        Self {
+            tree_id: model.tree_id,
+            base: model.base,
+            editing_cursor: cursor(model.editing_cursor_at, model.editing_cursor_count),
+            media_cursor: cursor(model.media_cursor_at, model.media_cursor_count),
+            local_cursor: model.local_cursor,
+            synced_at: model.synced_at,
+            record_writes: model.record_writes,
+            place_format: model.place_format,
+        }
+    }
+}
+
+/// A remote person or family as both sides agreed on it at the end of the
+/// last sync.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneanetBase {
+    pub id: Uuid,
+    pub tree_id: Uuid,
+    pub kind: GeneanetBaseKind,
+    /// The local record, by id alone: the base outlives its deletion.
+    pub entity_id: Uuid,
+    pub remote_key: Option<String>,
+    pub remote_index: Option<i64>,
+    /// The record in the canonical form, as JSON.
+    pub record: String,
+    pub format_version: i32,
+    /// The Geneanet `digest` read with the record.
+    pub digest: Option<String>,
+}
+
+/// Repository for the Geneanet synchronisation's state.
+pub struct GeneanetRepo;
+
+impl GeneanetRepo {
+    /// Insert `identities`, chunked to stay within the database's parameter
+    /// limit.
+    pub async fn insert_identities(
+        db: &impl ConnectionTrait,
+        identities: Vec<GeneanetIdentity>,
+    ) -> Result<(), OxidGeneError> {
+        let mut identities = identities.into_iter().peekable();
+        while identities.peek().is_some() {
+            let chunk: Vec<_> = identities
+                .by_ref()
+                .take(INSERT_CHUNK)
+                .map(GeneanetIdentity::into_active)
+                .collect();
+            geneanet_identity::Entity::insert_many(chunk)
+                .exec(db)
+                .await
+                .map_err(db_err)?;
+        }
+        Ok(())
+    }
+
+    /// The identities of `record`.
+    pub async fn identities_of(
+        db: &impl ConnectionTrait,
+        record: GeneanetRecord,
+    ) -> Result<Vec<GeneanetIdentity>, OxidGeneError> {
+        geneanet_identity::Entity::find()
+            .filter(record.column().eq(record.id()))
+            .order_by_asc(geneanet_identity::Column::Id)
+            .all(db)
+            .await
+            .map_err(db_err)?
+            .into_iter()
+            .map(GeneanetIdentity::from_model)
+            .collect()
+    }
+
+    /// Every identity of a tree, in creation order.
+    pub async fn identities_in_tree(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+    ) -> Result<Vec<GeneanetIdentity>, OxidGeneError> {
+        geneanet_identity::Entity::find()
+            .filter(geneanet_identity::Column::TreeId.eq(tree_id))
+            .order_by_asc(geneanet_identity::Column::Id)
+            .all(db)
+            .await
+            .map_err(db_err)?
+            .into_iter()
+            .map(GeneanetIdentity::from_model)
+            .collect()
+    }
+
+    /// Move the identities of `from` onto `to`, a record of the same kind:
+    /// the person kept by a merge takes the identities of the person merged
+    /// into it, and a link kept in place of another the identities of the
+    /// one dropped.
+    ///
+    /// # Errors
+    ///
+    /// [`OxidGeneError::Internal`] when the two records are of different
+    /// kinds.
+    pub async fn repoint(
+        db: &impl ConnectionTrait,
+        from: GeneanetRecord,
+        to: GeneanetRecord,
+    ) -> Result<(), OxidGeneError> {
+        if std::mem::discriminant(&from) != std::mem::discriminant(&to) {
+            return Err(OxidGeneError::Internal(
+                "an identity moves only onto a record of its own kind".to_string(),
+            ));
+        }
+        geneanet_identity::Entity::update_many()
+            .col_expr(to.column(), Expr::value(to.id()))
+            .filter(from.column().eq(from.id()))
+            .exec(db)
+            .await
+            .map_err(db_err)?;
+        Ok(())
+    }
+
+    /// The link of a tree, if it is linked.
+    pub async fn link(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+    ) -> Result<Option<GeneanetLink>, OxidGeneError> {
+        Ok(geneanet_link::Entity::find_by_id(tree_id)
+            .one(db)
+            .await
+            .map_err(db_err)?
+            .map(GeneanetLink::from_model))
+    }
+
+    /// Write `link`, the tree's only one: created, or replacing the
+    /// previous.
+    pub async fn save_link(
+        db: &impl ConnectionTrait,
+        link: &GeneanetLink,
+    ) -> Result<(), OxidGeneError> {
+        use geneanet_link::Column;
+        let model = geneanet_link::ActiveModel {
+            tree_id: Set(link.tree_id),
+            base: Set(link.base.clone()),
+            editing_cursor_at: Set(link.editing_cursor.map(|cursor| cursor.at)),
+            editing_cursor_count: Set(link.editing_cursor.map_or(0, |cursor| cursor.count)),
+            media_cursor_at: Set(link.media_cursor.map(|cursor| cursor.at)),
+            media_cursor_count: Set(link.media_cursor.map_or(0, |cursor| cursor.count)),
+            local_cursor: Set(link.local_cursor),
+            synced_at: Set(link.synced_at),
+            record_writes: Set(link.record_writes),
+            place_format: Set(link.place_format.clone()),
+        };
+        geneanet_link::Entity::insert(model)
+            .on_conflict(
+                OnConflict::column(Column::TreeId)
+                    .update_columns([
+                        Column::Base,
+                        Column::EditingCursorAt,
+                        Column::EditingCursorCount,
+                        Column::MediaCursorAt,
+                        Column::MediaCursorCount,
+                        Column::LocalCursor,
+                        Column::SyncedAt,
+                        Column::RecordWrites,
+                        Column::PlaceFormat,
+                    ])
+                    .to_owned(),
+            )
+            .exec(db)
+            .await
+            .map(drop)
+            .map_err(db_err)
+    }
+
+    /// Insert `rows` into the base.
+    pub async fn insert_base(
+        db: &impl ConnectionTrait,
+        rows: &[GeneanetBase],
+    ) -> Result<(), OxidGeneError> {
+        for chunk in rows.chunks(INSERT_CHUNK) {
+            let models = chunk.iter().map(|row| geneanet_base::ActiveModel {
+                id: Set(row.id),
+                tree_id: Set(row.tree_id),
+                kind: Set(row.kind),
+                entity_id: Set(row.entity_id),
+                remote_key: Set(row.remote_key.clone()),
+                remote_index: Set(row.remote_index),
+                record: Set(row.record.clone()),
+                format_version: Set(row.format_version),
+                digest: Set(row.digest.clone()),
+            });
+            geneanet_base::Entity::insert_many(models)
+                .exec(db)
+                .await
+                .map_err(db_err)?;
+        }
+        Ok(())
+    }
+
+    /// The base of a tree, in creation order.
+    pub async fn base_of_tree(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+    ) -> Result<Vec<GeneanetBase>, OxidGeneError> {
+        Ok(geneanet_base::Entity::find()
+            .filter(geneanet_base::Column::TreeId.eq(tree_id))
+            .order_by_asc(geneanet_base::Column::Id)
+            .all(db)
+            .await
+            .map_err(db_err)?
+            .into_iter()
+            .map(|model| GeneanetBase {
+                id: model.id,
+                tree_id: model.tree_id,
+                kind: model.kind,
+                entity_id: model.entity_id,
+                remote_key: model.remote_key,
+                remote_index: model.remote_index,
+                record: model.record,
+                format_version: model.format_version,
+                digest: model.digest,
+            })
+            .collect())
+    }
+}

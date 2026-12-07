@@ -88,6 +88,10 @@ impl Location {
 /// GeneWeb tree — those carry a name but no key we can join on.
 #[derive(Debug, Clone, Deserialize)]
 pub struct Reference {
+    /// The reference's own id, which names it on its view
+    /// (`…/views/{viewId}/references/{id}`).
+    #[serde(default, deserialize_with = "deserialize_lossy_option")]
+    pub id: Option<i64>,
     pub firstname: Option<String>,
     pub lastname: Option<String>,
     pub reference_extra_geneweb: Option<GenewebReference>,
@@ -183,6 +187,9 @@ pub struct GenewebReference {
 /// sits on — it lists every view — so those few are located separately.
 #[derive(Debug, Clone, Deserialize)]
 pub struct ReferenceEntry {
+    /// The reference's own id, as on [`Reference::id`].
+    #[serde(default, deserialize_with = "deserialize_lossy_option")]
+    pub id: Option<i64>,
     pub deposit: Deposit,
     pub firstname: Option<String>,
     pub lastname: Option<String>,
@@ -197,6 +204,7 @@ impl ReferenceEntry {
     /// Splits off the person half, dropping the deposit.
     pub fn into_reference(self) -> Reference {
         Reference {
+            id: self.id,
             firstname: self.firstname,
             lastname: self.lastname,
             reference_extra_geneweb: self.reference_extra_geneweb,
@@ -369,6 +377,10 @@ pub struct ManifestView {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ManifestReference {
+    /// The reference's own id on Geneanet, which an import records as the
+    /// identity of the link and the box it becomes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<i64>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub firstname: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -426,6 +438,7 @@ impl Manifest {
                                     None => unjoinable_reference_count += 1,
                                 }
                                 ManifestReference {
+                                    id: r.id,
                                     firstname: r.firstname,
                                     lastname: r.lastname,
                                     geneweb_ref,
@@ -505,6 +518,7 @@ mod tests {
 
     fn reference(key: Option<&str>) -> Reference {
         Reference {
+            id: Some(7),
             firstname: Some("person_a".to_string()),
             lastname: Some("BRANCH_A".to_string()),
             reference_extra_geneweb: key.map(|k| GenewebReference { key: k.to_string() }),
@@ -580,6 +594,36 @@ mod tests {
         );
         // A person outside the tree: named, but with no key to join on.
         assert!(references[1].reference_extra_geneweb.is_none());
+        // The reference's own id, not its GeneWeb extra's.
+        assert_eq!(
+            references.iter().map(|r| r.id).collect::<Vec<_>>(),
+            [Some(333), Some(555)]
+        );
+    }
+
+    /// A bulk reference's id names it on its view: it reaches the manifest,
+    /// where an import records it as the identity of what it becomes.
+    #[test]
+    fn a_reference_id_reaches_the_manifest() {
+        let collection: BrowserCollection = serde_json::from_str(
+            r#"{
+                "deposits": [{"id": 1, "views": [{"id": 10, "page": 1}]}],
+                "references": [{
+                    "id": 333,
+                    "deposit": {"id": 1, "views": [{"id": 10}]},
+                    "firstname": "person_a",
+                    "lastname": "BRANCH_A"
+                }]
+            }"#,
+        )
+        .expect("the collection decodes");
+        let (deposits, references) = collection.into_references();
+        let manifest = Manifest::build("test".to_string(), deposits, references);
+
+        let reference = &manifest.deposits[0].views[0].references[0];
+        assert_eq!(reference.id, Some(333));
+        let written = serde_json::to_value(reference).expect("serialises");
+        assert_eq!(written["id"], 333, "a saved manifest keeps it");
     }
 
     #[test]
