@@ -1,0 +1,507 @@
+---
+type: "Integration Specification"
+title: "Geneanet Synchronisation"
+description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
+tags: [oxidgene, specification, geneanet, synchronisation, planned]
+generated: { by: human:maintainer, at: 2026-12-07T16:59:44Z }
+sources:
+  - id: geneweb-plugin-api
+    title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
+    url: "https://github.com/geneanet/geneweb-plugin-api/tree/gnt"
+  - id: geneweb-gnt
+    title: "geneweb/geneweb, branch gnt — Geneanet's GeneWeb"
+    url: "https://github.com/geneweb/geneweb/tree/gnt"
+  - id: geneanet-cgu
+    title: "Geneanet — Conditions générales d'utilisation (November 2023)"
+    url: "https://www.geneanet.org/legal/cgu/"
+  - id: geneanet-help-update
+    title: "Geneanet help — updating a tree from genealogy software"
+    url: "https://www.geneanet.org/aide/comment-mettre-jour-mon-arbre-partir-mon-logiciel-2"
+---
+
+# Geneanet Synchronisation
+
+![OxidGene](../assets/brand/OxidGene.png)
+
+**Status: planned, nothing is implemented.** The delivery phases are in §13
+and in the [Roadmap](roadmap.md). The surfaces of §3 were observed in a
+browser on 2026-12-07 and are recorded, anonymized, in [Geneanet Upload API
+§14](geneanet-upload-api.md).
+
+## 1. Purpose and scope
+
+A tree of the desktop application stays in step with the same user's own
+tree on Geneanet. Every kind of change travels in both directions: persons,
+their names, sex, titles, occupation and privacy, their events, families
+with their spouses, children and events, witnesses, notes, sources, places,
+dates, and the media with their links to persons, their identification
+boxes and their transcripts.
+
+A synchronisation lists what changed on each side since the previous one,
+applies to each side what changed on the other, and hands every change made
+differently on both sides to the reader, who settles it (§8). Nothing is
+written on either side before the reader has seen the list and confirmed it.
+
+Out of scope: trees of other Geneanet members (only the signed-in user's
+own tree, which their account may edit), Geneanet's indexed records
+(registers, transcriptions, monuments) beyond the links of §10.4, and the
+web build.
+
+## 2. Constraints
+
+1. **Desktop only.** The web build has no Geneanet window and shows nothing
+   of this feature.
+2. **Every request runs in the Geneanet login window**, on the user's own
+   session, as the import's collection does
+   ([Import §9.6](ui-import.md)). `oxidgene-geneanet` performs no HTTP; the
+   server never talks to Geneanet. Cloudflare refuses direct clients, and
+   OxidGene neither impersonates a browser nor defeats a challenge.
+3. **Geneanet's terms of use.** Article 4 of Geneanet's CGU forbids "tout
+   outil d'accès automatique"[^geneanet-cgu]. The owner of OxidGene has
+   decided, knowing it, to deliver every phase of §13; the record-by-record
+   writes of phase 3 stay behind a setting the user turns on themselves, with
+   that clause shown beside it (§11.1). The user's own data is theirs to
+   export and change (CGU art. 8.1 and 13)[^geneanet-cgu]; the full push of
+   §9 uses the path Geneanet documents for updating a tree from
+   software[^geneanet-help-update].
+4. **Pace.** One request at a time, never two in flight, with at least one
+   second between two requests, and a sync's reads bounded by what changed
+   (§6.2). A whole-tree read happens only at the link (§5) and is the
+   user's GeneWeb export, which they download themselves.
+5. **The user is the author.** Writes on Geneanet are made under their
+   account and appear in Geneanet's history as theirs. Writes in OxidGene go
+   through the ordinary services, with their projections, triggers and
+   change history (§11.3).
+
+## 3. Geneanet surfaces used
+
+All of them are reached from `https://gw.geneanet.org` with the session
+cookie of the login window and the `X-Requested-With: XMLHttpRequest`
+header. `<base>` is the user's GeneWeb base name.
+
+| Purpose | Request | Format |
+|---|---|---|
+| Changes to persons and families | `GET /my-tree/api/history/editing?basename=<base>&limit=&offset=` | JSON, newest first |
+| Changes to media | `GET /<base>/api/history/media?basename=<base>&limit=&offset=` | JSON, newest first |
+| Read and write records | `POST /<base>/api/index.php?sourcename=<base>&type=w&lang=<lang>&iz=<index>&arbre=<mode>` with the form body `data=<message>` | protobuf messages of `api_saisie_write.proto` |
+| Media and their links | `www.geneanet.org/media/api/…` | JSON ([Geneanet Media Import §4](geneanet-media-import.md)) |
+| A whole tree | the GeneWeb export the user downloads | `.gw` |
+
+The `arbre` parameter carries the plugin's mode in lower case without its
+`API_` prefix: `edit_person` is `API_EDIT_PERSON`. The served
+`api_saisie_write.proto` is identical to the one of the plugin's `gnt`
+branch[^geneweb-plugin-api], which is therefore the contract;
+`oxidgene-geneanet` keeps a test that pins the messages it reads and writes
+to that file, the first to fail if Geneanet changes them.
+
+Modes used:
+
+| Mode | Message sent → received | Use |
+|---|---|---|
+| `API_EDIT_PERSON` | `Index` → `Person` | Read a person with its `digest` |
+| `API_EDIT_PERSON_OK` | `Person` → `ModificationStatus` | Write a person |
+| `API_ADD_PERSON_OK` | `Person` → `ModificationStatus` | Create a person alone |
+| `API_DEL_PERSON_OK` | `Index` → `ModificationStatus` | Delete a person |
+| `API_EDIT_FAMILY_REQUEST` | `IndexPersonAndFamily` → `EditFamily` | Read a family |
+| `API_EDIT_FAMILY_OK` | `EditFamily` → `ModificationStatus` | Write a family |
+| `API_ADD_FAMILY_OK` | `EditFamily` → `ModificationStatus` | Create a family |
+| `API_DEL_FAMILY_OK` | `IndexPersonAndFamily` → `ModificationStatus` | Delete a family |
+| `API_ADD_CHILD_OK`, `API_ADD_PARENTS_OK` | as their requests | Link a child or parents created with the family |
+
+The payload format is protobuf, as the website sends it. If the proxy
+honours `input=json&output=json`, which the plugin supports, JSON replaces it
+and no protobuf code is needed (§12, V1); otherwise `oxidgene-geneanet`
+declares the subset of messages it uses as Rust structures with
+`prost`'s derive macros, without a build script or `protoc`.
+
+## 4. Data kept by OxidGene
+
+Three tables, in the initial migration, deleted with their tree and purged
+with it; none of them is a cache ([Architecture §4.1](architecture.md#41-tree-cache)): they are the
+synchronisation's own state.
+
+**`geneanet_link`**: one per linked tree.
+
+| Column | Content |
+|---|---|
+| `tree_id` | The tree, unique |
+| `base` | The GeneWeb base name, as the history and the saisie API take it |
+| `editing_cursor` | The date and the number of entries at that date of the newest edit history entry the last sync read |
+| `media_cursor` | The same for the media history |
+| `local_cursor` | The id of the newest `audit_entry` of the tree the last sync covered |
+| `synced_at` | When the last sync finished, or `null` before the first |
+| `record_writes` | Whether phase 3's record-by-record writes are enabled (§11.1) |
+| `place_format` | Geneanet's place format for the tree, from `API_GET_CONFIG` (`gwf_place_format`) |
+
+**`geneanet_identity`**: one per linked record.
+
+| Column | Content |
+|---|---|
+| `tree_id`, `entity`, `entity_id` | The OxidGene record: a person, a family, a media, a media page, a media link or a vignette |
+| `remote_key` | A person's GeneWeb key `n`, `p`, `oc` as Geneanet folds it; a family's key is its spouses' |
+| `remote_index` | The person's or family's index in the GeneWeb base, when known |
+| `deposit_id`, `view_id`, `reference_id` | A media's deposit, a page's view, a link's or a vignette's reference |
+
+A remote identity names at most one record. A record has at most one
+identity, except after a merge in OxidGene: the person kept takes the
+identity of the person merged into it, and holds both until the next sync
+writes the merge to Geneanet (§8.1) and drops the second. A record deleted
+in OxidGene loses its identities with it; the base keeps its last state,
+from which the sync knows what to delete on Geneanet.
+
+The index changes when Geneanet rebuilds the base, which a full
+replacement does (§9); the key changes when the person is renamed. Both are
+kept, and §6.3 says how either is found again.
+
+**`geneanet_base`**: one per remote person and family the last sync
+agreed on, the base of the three-way merge: its remote key and index, the
+local record's id (kept as a plain value, so that the row outlives the
+record's deletion), the record as both sides agreed on it at the end of the
+last sync in the canonical form of §7 (JSON, versioned by a
+`format_version`), and the Geneanet `digest` read at that moment. Media keep
+their base in `geneanet_identity` itself (the reference's person, box and
+the transcript's text hash), and a deleted medium's in the base of the
+persons it was linked to.
+
+## 5. Linking a tree
+
+A tree is linked once, from the Geneanet section of the tree's settings
+([Tree Settings](ui-settings.md)).
+
+1. **The GeneWeb export.** The user gives the `.gw` file of their Geneanet
+   tree, as for an import. It is the whole remote tree, read without a
+   request.
+2. **The window.** The user signs in; OxidGene reads the base name, the
+   newest entry of each history (the starting cursors) and
+   `API_GET_CONFIG`.
+3. **The matching.** Each person of the export is matched to a person of
+   the tree:
+   - by the identity a Geneanet import recorded (§13 phase 0 makes every
+     Geneanet import record the GeneWeb key of each person it creates);
+   - otherwise by the folded key against the tree's names, accepted only
+     when the birth and death years and the parents' keys agree;
+   - otherwise by the structural matching of §6.3.
+
+   Families follow their spouses. What stays unmatched on either side is
+   listed: a remote person can be created in the tree, a local person can be
+   created on Geneanet (phase 3) or left out of the synchronisation, which
+   records it as local only.
+4. **The base.** For each matched pair, the base is the remote record. A
+   difference between the pair then shows at the first sync as a local
+   change, which the reader sees in the review before anything is sent, and
+   can turn around (§8.3).
+
+A tree imported from Geneanet before phase 0 links like any other tree.
+Unlinking deletes the three tables' rows of the tree and nothing else.
+
+## 6. A synchronisation
+
+### 6.1 Steps
+
+1. Sign in through the window.
+2. **Remote changes**: read the two histories from the newest entry back to
+   the cursors (§6.2), then each record they name.
+3. **Local changes**: the records of the tree's change history after
+   `local_cursor`, projected (§7).
+4. **Merge** (§8) and **review** ([Tree Settings](ui-settings.md)).
+5. **Apply**: the local writes in one transaction, then the remote writes
+   one at a time (§9, §10).
+6. Advance the cursors and the bases of what was applied.
+
+The steps run again from 2 if the reader leaves the review for longer than
+the history allows to trust (§6.4).
+
+### 6.2 Reading the remote changes
+
+The edit history lists the persons and families added, modified, deleted or
+merged, the images received or deleted, the notes, places and sources
+modified, with the date to the second, the editor and the person's key, and
+whether the person still exists[^geneweb-plugin-api]. It is read 25 entries
+at a time from the newest until an entry older than the cursor, or of the
+cursor's date past its count, is reached; one request is the usual case.
+The history keeps everything since the tree was created, and a sync that
+has not run for a long time reads more pages, not more records.
+
+Each person named is read with `API_EDIT_PERSON`; each family named with
+`API_EDIT_FAMILY_REQUEST`. A `place modified`, `source modified` or `notes
+modified` entry names no record: the persons of the tree that use that place
+or source string are those of the last export and of the bases, whose
+strings are compared again (§7.4). A deleted person is not read: its absence
+is the change.
+
+A record that the history names and whose `digest` equals its base's is
+unchanged, which is how the synchronisation's own writes, which appear in the
+history as the user's, are not read back as remote changes.
+
+### 6.3 Finding a record again
+
+A key that no longer exists, and a key never seen, are the two halves of a
+rename: Geneanet records a renamed person as modified under its new key. The
+pair is matched by its index, when the base has not been rebuilt, and
+otherwise by its place in the families of the base (same parents, same
+spouses, same children) and its dates, offered to the reader when the match
+is not unique. The same matching finds the local person of a remote one that
+OxidGene merged or split.
+
+### 6.4 Concurrency
+
+The review takes time, during which either side may change.
+
+- **Local**: the plan names the last `audit_entry` it read; applying it
+  checks that the tree has no later entry for the records it writes, and
+  otherwise recomputes those records' part of the plan and returns to the
+  review with them marked.
+- **Remote**: every person write carries the `digest` read with it;
+  Geneanet refuses it when the person changed in between, answering
+  `is_base_updated = false` with a warning, not an HTTP error[^geneweb-gnt].
+  The person is read again, merged again, and returned to the review. A
+  family carries no digest of its own: its write re-checks its spouses'
+  digests, and OxidGene reads the family again just before writing it and
+  compares it with the one the plan read.
+- A base locked by another write answers `409`: the write waits and is
+  retried once, then left pending.
+
+## 7. The canonical form
+
+Both sides are compared in the GeneWeb model, which holds less than
+OxidGene's. `oxidgene-geneanet` defines it as plain structures (`GwPerson`,
+`GwFamily`, `GwEvent`, `GwDate`…) with the fields below;
+`oxidgene-service` projects a local record onto it and applies a change of
+it back. What only OxidGene can say is never sent, never compared and never
+overwritten: tags, research items, place coordinates and hierarchy,
+repositories, source records' own fields, citation quality, media links to
+events, families and sources, DNA, and everything the GeneWeb model has no
+field for.
+
+### 7.1 Persons
+
+| GeneWeb | OxidGene |
+|---|---|
+| `lastname`, `firstname`, `occ` | The primary name; `occ` is kept in the identity, never shown |
+| `public_name`, `qualifiers`, `aliases`, `firstname_aliases`, `surname_aliases` | The other names, by name type |
+| `sex` | Sex |
+| `occupation` | The occupation fact, its value only |
+| `titles` | Title facts, with their dates and `nth` |
+| `access`, `name_is_hidden`, `name_is_restricted` | The person's privacy |
+| `death_type` | Whether the person is known dead, alive or unknown |
+| `notes` | The person's notes (§7.5) |
+| `psources` | The person's citations (§7.4) |
+| `image` | The portrait (§10) |
+| `pevents` | Individual events (§7.3) |
+| `rparents` | Adoptive, foster and recognising parents and godparents, with their source |
+
+### 7.2 Families
+
+| GeneWeb | OxidGene |
+|---|---|
+| `father`, `mother` | The spouses |
+| `children` | The children, in order |
+| `fevents` | Family events: marriage, engagement, banns, contract, licence, PACS, separation, divorce, annulment, no marriage, residence and the custom ones |
+| `fsources`, `comment` | The family's citations and notes |
+
+### 7.3 Events
+
+An event is its type (one of the ~50 `PeventName` or 12 `FeventName`, or a
+custom name in `event_perso`), date, place, reason, note, source string and
+witnesses with their type and note. GeneWeb events carry no identity: an
+event of the base is matched to an event of the new state by its type and
+its rank among the events of that type, and then by date and place when
+events of one type were added or removed. Event types map one to one where
+both models have one; the others travel as custom events with GeneWeb's
+label, and come back as the type they left.
+
+Dates map field for field: the calendar (Gregorian, Julian, French
+republican, Hebrew, Islamic), the precision (sure, about, maybe, before,
+after, or, between), day, month and year, the second date of a range, and a
+date in words. The plugin's read API keeps only the year of a range's second
+date[^geneweb-plugin-api]; the saisie `Date` carries the whole second date
+(`dmy2`), and is the one the synchronisation reads.
+
+### 7.4 Places and sources
+
+GeneWeb holds both as strings. A place is rendered with the tree's
+`place_format`; a citation list as the sources' titles and pages joined the
+way the tree's GeneWeb export writes them. A changed string read from
+Geneanet becomes:
+
+- the existing place or citations whose rendering it is, when there is one;
+- otherwise a new place, read by the place dictionary, or a new source named
+  by the string, which the review shows as such.
+
+### 7.5 Notes
+
+A record with one note maps it to the GeneWeb note one to one. A record with
+several renders them joined by a blank line; a change made to that text on
+Geneanet is shown in the review against the local notes and is not split by
+guesswork: the reader keeps either side's text (§8.2).
+
+## 8. Merge
+
+### 8.1 Per record
+
+For each record named by either side, with base B, local state L and remote
+state R, each field and each list element is:
+
+| B → L | B → R | Result |
+|---|---|---|
+| same | same | Nothing |
+| changed | same | Sent to Geneanet |
+| same | changed | Applied to OxidGene |
+| changed | changed, equal to L | Nothing; the base takes the new value |
+| changed | changed differently | **Conflict** |
+
+Record-level cases:
+
+- created on one side: created on the other, with its families as far as
+  they are linked;
+- deleted on one side and unchanged on the other: deleted on the other,
+  shown in the review as a deletion to confirm;
+- deleted on one side and changed on the other: **conflict** (keep and
+  restore, or delete);
+- two persons merged on Geneanet (`person merged`): proposed as the same
+  merge in OxidGene ([Merge](ui-merge.md)), which the reader confirms or
+  turns down (the remote merge is then a conflict to settle record by
+  record); two persons merged in OxidGene: the merged person is written on
+  Geneanet and the other deleted there.
+
+### 8.2 Conflicts
+
+A conflict is settled per field or per list element by keeping the
+OxidGene value or the Geneanet value; a record can also be settled whole.
+A record can be postponed: it is left out of this sync, its base unchanged,
+and comes back at the next. Nothing is merged by guesswork, notably no two
+texts.
+
+### 8.3 Direction of a whole sync
+
+The review can turn every change of one direction into its opposite (keep
+OxidGene's state, or Geneanet's, for everything listed), which is how the
+differences found at the link are settled at once.
+
+## 9. Writing to Geneanet
+
+### 9.1 Record by record (phase 3)
+
+When `record_writes` is on, each person or family to write is sent with the
+mode of §3 that matches the change, one request at a time. A person write
+sends the whole `Person` read at step 2 with the changed fields replaced;
+links to other persons use `PersonLink` with the index of the linked person,
+or `create_link = create` for a person created by the same sync. A write
+succeeds when `ModificationStatus.is_base_updated` is true; the base and the
+identity then take the written state and the index and key it reports.
+
+A failed write leaves the record pending with Geneanet's warnings, shown in
+the review at the next sync; the others go on. An interrupted sync resumes
+from its pending writes.
+
+### 9.2 Full push (phase 2)
+
+Without record writes, and for a tree that has no Geneanet counterpart yet,
+OxidGene writes the merged tree as a file that Geneanet's "Remplacer
+l'arbre" takes[^geneanet-help-update] and the user sends it themselves in
+the window; Geneanet keeps the media and their links across a
+replacement[^geneanet-help-update]. The file keeps every person's GeneWeb
+key so that the links of the media, which Geneanet keys by it, still find
+their persons (§12, V5). The replacement rebuilds the base: the sync then
+reads the export again, re-matches every identity by key and refreshes the
+indexes, and resets the cursors.
+
+## 10. Media
+
+### 10.1 Reading
+
+The media history says which persons' media changed; the media collection of
+[Geneanet Media Import §4](geneanet-media-import.md), whose cost is a few
+requests for a whole account, is then run again and compared with the
+identities: new deposits and pages, new, moved and removed references and
+boxes, and changed transcripts.
+
+### 10.2 Applying in OxidGene
+
+A new medium is fetched through the window as the import fetches it, under
+the tree's media answer ([Import §9.3.1](ui-import.md)); links, vignettes and
+transcripts follow the import's rules.
+
+### 10.3 Writing to Geneanet (phase 3)
+
+- a local medium linked to a linked person: uploaded as a new deposit, then
+  referenced on its page (§12, V6);
+- a link added or removed: `POST` or `DELETE` of the reference of its
+  view, a vignette with its box;
+- a transcript changed: `POST` of the view's transcript;
+- a medium deleted locally: its deposit deleted, after the review's
+  confirmation.
+
+Geneanet links media to persons only. A local link of a medium to an event,
+a family or a source stays local.
+
+### 10.4 Indexed records
+
+The media history's links to Geneanet's indexed registers, transcriptions
+and monuments are listed in the review for information. The attachment of an
+event to its register is the roadmap's separate item.
+
+## 11. Settings, history and privacy
+
+### 11.1 Settings
+
+The Geneanet section of the tree's settings links and unlinks the tree,
+starts a sync, and holds the record-writes switch, off by default, beside
+Geneanet's article 4 quoted in the user's language.
+
+### 11.2 Privacy
+
+Nothing leaves the user's machine but the requests of the window, which
+carry the user's own data to their own account. The window's session is
+destroyed when it closes, as the import's is. Logs name no person, key,
+base or Geneanet identifier (`cross-cutting.md`).
+
+### 11.3 History
+
+A sync's local writes are recorded in the change history under the `import`
+category with the `geneanet sync` source, so that the [Person
+History](ui-person-history.md) shows which state came from Geneanet and a
+restore can undo it. A sync records, in the tree's history, one entry
+summarising what it sent to Geneanet.
+
+## 12. Verifications before each phase
+
+Observations still needed, each from a capture of the website doing the same
+thing, on the user's own tree:
+
+| | Question | Needed by |
+|---|---|---|
+| V1 | Does `index.php` honour `input=json` and `output=json`? | Phase 1 (JSON instead of protobuf) |
+| V2 | The `edit_person_ok` request and its answer, accepted and refused on a stale digest | Phase 3 |
+| V3 | Reading and writing a family; adding a child and parents; deleting | Phase 3 |
+| V4 | How a key is resolved to an index without the person's page (the plugin's `API_REF_PERSON_FROM_ID` goes the other way) | Phase 1 |
+| V5 | After "Remplacer l'arbre" with the same keys: are the occurrences and media links kept, and what does the history show? | Phase 2 |
+| V6 | The website's upload of a new deposit, and the deletion of a reference and of a deposit | Phase 3 media |
+| V7 | Does the edit history show the user's own writes made through the API, and under which editor? | Phase 3 |
+
+## 13. Delivery phases
+
+| Phase | Delivers |
+|---|---|
+| 0 | A Geneanet import records each person's GeneWeb key and index and its media identities; the three tables of §4 |
+| 1 | Linking (§5), reading both histories and the changed records, the merge, the review and conflicts, and applying Geneanet's changes to OxidGene; local changes are listed as waiting for a push |
+| 2 | The full push (§9.2) and the re-link after a replacement |
+| 3 | Record-by-record writes of persons, families and media (§9.1, §10.3), behind the setting of §11.1 |
+
+## 14. Tests
+
+- The merge and the projection have unit tests on fictitious records: every
+  row of §8.1, renames, merges, event matching, dates in every calendar and
+  precision, place and source strings.
+- The protobuf or JSON messages are tested against payloads built from the
+  public `.proto`, never captured from a real tree.
+- The REST and GraphQL operations the review uses are tested on both
+  surfaces, on a fake remote that the tests feed with fictitious history and
+  records.
+- No test reaches Geneanet. A manual check against a test account, before a
+  release, runs the verifications of §12 again.
+
+[^geneweb-plugin-api]: `geneanet/geneweb-plugin-api`, branch `gnt`: `src/assets/api_saisie_write.proto` (messages `Person`, `Family`, `ModificationStatus`), `src/assets/api.proto` (`HistoryEntry`, `ModificationType`), `src/plugin_api.ml` (modes and access levels), `src/api.ml` (`API_HISTORY`).
+[^geneweb-gnt]: `geneweb/geneweb`, branch `gnt`: `lib/update.ml` (digest check and the "the base has changed" warning), `lib/history.ml` (history records), `lib/gwdb-legacy/gwdb_driver.ml` (indexes kept on deletion).
+[^geneanet-cgu]: Geneanet CGU, article 4 "Utilisation du Site" and articles 8.1 and 13 (November 2023).
+[^geneanet-help-update]: Geneanet help, "Comment mettre à jour mon arbre à partir de mon logiciel": "Remplacer l'arbre" is the recommended option, and photos and linked documents are kept.

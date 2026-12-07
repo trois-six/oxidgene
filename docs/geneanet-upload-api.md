@@ -1,13 +1,16 @@
 ---
 type: "API Reference"
 title: "Geneanet Upload — API Specification"
-description: "Reverse-engineered reference for the Geneanet Upload app's api.geneanet.org surface, Cloudflare behavior per HTTP client, originals versus renditions, and login."
+description: "Reverse-engineered reference for the Geneanet Upload app's api.geneanet.org surface, Cloudflare behavior per HTTP client, originals versus renditions, login, and the online editing API and histories of gw.geneanet.org."
 tags: [oxidgene, reference, geneanet, api]
-generated: { by: human:maintainer, at: 2026-10-02T02:06:56Z }
+generated: { by: human:maintainer, at: 2026-12-07T16:59:44Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api — server-side source of the GeneWeb plugin API"
     url: "https://github.com/geneanet/geneweb-plugin-api"
+  - id: geneweb-plugin-api-gnt
+    title: "geneanet/geneweb-plugin-api, branch gnt — the plugin Geneanet runs"
+    url: "https://github.com/geneanet/geneweb-plugin-api/tree/gnt"
 ---
 
 # Geneanet Upload — API Specification
@@ -764,4 +767,99 @@ Conclusions:
 - www.geneanet.org issues `302` locale redirects to `en.geneanet.org` etc. — a client
   that follows redirects handles it transparently.
 
+---
+
+## 14. Online editing and histories on `gw.geneanet.org` (observed 2026-12-07)
+
+Observed in a browser signed in to its own account, on the tree's edit
+history, a person's revision list, the media history and the opening of a
+person's edit form (nothing saved). `<base>` is the tree's GeneWeb base
+name. The [Geneanet Synchronisation](geneanet-sync.md) is built on them.
+
+### The plugin in production
+
+The website's editing form loads `/<base>/api/api_saisie_write.proto`, which
+is byte-for-byte the file of the plugin's `gnt` branch[^geneweb-plugin-api-gnt];
+its `main` branch, unchanged since 2023, differs from it by 114 lines. The
+`gnt` branch is the contract; §8's mode table holds for it, with the
+`API_HISTORY` mode that only `gnt` has.
+
+### Calls
+
+```http
+POST /<base>/api/index.php?sourcename=<base>&type=w&lang=fr&iz=<index>&arbre=edit_person
+Content-Type: application/x-www-form-urlencoded; charset=UTF-8
+X-Requested-With: XMLHttpRequest
+
+data=%08%8C%01
+```
+
+- `arbre` is the plugin mode in lower case without `API_`; `iz` the
+  person's index in the base; `type=w` the owner's (wizard) access.
+- `data` is the request message as raw protobuf bytes, percent-encoded:
+  here `Index{index = 140}`.
+- The answer is `application/octet-stream`: the `Person` message, which
+  decodes whole against the served `.proto` — `digest` (32 characters),
+  index, names, sex, death type, events (type, date with precision and day,
+  month, year, place, note, source string), access, parents and the father
+  and mother as `SimplePerson` with their `PersonReference{n, p, oc}`.
+- The form also loads its `Config` message (event, calendar, precision and
+  witness labels, and `gwf_place_format`) through the same endpoint.
+- The session is the website's: `gntsess5` or `REMEMBERME`.
+
+### Edit history
+
+```http
+GET /my-tree/api/history/editing?basename=<base>&limit=25&offset=0
+```
+
+```json
+{
+  "elements": [
+    {
+      "modification_type": 2,
+      "editor": "account-a",
+      "date": "2026-01-01T10:00:00+01:00",
+      "person": {
+        "n": "surname a", "p": "given a", "oc": 0,
+        "firstname": "Given A", "lastname": "SURNAME A",
+        "exists": true, "has_history": true,
+        "birth_year": 1850, "death_year": 1920
+      }
+    }
+  ],
+  "total_elements": 1
+}
+```
+
+The fields are those of `HistoryEntry` and `HistoryPerson` of the plugin's
+`api.proto`, and `modification_type` is its `ModificationType`: person
+added, modified, deleted, merged (1-4), image received, deleted (5-6),
+family added, modified, deleted, inverted, merged (7-11), children's names
+changed (12), parents added (13), notes, place, source modified (14-16).
+Newest first, paged by offset, no date filter; the whole history since the
+tree's creation is kept (tens of thousands of entries on a large tree). A
+family change is listed under one of its persons.
+
+### Media history
+
+```http
+GET /<base>/api/history/media?basename=<base>&limit=50&offset=0
+```
+
+Each element has `editor`, `date`, a `modification_type` string
+(`ADD_MEDIA_PORTRAIT`, `ADD_REGISTRE`, `DELETE_REGISTRE`,
+`ADD_RELEVE_ANCESTRY`, `ADD_MONUMENT`…) and the `person` with its key (`n`,
+`p`, `oc`, `ref`), names, dates and places, and spouses. It carries no
+deposit or view identifier: it says whose media changed, and the media API
+(§13) says what.
+
+### Revisions of a person
+
+The "detail" link of the edit history is GeneWeb's own HTML page
+`/<base>_w?m=HIST_DIFF&t=SUM&f=<person's history file>`: every revision of
+the person with its date and editor, two of which `t=DIFF&old=&new=`
+compares. HTML only.
+
 [^geneweb-plugin-api]: geneanet/geneweb-plugin-api — server-side source of the GeneWeb plugin API, <https://github.com/geneanet/geneweb-plugin-api>.
+[^geneweb-plugin-api-gnt]: geneanet/geneweb-plugin-api, branch `gnt`: `src/assets/api_saisie_write.proto`, `src/assets/api.proto` (`HistoryEntry`, `ModificationType`), `src/api.ml` (`API_HISTORY`), <https://github.com/geneanet/geneweb-plugin-api/tree/gnt>.

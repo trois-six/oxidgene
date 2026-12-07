@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-12-06T10:41:18Z }
+generated: { by: human:maintainer, at: 2026-12-07T16:59:44Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -642,17 +642,16 @@ Backups and exchange:
 - [ ] Synchronisation between a desktop tree and a web deployment, after
   the backups.
 - [ ] Two-way synchronisation with a Geneanet tree, for every kind of
-  change — persons, names, events, families, notes, sources, media and
-  their links to persons and events: what changed on either side since the
-  last synchronisation is listed, then applied to the other side, and a
-  change made on both sides is resolved by the reader. The specification
-  starts from these constraints: Geneanet offers no public write API, so
-  writes, like reads today, go through the desktop's Geneanet login window
-  (`oxidgene-geneanet` performs no HTTP, and Cloudflare refuses direct
-  clients), at the pace of a person; the desktop only; Geneanet's terms of
-  use checked first; each record matched by its Geneanet identity, the
-  GeneWeb reference the media import already joins on
-  ([Geneanet Media Import](geneanet-media-import.md)).
+  change, on the desktop ([Geneanet Synchronisation](geneanet-sync.md)):
+  - [ ] Phase 0: a Geneanet import records each person's GeneWeb key and
+    index and its media identities; the link, identity and base tables.
+  - [ ] Phase 1: linking a tree, reading Geneanet's edit and media histories
+    and the records they name, the three-way merge, the review with its
+    conflicts, and Geneanet's changes applied to OxidGene.
+  - [ ] Phase 2: the full push through "Remplacer l'arbre", and the re-link
+    after a replacement.
+  - [ ] Phase 3: record-by-record writes of persons, families and media,
+    behind a setting the user turns on.
 - [ ] Re-import as a merge: update an existing tree from a newer GEDCOM or
   Geneanet export instead of creating another.
 - [ ] Import Gramps XML and GEDCOM X.

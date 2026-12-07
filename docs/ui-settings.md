@@ -1,9 +1,9 @@
 ---
 type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
-description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, and, without an account, the global preferences it shares with App Settings."
+description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the planned Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-11-28T12:10:41Z }
+generated: { by: human:maintainer, at: 2026-12-07T16:59:44Z }
 ---
 
 
@@ -126,6 +126,7 @@ icon, not sections of this page.
 | Item | Section ID |
 |---|---|
 | Export tree | `export` |
+| Geneanet (desktop only, planned) | `geneanet` |
 
 ### Group 4 — Global Preferences
 
@@ -603,6 +604,73 @@ as for a new export. At the expiry the button goes away, also on a page left
 open, and a click that comes too late says the export has expired and must
 be run again. An archive recorded before sizes were (an export from before
 an upgrade) is described without its size.
+
+---
+
+## 10b. Section: Geneanet (desktop only, planned)
+
+> **Planned.** Specified with the synchronisation it drives,
+> [Geneanet Synchronisation](geneanet-sync.md); not implemented yet.
+
+The desktop lists **Geneanet** (`geneanet`) in the Export group, after
+Export tree. The web build shows neither the item nor the section.
+
+### Not linked
+
+A card says what the synchronisation does, that it runs in a Geneanet
+window where the user signs in themselves, and that nothing is written on
+either side before they confirm. **Link to my Geneanet tree** starts the
+link of [Geneanet Synchronisation §5](geneanet-sync.md):
+
+1. the GeneWeb export of the Geneanet tree, chosen as in the import
+   ([Import §9.3](ui-import.md));
+2. the Geneanet window, where the user signs in;
+3. the matching: counts of persons matched by key, by structure and
+   unmatched on each side, then the unmatched lists, each person with
+   **Create in OxidGene** or **Create on Geneanet** (or **Keep local only**)
+   and a person picker to match by hand; **Link** records the link.
+
+### Linked
+
+The card names the Geneanet tree, says when the last synchronisation ended
+and how many changes wait to be sent, and offers:
+
+- **Synchronise**: opens the window, then the review below.
+- **Write each change on Geneanet**: the record-writes switch, off by
+  default, with Geneanet's article 4 quoted beside it in the user's
+  language. Off, the changes for Geneanet wait for **Replace my Geneanet
+  tree**, which writes the file of [Geneanet Synchronisation
+  §9.2](geneanet-sync.md) and explains how to send it.
+- **Unlink**, behind a confirmation that says nothing is deleted on either
+  side.
+
+### Review
+
+While the window reads, a progress line says what it reads (the histories,
+then N records of M). The review then lists the persons and families that
+changed, conflicts first, under three filters with their counts:
+**Conflicts**, **To OxidGene**, **To Geneanet**.
+
+- Each record shows its name and dates, and one line per changed field or
+  list element: its value in the base, in OxidGene and on Geneanet, the
+  side that changed it marked, and, on Geneanet's side, the editor and date
+  the history gives.
+- A conflict line has two choices, **Keep OxidGene** and **Keep Geneanet**;
+  the record has the same two for all its lines, and **Postpone**.
+- Deletions, merges and created persons are lines of their own, which the
+  user confirms.
+- Above the list, **Keep OxidGene for all** and **Keep Geneanet for all**
+  settle every line of the filter shown.
+
+**Apply** is enabled once every conflict is settled or postponed. It shows
+the progress of the local writes, then of each write to Geneanet, and ends
+on a receipt: what changed on each side, and the writes Geneanet refused
+with its message, which stay waiting for the next synchronisation. Leaving
+the page keeps the review until the next **Synchronise**; the changes it
+reads again are marked.
+
+Every string goes through the i18n tables; the window's own pages are
+Geneanet's.
 
 ---
 
