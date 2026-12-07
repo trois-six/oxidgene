@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-07T18:56:23Z }
+generated: { by: human:maintainer, at: 2026-12-07T20:42:12Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -83,13 +83,17 @@ header. `<base>` is the user's GeneWeb base name.
 | Purpose | Request | Format |
 |---|---|---|
 | Changes to persons and families | `GET /my-tree/api/history/editing?basename=<base>&limit=&offset=` | JSON, newest first |
-| Changes to media | `GET /…/api/history/media?basename=<base>&limit=&offset=` (first path segment to confirm, §12 V8) | JSON, newest first |
-| Read and write records | `POST /setup/api/index.php?sourcename=<base>&type=w&lang=<lang>&iz=<index>&arbre=<mode>` with the form body `data=<message>` | protobuf messages of `api_saisie_write.proto` |
+| Changes to media | `GET /my-tree/api/history/media?basename=<base>&limit=&offset=` | JSON, newest first |
+| Read and write records | `POST /setup/api/index.php?sourcename=<base>&type=w&lang=<lang>&iz=<reference>&arbre=<mode>` with the form body `data=<message>` | protobuf messages of `api_saisie_write.proto` |
+| Find a person's index from its key | the same request with `arbre=graph_v2` and `GraphTreeParams{identifier_person{n, p, oc}}` | protobuf `GraphTree` of `api_saisie_read.proto` |
 | Media and their links | `www.geneanet.org/media/api/…` | JSON ([Geneanet Media Import §4](geneanet-media-import.md)) |
 | A whole tree | the GeneWeb export the user downloads | `.gw` |
 
 The `arbre` parameter carries the plugin's mode in lower case without its
-`API_` prefix: `edit_person` is `API_EDIT_PERSON`. The served
+`API_` prefix: `edit_person` is `API_EDIT_PERSON`. The message names the
+record (`Index{index}` for a person); `iz` is the base's Sosa reference
+(`indexz`), which the plugin only uses to number Sosas and which the tree
+page gives in its configuration. The served
 `api_saisie_write.proto` is identical to the one of the plugin's `gnt`
 branch[^geneweb-plugin-api], which is therefore the contract;
 `oxidgene-geneanet` keeps a test that pins the messages it reads and writes
@@ -186,8 +190,8 @@ A tree is linked once, from the Geneanet section of the tree's settings
    tree, as for an import. It is the whole remote tree, read without a
    request.
 2. **The window.** The user signs in; OxidGene reads the base name, the
-   newest entry of each history (the starting cursors) and
-   `API_GET_CONFIG`.
+   Sosa reference `iz`, the newest entry of each history (the starting
+   cursors) and `API_GET_CONFIG`.
 3. **The matching.** Each person of the export is matched to a person of
    the tree:
    - by the identity an import recorded (§13 phase 0 makes every Geneanet
@@ -237,8 +241,20 @@ cursor's date past its count, is reached; one request is the usual case.
 The history keeps everything since the tree was created, and a sync that
 has not run for a long time reads more pages, not more records.
 
-Each person named is read with `API_EDIT_PERSON`; each family named with
-`API_EDIT_FAMILY_REQUEST`. A `place modified`, `source modified` or `notes
+Each person named is read with `API_EDIT_PERSON`, which takes the
+person's index; each family named with `API_EDIT_FAMILY_REQUEST`. A
+person whose identity has no index yet, or whose key the history names for
+the first time, is first found by its key with `API_GRAPH_TREE_V2`: the
+plugin resolves `IdentifierPerson{n, p, oc}` to the person, and every node
+of the answer is a `PersonTree` with its index and key, so one request
+records the indexes of the person's parents, spouses and children
+too[^geneweb-plugin-api]. The export carries no index, so the first
+synchronisation reads them this way, for the persons it reads only.
+
+The edit history dates its entries with their offset
+(`2026-01-01T10:00:00+01:00`) and its cursor keeps them in UTC; the media
+history writes Geneanet's local time without an offset
+(`2026-01-01 10:00:00`) and its cursor keeps it as written. A `place modified`, `source modified` or `notes
 modified` entry names no record: the persons of the tree that use that place
 or source string are those of the last export and of the bases, whose
 strings are compared again (§7.4). A deleted person is not read: its absence
@@ -489,11 +505,12 @@ thing, on the user's own tree:
 | V1 | Does `index.php` honour `input=json` and `output=json`? **No** for `output` (2026-12-07): protobuf | Done |
 | V2 | The `edit_person_ok` request and its answer, accepted and refused on a stale digest | Phase 3 |
 | V3 | Reading and writing a family; adding a child and parents; deleting | Phase 3 |
-| V4 | How a key is resolved to an index without the person's page (the plugin's `API_REF_PERSON_FROM_ID` goes the other way) | Phase 1 |
+| V4 | How a key is resolved to an index without the person's page: `API_GRAPH_TREE_V2` by `IdentifierPerson{n, p, oc}` (§6.2); `iz` is the Sosa reference, not the record (2026-12-07) | Done |
 | V5 | After "Remplacer l'arbre" with the same keys: are the occurrences and media links kept, and what does the history show? | Phase 2 |
 | V6 | The website's upload of a new deposit, and the deletion of a reference and of a deposit | Phase 3 media |
 | V7 | Does the edit history show the user's own writes made through the API, and under which editor? | Phase 3 |
-| V8 | The first path segment of the media history (`/setup/` like `index.php`, or the base name) | Phase 1 |
+| V8 | The first path segment of the media history: `/my-tree/`, as the edit history's (2026-12-07) | Done |
+| V9 | Does the proxy answer `API_ALL_PERSONS` (every person with its key and index, paged) and `API_LAST_MODIFIED_PERSONS` (a date range)? Either would save requests at the first synchronisation; §6.2 does without them | Phase 1 |
 
 ## 13. Delivery phases
 
@@ -517,7 +534,7 @@ thing, on the user's own tree:
 - No test reaches Geneanet. A manual check against a test account, before a
   release, runs the verifications of §12 again.
 
-[^geneweb-plugin-api]: `geneanet/geneweb-plugin-api`, branch `gnt`: `src/assets/api_saisie_write.proto` (messages `Person`, `Family`, `ModificationStatus`), `src/assets/api.proto` (`HistoryEntry`, `ModificationType`), `src/plugin_api.ml` (modes and access levels), `src/api.ml` (`API_HISTORY`).
+[^geneweb-plugin-api]: `geneanet/geneweb-plugin-api`, branch `gnt`: `src/assets/api_saisie_write.proto` (messages `Person`, `Family`, `ModificationStatus`), `src/assets/api.proto` (`HistoryEntry`, `ModificationType`), `src/assets/api_saisie_read.proto` (`GraphTreeParams`, `IdentifierPerson`, `PersonTree`), `src/plugin_api.ml` (modes and access levels), `src/api.ml` (`API_HISTORY`), `src/api_saisie_read.ml` (`print_from_identifier_person`, `indexz`).
 [^geneweb-gnt]: `geneweb/geneweb`, branch `gnt`: `lib/update.ml` (digest check and the "the base has changed" warning), `lib/history.ml` (history records), `lib/gwdb-legacy/gwdb_driver.ml` (indexes kept on deletion).
 [^geneanet-cgu]: Geneanet CGU, article 4 "Utilisation du Site" and articles 8.1 and 13 (November 2023).
 [^geneanet-help-update]: Geneanet help, "Comment mettre à jour mon arbre à partir de mon logiciel": "Remplacer l'arbre" is the recommended option, and photos and linked documents are kept.

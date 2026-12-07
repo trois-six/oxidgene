@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-12-07T17:33:14Z }
+generated: { by: human:maintainer, at: 2026-12-07T20:42:15Z }
 ---
 
 
@@ -829,8 +829,8 @@ agreed on. They have no REST, GraphQL or MCP surface.
 |---|---|---|
 | `tree_id` | UUID v7 | PK; FK → Tree (cascade) |
 | `base` | String | The GeneWeb base name |
-| `editing_cursor_at`, `editing_cursor_count` | DateTime?, i32 | The date of the newest edit-history entry the last sync read, as Geneanet writes it (no time zone), and how many entries of that date it read |
-| `media_cursor_at`, `media_cursor_count` | DateTime?, i32 | The same for the media history |
+| `editing_cursor_at`, `editing_cursor_count` | DateTime?, i32 | The date of the newest edit-history entry the last sync read, in UTC (the history gives its offset), and how many entries of that date it read |
+| `media_cursor_at`, `media_cursor_count` | DateTime?, i32 | The same for the media history, whose dates are Geneanet's local time without an offset, kept as written |
 | `local_cursor` | UUID v7? | The newest `audit_entry` of the tree the last sync covered, by ID alone |
 | `synced_at` | DateTime? | When the last sync finished |
 | `record_writes` | bool | Whether record-by-record writes to Geneanet are on; `false` by default |

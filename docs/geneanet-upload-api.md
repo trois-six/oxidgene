@@ -3,7 +3,7 @@ type: "API Reference"
 title: "Geneanet Upload — API Specification"
 description: "Reverse-engineered reference for the Geneanet Upload app's api.geneanet.org surface, Cloudflare behavior per HTTP client, originals versus renditions, login, and the online editing API and histories of gw.geneanet.org."
 tags: [oxidgene, reference, geneanet, api]
-generated: { by: human:maintainer, at: 2026-12-07T17:49:41Z }
+generated: { by: human:maintainer, at: 2026-12-07T20:42:12Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api — server-side source of the GeneWeb plugin API"
@@ -787,7 +787,7 @@ its `main` branch, unchanged since 2023, differs from it by 114 lines. The
 ### Calls
 
 ```http
-POST /setup/api/index.php?sourcename=<base>&type=w&lang=fr&iz=<index>&arbre=edit_person
+POST /setup/api/index.php?sourcename=<base>&type=w&lang=fr&iz=<reference>&arbre=edit_person
 Content-Type: application/x-www-form-urlencoded; charset=UTF-8
 X-Requested-With: XMLHttpRequest
 
@@ -795,7 +795,9 @@ data=%08%8C%01
 ```
 
 - `arbre` is the plugin mode in lower case without `API_`; `iz` the
-  person's index in the base; `type=w` the owner's (wizard) access.
+  base's Sosa reference (`indexz`, `indexZ` in the tree page's
+  configuration), which the plugin uses only to number Sosas; `type=w` the
+  owner's (wizard) access.
 - `data` is the request message as raw protobuf bytes, percent-encoded:
   here `Index{index = 140}`.
 - The answer is `application/octet-stream`: the `Person` message, which
@@ -808,7 +810,14 @@ data=%08%8C%01
 - The proxy ignores `output=json` (and `input`): the answer stays
   `application/octet-stream`, the same protobuf.
 - The form is opened from the tree view, addressed by the person's key
-  (`/<base>_w?n=&p=&oc=&type=tree`), which already holds the index `iz`.
+  (`/<base>_w?n=&p=&oc=&type=tree`), whose configuration holds the shown
+  person's index and `indexZ`. The view then calls `/setup/api/` with
+  `arbre=graph_v2` (`GraphTreeParams`, answered by a `GraphTree` whose
+  nodes are `PersonTree{index, n, p, occ, …}`) and `arbre=person`
+  (`IndexPerson{index, indexz}`), messages of the served
+  `api_saisie_read.proto`. `GraphTreeParams.identifier_person` also
+  accepts a key `{n, p, oc}`, which the plugin resolves to the
+  person[^geneweb-plugin-api-gnt].
 - The session is the website's: `gntsess5` or `REMEMBERME`.
 
 ### Edit history
@@ -848,13 +857,15 @@ family change is listed under one of its persons.
 ### Media history
 
 ```http
-GET /…/api/history/media?basename=<base>&limit=50&offset=0
+GET /my-tree/api/history/media?basename=<base>&limit=50&offset=0
 ```
 
 Each element has `editor`, `date`, a `modification_type` string
 (`ADD_MEDIA_PORTRAIT`, `ADD_REGISTRE`, `DELETE_REGISTRE`,
 `ADD_RELEVE_ANCESTRY`, `ADD_MONUMENT`…) and the `person` with its key (`n`,
-`p`, `oc`, `ref`), names, dates and places, and spouses. It carries no
+`p`, `oc`, `ref`), names, dates and places, and spouses. Its `date` is
+local time without an offset (`2026-01-01 10:00:00`), unlike the edit
+history's. It carries no
 deposit or view identifier: it says whose media changed, and the media API
 (§13) says what.
 
@@ -866,4 +877,4 @@ the person with its date and editor, two of which `t=DIFF&old=&new=`
 compares. HTML only.
 
 [^geneweb-plugin-api]: geneanet/geneweb-plugin-api — server-side source of the GeneWeb plugin API, <https://github.com/geneanet/geneweb-plugin-api>.
-[^geneweb-plugin-api-gnt]: geneanet/geneweb-plugin-api, branch `gnt`: `src/assets/api_saisie_write.proto`, `src/assets/api.proto` (`HistoryEntry`, `ModificationType`), `src/api.ml` (`API_HISTORY`), <https://github.com/geneanet/geneweb-plugin-api/tree/gnt>.
+[^geneweb-plugin-api-gnt]: geneanet/geneweb-plugin-api, branch `gnt`: `src/assets/api_saisie_write.proto`, `src/assets/api.proto` (`HistoryEntry`, `ModificationType`), `src/assets/api_saisie_read.proto` (`GraphTreeParams`, `IdentifierPerson`, `PersonTree`, `IndexPerson`), `src/api.ml` (`API_HISTORY`), `src/api_saisie_read.ml` (`print_from_identifier_person`), <https://github.com/geneanet/geneweb-plugin-api/tree/gnt>.
