@@ -8,6 +8,9 @@
 //! Web build only, in `oidc` mode: on the desktop and in `none` mode there is
 //! no account, and the settings show none of these sections.
 
+use std::cell::RefCell;
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 use oxidgene_core::notification::NotificationKind;
 
@@ -356,6 +359,55 @@ fn EmailOption(me: Me) -> Element {
 
 // ── Notifications ───────────────────────────────────────────────────────────
 
+/// The writes of the notification preferences, one at a time: while one is
+/// unanswered, the changes made meanwhile are merged and sent once it is.
+/// Without it two quick changes of one choice could reach the server in
+/// either order, and leave it holding the first.
+#[derive(Debug, Default)]
+struct PreferenceWrites {
+    in_flight: bool,
+    pending: Option<PreferencesPatch>,
+}
+
+impl PreferenceWrites {
+    /// The reader changed `patch`: the patch to send now, or `None` when a
+    /// write is in flight and the change waits for its answer.
+    fn want(&mut self, patch: PreferencesPatch) -> Option<PreferencesPatch> {
+        if self.in_flight {
+            self.pending = Some(match self.pending.take() {
+                Some(earlier) => merged(earlier, patch),
+                None => patch,
+            });
+            return None;
+        }
+        self.in_flight = true;
+        Some(patch)
+    }
+
+    /// The write in flight was answered: the changes made meanwhile, to send
+    /// next, or `None` when there are none. A refused write drops them too:
+    /// the server holds what it held, and the page shows it.
+    fn answered(&mut self, accepted: bool) -> Option<PreferencesPatch> {
+        let next = self.pending.take().filter(|_| accepted);
+        self.in_flight = next.is_some();
+        next
+    }
+}
+
+/// `earlier` then `later` as one patch: the later choice of each setting
+/// wins, the settings only one of them changes are kept.
+fn merged(earlier: PreferencesPatch, later: PreferencesPatch) -> PreferencesPatch {
+    let mut kinds = earlier.kinds;
+    for choice in later.kinds {
+        kinds.retain(|kind| kind.kind != choice.kind);
+        kinds.push(choice);
+    }
+    PreferencesPatch {
+        email_enabled: later.email_enabled.or(earlier.email_enabled),
+        kinds,
+    }
+}
+
 /// The preferences of docs/messaging.md §2.3: in the application always;
 /// by email off, at once or in a daily summary, per kind, with one switch
 /// for all email. A server that sends no mail hides the email choices.
@@ -377,13 +429,35 @@ pub(crate) fn NotificationsSection() -> Element {
     {
         current.set(Some(preferences.clone()));
     }
+    let writes = use_hook(|| Rc::new(RefCell::new(PreferenceWrites::default())));
     let save = move |patch: PreferencesPatch| {
+        let Some(first) = writes.borrow_mut().want(patch) else {
+            return;
+        };
         let api = api.clone();
+        let writes = writes.clone();
         spawn(async move {
             error.set(None);
-            match api.update_notification_preferences(&patch).await {
-                Ok(preferences) => current.set(Some(preferences)),
-                Err(_) => error.set(Some(i18n.t("profile.save_failed"))),
+            let mut patch = first;
+            loop {
+                let answer = api.update_notification_preferences(&patch).await;
+                let next = writes.borrow_mut().answered(answer.is_ok());
+                match (answer, next) {
+                    (Ok(_), Some(later)) => patch = later,
+                    (Ok(preferences), None) => {
+                        current.set(Some(preferences));
+                        return;
+                    }
+                    (Err(_), _) => {
+                        error.set(Some(i18n.t("profile.save_failed")));
+                        // What the server holds, so the page stops showing
+                        // the refused change.
+                        if let Ok(preferences) = api.notification_preferences().await {
+                            current.set(Some(preferences));
+                        }
+                        return;
+                    }
+                }
             }
         });
     };
@@ -734,6 +808,64 @@ pub(crate) fn AccountSection(account_url: Option<String>) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn kind(email: EmailPreference) -> KindPreference {
+        KindPreference {
+            kind: NotificationKind::ALL[0],
+            email,
+        }
+    }
+
+    fn email(enabled: bool) -> PreferencesPatch {
+        PreferencesPatch {
+            email_enabled: Some(enabled),
+            kinds: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn preference_writes_go_one_at_a_time_with_the_latest_choice() {
+        let mut writes = PreferenceWrites::default();
+        assert_eq!(writes.want(email(false)), Some(email(false)));
+        // Two changes while the first is unanswered: only the last is sent.
+        assert_eq!(writes.want(email(true)), None);
+        assert_eq!(writes.want(email(false)), None);
+        assert_eq!(writes.answered(true), Some(email(false)));
+        assert_eq!(writes.answered(true), None);
+        // Nothing in flight any more: the next change goes at once.
+        assert_eq!(writes.want(email(true)), Some(email(true)));
+    }
+
+    #[test]
+    fn changes_made_meanwhile_are_merged_the_later_choice_winning() {
+        let mut writes = PreferenceWrites::default();
+        writes.want(email(true));
+        writes.want(PreferencesPatch {
+            email_enabled: None,
+            kinds: vec![kind(EmailPreference::Daily)],
+        });
+        writes.want(email(false));
+        writes.want(PreferencesPatch {
+            email_enabled: None,
+            kinds: vec![kind(EmailPreference::Off)],
+        });
+        assert_eq!(
+            writes.answered(true),
+            Some(PreferencesPatch {
+                email_enabled: Some(false),
+                kinds: vec![kind(EmailPreference::Off)],
+            })
+        );
+    }
+
+    #[test]
+    fn a_refused_write_drops_the_changes_behind_it() {
+        let mut writes = PreferenceWrites::default();
+        writes.want(email(false));
+        writes.want(email(true));
+        assert_eq!(writes.answered(false), None);
+        assert_eq!(writes.want(email(true)), Some(email(true)));
+    }
 
     #[test]
     fn an_avatar_is_a_jpeg_a_png_or_a_webp() {

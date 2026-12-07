@@ -3,7 +3,7 @@ type: "Product Specification"
 title: "Messaging and Notifications"
 description: "Communication between the users of a web deployment: in-app notifications and their preferences and email sent through the operator's SMTP relay from a worker-processed outbox, with translated templates, daily digests and one-click unsubscribe, implemented; and, planned, end-to-end encrypted one-to-one and group conversations over Messaging Layer Security with per-device browser keys, a public key directory, passphrase-protected key backup and key verification, delivered by long poll, with blocking, reporting, moderation, rate limits, retention, erasure, API, interface outline, dependencies and tests."
 tags: [oxidgene, specification, messaging, notifications, email, encryption, mls, privacy, api, ui]
-generated: { by: human:maintainer, at: 2026-12-02T14:10:41Z }
+generated: { by: human:maintainer, at: 2026-12-07T06:06:21Z }
 ---
 
 # Messaging and Notifications
@@ -89,7 +89,11 @@ when opened, with **Mark all as read**. New ones arrive through the long poll
 Per user and per kind: in the application always; by email *off*,
 *immediately* or in a *daily digest*. Defaults: `tree_shared` and
 `invitation_accepted` immediately, `messages` daily, the rest off. One switch
-turns all email off; it is stored as the preference of the kind `all`. Every
+turns all email off; it is stored as the preference of the kind `all`. The
+settings page writes the changes one at a time: those made while a write is
+unanswered are merged, each setting's latest choice winning, and sent once
+it is, so that two quick changes never reach the server in the wrong order;
+a refused write shows the preferences as the server holds them. Every
 notification mail carries a one-click unsubscribe (RFC 8058) for its kind,
 through a signed token valid without signing in: its `List-Unsubscribe`
 header names `POST /api/v1/mail/unsubscribe?token=`, which a mail client
