@@ -262,7 +262,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          version: "0.13.7"
+          version: "0.13.10"
 
       # No function above a cyclomatic complexity of 15.
       - name: Check the cyclomatic complexity
@@ -343,7 +343,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          version: "0.13.7"
+          version: "0.13.10"
 
       - name: Check the duplicate rate
         run: just duplication
@@ -441,7 +441,7 @@ jobs:
 
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
-          version: "0.13.7"
+          version: "0.13.10"
 
       # Lint with every values file of charts/oxidgene/ci, and render each
       # authentication mode, the values it requires and refuses, and the
