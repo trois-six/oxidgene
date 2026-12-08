@@ -26,6 +26,15 @@ pub struct Model {
     pub deposit_id: Option<i64>,
     pub view_id: Option<i64>,
     pub reference_id: Option<i64>,
+    /// A person or family the reader left out of the synchronisation.
+    pub local_only: bool,
+    /// A link's or a box's base: the key of the person its reference
+    /// names, as the last sync agreed on it.
+    pub reference_person: Option<String>,
+    /// A box's base: Geneanet's rectangle, as JSON `[x1, y1, x2, y2]`.
+    pub reference_box: Option<String>,
+    /// A page's base: the hash of its transcript's text.
+    pub transcript_hash: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

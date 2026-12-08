@@ -25,6 +25,9 @@ pub struct Model {
     pub format_version: i32,
     /// The Geneanet `digest` read with the record.
     pub digest: Option<String>,
+    /// OxidGene's state differs from `record` and waits to be sent to
+    /// Geneanet.
+    pub waiting: bool,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

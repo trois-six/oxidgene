@@ -148,6 +148,7 @@ async fn a_base_row_outlives_its_record() {
         record: "{}".to_owned(),
         format_version: 1,
         digest: Some("fixture-digest".to_owned()),
+        waiting: false,
     };
     GeneanetRepo::insert_base(&db, std::slice::from_ref(&row))
         .await
@@ -170,4 +171,81 @@ async fn a_base_row_outlives_its_record() {
         vec![row],
         "the base keeps the person's last state"
     );
+}
+
+#[tokio::test]
+async fn an_identity_is_rewritten_in_place_and_unlinking_empties_the_three_tables() {
+    let db = setup_db().await;
+    let tree = create_tree(&db).await;
+    let person = create_person(&db, tree).await;
+    let mut identity = keyed(tree, person, "branch a|person a|");
+    GeneanetRepo::insert_identities(&db, vec![identity.clone()])
+        .await
+        .expect("records the identity");
+    identity.remote_key = Some("branch a|person b|".to_owned());
+    identity.remote_index = Some(4);
+    identity.local_only = true;
+    identity.reference_person = Some("branch a|person b|".to_owned());
+    identity.reference_box = Some("[1.0,2.0,3.0,4.0]".to_owned());
+    identity.transcript_hash = Some("hash-a".to_owned());
+    GeneanetRepo::update_identity(&db, &identity)
+        .await
+        .expect("rewrites");
+    assert_eq!(
+        GeneanetRepo::identities_in_tree(&db, tree).await.unwrap(),
+        vec![identity.clone()]
+    );
+
+    let mut row = GeneanetBase {
+        id: Uuid::now_v7(),
+        tree_id: tree,
+        kind: GeneanetBaseKind::Person,
+        entity_id: person,
+        remote_key: Some("branch a|person b|".to_owned()),
+        remote_index: Some(4),
+        record: "{}".to_owned(),
+        format_version: 1,
+        digest: None,
+        waiting: false,
+    };
+    GeneanetRepo::save_base(&db, tree, std::slice::from_ref(&row))
+        .await
+        .expect("adds");
+    row.waiting = true;
+    row.record = "{\"a\":1}".to_owned();
+    GeneanetRepo::save_base(&db, tree, std::slice::from_ref(&row))
+        .await
+        .expect("replaces");
+    assert_eq!(
+        GeneanetRepo::base_of_tree(&db, tree).await.unwrap(),
+        vec![row]
+    );
+    let link = GeneanetLink {
+        tree_id: tree,
+        base: "fixture_base".to_owned(),
+        editing_cursor: None,
+        media_cursor: None,
+        local_cursor: None,
+        synced_at: None,
+        record_writes: false,
+        place_format: None,
+    };
+    GeneanetRepo::save_link(&db, &link).await.expect("links");
+
+    GeneanetRepo::unlink(&db, tree).await.expect("unlinks");
+    assert!(GeneanetRepo::link(&db, tree).await.unwrap().is_none());
+    assert!(
+        GeneanetRepo::identities_in_tree(&db, tree)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        GeneanetRepo::base_of_tree(&db, tree)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    // Nothing else goes: the person stays.
+    PersonRepo::get(&db, person).await.expect("still there");
 }

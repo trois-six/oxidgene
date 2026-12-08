@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-12-07T20:42:15Z }
+generated: { by: human:maintainer, at: 2026-12-08T11:41:23Z }
 ---
 
 
@@ -846,6 +846,9 @@ agreed on. They have no REST, GraphQL or MCP surface.
 | `remote_key` | String? | A person's GeneWeb key, `surname\|first name\|occurrence` folded as Geneanet folds it ([Geneanet Media Import §6](geneanet-media-import.md)) |
 | `remote_index` | i64? | The person's or family's index in the GeneWeb base, once a sync has read it |
 | `deposit_id`, `view_id`, `reference_id` | i64? | A document's deposit; a page's deposit and view; a link's or an identification box's deposit, view and reference |
+| `local_only` | bool | A person the reader left out of the synchronisation; `false` by default |
+| `reference_person`, `reference_box` | String?, String? | A link's or a box's base: the key of the person its reference names, and the box as Geneanet draws it (JSON `[x1, y1, x2, y2]`, percentages) |
+| `transcript_hash` | String? | A page's base: the SHA-256 of its transcript's text |
 
 Indexes: one per record column, which is a record's identities and what the
 cascade of its deletion reads; and, each led by `tree_id`, `remote_key`,
@@ -873,6 +876,7 @@ on: the base of the three-way merge.
 | `record` | Text | The record as both sides agreed on it, in the canonical form ([Geneanet Synchronisation §7](geneanet-sync.md)), as JSON |
 | `format_version` | i32 | The version of the canonical form `record` is written in |
 | `digest` | String? | The Geneanet `digest` read with the record |
+| `waiting` | bool | OxidGene's state differs from `record` and waits to be sent to Geneanet; `false` by default |
 
 Indexes, each led by `tree_id`: `entity_id`, `remote_key`, `remote_index`.
 

@@ -8,13 +8,19 @@
 //! cascade; the three tables go with their tree.
 
 use chrono::{DateTime, NaiveDateTime, Utc};
+use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::error::OxidGeneError;
 use sea_orm::sea_query::{Expr, OnConflict};
-use sea_orm::{ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, Set};
+use sea_orm::{
+    ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
+};
 use uuid::Uuid;
 
 use crate::entities::sea_enums::GeneanetBaseKind;
-use crate::entities::{geneanet_base, geneanet_identity, geneanet_link};
+use crate::entities::{
+    audit_entry, citation, event, family_child, family_spouse, geneanet_base, geneanet_identity,
+    geneanet_link, record_version,
+};
 use crate::repo::db_err;
 
 /// Rows inserted per statement. An identity binds twelve values, so a
@@ -77,6 +83,14 @@ pub struct GeneanetIdentity {
     pub deposit_id: Option<i64>,
     pub view_id: Option<i64>,
     pub reference_id: Option<i64>,
+    /// A person or family the reader left out of the synchronisation.
+    pub local_only: bool,
+    /// A link's or box's base: the key of the person its reference names.
+    pub reference_person: Option<String>,
+    /// A box's base: Geneanet's rectangle, as JSON.
+    pub reference_box: Option<String>,
+    /// A page's base: the hash of its transcript's text.
+    pub transcript_hash: Option<String>,
 }
 
 impl GeneanetIdentity {
@@ -92,6 +106,10 @@ impl GeneanetIdentity {
             deposit_id: None,
             view_id: None,
             reference_id: None,
+            local_only: false,
+            reference_person: None,
+            reference_box: None,
+            transcript_hash: None,
         }
     }
 
@@ -118,6 +136,10 @@ impl GeneanetIdentity {
             deposit_id: Set(self.deposit_id),
             view_id: Set(self.view_id),
             reference_id: Set(self.reference_id),
+            local_only: Set(self.local_only),
+            reference_person: Set(self.reference_person),
+            reference_box: Set(self.reference_box),
+            transcript_hash: Set(self.transcript_hash),
         }
     }
 
@@ -150,6 +172,10 @@ impl GeneanetIdentity {
             deposit_id: model.deposit_id,
             view_id: model.view_id,
             reference_id: model.reference_id,
+            local_only: model.local_only,
+            reference_person: model.reference_person,
+            reference_box: model.reference_box,
+            transcript_hash: model.transcript_hash,
         })
     }
 }
@@ -212,6 +238,22 @@ pub struct GeneanetBase {
     pub format_version: i32,
     /// The Geneanet `digest` read with the record.
     pub digest: Option<String>,
+    /// OxidGene's state differs from `record` and waits to be sent.
+    pub waiting: bool,
+}
+
+/// The records of a tree its change history names after a point
+/// (docs/geneanet-sync.md §6.1, step 3).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct LocalChanges {
+    /// The persons written, those whose events, names, notes or citations
+    /// were, and those using a place or a source written.
+    pub persons: Vec<Uuid>,
+    /// The families written, and those of the persons above.
+    pub families: Vec<Uuid>,
+    /// The newest entry read, the next cursor; `None` when the history
+    /// has none after the point.
+    pub newest: Option<Uuid>,
 }
 
 /// Repository for the Geneanet synchronisation's state.
@@ -368,6 +410,7 @@ impl GeneanetRepo {
                 record: Set(row.record.clone()),
                 format_version: Set(row.format_version),
                 digest: Set(row.digest.clone()),
+                waiting: Set(row.waiting),
             });
             geneanet_base::Entity::insert_many(models)
                 .exec(db)
@@ -399,7 +442,289 @@ impl GeneanetRepo {
                 record: model.record,
                 format_version: model.format_version,
                 digest: model.digest,
+                waiting: model.waiting,
             })
             .collect())
+    }
+
+    /// Rewrite `identity`, found by its id: its remote key and index, its
+    /// local-only mark and its media base.
+    pub async fn update_identity(
+        db: &impl ConnectionTrait,
+        identity: &GeneanetIdentity,
+    ) -> Result<(), OxidGeneError> {
+        use geneanet_identity::Column;
+        geneanet_identity::Entity::update_many()
+            .col_expr(Column::RemoteKey, Expr::value(identity.remote_key.clone()))
+            .col_expr(Column::RemoteIndex, Expr::value(identity.remote_index))
+            .col_expr(Column::LocalOnly, Expr::value(identity.local_only))
+            .col_expr(
+                Column::ReferencePerson,
+                Expr::value(identity.reference_person.clone()),
+            )
+            .col_expr(
+                Column::ReferenceBox,
+                Expr::value(identity.reference_box.clone()),
+            )
+            .col_expr(
+                Column::TranscriptHash,
+                Expr::value(identity.transcript_hash.clone()),
+            )
+            .filter(Column::Id.eq(identity.id))
+            .exec(db)
+            .await
+            .map(drop)
+            .map_err(db_err)
+    }
+
+    /// Delete the identities `ids` of tree `tree_id`.
+    pub async fn delete_identities(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<(), OxidGeneError> {
+        for chunk in ids.chunks(INSERT_CHUNK) {
+            geneanet_identity::Entity::delete_many()
+                .filter(geneanet_identity::Column::TreeId.eq(tree_id))
+                .filter(geneanet_identity::Column::Id.is_in(chunk.iter().copied()))
+                .exec(db)
+                .await
+                .map_err(db_err)?;
+        }
+        Ok(())
+    }
+
+    /// Write `rows` into the base: each replaces the row of its id, or is
+    /// added.
+    pub async fn save_base(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+        rows: &[GeneanetBase],
+    ) -> Result<(), OxidGeneError> {
+        let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+        Self::delete_base(db, tree_id, &ids).await?;
+        Self::insert_base(db, rows).await
+    }
+
+    /// Delete the base rows `ids` of tree `tree_id`.
+    pub async fn delete_base(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<(), OxidGeneError> {
+        for chunk in ids.chunks(INSERT_CHUNK) {
+            geneanet_base::Entity::delete_many()
+                .filter(geneanet_base::Column::TreeId.eq(tree_id))
+                .filter(geneanet_base::Column::Id.is_in(chunk.iter().copied()))
+                .exec(db)
+                .await
+                .map_err(db_err)?;
+        }
+        Ok(())
+    }
+
+    /// Unlink tree `tree_id`: delete its link, identities and base, and
+    /// nothing else (docs/geneanet-sync.md §5).
+    pub async fn unlink(db: &impl ConnectionTrait, tree_id: Uuid) -> Result<(), OxidGeneError> {
+        geneanet_base::Entity::delete_many()
+            .filter(geneanet_base::Column::TreeId.eq(tree_id))
+            .exec(db)
+            .await
+            .map_err(db_err)?;
+        geneanet_identity::Entity::delete_many()
+            .filter(geneanet_identity::Column::TreeId.eq(tree_id))
+            .exec(db)
+            .await
+            .map_err(db_err)?;
+        geneanet_link::Entity::delete_by_id(tree_id)
+            .exec(db)
+            .await
+            .map(drop)
+            .map_err(db_err)
+    }
+
+    /// The newest entry of the change history of tree `tree_id`.
+    pub async fn newest_audit_entry(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+    ) -> Result<Option<Uuid>, OxidGeneError> {
+        audit_entry::Entity::find()
+            .select_only()
+            .column(audit_entry::Column::Id)
+            .filter(audit_entry::Column::TreeId.eq(tree_id))
+            .order_by_desc(audit_entry::Column::Id)
+            .into_tuple::<Uuid>()
+            .one(db)
+            .await
+            .map_err(db_err)
+    }
+
+    /// The persons and families of tree `tree_id` that the entries of its
+    /// change history after `after` name: as their entity or subject, by a
+    /// version they stored, or through a place or a source written, which
+    /// changes what the persons using it say. Every family of a person
+    /// named is named too.
+    pub async fn changed_since(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+        after: Uuid,
+    ) -> Result<LocalChanges, OxidGeneError> {
+        type Entry = (Uuid, String, Option<Uuid>, Option<String>, Option<Uuid>);
+        let entries: Vec<Entry> = audit_entry::Entity::find()
+            .select_only()
+            .column(audit_entry::Column::Id)
+            .column(audit_entry::Column::Entity)
+            .column(audit_entry::Column::EntityId)
+            .column(audit_entry::Column::Subject)
+            .column(audit_entry::Column::SubjectId)
+            .filter(audit_entry::Column::TreeId.eq(tree_id))
+            .filter(audit_entry::Column::Id.gt(after))
+            .order_by_asc(audit_entry::Column::Id)
+            .into_tuple()
+            .all(db)
+            .await
+            .map_err(db_err)?;
+        let mut named = Named::default();
+        for (_, entity, entity_id, subject, subject_id) in &entries {
+            named.add(entity, *entity_id);
+            if let Some(subject) = subject {
+                named.add(subject, *subject_id);
+            }
+        }
+        let entry_ids: Vec<Uuid> = entries.iter().map(|entry| entry.0).collect();
+        for chunk in entry_ids.chunks(INSERT_CHUNK) {
+            let versions: Vec<(String, Uuid)> = record_version::Entity::find()
+                .select_only()
+                .column(record_version::Column::RecordType)
+                .column(record_version::Column::RecordId)
+                .filter(record_version::Column::TreeId.eq(tree_id))
+                .filter(record_version::Column::AuditEntryId.is_in(chunk.iter().copied()))
+                .into_tuple()
+                .all(db)
+                .await
+                .map_err(db_err)?;
+            for (kind, id) in versions {
+                named.add(&kind, Some(id));
+            }
+        }
+        let places = std::mem::take(&mut named.places);
+        named.owners(Self::event_owners(db, tree_id, event::Column::PlaceId, places).await?);
+        let sources = sorted_unique(std::mem::take(&mut named.sources));
+        let mut events = Vec::new();
+        for chunk in sources.chunks(INSERT_CHUNK) {
+            type Owners = (Option<Uuid>, Option<Uuid>, Option<Uuid>);
+            let owners: Vec<Owners> = citation::Entity::find()
+                .select_only()
+                .column(citation::Column::PersonId)
+                .column(citation::Column::FamilyId)
+                .column(citation::Column::EventId)
+                .filter(citation::Column::TreeId.eq(tree_id))
+                .filter(citation::Column::SourceId.is_in(chunk.iter().copied()))
+                .into_tuple()
+                .all(db)
+                .await
+                .map_err(db_err)?;
+            for (person, family, event) in owners {
+                named.owners([(person, family)]);
+                events.extend(event);
+            }
+        }
+        named.owners(Self::event_owners(db, tree_id, event::Column::Id, events).await?);
+        let persons = sorted_unique(named.persons);
+        let mut families = named.families;
+        families.extend(Self::families_of(db, tree_id, &persons).await?);
+        Ok(LocalChanges {
+            persons,
+            families: sorted_unique(families),
+            newest: entries.last().map(|entry| entry.0),
+        })
+    }
+
+    /// The person and family owning each event whose `column` is one of
+    /// `ids`.
+    async fn event_owners(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+        column: event::Column,
+        ids: Vec<Uuid>,
+    ) -> Result<Vec<(Option<Uuid>, Option<Uuid>)>, OxidGeneError> {
+        let mut out = Vec::new();
+        for chunk in sorted_unique(ids).chunks(INSERT_CHUNK) {
+            let owners: Vec<(Option<Uuid>, Option<Uuid>)> = event::Entity::find()
+                .select_only()
+                .column(event::Column::PersonId)
+                .column(event::Column::FamilyId)
+                .filter(event::Column::TreeId.eq(tree_id))
+                .filter(column.is_in(chunk.iter().copied()))
+                .into_tuple()
+                .all(db)
+                .await
+                .map_err(db_err)?;
+            out.extend(owners);
+        }
+        Ok(out)
+    }
+
+    /// The families `persons` are spouses or children in.
+    async fn families_of(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+        persons: &[Uuid],
+    ) -> Result<Vec<Uuid>, OxidGeneError> {
+        let mut families = Vec::new();
+        for chunk in persons.chunks(INSERT_CHUNK) {
+            let spouses: Vec<Uuid> = family_spouse::Entity::find()
+                .select_only()
+                .column(family_spouse::Column::FamilyId)
+                .filter(family_spouse::Column::TreeId.eq(tree_id))
+                .filter(family_spouse::Column::PersonId.is_in(chunk.iter().copied()))
+                .into_tuple()
+                .all(db)
+                .await
+                .map_err(db_err)?;
+            families.extend(spouses);
+            let children: Vec<Uuid> = family_child::Entity::find()
+                .select_only()
+                .column(family_child::Column::FamilyId)
+                .filter(family_child::Column::TreeId.eq(tree_id))
+                .filter(family_child::Column::PersonId.is_in(chunk.iter().copied()))
+                .into_tuple()
+                .all(db)
+                .await
+                .map_err(db_err)?;
+            families.extend(children);
+        }
+        Ok(families)
+    }
+}
+
+/// The records change history entries name, by kind.
+#[derive(Default)]
+struct Named {
+    persons: Vec<Uuid>,
+    families: Vec<Uuid>,
+    places: Vec<Uuid>,
+    sources: Vec<Uuid>,
+}
+
+impl Named {
+    fn add(&mut self, kind: &str, id: Option<Uuid>) {
+        let Some(id) = id else {
+            return;
+        };
+        match kind {
+            "person" => self.persons.push(id),
+            "family" => self.families.push(id),
+            "place" => self.places.push(id),
+            "source" => self.sources.push(id),
+            _ => {}
+        }
+    }
+
+    fn owners(&mut self, owners: impl IntoIterator<Item = (Option<Uuid>, Option<Uuid>)>) {
+        for (person, family) in owners {
+            self.persons.extend(person);
+            self.families.extend(family);
+        }
     }
 }

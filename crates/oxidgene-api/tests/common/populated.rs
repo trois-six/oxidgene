@@ -346,6 +346,7 @@ impl Builder<'_> {
                 record: "{}".to_owned(),
                 format_version: 1,
                 digest: Some("fixture-digest".to_owned()),
+                waiting: false,
             }],
         )
         .await

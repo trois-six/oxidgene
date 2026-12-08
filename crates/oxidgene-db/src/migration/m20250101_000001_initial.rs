@@ -933,6 +933,10 @@ enum GeneanetIdentity {
     DepositId,
     ViewId,
     ReferenceId,
+    LocalOnly,
+    ReferencePerson,
+    ReferenceBox,
+    TranscriptHash,
 }
 
 #[derive(DeriveIden)]
@@ -947,6 +951,7 @@ enum GeneanetBase {
     Record,
     FormatVersion,
     Digest,
+    Waiting,
 }
 
 #[derive(DeriveIden)]
@@ -2694,6 +2699,14 @@ async fn create_geneanet(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
         .col(big_integer_null(GeneanetIdentity::DepositId))
         .col(big_integer_null(GeneanetIdentity::ViewId))
         .col(big_integer_null(GeneanetIdentity::ReferenceId))
+        // A person or family the reader left out of the synchronisation.
+        .col(boolean(GeneanetIdentity::LocalOnly).default(false))
+        // A media identity's base (docs/geneanet-sync.md §4): the person
+        // its reference names, its box and its page's transcript, as the
+        // last sync agreed on them.
+        .col(string_null(GeneanetIdentity::ReferencePerson))
+        .col(string_null(GeneanetIdentity::ReferenceBox))
+        .col(string_null(GeneanetIdentity::TranscriptHash))
         // An identity names one record.
         .check(exactly_one(
             "geneanet_identity",
@@ -2785,6 +2798,9 @@ async fn create_geneanet(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
                 .col(text(GeneanetBase::Record))
                 .col(integer(GeneanetBase::FormatVersion))
                 .col(string_null(GeneanetBase::Digest))
+                // OxidGene's state differs from the base and waits to be
+                // sent to Geneanet.
+                .col(boolean(GeneanetBase::Waiting).default(false))
                 .check(enum_check::<sea_enums::GeneanetBaseKind>(
                     "geneanet_base",
                     "kind",
