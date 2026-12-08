@@ -605,6 +605,7 @@ fn citation_of(archive: &Archive, act: &Act, register: &Register, uncounted: u16
         view_count: register.images,
         alternate_localities: Vec::new(),
         person: register.person.clone(),
+        couple: Vec::new(),
     }
 }
 

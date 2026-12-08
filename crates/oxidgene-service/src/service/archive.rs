@@ -25,8 +25,8 @@ use oxidgene_archives::{
 use oxidgene_core::error::{ArchiveFailure, OxidGeneError};
 use oxidgene_core::types::{Citation, RecordKind, Source, is_remote_url};
 use oxidgene_db::repo::{
-    CitationRepo, EventRepo, MediaLinkRepo, MediaLinkTarget, MediaRepo, PersonNameRepo, PlaceRepo,
-    RepositoryRepo, SourceRepo, SourceRepositoryRepo,
+    CitationRepo, EventRepo, FamilySpouseRepo, MediaLinkRepo, MediaLinkTarget, MediaRepo,
+    PersonNameRepo, PlaceRepo, RepositoryRepo, SourceRepo, SourceRepositoryRepo,
 };
 use sea_orm::ConnectionTrait;
 use tracing::warn;
@@ -321,8 +321,9 @@ pub async fn source_addresses(
 /// Everything the tree records about a citation of `source`: the source,
 /// the citation's page and text, the repositories holding the source with
 /// their call numbers and websites, the addresses of the source's linked
-/// media, the cited event with its place, and the name of the person the
-/// citation is about ([`Citation::cited_person_id`]) — read from the tree,
+/// media, the cited event with its place, the name of the person the
+/// citation is about ([`Citation::cited_person_id`]) and those of the
+/// family's partners ([`Citation::cited_family_id`]) — read from the tree,
 /// never from the request, so that a portal is sent no text a caller
 /// chose.
 async fn load_evidence(
@@ -370,6 +371,12 @@ async fn load_evidence(
     if let Some(person_id) = citation.cited_person_id(event.as_ref()) {
         let names = PersonNameRepo::list_by_person(db, person_id).await?;
         evidence = evidence.with_person(&names);
+    }
+    if let Some(family_id) = citation.cited_family_id(event.as_ref()) {
+        let spouses = FamilySpouseRepo::list_by_family(db, family_id).await?;
+        let partners: Vec<Uuid> = spouses.iter().map(|spouse| spouse.person_id).collect();
+        let names = PersonNameRepo::list_by_persons(db, &partners).await?;
+        evidence = evidence.with_couple(&spouses, &names);
     }
     Ok(evidence)
 }

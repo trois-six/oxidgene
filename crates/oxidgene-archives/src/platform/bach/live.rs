@@ -137,6 +137,7 @@ async fn registers(
         view_count: None,
         alternate_localities: Vec::new(),
         person: None,
+        couple: Vec::new(),
     };
     let (document, level) = find_document(&settings, &citation, fetch)
         .await

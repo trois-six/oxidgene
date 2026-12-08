@@ -34,6 +34,7 @@ fn citation(locality: &str, act: &Act) -> CitationParts {
         view_count: None,
         alternate_localities: Vec::new(),
         person: None,
+        couple: Vec::new(),
     }
 }
 

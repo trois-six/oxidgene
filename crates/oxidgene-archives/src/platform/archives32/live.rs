@@ -75,6 +75,7 @@ async fn registers(
         view_count: None,
         alternate_localities: Vec::new(),
         person: None,
+        couple: Vec::new(),
     };
     let wanted = forms(locality);
     let localities: Vec<&str> = wanted.iter().map(String::as_str).collect();

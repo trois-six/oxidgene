@@ -156,6 +156,7 @@ fn citation_of(locality: String, act: &Act) -> CitationParts {
         view_count: None,
         alternate_localities: Vec::new(),
         person: None,
+        couple: Vec::new(),
     }
 }
 

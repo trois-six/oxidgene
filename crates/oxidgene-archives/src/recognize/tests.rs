@@ -7,7 +7,8 @@
 
 use std::cell::Cell;
 
-use oxidgene_core::enums::EventType;
+use oxidgene_core::enums::{EventType, SpouseRole};
+use oxidgene_core::types::FamilySpouse;
 
 use super::*;
 use crate::citation::{CitationGrammar, Side};
@@ -2331,4 +2332,59 @@ fn the_cited_person_rides_with_the_parts_by_their_primary_name() {
     let evidence = unnamed.with_person(&[person_name(Some("Jean"), None, None, true)]);
     assert_eq!(evidence.person, None);
     assert_eq!(title("AD99").with_person(&[]).person, None);
+}
+
+/// The partners of a cited family ride with the parts, the husband first,
+/// then a partner of no stated role, then the wife; one without a surname
+/// is left out.
+#[test]
+fn a_cited_couple_rides_with_the_parts_husband_first() {
+    let person = |n: u8| format!("00000000-0000-7000-8000-0000000000{n:02}");
+    let name_of = |id: u8, surname: Option<&str>| {
+        let mut name = serde_json::to_value(person_name(Some("Jean"), None, surname, true))
+            .expect("a person name");
+        name["person_id"] = person(id).into();
+        serde_json::from_value::<PersonName>(name).expect("a person name")
+    };
+    let names = [
+        name_of(1, Some("Femmexemple")),
+        name_of(2, Some("Mariexemple")),
+        name_of(3, Some("Autrexemple")),
+        name_of(4, None),
+    ];
+    let spouse = |id: u8, role: SpouseRole, sort_order: i32| -> FamilySpouse {
+        serde_json::from_value(serde_json::json!({
+            "id": "00000000-0000-7000-8000-000000000099",
+            "family_id": "00000000-0000-7000-8000-000000000098",
+            "person_id": person(id),
+            "role": role,
+            "sort_order": sort_order
+        }))
+        .expect("a family spouse")
+    };
+    let spouses = [
+        spouse(1, SpouseRole::Wife, 0),
+        spouse(4, SpouseRole::Husband, 0),
+        spouse(3, SpouseRole::Partner, 2),
+        spouse(2, SpouseRole::Husband, 1),
+    ];
+    let evidence = title("AD99 - Exampleville - Registres matricules - 1890 - matricule 12")
+        .with_couple(&spouses, &names);
+    let citation = registry()
+        .recognize(&evidence, None, None)
+        .unwrap()
+        .citation()
+        .unwrap();
+    let surnames: Vec<&str> = citation
+        .couple
+        .iter()
+        .map(|partner| partner.surname.as_str())
+        .collect();
+    assert_eq!(surnames, ["Mariexemple", "Autrexemple", "Femmexemple"]);
+    assert_eq!(citation.person, None);
+    let named: Vec<&str> = citation
+        .named()
+        .map(|named| named.surname.as_str())
+        .collect();
+    assert_eq!(named, surnames);
 }

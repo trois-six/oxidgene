@@ -824,7 +824,7 @@ async fn offline_url(app: &Router, tree: &str, source: &str, citation: &str) -> 
 
 /// The surname of the person a stored citation is about reaches an index of
 /// persons searched by name, on both surfaces: the citation's own person
-/// or its individual event's principal, never a family event's spouses,
+/// or its individual event's principal, never a family event's partners,
 /// and only where no cited matricule finds the person's row. The given
 /// names never leave.
 #[tokio::test]
@@ -886,7 +886,8 @@ async fn an_index_of_persons_is_sent_the_cited_person_s_surname_on_both_surfaces
         "{url}"
     );
 
-    // A family event is about two persons: no name.
+    // A family event is about two persons: their names reach only tables
+    // split into ranges of surnames, never an index's search.
     let family = ok(
         &app,
         Method::POST,

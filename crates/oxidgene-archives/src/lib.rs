@@ -568,17 +568,18 @@ impl<'r> Resolver<'r> {
             .registry
             .candidates(citation)
             .ok_or(ResolveError::NoAdapter)?;
-        // The cited person's name reaches a collection searched per person
-        // only: no other adapter sees it, and it does not split the cache
+        // The cited persons' names reach a collection searched per person
+        // only: no other adapter sees them, and they do not split the cache
         // of a register several persons' events cite.
         let unnamed;
-        let citation = if citation.person.is_some()
+        let citation = if citation.names_anyone()
             && !collections
                 .iter()
                 .any(|collection| self.registry.searches_by_name(collection))
         {
             unnamed = CitationParts {
                 person: None,
+                couple: Vec::new(),
                 ..citation.clone()
             };
             &unnamed

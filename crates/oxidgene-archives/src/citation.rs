@@ -889,6 +889,28 @@ pub struct CitationParts {
     /// before any other collection sees it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub person: Option<CitedPerson>,
+    /// The partners of the family the citation is attached to, by the names
+    /// the tree gives them, the husband first: the family's own citation or
+    /// that of one of its events, a marriage's (Archive Portals §5.1).
+    /// Context like [`Self::person`], read by a table split into ranges of
+    /// surnames, whose marriages may be listed under the husband's alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub couple: Vec<CitedPerson>,
+}
+
+impl CitationParts {
+    /// The persons the citation is about, by their names, the one a
+    /// collection searched per person reads first leading: the couple's
+    /// partners, the husband first, then the cited person.
+    pub fn named(&self) -> impl Iterator<Item = &CitedPerson> {
+        self.couple.iter().chain(&self.person)
+    }
+
+    /// Whether the citation names a person, which only a collection
+    /// searched per person reads ([`crate::Platform::searches_by_name`]).
+    pub fn names_anyone(&self) -> bool {
+        self.person.is_some() || !self.couple.is_empty()
+    }
 }
 
 /// The name of the person a citation is attached to.
@@ -1038,6 +1060,7 @@ impl CitationParts {
             view_count: tail.view_count,
             alternate_localities: Vec::new(),
             person: None,
+            couple: Vec::new(),
         })
     }
 
@@ -1091,6 +1114,7 @@ impl CitationParts {
             view_count: tail.view_count,
             alternate_localities: Vec::new(),
             person: None,
+            couple: Vec::new(),
         })
     }
 

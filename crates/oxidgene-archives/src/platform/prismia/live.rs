@@ -134,6 +134,7 @@ async fn registers(
         view_count: None,
         alternate_localities: Vec::new(),
         person: None,
+        couple: Vec::new(),
     };
     let expected = "the registers of the first listed locality";
     let facets = fetch

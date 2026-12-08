@@ -66,6 +66,7 @@ async fn registers(
         view_count: None,
         alternate_localities: Vec::new(),
         person: None,
+        couple: Vec::new(),
     };
     let found = search(&settings, &citation, fetch)
         .await

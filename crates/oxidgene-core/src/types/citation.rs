@@ -94,6 +94,18 @@ impl Citation {
             (None, _) => self.person_id,
         }
     }
+
+    /// The one family this citation is about: the family of the family
+    /// event it is attached to, or else the family it is attached to;
+    /// `event` is the event of `event_id`, when loaded. An individual
+    /// event, a person and an event not loaded are about no family.
+    pub fn cited_family_id(&self, event: Option<&Event>) -> Option<Uuid> {
+        match (self.event_id, event) {
+            (Some(id), Some(event)) if event.id == id => event.family_id,
+            (Some(_), _) => None,
+            (None, _) => self.family_id,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -180,6 +192,41 @@ mod tests {
         let other = event(Uuid::from_u128(5), Some(principal), None);
         assert_eq!(
             citation(None, Some(event_id), None).cited_person_id(Some(&other)),
+            None
+        );
+    }
+
+    #[test]
+    fn a_citation_is_about_its_family_or_its_family_event_s_family() {
+        let (person, family, event_id) =
+            (Uuid::from_u128(1), Uuid::from_u128(3), Uuid::from_u128(4));
+        assert_eq!(
+            citation(None, None, Some(family)).cited_family_id(None),
+            Some(family)
+        );
+        let shared = event(event_id, None, Some(family));
+        assert_eq!(
+            citation(None, Some(event_id), None).cited_family_id(Some(&shared)),
+            Some(family)
+        );
+        // An individual event, a person, an event not loaded or another
+        // one: no family.
+        let individual = event(event_id, Some(person), None);
+        assert_eq!(
+            citation(None, Some(event_id), None).cited_family_id(Some(&individual)),
+            None
+        );
+        assert_eq!(
+            citation(Some(person), None, None).cited_family_id(None),
+            None
+        );
+        assert_eq!(
+            citation(None, Some(event_id), None).cited_family_id(None),
+            None
+        );
+        let other = event(Uuid::from_u128(5), None, Some(family));
+        assert_eq!(
+            citation(None, Some(event_id), None).cited_family_id(Some(&other)),
             None
         );
     }

@@ -200,6 +200,7 @@ fn cite(
         view_count: count,
         alternate_localities: Vec::new(),
         person: None,
+        couple: Vec::new(),
     }
 }
 

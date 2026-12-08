@@ -30,8 +30,8 @@ mod scan;
 
 use std::collections::BTreeMap;
 
-use oxidgene_core::enums::EventType;
-use oxidgene_core::types::{Citation, Event, PersonName, Source};
+use oxidgene_core::enums::{EventType, SpouseRole};
+use oxidgene_core::types::{Citation, Event, FamilySpouse, PersonName, Source};
 use serde::{Deserialize, Serialize};
 
 use crate::catalog::{Archive, Level};
@@ -85,6 +85,11 @@ pub struct CitationEvidence {
     /// searched per person (Archive Portals §5.1).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub person: Option<CitedPerson>,
+    /// The partners of the family the citation is attached to
+    /// ([`Citation::cited_family_id`]), the husband first: carried like
+    /// [`Self::person`] ([`CitationParts::couple`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub couple: Vec<CitedPerson>,
 }
 
 impl CitationEvidence {
@@ -119,6 +124,37 @@ impl CitationEvidence {
     #[must_use]
     pub fn with_person<'a>(mut self, names: impl IntoIterator<Item = &'a PersonName>) -> Self {
         self.person = PersonName::primary(names).and_then(CitedPerson::of);
+        self
+    }
+
+    /// With the partners of the family the citation is attached to, by
+    /// their primary names among `names`: the husband first, then a partner
+    /// of no stated role, then the wife, each role in the family's order;
+    /// a partner without a surname is left out.
+    #[must_use]
+    pub fn with_couple<'a>(
+        mut self,
+        spouses: impl IntoIterator<Item = &'a FamilySpouse>,
+        names: &[PersonName],
+    ) -> Self {
+        let mut spouses: Vec<&FamilySpouse> = spouses.into_iter().collect();
+        spouses.sort_by_key(|spouse| {
+            let rank = match spouse.role {
+                SpouseRole::Husband => 0,
+                SpouseRole::Partner => 1,
+                SpouseRole::Wife => 2,
+            };
+            (rank, spouse.sort_order)
+        });
+        self.couple = spouses
+            .into_iter()
+            .filter_map(|spouse| {
+                let own = names
+                    .iter()
+                    .filter(|name| name.person_id == spouse.person_id);
+                PersonName::primary(own).and_then(CitedPerson::of)
+            })
+            .collect();
         self
     }
 
@@ -281,6 +317,9 @@ pub struct Recognition<'r> {
     /// The name of the person the citation is attached to, carried to the
     /// parts as context ([`CitationParts::person`]).
     pub person: Option<CitedPerson>,
+    /// The partners of the family the citation is attached to, carried to
+    /// the parts as context ([`CitationParts::couple`]).
+    pub couple: Vec<CitedPerson>,
 }
 
 impl Recognition<'_> {
@@ -310,6 +349,7 @@ impl Recognition<'_> {
             view_count: self.found.view_count,
             alternate_localities: self.alternate_localities.clone(),
             person: self.person.clone(),
+            couple: self.couple.clone(),
         })
     }
 
@@ -555,6 +595,7 @@ impl ArchiveRegistry {
             confirmed_locality,
             alternate_localities,
             person: evidence.person.clone(),
+            couple: evidence.couple.clone(),
         })
     }
 

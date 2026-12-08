@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Archive Portals — Resolving a Cited Source to Its Image"
 description: "The oxidgene-archives crate, which resolves a cited source to the archive portal page showing its image: the per-country catalogue of national, regional, departmental, cantonal and municipal archives, one adapter per portal platform shared by every archive running it, citation recognition in any convention — the normalized form, the words of the source and citation read with vocabularies kept as data per language, repository records, the cited event and portal addresses — for acts, tables and other series (censuses, military registers, conscription lists, succession tables), the cited person's surname sent only to an index of persons searched by name and compared, unsent, with a decennial table's ranges of surnames, the "Find in the archives" dialog completing a partial citation, the resolution contract, display in the portal's own viewer for every archive — a desktop archive window or a web tab —, attaching cited views over IIIF as a remote multi-page document that can be cropped, built but not offered until the archives can be browsed freely, caching, access etiquette, testing, delivery phases, and a survey of the platforms behind French departmental portals."
 tags: [oxidgene, specification, archives, sources, integration]
-generated: { by: human:maintainer, at: 2026-12-08T11:41:00Z }
+generated: { by: human:maintainer, at: 2026-12-08T15:40:00Z }
 sources:
   - id: arkotheque
     title: "Arkothèque, publishing software for archive services (1 égal 2)"
@@ -387,10 +387,10 @@ pub trait Platform: Send + Sync {
     /// The reuse licence the portal shows before every page of the
     /// collection, which OxidGene never accepts (§6.1); none by default.
     fn licence(&self, collection: &Collection) -> Option<Licence>;
-    /// Whether the collection is told apart by the cited person's name
-    /// (§5.1, `CitationParts::person`): an index of persons searched by
-    /// it, or tables split into ranges of surnames compared with it, never
-    /// sent (§4.3); `false` by default.
+    /// Whether the collection is told apart by the cited persons' names
+    /// (§5.1, `CitationParts::person`, `CitationParts::couple`): an index
+    /// of persons searched by the person's, or tables split into ranges of
+    /// surnames compared with them, never sent (§4.3); `false` by default.
     fn searches_by_name(&self, collection: &Collection) -> bool;
     /// Resolves parsed citation parts to a target in this collection.
     fn resolve<'a>(
@@ -491,14 +491,15 @@ cited person's surname, only when the other parts leave several persons
 (§4.5).
 
 **The cited person.** A citation's parts carry, as context, the name of the
-person the citation is about (`CitationParts::person`, §5.1). Only a
+person the citation is about (`CitationParts::person`, §5.1), or those of
+the partners of the family it is about (`CitationParts::couple`). Only a
 collection whose adapter says it `searches_by_name` — an index of persons
 whose settings declare a surname input, such as a department's military
-registers listed one row per person, or tables split into ranges of
-surnames whose rows the surname chooses among, never sending it (§4.3,
-`cells.names`) — receives it: the `Resolver`
-drops it before trying collections none of which does, so no other adapter
-sees it and the session cache (§8) keeps one entry for a register several
+registers listed one row per person, which reads the person's alone, or
+tables split into ranges of surnames whose rows the surnames choose among,
+never sending them (§4.3, `cells.names`) — receives them: the `Resolver`
+drops them before trying collections none of which does, so no other adapter
+sees them and the session cache (§8) keeps one entry for a register several
 persons' events cite.
 
 `validate` also refuses a collection holding a series (§3.1) that the
@@ -781,16 +782,20 @@ Resolution:
    one call number, the cited year's missing from the results and the
    previous one, ending in its January, returned alone).
    A table split into ranges of surnames (`cells.names`) is first narrowed
-   to the rows whose range holds the cited person's surname, from its first
-   surname to its last, both included: compared by their letters, folded
+   to the rows whose range holds a cited surname, from its first surname to
+   its last, both included: the first, among the cited couple's partners,
+   the husband first, then the cited person (`CitationParts::named`, §5.1),
+   that some range holds — a marriage's table may list it under the
+   husband's surname alone, and one listing both partners lists it under
+   his too. Surnames are compared by their letters, folded
    (case, accents, spaces, hyphens and apostrophes ignored, `Dupont-Exemple`
    filed as `dupontexemple`), the surname with its particle and without it
    (`de la Exemple` as `delaexemple` and `exemple`), since tables file a
    particle either way. A surname on a bound two ranges share (`Exemple`
    ending one range and starting the next, or spanning several) keeps each
-   of them; a surname no range holds — the tree and the table spelling it
+   of them; surnames no range holds — the tree and the table spelling them
    otherwise, or a name between two ranges, where the table lists none —,
-   and a citation naming no person, keep every row. The other criteria then
+   and a citation naming no one, keep every row. The other criteria then
    apply: a range is never guessed, and a call number grouping several
    ranges, or the image count they share, leaves the results.
    Several rows carrying the cited call number are parts of one register,
@@ -893,8 +898,9 @@ parts of a cemetery's daily registers told apart by entry number, a
 register of several files whose images the IIIF image server names, and a
 decennial table split into ranges of surnames (a surname within a range,
 on a bound two or three ranges share, between two ranges, with an accent
-or a particle, none cited; the decades read from the engine's list, the
-first one longer, none for the years between two).
+or a particle, none cited, a couple's husband before his wife; the decades
+read from the engine's list, the first one longer, none for the years
+between two).
 
 ### 4.4 Mnesys
 
@@ -2447,17 +2453,23 @@ surname, its particle included, and the given names, from the person's
 primary name; none without a surname. The person is the principal of the
 individual event the citation is attached to, or else the person it is
 attached to (`Citation::cited_person_id`). A family event has two
-principals and a family none, so their citations carry no name: the records
-searched per person, military registers, are cited for one person's events,
-and the person whose page opened the citation may not be the one the record
-is about. The name is never read for a part, never changes whether a
-citation is a link, and reaches only a collection searched by name (§4.2):
-an index of persons, which sends the surname alone, and only where the
-other parts cannot single out the person's row (§4.5, step 1), or tables
-split into ranges of surnames, which compare it with their rows and send
-nothing of it (§4.3, step 5). A marriage's decennial tables cited from the
-family's marriage event therefore carry no name, and their range is left
-to the reader among the results.
+principals and a family none, so their citations carry no person's name:
+the records searched per person, military registers, are cited for one
+person's events, and the person whose page opened the citation may not be
+the one the record is about. They carry instead the names of the family's
+partners, `CitationParts::couple` (`CitationEvidence::with_couple`): the
+family the citation is attached to, or that of the family event it is
+attached to (`Citation::cited_family_id`), each partner by their primary
+name, none without a surname, the husband first, then a partner of no
+stated role, then the wife, each role in the family's order. The names are
+never read for a part, never change whether a citation is a link, and
+reach only a collection searched by name (§4.2): an index of persons,
+which sends the person's surname alone, never a partner's, and only where
+the other parts cannot single out the person's row (§4.5, step 1), or
+tables split into ranges of surnames, which compare them with their rows
+and send nothing of them (§4.3, step 5). A marriage's decennial tables
+cited from the family's marriage event therefore open on the husband's
+range, or the wife's where no range holds his surname.
 
 The document kind also gives the kind of record attaching a view proposes
 (§6.4), `CitationParts::category`.
@@ -3793,15 +3805,16 @@ Cases the catalogue model must express:
   (`tranche_debut`, `tranche_fin`, `cells.names`), a bound shared by two
   ranges and a common surname spanning several; one call number (`V11E …`)
   groups several ranges, which share their image count. No citation names
-  the range: the cited person's surname chooses it (§4.3, step 5), and a
-  citation without a person, or one cited from a family event, ends on the
-  table's ranges. The engine also has a filter of the range by a name
-  (`tranche`), which OxidGene does not use, so that the surname is never
-  sent. The marriage tables appear to index the husband alone: a wife's
-  surname was found only under her husband's range (2026-12-08). A
-  marriage's tables cited for the wife therefore open the range of her own
-  surname, where her marriage is not listed; the citation carries one
-  person's name, not the spouse's, so the husband's cannot be tried first.
+  the range: the cited person's surname chooses it, or a cited couple's,
+  the husband's first (§4.3, step 5, §5.1), and a citation naming no one
+  ends on the table's ranges. The engine also has a filter of the range by
+  a name (`tranche`), which OxidGene does not use, so that no surname is
+  ever sent. The marriage tables appear to index the husband alone: a
+  wife's surname was found only under her husband's range (2026-12-08).
+  A marriage's tables cited from the family's marriage event, or from the
+  family, therefore open the husband's range; cited for the wife alone,
+  from her own record, they open the range of her own surname, where her
+  marriage is not listed.
   The reconstituted acts and files have no locality, and the 1926–1936
   censuses are searched by name or address on a page without an engine:
   neither is catalogued. The

@@ -86,8 +86,9 @@ impl Platform for Arkotheque {
         Some(settings.results_page(citation, &Keys::default()))
     }
 
-    /// Tables split into ranges of surnames: the cited person's surname
-    /// chooses the range, compared with the rows and never sent.
+    /// Tables split into ranges of surnames: the surname of the cited
+    /// person, or of a cited couple's husband first, chooses the range,
+    /// compared with the rows and never sent.
     fn searches_by_name(&self, collection: &Collection) -> bool {
         Settings::read(collection).is_ok_and(|settings| settings.reads_names())
     }
@@ -200,29 +201,29 @@ fn period_key<'v>(values: &[&'v str], year: u16) -> PeriodKey<'v> {
 }
 
 /// The rows of a table split into ranges of surnames whose range holds the
-/// cited person's surname: with its particle (`de la Exemple`) or without
-/// it, its letters folded (case, accents, spaces and punctuation ignored),
-/// a surname equal to a bound being in both ranges that share it. Every
-/// row when the citation names no person, the rows show no ranges, or none
-/// holds the surname — the tree and the table spelling it otherwise.
+/// surname of the first person the citation names that any range holds
+/// ([`CitationParts::named`]): a couple's husband before his wife, whose
+/// marriage a table may list under his surname alone, then the cited
+/// person. A surname is compared with its particle (`de la Exemple`) and
+/// without it, its letters folded (case, accents, spaces and punctuation
+/// ignored), a surname equal to a bound being in both ranges that share it.
+/// Every row when the citation names no one, the rows show no ranges, or
+/// none holds a surname — the tree and the table spelling it otherwise.
 fn of_person(rows: &[Candidate<Register>], citation: &CitationParts) -> Vec<Candidate<Register>> {
-    let Some(person) = &citation.person else {
-        return rows.to_vec();
-    };
-    let (_, root) = split_surname_particle(&person.surname);
-    let mut keys = vec![letters(&person.surname), letters(&root)];
-    keys.dedup();
-    keys.retain(|key| !key.is_empty());
-    let named: Vec<Candidate<Register>> = rows
-        .iter()
-        .filter(|row| keys.iter().any(|key| holds_surname(&row.payload, key)))
-        .cloned()
-        .collect();
-    if named.is_empty() {
-        rows.to_vec()
-    } else {
-        named
-    }
+    citation
+        .named()
+        .map(|person| {
+            let (_, root) = split_surname_particle(&person.surname);
+            let mut keys = vec![letters(&person.surname), letters(&root)];
+            keys.dedup();
+            keys.retain(|key| !key.is_empty());
+            rows.iter()
+                .filter(|row| keys.iter().any(|key| holds_surname(&row.payload, key)))
+                .cloned()
+                .collect::<Vec<_>>()
+        })
+        .find(|named| !named.is_empty())
+        .unwrap_or_else(|| rows.to_vec())
 }
 
 /// Reads into `settings` the content identifiers the collection's search

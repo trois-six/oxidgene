@@ -1586,6 +1586,24 @@ const AD75_TABLES_ENGINE: &str =
 /// Resolves a citation of the Paris decennial tables, about a person of
 /// `surname` when given, over the anonymized ranges of one table.
 fn tables(title: &str, surname: Option<&str>) -> (Result<ArchiveTarget, ResolveError>, Fixtures) {
+    tables_of(title, surname, &[])
+}
+
+/// A person of `surname`, as a citation names them.
+fn named(surname: &str) -> CitedPerson {
+    CitedPerson {
+        surname: surname.to_owned(),
+        given_names: Some("Jean".to_owned()),
+    }
+}
+
+/// [`tables`], the citation naming also a couple of the partners'
+/// `couple` surnames, the husband first.
+fn tables_of(
+    title: &str,
+    surname: Option<&str>,
+    couple: &[&str],
+) -> (Result<ArchiveTarget, ResolveError>, Fixtures) {
     let fetch = Fixtures {
         viewer: AD75_TABLES_VIEWER,
         engine: AD75_TABLES_ENGINE,
@@ -1593,10 +1611,8 @@ fn tables(title: &str, surname: Option<&str>) -> (Result<ArchiveTarget, ResolveE
     };
     let registry = ArchiveRegistry::embedded();
     let mut citation = registry.parse(title).expect("a normalized citation");
-    citation.person = surname.map(|surname| CitedPerson {
-        surname: surname.to_owned(),
-        given_names: Some("Jean".to_owned()),
-    });
+    citation.person = surname.map(named);
+    citation.couple = couple.iter().copied().map(named).collect();
     let (archive, collections) = registry.candidates(&citation).expect("a catalogued act");
     *fetch.page.lock().unwrap() = search_page(&Settings::read(collections[0]).unwrap().engine);
     let target = block_on(Arkotheque.resolve(archive, collections[0], &citation, &fetch));
@@ -1708,6 +1724,38 @@ fn a_table_without_the_cited_surname_is_never_guessed() {
     assert_eq!(opened_record(&target.unwrap()), fixture_record(0x7517));
     // A surname no range holds.
     let (target, _) = tables("AD75 - Paris 10e - TDM - 1923", Some("Dbexemple"));
+    assert_eq!(results_count(&target), Some(9));
+}
+
+#[test]
+fn a_marriage_s_table_opens_on_the_husband_s_range_first() {
+    // The husband's range, never sent, though the wife's is another.
+    let (target, fetch) = tables_of(
+        "AD75 - Paris 10e - TDM - 1923 - vue 5/21",
+        None,
+        &["Cexemple", "Hexemple"],
+    );
+    assert_eq!(opened_record(&target.unwrap()), fixture_record(0x7511));
+    for request in fetch.requests() {
+        let request = request.to_lowercase();
+        assert!(
+            !request.contains("cexemple") && !request.contains("hexemple"),
+            "{request}"
+        );
+    }
+    // A husband no range holds: the wife's range.
+    let (target, _) = tables_of(
+        "AD75 - Paris 10e - TDM - 1923 - vue 5/21",
+        None,
+        &["Dbexemple", "Hexemple"],
+    );
+    assert_eq!(opened_record(&target.unwrap()), fixture_record(0x7515));
+    // Neither partner held, nor the cited person: every range stays.
+    let (target, _) = tables_of(
+        "AD75 - Paris 10e - TDM - 1923",
+        Some("Dbexemple"),
+        &["Dbexemple"],
+    );
     assert_eq!(results_count(&target), Some(9));
 }
 

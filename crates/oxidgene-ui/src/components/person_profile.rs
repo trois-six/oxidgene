@@ -827,8 +827,8 @@ fn citations_by_event(detail: &PersonDetailBundle) -> HashMap<Uuid, Vec<EventCit
 }
 
 /// Everything the bundle records about a citation of `source` attached to
-/// event `event_id`, with the name of the person it is about: the event's
-/// principal, none for a family event (docs/archives.md §5.1).
+/// event `event_id`, with the names of the persons it is about: the event's
+/// principal, or a family event's partners (docs/archives.md §5.1).
 fn citation_evidence(
     detail: &PersonDetailBundle,
     source: &oxidgene_core::types::Source,
@@ -868,6 +868,15 @@ fn citation_evidence(
                 .names
                 .iter()
                 .filter(|name| name.person_id == person_id),
+        );
+    }
+    if let Some(family_id) = citation.cited_family_id(event) {
+        evidence = evidence.with_couple(
+            detail
+                .spouses
+                .iter()
+                .filter(|spouse| spouse.family_id == family_id),
+            &detail.names,
         );
     }
     evidence
@@ -2216,7 +2225,11 @@ mod tests {
     /// A page bundle of fictitious records: a person cited for their own
     /// event and for a marriage, from a catalogued series.
     fn cited_bundle(person: Uuid, birth: Uuid, marriage: Uuid) -> PersonDetailBundle {
-        let (source, family) = (Uuid::from_u128(10), Uuid::from_u128(11));
+        let (source, family, wife) = (
+            Uuid::from_u128(10),
+            Uuid::from_u128(11),
+            Uuid::from_u128(16),
+        );
         let at = "2026-01-01T00:00:00Z";
         let event = |id: Uuid, event_type: &str, person: Option<Uuid>, family: Option<Uuid>| {
             serde_json::json!({
@@ -2242,13 +2255,23 @@ mod tests {
                 "given_names": "Jean", "surname": "Nomexemple", "surname_prefix": null,
                 "prefix": null, "suffix": null, "nickname": null, "is_primary": true,
                 "sort_order": 0, "created_at": at, "updated_at": at
+            }, {
+                "id": Uuid::from_u128(15), "person_id": wife, "name_type": "birth",
+                "given_names": "Marie", "surname": "Femmexemple", "surname_prefix": null,
+                "prefix": null, "suffix": null, "nickname": null, "is_primary": true,
+                "sort_order": 0, "created_at": at, "updated_at": at
             }],
             "events": [
                 event(birth, "military_service", Some(person), None),
                 event(marriage, "marriage", None, Some(family)),
             ],
             "places": [],
-            "spouses": [],
+            "spouses": [
+                { "id": Uuid::from_u128(17), "family_id": family, "person_id": wife,
+                  "role": "wife", "sort_order": 0 },
+                { "id": Uuid::from_u128(18), "family_id": family, "person_id": person,
+                  "role": "husband", "sort_order": 1 }
+            ],
             "children": [],
             "citations": [citation(13, birth), citation(14, marriage)],
             "sources": [{
@@ -2270,19 +2293,32 @@ mod tests {
     }
 
     /// The citation of an individual event carries its principal's name to
-    /// the archive link; a family event's carries none.
+    /// the archive link; a family event's carries its partners', the
+    /// husband first.
     #[test]
     fn an_event_s_citation_carries_its_principal_s_name_to_the_archive() {
         let (person, birth, marriage) =
             (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
         let citations = citations_by_event(&cited_bundle(person, birth, marriage));
-        let person_of = |event: Uuid| match &citations[&event][0].archive {
+        let link_of = |event: Uuid| match &citations[&event][0].archive {
             Some(ArchiveOffer::Register(link)) => {
                 assert_eq!(link.citation.person, link.evidence.person);
-                link.citation.person.clone()
+                assert_eq!(link.citation.couple, link.evidence.couple);
+                link.clone()
             }
             other => panic!("expected a register, got {other:?}"),
         };
+        let person_of = |event: Uuid| link_of(event).citation.person;
+        let couple_of = |event: Uuid| {
+            link_of(event)
+                .citation
+                .couple
+                .into_iter()
+                .map(|partner| partner.surname)
+                .collect::<Vec<_>>()
+        };
+        assert!(couple_of(birth).is_empty());
+        assert_eq!(couple_of(marriage), ["Nomexemple", "Femmexemple"]);
         assert_eq!(
             person_of(birth),
             Some(oxidgene_archives::CitedPerson {
