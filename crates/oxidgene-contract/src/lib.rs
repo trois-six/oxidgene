@@ -24,6 +24,7 @@ pub mod export;
 pub mod family;
 pub mod gallery;
 pub mod geneanet;
+pub mod geneanet_sync;
 pub mod import;
 pub mod job;
 pub mod media;

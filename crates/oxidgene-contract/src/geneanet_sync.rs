@@ -1,0 +1,520 @@
+//! The synchronisation with the user's own Geneanet tree (docs/api.md,
+//! Geneanet synchronisation; docs/geneanet-sync.md).
+//!
+//! The server never talks to Geneanet: every request runs in the desktop's
+//! Geneanet window. A link or a sync is therefore a conversation in steps.
+//! The server answers each with a [`GeneanetStep`], the requests the window
+//! is to send; the client sends them, and hands their answers back
+//! ([`GeneanetAnswer`]); the step after says what to send next, until a step
+//! asks for nothing more: the link's matching ([`GeneanetLinkProposal`]) or
+//! the sync's review ([`GeneanetReview`]) is then ready.
+
+use chrono::{DateTime, Utc};
+use oxidgene_core::id::Id;
+use serde::{Deserialize, Serialize};
+
+/// What a request of the window does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlGeneanetRequestKind")
+)]
+#[serde(rename_all = "snake_case")]
+pub enum GeneanetRequestKind {
+    /// A `POST` of the saisie API on `gw.geneanet.org`: `url` is its path
+    /// with its query, `body` its form body; answered with the answer's
+    /// bytes, base64-encoded.
+    Saisie,
+    /// A page of one of the two histories on `gw.geneanet.org`: `url` is its
+    /// path with its query; answered with the page's JSON.
+    History,
+    /// The media collection, read on `www.geneanet.org` as the import reads
+    /// it; answered with the collection's JSON.
+    MediaCollection,
+    /// A medium's bytes: `url` is absolute, on a Geneanet host; answered
+    /// with the bytes, base64-encoded.
+    Fetch,
+}
+
+/// One request for the window to send.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetRequest")
+)]
+pub struct GeneanetRequest {
+    /// The request's number in the conversation, which its answer repeats.
+    pub id: u32,
+    pub kind: GeneanetRequestKind,
+    /// See [`GeneanetRequestKind`]; empty for the media collection.
+    pub url: String,
+    /// The form body of a saisie request.
+    pub body: Option<String>,
+}
+
+/// What the window answered to one request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "GeneanetAnswerInput")
+)]
+pub struct GeneanetAnswer {
+    /// The request's [`GeneanetRequest::id`].
+    pub id: u32,
+    /// The HTTP status, absent after a network failure.
+    #[serde(default)]
+    pub status: Option<u16>,
+    /// The answer, as [`GeneanetRequestKind`] says.
+    #[serde(default)]
+    pub data: Option<String>,
+    /// What went wrong, for a failed request.
+    #[serde(default)]
+    pub error: Option<String>,
+}
+
+/// The answers of one step's requests.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "GeneanetAnswersInput")
+)]
+pub struct GeneanetAnswers {
+    pub answers: Vec<GeneanetAnswer>,
+}
+
+/// What a link or a sync is reading.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlGeneanetSyncPhase")
+)]
+#[serde(rename_all = "snake_case")]
+pub enum GeneanetSyncPhase {
+    /// The two histories, and at a link the tree's configuration.
+    Histories,
+    /// The indexes of the persons known by their key alone.
+    Keys,
+    /// The persons and families the histories name: `done` of `total`.
+    Records,
+    /// The media collection.
+    Media,
+    /// The new media's bytes: `done` of `total`.
+    Fetching,
+    /// Nothing more to read: the matching or the review is ready.
+    Ready,
+}
+
+/// Why a link or a sync stopped. The client words it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlGeneanetSyncFailure")
+)]
+#[serde(rename_all = "snake_case")]
+pub enum GeneanetSyncFailure {
+    /// Geneanet answered as to someone signed out (401, 403).
+    SignedOut,
+    /// The base is locked by another write (409).
+    Locked,
+    /// Another HTTP error, or a network failure.
+    Http,
+    /// Geneanet answered a request with something other than its answer:
+    /// the mode was refused or renamed (docs/geneanet-sync.md §12, V10).
+    Refused,
+    /// The window is signed in to another tree than the one linked.
+    WrongTree,
+    /// No link or sync is under way: the server restarted, or another one
+    /// replaced it.
+    NoSession,
+}
+
+/// The next requests of a link or a sync, or its end.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetStep")
+)]
+pub struct GeneanetStep {
+    pub phase: GeneanetSyncPhase,
+    /// What is read so far of the phase's records or media.
+    pub done: u32,
+    /// How many the phase reads; 0 when not known.
+    pub total: u32,
+    /// What the window sends next; none once the phase is
+    /// [`GeneanetSyncPhase::Ready`] or the conversation failed.
+    pub requests: Vec<GeneanetRequest>,
+    /// Why the conversation stopped, which ends it.
+    pub failure: Option<GeneanetSyncFailure>,
+}
+
+/// Whether and how a tree is linked.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetStatus")
+)]
+pub struct GeneanetStatus {
+    pub linked: bool,
+    /// The GeneWeb base name of the Geneanet tree.
+    pub base: Option<String>,
+    /// When the last synchronisation ended.
+    pub synced_at: Option<DateTime<Utc>>,
+    /// The persons and families whose OxidGene changes wait to be sent to
+    /// Geneanet.
+    pub waiting: u32,
+    /// Whether a review is held, to show again until the next sync.
+    pub review: bool,
+}
+
+/// What starts a link: the Geneanet tree's GeneWeb export and what the
+/// window read of the tree's page.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "GeneanetLinkInput")
+)]
+pub struct GeneanetLinkStart {
+    /// The `.gw` file, base64-encoded.
+    pub gw_base64: String,
+    pub file_name: String,
+    /// The GeneWeb base name.
+    pub base: String,
+    /// The base's Sosa reference (`indexZ`), when the page gave it.
+    #[serde(default)]
+    pub sosa_reference: Option<i32>,
+}
+
+/// A person of one side that the matching did not pair.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetUnmatched")
+)]
+pub struct GeneanetUnmatched {
+    /// The remote person's GeneWeb key; `None` for a local person.
+    pub key: Option<String>,
+    /// The local person; `None` for a remote person.
+    pub person_id: Option<Id>,
+    /// Their name and years, as the matching read them.
+    pub label: String,
+}
+
+/// The matching of a link (docs/geneanet-sync.md §5, step 3).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetLinkProposal")
+)]
+pub struct GeneanetLinkProposal {
+    /// The GeneWeb base name the link records.
+    pub base: String,
+    /// Persons of the export.
+    pub remote_count: u32,
+    /// Matched by the identity an import recorded.
+    pub by_identity: u32,
+    /// Matched by their key, years and parents.
+    pub by_key: u32,
+    /// Matched by their place among the families.
+    pub by_structure: u32,
+    /// The export's persons left unmatched: created in the tree unless
+    /// matched by hand.
+    pub remote_unmatched: Vec<GeneanetUnmatched>,
+    /// The tree's persons left unmatched: waiting to be created on Geneanet
+    /// unless matched by hand or kept local.
+    pub local_unmatched: Vec<GeneanetUnmatched>,
+}
+
+/// A remote person matched by hand.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "GeneanetManualMatchInput")
+)]
+pub struct GeneanetManualMatch {
+    pub key: String,
+    pub person_id: Id,
+}
+
+/// The reader's choices on the matching, which record the link.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "GeneanetLinkChoicesInput")
+)]
+#[serde(default)]
+pub struct GeneanetLinkChoices {
+    /// Remote persons matched by hand to a person of the tree.
+    #[cfg_attr(feature = "graphql", graphql(default))]
+    pub matches: Vec<GeneanetManualMatch>,
+    /// Local persons left out of the synchronisation.
+    #[cfg_attr(feature = "graphql", graphql(default))]
+    pub local_only: Vec<Id>,
+}
+
+/// One side of the synchronisation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlGeneanetSide")
+)]
+#[serde(rename_all = "snake_case")]
+pub enum GeneanetSide {
+    Oxidgene,
+    Geneanet,
+}
+
+/// What a changed field or element does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlGeneanetChangeKind")
+)]
+#[serde(rename_all = "snake_case")]
+pub enum GeneanetChangeKind {
+    /// Changed in OxidGene only: waits to be sent to Geneanet.
+    ToGeneanet,
+    /// Changed on Geneanet only: applied to OxidGene.
+    ToOxidgene,
+    /// Changed alike on both sides.
+    Same,
+    /// Changed differently on both sides: the reader settles it.
+    Conflict,
+}
+
+/// What became of a record as a whole.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlGeneanetRecordChange")
+)]
+#[serde(rename_all = "snake_case")]
+pub enum GeneanetRecordChange {
+    /// Changed on one side or both.
+    Changed,
+    /// Created on Geneanet: created in OxidGene once confirmed.
+    CreatedOnGeneanet,
+    /// Created in OxidGene: waits to be created on Geneanet.
+    CreatedInOxidgene,
+    /// Deleted on Geneanet: deleted in OxidGene once confirmed.
+    DeletedOnGeneanet,
+    /// Deleted in OxidGene: waits to be deleted on Geneanet.
+    DeletedInOxidgene,
+    /// Merged into another person on Geneanet.
+    MergedOnGeneanet,
+}
+
+/// A person or a family.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlGeneanetRecordKind")
+)]
+#[serde(rename_all = "snake_case")]
+pub enum GeneanetRecordKind {
+    Person,
+    Family,
+}
+
+/// One changed field or list element of a record, with its three values
+/// as text, `None` where it is absent.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetReviewLine")
+)]
+pub struct GeneanetReviewLine {
+    /// Where, as `field`, `list[element]` or `list[element].field`; empty
+    /// for the whole record.
+    pub path: String,
+    /// The field's name, the last part of `path` without its element.
+    pub field: String,
+    pub kind: GeneanetChangeKind,
+    pub base: Option<String>,
+    pub oxidgene: Option<String>,
+    pub geneanet: Option<String>,
+}
+
+/// A person or a family that changed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetReviewRecord")
+)]
+pub struct GeneanetReviewRecord {
+    /// The record's id in the review, which a resolution names.
+    pub id: String,
+    pub kind: GeneanetRecordKind,
+    pub change: GeneanetRecordChange,
+    /// The person's name and years, or the spouses' names.
+    pub label: String,
+    /// The local person or family, when it exists.
+    pub entity_id: Option<Id>,
+    /// Whether a choice of the reader's is needed: a conflict, or a
+    /// deletion or merge to confirm.
+    pub needs_choice: bool,
+    /// Whether it has changes for OxidGene.
+    pub to_oxidgene: bool,
+    /// Whether it has changes waiting for Geneanet.
+    pub to_geneanet: bool,
+    /// Whether OxidGene changed it again while the review was open: its
+    /// lines were read again.
+    pub marked: bool,
+    /// The editor and date of its newest Geneanet history entry.
+    pub editor: Option<String>,
+    pub edited_at: Option<DateTime<Utc>>,
+    pub lines: Vec<GeneanetReviewLine>,
+}
+
+/// What changed in a medium on Geneanet (docs/geneanet-sync.md §10.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlGeneanetMediaChangeKind")
+)]
+#[serde(rename_all = "snake_case")]
+pub enum GeneanetMediaChangeKind {
+    /// A new deposit, imported with its links.
+    NewMedium,
+    /// A new reference of a known page: a new link, boxed when it is.
+    NewLink,
+    /// A reference removed: its link or box removed.
+    RemovedLink,
+    /// A box redrawn.
+    MovedBox,
+    /// A page's transcript changed.
+    Transcript,
+}
+
+/// One media change from Geneanet.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetMediaChange")
+)]
+pub struct GeneanetMediaChange {
+    /// The change's id in the review, which a postponement names.
+    pub id: String,
+    pub kind: GeneanetMediaChangeKind,
+    /// The medium's title on Geneanet.
+    pub title: Option<String>,
+    /// The person concerned, by name.
+    pub person: Option<String>,
+}
+
+/// The review of a sync (docs/ui-settings.md §10b).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetReview")
+)]
+pub struct GeneanetReview {
+    /// The records that changed, those needing a choice first.
+    pub records: Vec<GeneanetReviewRecord>,
+    /// The media changes from Geneanet.
+    pub media: Vec<GeneanetMediaChange>,
+    /// Links of the media history to Geneanet's indexed records, for
+    /// information (§10.4).
+    pub indexed_records: u32,
+}
+
+/// The reader's choice on one record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "GeneanetFieldChoiceInput")
+)]
+pub struct GeneanetFieldChoice {
+    pub path: String,
+    pub side: GeneanetSide,
+}
+
+/// How the reader settled one record.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "GeneanetResolutionInput")
+)]
+pub struct GeneanetResolution {
+    /// The record's [`GeneanetReviewRecord::id`].
+    pub record: String,
+    /// Left out of this sync, to come back at the next.
+    #[serde(default)]
+    #[cfg_attr(feature = "graphql", graphql(default))]
+    pub postpone: bool,
+    /// The side the whole record keeps.
+    #[serde(default)]
+    pub side: Option<GeneanetSide>,
+    /// The side each conflict keeps.
+    #[serde(default)]
+    #[cfg_attr(feature = "graphql", graphql(default))]
+    pub fields: Vec<GeneanetFieldChoice>,
+}
+
+/// What Apply sends: every choice of the review.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "GeneanetApplyInput")
+)]
+#[serde(default)]
+pub struct GeneanetApply {
+    #[cfg_attr(feature = "graphql", graphql(default))]
+    pub resolutions: Vec<GeneanetResolution>,
+    /// The media changes left out of this sync.
+    #[cfg_attr(feature = "graphql", graphql(default))]
+    pub postponed_media: Vec<String>,
+}
+
+/// What Apply did, or why it did nothing.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetReceipt")
+)]
+pub struct GeneanetReceipt {
+    /// Nothing was applied: OxidGene changed records of the plan while the
+    /// review was open, and the review, read again, marks them.
+    pub review_changed: bool,
+    /// Persons created, changed and deleted in OxidGene.
+    pub persons_created: u32,
+    pub persons_changed: u32,
+    pub persons_deleted: u32,
+    /// Families created, changed and deleted in OxidGene.
+    pub families_created: u32,
+    pub families_changed: u32,
+    pub families_deleted: u32,
+    /// Media changes applied in OxidGene.
+    pub media_changes: u32,
+    /// Records whose OxidGene changes wait to be sent to Geneanet.
+    pub waiting: u32,
+    /// Records and media changes postponed.
+    pub postponed: u32,
+    /// What could not be applied, one line each.
+    pub warnings: Vec<String>,
+}

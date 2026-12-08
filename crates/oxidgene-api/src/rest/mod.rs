@@ -23,6 +23,7 @@ pub mod file_export;
 pub mod file_import;
 pub mod gedcom;
 pub mod geneanet;
+pub mod geneanet_sync;
 pub mod history;
 #[cfg(feature = "auth")]
 pub mod me;

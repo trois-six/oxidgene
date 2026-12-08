@@ -286,6 +286,49 @@ const REST: &[(&str, &str, Requirement)] = &[
         "/trees/{tree_id}/geneanet/session/read",
         Tree(P::Import),
     ),
+    // The synchronisation with a Geneanet tree writes into the tree what
+    // Geneanet changed: the right to import into it.
+    ("GET", "/trees/{tree_id}/geneanet/sync", Tree(P::Import)),
+    (
+        "GET",
+        "/trees/{tree_id}/geneanet/sync/link",
+        Tree(P::Import),
+    ),
+    (
+        "POST",
+        "/trees/{tree_id}/geneanet/sync/link",
+        Tree(P::Import),
+    ),
+    (
+        "DELETE",
+        "/trees/{tree_id}/geneanet/sync/link",
+        Tree(P::Import),
+    ),
+    (
+        "POST",
+        "/trees/{tree_id}/geneanet/sync/link/confirm",
+        Tree(P::Import),
+    ),
+    (
+        "POST",
+        "/trees/{tree_id}/geneanet/sync/start",
+        Tree(P::Import),
+    ),
+    (
+        "POST",
+        "/trees/{tree_id}/geneanet/sync/answers",
+        Tree(P::Import),
+    ),
+    (
+        "GET",
+        "/trees/{tree_id}/geneanet/sync/review",
+        Tree(P::Import),
+    ),
+    (
+        "POST",
+        "/trees/{tree_id}/geneanet/sync/apply",
+        Tree(P::Import),
+    ),
     // Families and their members.
     ("GET", "/trees/{tree_id}/families", Tree(P::Read)),
     ("POST", "/trees/{tree_id}/families", Tree(P::Create)),
@@ -874,6 +917,15 @@ const GRAPHQL: &[(&str, Requirement)] = &[
     ("geneanetPlan", Tree(P::Import)),
     ("geneanetPreview", Tree(P::Import)),
     ("readGeneanetSession", Tree(P::Import)),
+    ("geneanetSyncStatus", Tree(P::Import)),
+    ("geneanetLinkProposal", Tree(P::Import)),
+    ("startGeneanetLink", Tree(P::Import)),
+    ("unlinkGeneanet", Tree(P::Import)),
+    ("confirmGeneanetLink", Tree(P::Import)),
+    ("startGeneanetSync", Tree(P::Import)),
+    ("answerGeneanet", Tree(P::Import)),
+    ("geneanetReview", Tree(P::Import)),
+    ("applyGeneanetSync", Tree(P::Import)),
     ("families", Tree(P::Read)),
     ("family", Tree(P::Read)),
     ("createFamily", Tree(P::Create)),

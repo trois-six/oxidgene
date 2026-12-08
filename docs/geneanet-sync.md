@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-07T21:44:12Z }
+generated: { by: human:maintainer, at: 2026-12-08T11:41:23Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -23,8 +23,10 @@ sources:
 
 ![OxidGene](../assets/brand/OxidGene.png)
 
-**Status: planned. Phase 0 is implemented — the tables of §4 and the
-identities imports record — and phases 1 to 3 are not.** The delivery phases are in §13
+**Status: planned. Phases 0 and 1 are implemented — the tables of §4,
+the identities imports record, the link, the reading of both histories and
+the records they name, the merge, the review and Geneanet's changes applied
+to OxidGene — and phases 2 and 3, the writes to Geneanet, are not.** The delivery phases are in §13
 and in the [Roadmap](roadmap.md). The surfaces of §3 were observed in a
 browser on 2026-12-07 and are recorded, anonymized, in [Geneanet Upload API
 §14](geneanet-upload-api.md).
@@ -95,8 +97,16 @@ header. `<base>` is the user's GeneWeb base name.
 The `arbre` parameter carries the plugin's mode in lower case without its
 `API_` prefix: `edit_person` is `API_EDIT_PERSON`. The proxy maps these
 names, and not always so: the website calls `API_GRAPH_TREE_V2`
-`graph_v2`. The other modes' names follow the rule until observed (§12,
-V10). The message names the record (`IndexPerson{index}` for a person, of
+`graph_v2`. `edit_family_request` and `edit_family` were observed on the
+website (2026-12-07): opening a family's form sends `AddChildRequest{index}`
+with `arbre=edit_family_request`, answered by the person's families
+(`EditFamilyRequest`, the family's `digest` present but empty), and choosing
+another spouse sends `IndexPersonAndFamily{index_person, index_family}`
+with `arbre=edit_family`. `get_config` follows the rule until observed
+(§12, V10). The names live in one place
+(`oxidgene_geneanet::sync::request::Mode`), and an answer that is not the
+mode's message ends the sync with a failure the reader sees, never a
+silent skip. The message names the record (`IndexPerson{index}` for a person, of
 the same shape as `api.proto`'s `Index`); `iz` is the base's Sosa
 reference (`indexz`), which the plugin only uses to number Sosas and which
 the tree page gives in its configuration. The served
@@ -196,6 +206,17 @@ their base beside their identity in `geneanet_identity` (the reference's
 person, box and the transcript's text hash, columns phase 1 adds), and a
 deleted medium's in the base of the persons it was linked to.
 
+Phase 1 adds, on `geneanet_identity`, `local_only` (a person the reader
+left out of the synchronisation at the link) and the media base
+(`reference_person`, the key of the person a reference names;
+`reference_box`, its box as Geneanet draws it; `transcript_hash`, the hash
+of a page's transcript), and on `geneanet_base`, `waiting`: OxidGene's state
+differs from the base, which is Geneanet's, and waits to be sent (§6.5). A
+person identity without a key or an index, not local only, is a person
+created in OxidGene that waits to be created on Geneanet. A media base
+never recorded — media imported before the columns existed — is taken as it
+is at the next sync, without a change.
+
 ## 5. Linking a tree
 
 A tree is linked once, from the Geneanet section of the tree's settings
@@ -225,6 +246,15 @@ A tree is linked once, from the Geneanet section of the tree's settings
    change, which the reader sees in the review before anything is sent, and
    can turn around (§8.3).
 
+The link is one transaction: the export's persons left unmatched are
+created in the tree with the families between persons of both sides, every
+identity and base row is written, and the link with the newest entry of each
+history as its cursors (none for a history still empty, whose every later
+entry is new) and no change history cursor: the first sync compares every
+linked record, which is how the differences found at the link show. The
+export is read in memory as a `.gw` import would write it, so that both sides
+are gathered and projected by the same code.
+
 A tree imported from Geneanet before phase 0 links like any other tree.
 Unlinking deletes the three tables' rows of the tree and nothing else.
 
@@ -244,6 +274,16 @@ Unlinking deletes the three tables' rows of the tree and nothing else.
 
 The steps run again from 2 if the reader leaves the review for longer than
 the history allows to trust (§6.4).
+
+A link and a sync are conversations of steps between the client and the
+server ([API](api.md), Geneanet synchronisation): the server builds each
+step's requests, the client runs them in the Geneanet window and hands their
+answers back, and the next step follows from them. The server holds each
+tree's conversation — what it read, then the review — in memory, one per
+tree, until the review is applied, another conversation starts, the tree is
+unlinked or the application stops; it is the sync's working state, read in
+place of nothing the database holds. Leaving the settings keeps the review,
+which **Synchronise** replaces.
 
 ### 6.2 Reading the remote changes
 
@@ -300,6 +340,15 @@ A record that the history names and whose `digest` equals its base's is
 unchanged, which is how the synchronisation's own writes, which appear in the
 history as the user's, are not read back as remote changes.
 
+### 6.2.1 Which local records
+
+The local changes are the persons and families the change history names
+after `local_cursor`: as an entry's entity or subject, by a version it
+stored, through a place or a source it wrote (their users), and the families
+of every person named. Add the records whose base waits (§6.5) and the
+persons created in OxidGene that wait to be created on Geneanet. With no
+`local_cursor`, the first sync after a link, every linked record.
+
 ### 6.3 Finding a record again
 
 A key that no longer exists, and a key never seen, are the two halves of a
@@ -309,6 +358,11 @@ otherwise by its place in the families of the base (same parents, same
 spouses, same children) and its dates, offered to the reader when the match
 is not unique. The same matching finds the local person of a remote one that
 OxidGene merged or split.
+
+Geneanet lists the rename under the new key alone, so the old key is among
+the new entries only when an earlier change of it is; a key never seen
+whose index is a base's is therefore paired with that base's key even when
+the history does not name it.
 
 ### 6.4 Concurrency
 
@@ -327,6 +381,21 @@ The review takes time, during which either side may change.
   compares it with the one the plan read.
 - A base locked by another write answers `409`: the write waits and is
   retried once, then left pending.
+
+### 6.5 Applying in phase 1
+
+Phase 1 writes nothing to Geneanet. A record OxidGene takes is written to
+the tree from its agreed state (§7). Its base then becomes Geneanet's
+state as read, with its `digest` and index; when OxidGene's state differs —
+a change of OxidGene's, kept — the base is marked `waiting`, and the next
+sync compares it again, so that the change waits for phases 2 and 3 instead
+of being forgotten. A record deleted in OxidGene and still on Geneanet keeps
+its base, waiting; one Geneanet deleted and OxidGene kept loses its base and
+its identity's key, and waits to be created there. A record postponed keeps
+its base, waiting when OxidGene has it, and the edit history's cursor stops
+before the oldest entry naming it, so that the next sync reads it again; a
+postponed media change keeps the media history's cursor. The change history
+cursor then takes the sync's own entry.
 
 ## 7. The canonical form
 
@@ -536,9 +605,16 @@ boxes, and changed transcripts.
 
 ### 10.2 Applying in OxidGene
 
-A new medium is fetched through the window as the import fetches it, under
-the tree's media answer ([Import §9.3.1](ui-import.md)); links, vignettes and
-transcripts follow the import's rules.
+A new medium is fetched through the window as the import fetches it, and
+kept as Geneanet's rendition of each page (the import's `renditions`
+answer, [Import §9.3.1](ui-import.md)): a sync has no data archive to read
+originals from. It is joined onto the tree's persons by the keys their
+identities hold; links, vignettes and transcripts follow the import's
+rules. A reference new on a known page becomes a link of the medium (and
+the box drawn round the person); a reference gone removes its link or box
+unless another reference holds it; a reference naming another person moves
+its link; a box redrawn moves its vignette; a transcript changed replaces
+the note the import wrote of it.
 
 ### 10.3 Writing to Geneanet (phase 3)
 
@@ -577,7 +653,10 @@ base or Geneanet identifier (`cross-cutting.md`).
 ### 11.3 History
 
 A sync's local writes are recorded in the change history under the `import`
-category with the `geneanet sync` source, so that the [Person
+category with the `geneanet sync` source (one entry per sync, action
+`import`, about the tree, `details.format` `geneanet_sync`, storing the prior
+state of every person it changes; a person merge it makes records its own
+entry), so that the [Person
 History](ui-person-history.md) shows which state came from Geneanet and a
 restore can undo it. A sync records, in the tree's history, one entry
 summarising what it sent to Geneanet.
@@ -598,7 +677,7 @@ thing, on the user's own tree:
 | V7 | Does the edit history show the user's own writes made through the API, and under which editor? | Phase 3 |
 | V8 | The first path segment of the media history: `/my-tree/`, as the edit history's (2026-12-07) | Done |
 | V9 | Does the proxy answer `API_ALL_PERSONS` (every person with its key and index, paged) and `API_LAST_MODIFIED_PERSONS` (a date range)? Either would save requests at the first synchronisation; §6.2 does without them | Phase 1 |
-| V10 | The `arbre` names of `API_EDIT_FAMILY`, `API_EDIT_FAMILY_REQUEST` and `API_GET_CONFIG` (`edit_family`, `edit_family_request`, `get_config` by the rule of §3, which `graph_v2` breaks), and whether `API_GRAPH_TREE_V2` resolves a key folded as `oxidgene-geneanet` folds it | Phase 1 |
+| V10 | The `arbre` names of `API_EDIT_FAMILY`, `API_EDIT_FAMILY_REQUEST` and `API_GET_CONFIG`: `edit_family_request` and `edit_family` **observed** (2026-12-07, §3); `get_config`, never called by the forms observed, and whether `API_GRAPH_TREE_V2` resolves a key folded as `oxidgene-geneanet` folds it, **still open** | Partly done; the rest before a release |
 
 ## 13. Delivery phases
 

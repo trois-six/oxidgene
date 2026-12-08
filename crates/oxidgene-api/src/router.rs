@@ -24,6 +24,12 @@ const GENEANET_BODY_LIMIT: usize = 32 * 1024 * 1024;
 /// mounts the route, for its own window.
 const GENEANET_IMPORT_BODY_LIMIT: usize = 1024 * 1024 * 1024;
 
+/// Body limit of the answers of a Geneanet synchronisation's step
+/// (256 MiB): a history page or a record is a few kilobytes, but a step of
+/// the sync's media carries the new media themselves, base64-encoded, which
+/// the window fetched for it (docs/geneanet-sync.md §10.2).
+const GENEANET_SYNC_ANSWERS_LIMIT: usize = 256 * 1024 * 1024;
+
 /// Body limit of a GraphQL request (2 MiB): operations and their variables,
 /// a `.gw` or a small file in base64 at most. Files go through REST, which
 /// streams them.
@@ -68,6 +74,7 @@ use crate::rest::file_export;
 use crate::rest::file_import;
 use crate::rest::gedcom;
 use crate::rest::geneanet;
+use crate::rest::geneanet_sync;
 use crate::rest::history;
 #[cfg(feature = "auth")]
 use crate::rest::me;
@@ -610,6 +617,33 @@ pub fn build_router(state: AppState) -> Router {
         )
         .layer(DefaultBodyLimit::max(GENEANET_BODY_LIMIT));
 
+    // The synchronisation with a Geneanet tree (docs/geneanet-sync.md): a
+    // conversation of steps whose requests the desktop's Geneanet window
+    // runs, under the tree's import permission.
+    let geneanet_sync_routes = Router::new()
+        .route("/{tree_id}/geneanet/sync", get(geneanet_sync::status))
+        .route(
+            "/{tree_id}/geneanet/sync/link",
+            get(geneanet_sync::link_proposal)
+                .post(geneanet_sync::start_link)
+                .delete(geneanet_sync::unlink),
+        )
+        .route(
+            "/{tree_id}/geneanet/sync/link/confirm",
+            post(geneanet_sync::confirm_link),
+        )
+        .route("/{tree_id}/geneanet/sync/start", post(geneanet_sync::start))
+        .route(
+            "/{tree_id}/geneanet/sync/review",
+            get(geneanet_sync::review),
+        )
+        .route("/{tree_id}/geneanet/sync/apply", post(geneanet_sync::apply))
+        .layer(DefaultBodyLimit::max(GENEANET_BODY_LIMIT))
+        .route(
+            "/{tree_id}/geneanet/sync/answers",
+            post(geneanet_sync::answers).layer(DefaultBodyLimit::max(GENEANET_SYNC_ANSWERS_LIMIT)),
+        );
+
     // The operations that exchange paths of the server's own disk
     // (docs/api.md, Geneanet import): the desktop's, whose in-process
     // server reads the very files its one user picked. They are bound
@@ -672,9 +706,12 @@ pub fn build_router(state: AppState) -> Router {
         state.profiles.clone(),
         state.purge.clone(),
         state.media.clone(),
-        state.work_dir.clone(),
-        state.archives.clone(),
-        state.limits,
+        crate::graphql::Services {
+            work_dir: state.work_dir.clone(),
+            archives: state.archives.clone(),
+            limits: state.limits,
+            geneanet_sync: state.geneanet_sync.clone(),
+        },
     );
 
     #[cfg(feature = "graphql")]
@@ -804,7 +841,8 @@ pub fn build_router(state: AppState) -> Router {
                 .merge(profile_routes)
                 .merge(history_routes)
                 .merge(import_export_routes)
-                .merge(geneanet_routes),
+                .merge(geneanet_routes)
+                .merge(geneanet_sync_routes),
         )
         .nest("/api/v1/reference", reference_routes)
         // The programs a GEDCOM export can be written for: not tied to a

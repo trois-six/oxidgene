@@ -3,7 +3,7 @@ type: "API Specification"
 title: "API Contract"
 description: "REST and GraphQL contract for OxidGene, including endpoints, pagination, and payload conventions."
 tags: [oxidgene, specification, api, contract]
-generated: { by: human:maintainer, at: 2026-12-02T12:37:25Z }
+generated: { by: human:maintainer, at: 2026-12-08T11:15:47Z }
 ---
 
 
@@ -1947,6 +1947,49 @@ account fills well past the wizard's 32 MiB.
 
 Used by: [Import](ui-import.md) (From Geneanet tab)
 
+### Geneanet synchronisation
+
+The synchronisation of a tree with the user's own Geneanet tree
+([Geneanet Synchronisation](geneanet-sync.md)). The server sends no request
+to Geneanet: a link and a sync are each a conversation of steps. Every step
+answers a `GeneanetStep` — `{ phase, done, total, requests, failure }` — whose
+`requests` the client runs in the desktop's Geneanet window, then posts their
+answers to `…/geneanet/sync/answers`, which answers the next step; a step
+without requests ends the conversation, with the matching or the review
+ready, or with a `failure`. A request is `{ id, kind, url, body }`: `kind`
+`saisie` (a `POST` of the saisie API, `url` its path and query, `body` its
+form body; answered with the answer's bytes in base64), `history` (a page of
+a history, answered with its JSON), `media_collection` (the media
+collection, answered with its JSON) or `fetch` (a medium's bytes at an
+absolute Geneanet `url`, in base64). An answer is `{ id, status?, data?,
+error? }`. `phase` is `histories`, `keys`, `records`, `media`, `fetching` or
+`ready`; `done` of `total` counts the records or media of the phase.
+`failure` is `signed_out` (401, 403), `locked` (409), `http` (another
+status, a network failure), `refused` (an answer that is not the mode's
+message: a refused or renamed mode, [Geneanet Synchronisation
+§12](geneanet-sync.md), V10), `wrong_tree` (the window is signed in to
+another tree than the one linked) or `no_session` (no conversation under
+way); a failure ends the conversation.
+
+The conversation's state is held by the server, one per tree, until the
+review is applied, another conversation starts, the tree is unlinked or the
+server stops. Every operation takes the tree's `import` permission: a sync
+writes into the tree what Geneanet changed.
+
+| Method | Path | Description |
+|--------|------|-------------|
+| `GET` | `/trees/{tree_id}/geneanet/sync` | `{ linked, base, synced_at, waiting, review }`: whether the tree is linked, to which GeneWeb base, when the last sync ended, how many persons and families wait to be sent to Geneanet, and whether a review is held. GraphQL: `geneanetSyncStatus(treeId)` |
+| `POST` | `/trees/{tree_id}/geneanet/sync/link` | **Start a link.** `{ gw_base64, file_name, base, sosa_reference? }`: the Geneanet tree's GeneWeb export, and the base name and Sosa reference the window read. Answers the first step: the newest page of each history and the tree's configuration. `409` when the tree is linked. GraphQL: `startGeneanetLink(treeId, input)` |
+| `GET` | `/trees/{tree_id}/geneanet/sync/link` | **The matching**, once the link's last step is answered: `{ base, remote_count, by_identity, by_key, by_structure, remote_unmatched, local_unmatched }`, each unmatched person `{ key?, person_id?, label }`. `409` before. GraphQL: `geneanetLinkProposal(treeId)` |
+| `POST` | `/trees/{tree_id}/geneanet/sync/link/confirm` | **Record the link.** `{ matches: [{ key, person_id }], local_only: [person_id] }`: the export's persons matched by hand, the tree's left out of the synchronisation. Creates in the tree the export's persons left unmatched and the families between persons of both, records the identities, the base and the cursors, in one transaction with its change history entry. Answers the status. GraphQL: `confirmGeneanetLink(treeId, input)` |
+| `DELETE` | `/trees/{tree_id}/geneanet/sync/link` | **Unlink**: deletes the tree's link, identities and base, nothing else. `204`. GraphQL: `unlinkGeneanet(treeId)` |
+| `POST` | `/trees/{tree_id}/geneanet/sync/start` | **Start a sync.** `{ base }`: the base name the window read, which must be the linked tree's (otherwise the step's `failure` is `wrong_tree`). Answers the first step. `409` when the tree is not linked. GraphQL: `startGeneanetSync(treeId, base)` |
+| `POST` | `/trees/{tree_id}/geneanet/sync/answers` | **The answers of the last step**: `{ answers: [...] }`. Answers the next step. At most 256 MiB: a step of the sync's media carries the new media. GraphQL: `answerGeneanet(treeId, input)` |
+| `GET` | `/trees/{tree_id}/geneanet/sync/review` | **The review**: `{ records, media, indexed_records }`, the records needing a choice first. A record is `{ id, kind, change, label, entity_id?, needs_choice, to_oxidgene, to_geneanet, marked, editor?, edited_at?, lines }`; `change` is `changed`, `created_on_geneanet`, `created_in_oxidgene`, `deleted_on_geneanet`, `deleted_in_oxidgene` or `merged_on_geneanet`; a line is `{ path, field, kind, base?, oxidgene?, geneanet? }`, `kind` `to_geneanet`, `to_oxidgene`, `same` or `conflict`. A media change is `{ id, kind, title?, person? }`, `kind` `new_medium`, `new_link`, `removed_link`, `moved_box` or `transcript`. `409` before the review is ready. GraphQL: `geneanetReview(treeId)` |
+| `POST` | `/trees/{tree_id}/geneanet/sync/apply` | **Apply the review.** `{ resolutions: [{ record, postpone?, side?, fields: [{ path, side }] }], postponed_media: [id] }`, `side` `oxidgene` or `geneanet`. Every record needing a choice must be settled or postponed (`400` otherwise). When the tree changed since the review was read, nothing is applied: the receipt's `review_changed` is set and the review, read again, marks the records changed. Otherwise Geneanet's changes are written to the tree in one transaction, with the change history's entry (category `import`, format `geneanet_sync`) and the projections, and the cursors and the base advance; OxidGene's changes wait. Answers `{ review_changed, persons_created, persons_changed, persons_deleted, families_created, families_changed, families_deleted, media_changes, waiting, postponed, warnings }`. GraphQL: `applyGeneanetSync(treeId, input)` |
+
+Used by: [Tree Settings §10b](ui-settings.md) (desktop only).
+
 ### Profiles & Pedigree
 
 Person profiles are materialized in `person_denorm`; pedigrees are assembled
@@ -2385,6 +2428,16 @@ input)`. Each takes the `treeId` of the tree the wizard was opened from and
 its `import` permission, as its REST route does. A caller polls
 `importJobStatus`; `result` is set for GEDCOM/GEDZIP/GeneWeb jobs and
 `geneanetResult` is set for a completed Geneanet job.
+
+The synchronisation with a Geneanet tree has the same operations as its
+REST routes, with the same bodies in camel case: `geneanetSyncStatus`,
+`geneanetLinkProposal` and `geneanetReview` read; `startGeneanetLink(treeId,
+input: GeneanetLinkInput)`, `confirmGeneanetLink(treeId, input:
+GeneanetLinkChoicesInput)`, `unlinkGeneanet(treeId)`, `startGeneanetSync(treeId,
+base)`, `answerGeneanet(treeId, input: GeneanetAnswersInput)` and
+`applyGeneanetSync(treeId, input: GeneanetApplyInput)` write. Its enums are
+in upper case (`READY`, `SIGNED_OUT`, `TO_OXIDGENE`…). The REST and GraphQL
+surfaces share the conversations under way.
 
 ---
 

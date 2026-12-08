@@ -1,0 +1,397 @@
+//! The synchronisation of a desktop tree with the user's own Geneanet tree
+//! (docs/geneanet-sync.md): linking a tree, a sync's reading, its review
+//! and the application of its result to the tree.
+//!
+//! The server sends no request to Geneanet. A link and a sync are each a
+//! conversation of steps with the client, which runs the requests of each
+//! step in the Geneanet window and hands their answers back
+//! (`oxidgene_contract::geneanet_sync`). The conversation's state is held
+//! here, one per tree, in [`Sessions`]: what was read, then the review,
+//! until the reader applies it, starts another, or unlinks the tree, or the
+//! server stops. It is working state, not a cache: nothing of it is read in
+//! place of the database (docs/geneanet-sync.md §6.1).
+//!
+//! The pieces: `records` reads a tree's records and gathers them for the
+//! canonical form; `link` matches an export's persons to the tree's and
+//! records the link; `sync` reads the histories and the records they
+//! name; `review` merges each record and applies the reader's choices,
+//! through `apply`, which writes a record of the canonical form into the
+//! tree; `media` compares the media collection with the identities and
+//! applies its changes as the import would.
+
+mod apply;
+mod link;
+mod media;
+mod records;
+mod review;
+mod sync;
+
+use std::collections::HashMap;
+use std::sync::Mutex;
+
+use oxidgene_contract::geneanet_sync::{
+    GeneanetAnswer, GeneanetApply, GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart,
+    GeneanetReceipt, GeneanetRequest, GeneanetRequestKind, GeneanetReview, GeneanetStatus,
+    GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase,
+};
+use oxidgene_core::access::ViewerContext;
+use oxidgene_core::error::OxidGeneError;
+use oxidgene_core::history::{AuditCategory, AuditDetails};
+use oxidgene_db::repo::{GeneanetRepo, TreeRepo};
+use oxidgene_db::sea_orm::DatabaseConnection;
+use uuid::Uuid;
+
+use crate::media::MediaStore;
+use crate::profile::ProfileService;
+use crate::workdir::WorkDir;
+
+/// The format the change history records a sync's writes under, with the
+/// `import` category (docs/geneanet-sync.md §11.3).
+pub const SYNC_FORMAT: &str = "geneanet_sync";
+
+/// The language of the saisie API's labels, which the sync never shows.
+const LANGUAGE: &str = "en";
+
+/// What a link or a sync needs of the application.
+pub struct SyncContext<'a> {
+    pub db: &'a DatabaseConnection,
+    pub profiles: &'a ProfileService,
+    pub media: &'a dyn MediaStore,
+    pub work_dir: &'a WorkDir,
+    pub sessions: &'a Sessions,
+}
+
+/// The conversations under way, one per tree.
+#[derive(Default)]
+pub struct Sessions {
+    open: Mutex<HashMap<Uuid, Session>>,
+}
+
+impl std::fmt::Debug for Sessions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("geneanet_sync::Sessions")
+    }
+}
+
+/// A tree's conversation.
+enum Session {
+    Link(Box<link::LinkSession>),
+    Sync(Box<sync::SyncSession>),
+}
+
+impl Sessions {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Takes a tree's session out, so that no lock is held while it works.
+    fn take(&self, tree_id: Uuid) -> Option<Session> {
+        self.open.lock().ok()?.remove(&tree_id)
+    }
+
+    fn put(&self, tree_id: Uuid, session: Session) {
+        if let Ok(mut open) = self.open.lock() {
+            open.insert(tree_id, session);
+        }
+    }
+
+    fn forget(&self, tree_id: Uuid) {
+        if let Ok(mut open) = self.open.lock() {
+            open.remove(&tree_id);
+        }
+    }
+
+    fn has_review(&self, tree_id: Uuid) -> bool {
+        self.open.lock().is_ok_and(
+            |open| matches!(open.get(&tree_id), Some(Session::Sync(sync)) if sync.review.is_some()),
+        )
+    }
+}
+
+/// The requests of a step, numbered, and what each one asked.
+struct Conversation<A> {
+    next: u32,
+    pending: HashMap<u32, A>,
+    requests: Vec<GeneanetRequest>,
+}
+
+impl<A> Default for Conversation<A> {
+    fn default() -> Self {
+        Self {
+            next: 1,
+            pending: HashMap::new(),
+            requests: Vec::new(),
+        }
+    }
+}
+
+impl<A> Conversation<A> {
+    fn ask(&mut self, ask: A, kind: GeneanetRequestKind, url: String, body: Option<String>) {
+        let id = self.next;
+        self.next += 1;
+        self.pending.insert(id, ask);
+        self.requests.push(GeneanetRequest {
+            id,
+            kind,
+            url,
+            body,
+        });
+    }
+
+    fn saisie(&mut self, ask: A, call: &oxidgene_geneanet::sync::request::Call) {
+        self.ask(
+            ask,
+            GeneanetRequestKind::Saisie,
+            call.url.clone(),
+            Some(call.body.clone()),
+        );
+    }
+
+    fn take(&mut self, id: u32) -> Option<A> {
+        self.pending.remove(&id)
+    }
+
+    fn idle(&self) -> bool {
+        self.pending.is_empty()
+    }
+
+    fn step(&mut self, phase: GeneanetSyncPhase, done: u32, total: u32) -> GeneanetStep {
+        GeneanetStep {
+            phase,
+            done,
+            total,
+            requests: std::mem::take(&mut self.requests),
+            failure: None,
+        }
+    }
+}
+
+/// A step that ends the conversation.
+fn failed(failure: GeneanetSyncFailure) -> GeneanetStep {
+    GeneanetStep {
+        phase: GeneanetSyncPhase::Ready,
+        done: 0,
+        total: 0,
+        requests: Vec::new(),
+        failure: Some(failure),
+    }
+}
+
+/// Why an answer is no answer: Geneanet's refusal of a signed-out window,
+/// a locked base, another HTTP error or a network failure.
+fn answer_failure(answer: &GeneanetAnswer) -> Option<GeneanetSyncFailure> {
+    match answer.status {
+        Some(401 | 403) => Some(GeneanetSyncFailure::SignedOut),
+        Some(409) => Some(GeneanetSyncFailure::Locked),
+        Some(status) if !(200..300).contains(&status) => Some(GeneanetSyncFailure::Http),
+        _ if answer.error.is_some() || answer.data.is_none() => Some(GeneanetSyncFailure::Http),
+        _ => None,
+    }
+}
+
+/// The bytes of a saisie answer.
+fn answer_bytes(answer: &GeneanetAnswer) -> Option<Vec<u8>> {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD
+        .decode(answer.data.as_deref()?)
+        .ok()
+}
+
+/// The audit details of a sync's or a link's writes.
+fn sync_details(count: usize) -> AuditDetails {
+    AuditDetails {
+        format: Some(SYNC_FORMAT.to_owned()),
+        count: Some(count as u64),
+        ..AuditDetails::default()
+    }
+}
+
+/// The category of a sync's or a link's writes.
+const SYNC_CATEGORY: AuditCategory = AuditCategory::Import;
+
+/// Whether and how tree `tree_id` is linked.
+pub async fn status(
+    db: &DatabaseConnection,
+    sessions: &Sessions,
+    tree_id: Uuid,
+) -> Result<GeneanetStatus, OxidGeneError> {
+    TreeRepo::get(db, tree_id).await?;
+    let Some(link) = GeneanetRepo::link(db, tree_id).await? else {
+        return Ok(GeneanetStatus::default());
+    };
+    let waiting = review::waiting_count(db, tree_id).await?;
+    Ok(GeneanetStatus {
+        linked: true,
+        base: Some(link.base),
+        synced_at: link.synced_at,
+        waiting,
+        review: sessions.has_review(tree_id),
+    })
+}
+
+/// Starts linking tree `tree_id` to the Geneanet tree `start` names: reads
+/// its export, and asks the window for the starting cursors and the tree's
+/// configuration (docs/geneanet-sync.md §5).
+pub async fn start_link(
+    context: &SyncContext<'_>,
+    tree_id: Uuid,
+    start: GeneanetLinkStart,
+) -> Result<GeneanetStep, OxidGeneError> {
+    TreeRepo::get(context.db, tree_id).await?;
+    if GeneanetRepo::link(context.db, tree_id).await?.is_some() {
+        return Err(OxidGeneError::Conflict(
+            "the tree is already linked to a Geneanet tree".to_owned(),
+        ));
+    }
+    let (session, step) = link::LinkSession::start(tree_id, start).await?;
+    context
+        .sessions
+        .put(tree_id, Session::Link(Box::new(session)));
+    Ok(step)
+}
+
+/// The matching of the link under way.
+pub fn link_proposal(
+    sessions: &Sessions,
+    tree_id: Uuid,
+) -> Result<GeneanetLinkProposal, OxidGeneError> {
+    let open = sessions
+        .open
+        .lock()
+        .map_err(|_| OxidGeneError::Internal("the sync sessions are poisoned".to_owned()))?;
+    match open.get(&tree_id) {
+        Some(Session::Link(link)) => link
+            .proposal()
+            .ok_or_else(|| OxidGeneError::Conflict("the matching is not ready yet".to_owned())),
+        _ => Err(no_session()),
+    }
+}
+
+/// Records the link under way, with the reader's choices on its matching.
+pub async fn confirm_link(
+    viewer: &ViewerContext,
+    context: &SyncContext<'_>,
+    tree_id: Uuid,
+    choices: GeneanetLinkChoices,
+) -> Result<GeneanetStatus, OxidGeneError> {
+    let Some(Session::Link(session)) = context.sessions.take(tree_id) else {
+        return Err(no_session());
+    };
+    let result = session.confirm(viewer, context, tree_id, &choices).await;
+    if result.is_err() {
+        context.sessions.put(tree_id, Session::Link(session));
+    }
+    result?;
+    status(context.db, context.sessions, tree_id).await
+}
+
+/// Unlinks tree `tree_id`: deletes the synchronisation's state, and nothing
+/// of the tree.
+pub async fn unlink(
+    db: &DatabaseConnection,
+    sessions: &Sessions,
+    tree_id: Uuid,
+) -> Result<(), OxidGeneError> {
+    TreeRepo::get(db, tree_id).await?;
+    sessions.forget(tree_id);
+    let txn = crate::service::scope::begin_tree_write(db, tree_id).await?;
+    GeneanetRepo::unlink(&txn, tree_id).await?;
+    crate::service::scope::commit_tx(txn).await
+}
+
+/// Starts a sync of tree `tree_id`: asks the window for the newest pages of
+/// both histories (docs/geneanet-sync.md §6.1). `base` is the base name the
+/// window read, which must be the linked tree's.
+pub async fn start_sync(
+    context: &SyncContext<'_>,
+    tree_id: Uuid,
+    base: &str,
+) -> Result<GeneanetStep, OxidGeneError> {
+    TreeRepo::get(context.db, tree_id).await?;
+    let Some(link) = GeneanetRepo::link(context.db, tree_id).await? else {
+        return Err(OxidGeneError::Conflict(
+            "the tree is not linked to a Geneanet tree".to_owned(),
+        ));
+    };
+    context.sessions.forget(tree_id);
+    if link.base != base {
+        return Ok(failed(GeneanetSyncFailure::WrongTree));
+    }
+    let (session, step) = sync::SyncSession::start(context.db, link).await?;
+    context
+        .sessions
+        .put(tree_id, Session::Sync(Box::new(session)));
+    Ok(step)
+}
+
+/// Takes the answers to the last step's requests and says what to send
+/// next.
+pub async fn answer(
+    context: &SyncContext<'_>,
+    tree_id: Uuid,
+    answers: Vec<GeneanetAnswer>,
+) -> Result<GeneanetStep, OxidGeneError> {
+    let Some(session) = context.sessions.take(tree_id) else {
+        return Ok(failed(GeneanetSyncFailure::NoSession));
+    };
+    let (session, step) = match session {
+        Session::Link(mut link) => {
+            let step = link.answer(context, tree_id, answers).await;
+            (Session::Link(link), step)
+        }
+        Session::Sync(mut sync) => {
+            let step = sync.answer(context, tree_id, answers).await;
+            (Session::Sync(sync), step)
+        }
+    };
+    match step {
+        Ok(step) if step.failure.is_none() => {
+            context.sessions.put(tree_id, session);
+            Ok(step)
+        }
+        other => other,
+    }
+}
+
+/// The review of the sync under way.
+pub fn review(sessions: &Sessions, tree_id: Uuid) -> Result<GeneanetReview, OxidGeneError> {
+    let open = sessions
+        .open
+        .lock()
+        .map_err(|_| OxidGeneError::Internal("the sync sessions are poisoned".to_owned()))?;
+    match open.get(&tree_id) {
+        Some(Session::Sync(sync)) => sync
+            .review
+            .as_ref()
+            .map(review::Review::view)
+            .ok_or_else(|| OxidGeneError::Conflict("the review is not ready yet".to_owned())),
+        _ => Err(no_session()),
+    }
+}
+
+/// Applies the review with the reader's choices: Geneanet's changes are
+/// written to the tree in one transaction, and the cursors and bases
+/// advance (docs/geneanet-sync.md §6.1, steps 5 and 6).
+pub async fn apply(
+    viewer: &ViewerContext,
+    context: &SyncContext<'_>,
+    tree_id: Uuid,
+    choices: GeneanetApply,
+) -> Result<GeneanetReceipt, OxidGeneError> {
+    let Some(Session::Sync(mut session)) = context.sessions.take(tree_id) else {
+        return Err(no_session());
+    };
+    let result = session.apply(viewer, context, tree_id, &choices).await;
+    let keep = match &result {
+        Ok(receipt) => receipt.review_changed,
+        Err(_) => true,
+    };
+    if keep {
+        context.sessions.put(tree_id, Session::Sync(session));
+    }
+    result
+}
+
+fn no_session() -> OxidGeneError {
+    OxidGeneError::Conflict("no Geneanet link or synchronisation is under way".to_owned())
+}

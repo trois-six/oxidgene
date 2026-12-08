@@ -128,7 +128,7 @@ pub async fn merge_persons(
     Ok(person)
 }
 
-async fn merge_persons_in(
+pub(crate) async fn merge_persons_in(
     viewer: &ViewerContext,
     conn: &impl ConnectionTrait,
     profiles: &ProfileService,

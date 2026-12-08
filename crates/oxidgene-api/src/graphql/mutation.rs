@@ -1786,6 +1786,127 @@ impl TreeMutation {
         .await
     }
 
+    // ── Geneanet synchronisation ─────────────────────────────────────
+
+    /// Start linking tree `treeId` to a Geneanet tree, as
+    /// `POST /trees/{treeId}/geneanet/sync/link` does.
+    async fn start_geneanet_link(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+        input: oxidgene_contract::geneanet_sync::GeneanetLinkStart,
+    ) -> Result<oxidgene_contract::geneanet_sync::GeneanetStep> {
+        boxed(async move {
+            let tree_id = live_tree(ctx, &tree_id).await?;
+            Ok(oxidgene_service::service::geneanet_sync::start_link(
+                &sync_context(ctx),
+                tree_id,
+                input,
+            )
+            .await?)
+        })
+        .await
+    }
+
+    /// Record the link of tree `treeId` under way, as
+    /// `POST /trees/{treeId}/geneanet/sync/link/confirm` does.
+    async fn confirm_geneanet_link(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+        input: oxidgene_contract::geneanet_sync::GeneanetLinkChoices,
+    ) -> Result<oxidgene_contract::geneanet_sync::GeneanetStatus> {
+        boxed(async move {
+            let tree_id = live_tree(ctx, &tree_id).await?;
+            Ok(oxidgene_service::service::geneanet_sync::confirm_link(
+                viewer_from_ctx(ctx),
+                &sync_context(ctx),
+                tree_id,
+                input,
+            )
+            .await?)
+        })
+        .await
+    }
+
+    /// Unlink tree `treeId`, as `DELETE /trees/{treeId}/geneanet/sync/link`
+    /// does. Answers `true`.
+    async fn unlink_geneanet(&self, ctx: &Context<'_>, tree_id: ID) -> Result<bool> {
+        boxed(async move {
+            let tree_id = live_tree(ctx, &tree_id).await?;
+            oxidgene_service::service::geneanet_sync::unlink(
+                db_from_ctx(ctx),
+                super::types::geneanet_sync_from_ctx(ctx),
+                tree_id,
+            )
+            .await?;
+            Ok(true)
+        })
+        .await
+    }
+
+    /// Start a synchronisation of tree `treeId`, as
+    /// `POST /trees/{treeId}/geneanet/sync/start` does.
+    async fn start_geneanet_sync(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+        base: String,
+    ) -> Result<oxidgene_contract::geneanet_sync::GeneanetStep> {
+        boxed(async move {
+            let tree_id = live_tree(ctx, &tree_id).await?;
+            Ok(oxidgene_service::service::geneanet_sync::start_sync(
+                &sync_context(ctx),
+                tree_id,
+                &base,
+            )
+            .await?)
+        })
+        .await
+    }
+
+    /// Hand the answers of the last step of tree `treeId`'s link or
+    /// synchronisation, as `POST /trees/{treeId}/geneanet/sync/answers`
+    /// does.
+    async fn answer_geneanet(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+        input: oxidgene_contract::geneanet_sync::GeneanetAnswers,
+    ) -> Result<oxidgene_contract::geneanet_sync::GeneanetStep> {
+        boxed(async move {
+            let tree_id = live_tree(ctx, &tree_id).await?;
+            Ok(oxidgene_service::service::geneanet_sync::answer(
+                &sync_context(ctx),
+                tree_id,
+                input.answers,
+            )
+            .await?)
+        })
+        .await
+    }
+
+    /// Apply the review of tree `treeId`'s synchronisation, as
+    /// `POST /trees/{treeId}/geneanet/sync/apply` does.
+    async fn apply_geneanet_sync(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+        input: oxidgene_contract::geneanet_sync::GeneanetApply,
+    ) -> Result<oxidgene_contract::geneanet_sync::GeneanetReceipt> {
+        boxed(async move {
+            let tree_id = live_tree(ctx, &tree_id).await?;
+            Ok(oxidgene_service::service::geneanet_sync::apply(
+                viewer_from_ctx(ctx),
+                &sync_context(ctx),
+                tree_id,
+                input,
+            )
+            .await?)
+        })
+        .await
+    }
+
     // ── Geneanet import wizard ───────────────────────────────────────
 
     /// Queue a Geneanet tree import with the media of a saved session sent
@@ -1940,5 +2061,18 @@ impl TreeMutation {
             Ok(true)
         })
         .await
+    }
+}
+
+/// What a Geneanet link's or synchronisation's step needs of the schema.
+fn sync_context<'a>(
+    ctx: &'a Context<'_>,
+) -> oxidgene_service::service::geneanet_sync::SyncContext<'a> {
+    oxidgene_service::service::geneanet_sync::SyncContext {
+        db: db_from_ctx(ctx),
+        profiles: super::types::profiles_from_ctx(ctx),
+        media: &**media_from_ctx(ctx),
+        work_dir: super::types::work_dir_from_ctx(ctx),
+        sessions: super::types::geneanet_sync_from_ctx(ctx),
     }
 }

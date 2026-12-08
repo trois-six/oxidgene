@@ -64,6 +64,9 @@ pub struct AppState {
     /// file once its start or its daily check said otherwise
     /// (docs/architecture.md §8.4).
     pub database_health: crate::backup::DatabaseHealth,
+    /// The Geneanet links and synchronisations under way, one per tree
+    /// (docs/geneanet-sync.md §6.1).
+    pub geneanet_sync: Arc<crate::service::geneanet_sync::Sessions>,
     /// The web build's authentication: the `none` mode until the server
     /// configures it.
     #[cfg(feature = "auth")]
@@ -122,6 +125,7 @@ impl AppState {
             limits: crate::limits::IntakeLimits::default(),
             access_log_retention: crate::service::background_job::DEFAULT_ACCESS_LOG_RETENTION,
             database_health: crate::backup::DatabaseHealth::default(),
+            geneanet_sync: Arc::new(crate::service::geneanet_sync::Sessions::new()),
             #[cfg(feature = "auth")]
             auth: Arc::new(crate::auth::Auth::none()),
         }

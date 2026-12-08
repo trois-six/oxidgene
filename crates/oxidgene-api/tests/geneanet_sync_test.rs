@@ -1,0 +1,1167 @@
+//! The synchronisation with a Geneanet tree (docs/geneanet-sync.md), driven
+//! through REST and GraphQL as the desktop drives it, against a fake remote
+//! that answers each step's requests as Geneanet would: history pages, the
+//! saisie API's protobuf messages, a media collection and a medium's bytes.
+//! On SQLite and, under `just test-postgres`, PostgreSQL. No request leaves
+//! the test.
+//!
+//! All data is fictitious.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use axum::Router;
+use axum::http::{Method, StatusCode};
+use base64::Engine as _;
+use oxidgene_api::{AppState, build_router};
+use oxidgene_db::entities::sea_enums::GeneanetBaseKind;
+use oxidgene_db::repo::{GeneanetBase, GeneanetRecord, GeneanetRepo};
+use oxidgene_db::sea_orm::DatabaseConnection;
+use oxidgene_geneanet::key::RemoteKey;
+use oxidgene_geneanet::sync::canonical::{self, GwDate, GwEventName, GwFamily, GwPerson};
+use oxidgene_geneanet::sync::proto::{read, write};
+use oxidgene_geneanet::sync::request;
+use oxidgene_service::service::background_job::BackgroundJobWorker;
+use serde_json::{Value, json};
+use uuid::Uuid;
+
+use crate::common::populated::png;
+use crate::common::{gql, gql_error_code, gql_ok, import_job, ok, send, setup_db};
+
+/// A couple, married, with a son of occurrence 2 and a daughter.
+const FAMILY_GW: &str = "encoding: utf-8\n\n\
+fam BRANCH_A person_a.0 +1/5/1925 BRANCH_B person_b.0\n\
+beg\n\
+- h person_c.2\n\
+- f person_d.0\n\
+end\n";
+
+/// [`FAMILY_GW`] and a second couple the tree does not have.
+const EXPORT_GW: &str = "encoding: utf-8\n\n\
+fam BRANCH_A person_a.0 +1/5/1925 BRANCH_B person_b.0\n\
+beg\n\
+- h person_c.2\n\
+- f person_d.0\n\
+end\n\n\
+fam BRANCH_E person_e.0 + BRANCH_F person_f.0\n";
+
+const KEY_A: &str = "branch a|person a|";
+const KEY_B: &str = "branch b|person b|";
+const KEY_C: &str = "branch a|person c|2";
+const KEY_D: &str = "branch a|person d|";
+const KEY_G: &str = "branch a|person g|";
+
+struct Fixture {
+    db: DatabaseConnection,
+    app: Router,
+    worker: BackgroundJobWorker,
+    tree: String,
+    _media: tempfile::TempDir,
+}
+
+impl Fixture {
+    async fn new() -> Self {
+        let db = setup_db().await;
+        let media = tempfile::tempdir().expect("a media root");
+        let state = AppState::new(db.clone(), media.path());
+        let worker = BackgroundJobWorker::new(
+            state.db.clone(),
+            Arc::clone(&state.profiles),
+            Arc::clone(&state.media),
+            "geneanet-sync-worker",
+        );
+        let app = build_router(state);
+        let tree = ok(
+            &app,
+            Method::POST,
+            "/api/v1/trees",
+            Some(json!({ "name": "Synchronised" })),
+        )
+        .await["id"]
+            .as_str()
+            .expect("a tree id")
+            .to_owned();
+        Self {
+            db,
+            app,
+            worker,
+            tree,
+            _media: media,
+        }
+    }
+
+    fn uri(&self, path: &str) -> String {
+        format!("/api/v1/trees/{}{path}", self.tree)
+    }
+
+    fn tree_id(&self) -> Uuid {
+        self.tree.parse().expect("a tree id")
+    }
+
+    async fn import_gw(&self, gw: &str) {
+        let status = import_job(
+            &self.app,
+            &self.worker,
+            &self.tree,
+            "format=geneweb&filename=family.gw",
+            gw.as_bytes().to_vec(),
+        )
+        .await;
+        assert_eq!(status["phase"], "completed", "import: {status}");
+    }
+
+    async fn call(&self, method: Method, path: &str, body: Option<Value>) -> Value {
+        ok(&self.app, method, &self.uri(path), body).await
+    }
+
+    /// The local person holding `key`.
+    async fn person(&self, key: &str) -> Uuid {
+        let identities = GeneanetRepo::identities_in_tree(&self.db, self.tree_id())
+            .await
+            .unwrap();
+        identities
+            .iter()
+            .find_map(|identity| match identity.record {
+                GeneanetRecord::Person(id) if identity.remote_key.as_deref() == Some(key) => {
+                    Some(id)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("a person holding {key}"))
+    }
+
+    async fn bases(&self) -> Vec<GeneanetBase> {
+        GeneanetRepo::base_of_tree(&self.db, self.tree_id())
+            .await
+            .unwrap()
+    }
+
+    /// Answers every request of `step` from `remote` until the
+    /// conversation asks for nothing more; the last step.
+    async fn converse(&self, mut step: Value, remote: &Remote) -> Value {
+        let mut rounds = 0;
+        while !step["requests"].as_array().is_none_or(Vec::is_empty) {
+            rounds += 1;
+            assert!(rounds < 20, "the conversation does not end: {step}");
+            let answers: Vec<Value> = step["requests"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|request| remote.answer(request))
+                .collect();
+            step = self
+                .call(
+                    Method::POST,
+                    "/geneanet/sync/answers",
+                    Some(json!({ "answers": answers })),
+                )
+                .await;
+        }
+        assert!(step["failure"].is_null(), "the conversation failed: {step}");
+        assert_eq!(step["phase"], "ready", "{step}");
+        step
+    }
+
+    /// Links the tree to [`EXPORT_GW`] or `gw`, accepting the matching.
+    async fn link(&self, gw: &str, local_only: Vec<String>) -> Value {
+        let step = self
+            .call(
+                Method::POST,
+                "/geneanet/sync/link",
+                Some(json!({
+                    "gw_base64": base64::engine::general_purpose::STANDARD.encode(gw),
+                    "file_name": "export.gw",
+                    "base": "base_a",
+                    "sosa_reference": 1,
+                })),
+            )
+            .await;
+        let remote = Remote {
+            editing: vec![edit(2, "2026-01-01T10:00:00+00:00", KEY_A, true)],
+            ..Remote::default()
+        };
+        self.converse(step, &remote).await;
+        let proposal = self.call(Method::GET, "/geneanet/sync/link", None).await;
+        let status = self
+            .call(
+                Method::POST,
+                "/geneanet/sync/link/confirm",
+                Some(json!({ "local_only": local_only })),
+            )
+            .await;
+        assert_eq!(status["linked"], true, "{status}");
+        proposal
+    }
+
+    /// The remote as the link left it: each person and family of the base,
+    /// numbered.
+    async fn remote(&self) -> Remote {
+        let mut remote = Remote::default();
+        let mut index = 0;
+        for base in self.bases().await {
+            index += 1;
+            match base.kind {
+                GeneanetBaseKind::Person => {
+                    let record: GwPerson = canonical::from_json(&base.record, 1).unwrap();
+                    let key = base.remote_key.clone().unwrap();
+                    remote.persons.insert(
+                        index,
+                        to_person(&record, &key, index, &format!("digest-{index}")),
+                    );
+                }
+                GeneanetBaseKind::Family => {
+                    let record: GwFamily = canonical::from_json(&base.record, 1).unwrap();
+                    remote.family_records.insert(index, record);
+                }
+            }
+        }
+        remote
+    }
+}
+
+/// A fake Geneanet: what each request of the window would answer.
+#[derive(Default, Clone)]
+struct Remote {
+    /// Persons by index.
+    persons: BTreeMap<i32, write::Person>,
+    /// Families by index, in the canonical form.
+    family_records: BTreeMap<i32, GwFamily>,
+    /// The edit history, newest first.
+    editing: Vec<Value>,
+    /// The media history, newest first.
+    media: Vec<Value>,
+    collection: Option<Value>,
+    files: HashMap<String, Vec<u8>>,
+}
+
+impl Remote {
+    fn index_of(&self, key: &str) -> i32 {
+        self.persons
+            .iter()
+            .find(|(_, p)| key_of(p) == key)
+            .map(|(index, _)| *index)
+            .unwrap_or_else(|| panic!("no remote person {key}"))
+    }
+
+    fn person_mut(&mut self, key: &str) -> &mut write::Person {
+        let index = self.index_of(key);
+        self.persons.get_mut(&index).unwrap()
+    }
+
+    fn answer(&self, request: &Value) -> Value {
+        let id = request["id"].clone();
+        let url = request["url"].as_str().unwrap_or("");
+        let data = match request["kind"].as_str().unwrap() {
+            "history" => {
+                let entries = if url.contains("/editing") {
+                    &self.editing
+                } else {
+                    &self.media
+                };
+                let offset: usize = query(url, "offset").parse().unwrap();
+                let limit: usize = query(url, "limit").parse().unwrap();
+                let page: Vec<&Value> = entries.iter().skip(offset).take(limit).collect();
+                json!({ "elements": page, "total_elements": entries.len() }).to_string()
+            }
+            "saisie" => {
+                let body = request::body_bytes(request["body"].as_str().unwrap()).unwrap();
+                base64::engine::general_purpose::STANDARD.encode(self.saisie(url, &body))
+            }
+            "media_collection" => self.collection.clone().unwrap().to_string(),
+            "fetch" => base64::engine::general_purpose::STANDARD.encode(&self.files[url]),
+            other => panic!("unexpected request {other}"),
+        };
+        json!({ "id": id, "status": 200, "data": data })
+    }
+
+    fn saisie(&self, url: &str, body: &[u8]) -> Vec<u8> {
+        match query(url, "arbre") {
+            "edit_person" => {
+                let asked = request::decode::<write::IndexPerson>(body).unwrap();
+                request::encode(&self.persons[&asked.index])
+            }
+            "graph_v2" => {
+                let asked = request::decode::<read::GraphTreeParams>(body).unwrap();
+                let wanted = RemoteKey::folded(
+                    asked.identifier_person.n.as_deref().unwrap(),
+                    asked.identifier_person.p.as_deref().unwrap(),
+                    u32::try_from(asked.identifier_person.oc.unwrap_or(0)).unwrap(),
+                )
+                .to_string();
+                let index = self.index_of(&wanted);
+                let person = &self.persons[&index];
+                let key = RemoteKey::parse(&wanted).unwrap();
+                request::encode(&read::GraphTree {
+                    nodes_asc: vec![read::Node {
+                        id: 1,
+                        person: read::PersonTree {
+                            index,
+                            lastname: person.lastname.clone(),
+                            firstname: person.firstname.clone(),
+                            n: key.n,
+                            p: key.p,
+                            occ: i32::try_from(key.oc).unwrap(),
+                            ..read::PersonTree::default()
+                        },
+                        ifam: None,
+                    }],
+                    ..read::GraphTree::default()
+                })
+            }
+            "edit_family" => {
+                let asked = request::decode::<write::IndexPersonAndFamily>(body).unwrap();
+                let record = &self.family_records[&asked.index_family];
+                let spouse = |reference: &Option<canonical::GwRef>| {
+                    reference
+                        .as_ref()
+                        .map(|r| self.persons[&self.index_of(&r.0)].clone())
+                        .unwrap_or_default()
+                };
+                request::encode(&write::EditFamily {
+                    family: write::Family {
+                        index: asked.index_family,
+                        father: spouse(&record.father),
+                        mother: spouse(&record.mother),
+                        children: record
+                            .children
+                            .iter()
+                            .map(|child| {
+                                let person = &self.persons[&self.index_of(&child.0)];
+                                write::PersonLink {
+                                    index: person.index,
+                                    lastname: person.lastname.clone(),
+                                    firstname: person.firstname.clone(),
+                                    occ: person.occ,
+                                    ..write::PersonLink::default()
+                                }
+                            })
+                            .collect(),
+                        fevents: record.events.iter().map(to_fevent).collect(),
+                        ..write::Family::default()
+                    },
+                    ..write::EditFamily::default()
+                })
+            }
+            "get_config" => request::encode(&write::Config {
+                gwf_place_format: "town, country".to_owned(),
+                ..write::Config::default()
+            }),
+            other => panic!("unexpected mode {other}"),
+        }
+    }
+}
+
+fn query<'a>(url: &'a str, name: &str) -> &'a str {
+    url.split(['?', '&'])
+        .find_map(|part| part.strip_prefix(&format!("{name}=")))
+        .unwrap_or_else(|| panic!("{name} in {url}"))
+}
+
+fn key_of(person: &write::Person) -> String {
+    oxidgene_geneanet::sync::remote::person_key(person)
+        .unwrap()
+        .to_string()
+}
+
+/// An edit history entry of the person of `key`.
+fn edit(kind: i64, date: &str, key: &str, exists: bool) -> Value {
+    let key = RemoteKey::parse(key).unwrap();
+    json!({
+        "modification_type": kind,
+        "editor": "account-a",
+        "date": date,
+        "person": {"n": key.n, "p": key.p, "oc": key.oc, "exists": exists},
+    })
+}
+
+/// A Geneanet person saying what `record` says.
+fn to_person(record: &GwPerson, key: &str, index: i32, digest: &str) -> write::Person {
+    let key = RemoteKey::parse(key).unwrap();
+    write::Person {
+        digest: digest.to_owned(),
+        index,
+        sex: record.sex as i32,
+        lastname: record.surname.clone(),
+        firstname: record.first_name.clone(),
+        occ: Some(i32::try_from(key.oc).unwrap()),
+        qualifiers: record.qualifiers.clone(),
+        occupation: record.occupation.clone(),
+        psources: record.sources.clone(),
+        notes: record.notes.clone(),
+        access: Some(if record.private {
+            write::Access::AccessPrivate
+        } else {
+            write::Access::AccessIftitles
+        } as i32),
+        death_type: if record.dead {
+            write::DeathType::DeadDontKnowWhen
+        } else {
+            write::DeathType::DontKnowIfDead
+        } as i32,
+        pevents: record
+            .events
+            .iter()
+            .map(|event| write::Pevent {
+                pevent_type: match &event.name {
+                    GwEventName::Person(kind) => Some(*kind as i32),
+                    _ => None,
+                },
+                date: event.date.as_ref().map(to_date),
+                place: event.place.clone(),
+                note: event.note.clone(),
+                src: event.source.clone(),
+                ..write::Pevent::default()
+            })
+            .collect(),
+        ..write::Person::default()
+    }
+}
+
+fn to_fevent(event: &canonical::GwEvent) -> write::Fevent {
+    write::Fevent {
+        fevent_type: match &event.name {
+            GwEventName::Family(kind) => Some(*kind as i32),
+            _ => None,
+        },
+        date: event.date.as_ref().map(to_date),
+        place: event.place.clone(),
+        note: event.note.clone(),
+        src: event.source.clone(),
+        ..write::Fevent::default()
+    }
+}
+
+fn to_date(date: &GwDate) -> write::Date {
+    match date {
+        GwDate::Dmy {
+            calendar,
+            precision,
+            dmy,
+            dmy2,
+        } => {
+            let dmy_of = |d: &canonical::GwDmy| write::Dmy {
+                day: Some(i32::from(d.day)),
+                month: Some(i32::from(d.month)),
+                year: Some(d.year),
+                delta: None,
+            };
+            write::Date {
+                cal: Some(*calendar as i32),
+                prec: Some(*precision as i32),
+                dmy: Some(dmy_of(dmy)),
+                dmy2: dmy2.as_ref().map(dmy_of),
+                text: None,
+            }
+        }
+        GwDate::Text(text) => write::Date {
+            text: Some(text.clone()),
+            ..write::Date::default()
+        },
+    }
+}
+
+/// The given names of a person's primary name.
+async fn given_names(fixture: &Fixture, person: Uuid) -> String {
+    let names = fixture
+        .call(Method::GET, &format!("/persons/{person}/names"), None)
+        .await;
+    let names = names.as_array().cloned().unwrap_or_default();
+    names
+        .iter()
+        .find(|name| name["is_primary"] == true)
+        .and_then(|name| name["given_names"].as_str())
+        .unwrap_or_default()
+        .to_owned()
+}
+
+#[tokio::test]
+async fn a_link_matches_by_identity_creates_the_rest_and_lists_what_stays_unmatched() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    let local = fixture
+        .call(Method::POST, "/persons", Some(json!({ "sex": "unknown" })))
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let proposal = fixture.link(EXPORT_GW, vec![local.clone()]).await;
+    assert_eq!(proposal["base"], "base_a");
+    assert_eq!(proposal["remote_count"], 6);
+    assert_eq!(proposal["by_identity"], 4, "{proposal}");
+    let remote_unmatched: Vec<&str> = proposal["remote_unmatched"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["key"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        remote_unmatched,
+        ["branch e|person e|", "branch f|person f|"]
+    );
+    let local_unmatched = proposal["local_unmatched"].as_array().unwrap();
+    assert_eq!(local_unmatched.len(), 1);
+    assert_eq!(local_unmatched[0]["person_id"], local.as_str());
+
+    // The export's other couple is created, with its family.
+    let persons = fixture.call(Method::GET, "/persons?first=50", None).await;
+    assert_eq!(persons["edges"].as_array().unwrap().len(), 7, "{persons}");
+    let person_e = fixture.person("branch e|person e|").await;
+    let person_f = fixture.person("branch f|person f|").await;
+    assert_ne!(person_e, person_f);
+    let bases = fixture.bases().await;
+    assert_eq!(
+        bases
+            .iter()
+            .filter(|b| b.kind == GeneanetBaseKind::Person)
+            .count(),
+        6
+    );
+    assert_eq!(
+        bases
+            .iter()
+            .filter(|b| b.kind == GeneanetBaseKind::Family)
+            .count(),
+        2
+    );
+    let link = GeneanetRepo::link(&fixture.db, fixture.tree_id())
+        .await
+        .unwrap()
+        .expect("linked");
+    assert_eq!(link.base, "base_a");
+    assert_eq!(link.place_format.as_deref(), Some("town, country"));
+    assert_eq!(link.editing_cursor.map(|c| c.count), Some(1));
+    assert_eq!(link.local_cursor, None);
+    // The person kept local is marked so, and waits for nothing.
+    let status = fixture.call(Method::GET, "/geneanet/sync", None).await;
+    assert_eq!(status["linked"], true);
+    assert_eq!(status["waiting"], 0, "{status}");
+
+    // A second link is refused; unlinking deletes the state alone.
+    let (code, _) = send(
+        &fixture.app,
+        Method::POST,
+        &fixture.uri("/geneanet/sync/link"),
+        Some(json!({
+            "gw_base64": base64::engine::general_purpose::STANDARD.encode(EXPORT_GW),
+            "file_name": "export.gw",
+            "base": "base_a",
+        })),
+    )
+    .await;
+    assert_eq!(code, StatusCode::CONFLICT);
+    let (code, _) = send(
+        &fixture.app,
+        Method::DELETE,
+        &fixture.uri("/geneanet/sync/link"),
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::NO_CONTENT);
+    assert!(fixture.bases().await.is_empty());
+    let persons = fixture.call(Method::GET, "/persons?first=50", None).await;
+    assert_eq!(persons["edges"].as_array().unwrap().len(), 7);
+}
+
+#[tokio::test]
+async fn a_link_without_identities_matches_by_key_years_and_parents() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    let identities: Vec<Uuid> = GeneanetRepo::identities_in_tree(&fixture.db, fixture.tree_id())
+        .await
+        .unwrap()
+        .iter()
+        .map(|identity| identity.id)
+        .collect();
+    GeneanetRepo::delete_identities(&fixture.db, fixture.tree_id(), &identities)
+        .await
+        .unwrap();
+
+    let proposal = fixture.link(FAMILY_GW, Vec::new()).await;
+    assert_eq!(proposal["by_identity"], 0);
+    assert_eq!(proposal["by_key"], 4, "{proposal}");
+    assert!(proposal["remote_unmatched"].as_array().unwrap().is_empty());
+    // Matched, not created: the tree keeps its four persons.
+    let persons = fixture.call(Method::GET, "/persons?first=50", None).await;
+    assert_eq!(persons["edges"].as_array().unwrap().len(), 4);
+    assert_ne!(fixture.person(KEY_A).await, fixture.person(KEY_C).await);
+}
+
+#[tokio::test]
+async fn a_sync_applies_geneanet_keeps_oxidgene_waiting_and_settles_conflicts() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let (a, b, c, d) = (
+        fixture.person(KEY_A).await,
+        fixture.person(KEY_B).await,
+        fixture.person(KEY_C).await,
+        fixture.person(KEY_D).await,
+    );
+    let mut remote = fixture.remote().await;
+
+    // OxidGene: person b made private; person c given a note; person d
+    // made a man, as on Geneanet.
+    fixture
+        .call(
+            Method::PUT,
+            &format!("/persons/{b}"),
+            Some(json!({ "privacy": "private" })),
+        )
+        .await;
+    fixture
+        .call(
+            Method::POST,
+            "/notes",
+            Some(json!({ "person_id": c, "text": "Local note." })),
+        )
+        .await;
+    fixture
+        .call(
+            Method::PUT,
+            &format!("/persons/{d}"),
+            Some(json!({ "sex": "male" })),
+        )
+        .await;
+    // Geneanet: person a's occupation, person c's note, person d's sex.
+    remote.person_mut(KEY_A).occupation = Some("Carpenter".to_owned());
+    remote.person_mut(KEY_A).digest = "digest-a2".to_owned();
+    remote.person_mut(KEY_C).notes = Some("Remote note.".to_owned());
+    remote.person_mut(KEY_C).digest = "digest-c2".to_owned();
+    remote.person_mut(KEY_D).sex = write::Sex::Male as i32;
+    remote.person_mut(KEY_D).digest = "digest-d2".to_owned();
+    remote.editing = vec![
+        edit(2, "2026-01-02T10:00:06+00:00", KEY_D, true),
+        edit(2, "2026-01-02T10:00:05+00:00", KEY_C, true),
+        edit(17, "2026-01-02T10:00:04+00:00", KEY_A, true),
+        edit(2, "2026-01-01T10:00:00+00:00", KEY_A, true),
+    ];
+    // Geneanet: a new photograph of person a.
+    let rendition = "https://gw.geneanet.org/public/img/media/view50/normal.png";
+    remote.files.insert(rendition.to_owned(), png(60, 40));
+    remote.media = vec![json!({
+        "modification_type": "ADD_MEDIA_PORTRAIT",
+        "editor": "account-a",
+        "date": "2026-01-02 11:00:00",
+        "person": {"n": "branch a", "p": "person a", "oc": "", "ref": KEY_A},
+    })];
+    remote.collection = Some(json!({
+        "deposits": [{"id": 5, "title": "Portrait", "type": "portraits", "private": true,
+                       "views": [{"id": 50, "page": 1, "files": {"normal": rendition}}]}],
+        "references": [{
+            "id": 501,
+            "deposit": {"id": 5, "views": [{"id": 50}]},
+            "firstname": "person_a", "lastname": "BRANCH_A",
+            "reference_extra_geneweb": {"ref": KEY_A},
+        }],
+        "view_references": {},
+    }));
+
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/start",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
+    fixture.converse(step, &remote).await;
+    let review = fixture
+        .call(Method::GET, "/geneanet/sync/review", None)
+        .await;
+    let records = review["records"].as_array().unwrap();
+    let record = |person: Uuid| {
+        records
+            .iter()
+            .find(|r| r["entity_id"] == person.to_string())
+            .unwrap_or_else(|| panic!("{person} in {review}"))
+            .clone()
+    };
+    // Conflicts first.
+    assert_eq!(records[0]["entity_id"], c.to_string(), "{review}");
+    assert_eq!(record(c)["needs_choice"], true);
+    assert_eq!(record(c)["lines"][0]["kind"], "conflict");
+    assert_eq!(record(c)["lines"][0]["field"], "notes");
+    assert_eq!(record(c)["lines"][0]["geneanet"], "Remote note.");
+    assert_eq!(record(c)["editor"], "account-a");
+    assert_eq!(record(a)["to_oxidgene"], true);
+    assert_eq!(record(a)["lines"][0]["field"], "occupation");
+    assert_eq!(record(b)["to_geneanet"], true);
+    assert_eq!(record(b)["to_oxidgene"], false);
+    // Changed alike on both sides: not listed.
+    assert!(
+        records.iter().all(|r| r["entity_id"] != d.to_string()),
+        "{review}"
+    );
+    assert_eq!(review["media"][0]["kind"], "new_medium", "{review}");
+
+    // Apply refuses an unsettled conflict.
+    let (code, _) = send(
+        &fixture.app,
+        Method::POST,
+        &fixture.uri("/geneanet/sync/apply"),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(code, StatusCode::BAD_REQUEST);
+    let receipt = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/apply",
+            Some(json!({ "resolutions": [
+                { "record": record(c)["id"], "side": "geneanet" },
+            ]})),
+        )
+        .await;
+    assert_eq!(receipt["review_changed"], false, "{receipt}");
+    assert_eq!(receipt["persons_changed"], 2, "{receipt}");
+    assert_eq!(receipt["waiting"], 1, "{receipt}");
+    assert_eq!(receipt["media_changes"], 1, "{receipt}");
+
+    // OxidGene took Geneanet's changes.
+    let events = fixture
+        .call(
+            Method::GET,
+            &format!("/events?person_id={a}&first=50"),
+            None,
+        )
+        .await;
+    assert!(
+        events["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["node"]["description"] == "Carpenter"),
+        "{events}"
+    );
+    let notes = fixture
+        .call(Method::GET, &format!("/notes?person_id={c}"), None)
+        .await;
+    let texts: Vec<&str> = notes
+        .as_array()
+        .or_else(|| notes["edges"].as_array())
+        .unwrap()
+        .iter()
+        .map(|n| n["text"].as_str().or(n["node"]["text"].as_str()).unwrap())
+        .collect();
+    assert_eq!(texts, ["Remote note."]);
+    let person_b = fixture
+        .call(Method::GET, &format!("/persons/{b}"), None)
+        .await;
+    assert_eq!(person_b["privacy"], "private");
+    let media = GeneanetRepo::identities_in_tree(&fixture.db, fixture.tree_id())
+        .await
+        .unwrap();
+    assert!(
+        media.iter().any(
+            |i| matches!(i.record, GeneanetRecord::MediaLink(_)) && i.reference_id == Some(501)
+        )
+    );
+
+    // The base took Geneanet's state, with its digest and index; person b
+    // waits, Geneanet's state still its base.
+    let bases = fixture.bases().await;
+    let base = |person: Uuid| bases.iter().find(|b| b.entity_id == person).unwrap();
+    assert_eq!(base(a).digest.as_deref(), Some("digest-a2"));
+    assert_eq!(
+        base(a).remote_index,
+        Some(i64::from(remote.index_of(KEY_A)))
+    );
+    assert!(!base(a).waiting);
+    assert!(base(b).waiting);
+    assert_eq!(base(d).digest.as_deref(), Some("digest-d2"));
+    let status = fixture.call(Method::GET, "/geneanet/sync", None).await;
+    assert_eq!(status["waiting"], 1);
+    assert!(status["synced_at"].is_string());
+    let link = GeneanetRepo::link(&fixture.db, fixture.tree_id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        link.editing_cursor.map(|c| c.at.to_string()).as_deref(),
+        Some("2026-01-02 10:00:06")
+    );
+    assert_eq!(
+        link.media_cursor.map(|c| c.at.to_string()).as_deref(),
+        Some("2026-01-02 11:00:00")
+    );
+    assert!(link.local_cursor.is_some());
+    // The change history records the sync's writes under its source.
+    let log = fixture
+        .call(Method::GET, "/audit?category=import", None)
+        .await;
+    let entries = log["edges"]
+        .as_array()
+        .or_else(|| log["entries"].as_array());
+    assert!(
+        entries
+            .unwrap()
+            .iter()
+            .any(|e| e["node"]["details"]["format"] == "geneanet_sync"
+                || e["details"]["format"] == "geneanet_sync"),
+        "{log}"
+    );
+
+    // A second sync: person c renamed on Geneanet, person b deleted there
+    // while waiting here, person d deleted there; person a deleted here.
+    let mut renamed = remote.person_mut(KEY_C).clone();
+    renamed.firstname = "person_g".to_owned();
+    renamed.occ = Some(0);
+    renamed.digest = "digest-g".to_owned();
+    let index_c = remote.index_of(KEY_C);
+    remote.persons.insert(index_c, renamed);
+    let index_b = remote.index_of(KEY_B);
+    let index_d = remote.index_of(KEY_D);
+    remote.persons.remove(&index_b);
+    remote.persons.remove(&index_d);
+    remote.editing = vec![
+        edit(3, "2026-01-03T10:00:03+00:00", KEY_D, false),
+        edit(3, "2026-01-03T10:00:02+00:00", KEY_B, false),
+        edit(2, "2026-01-03T10:00:01+00:00", KEY_G, true),
+        edit(2, "2026-01-02T10:00:05+00:00", KEY_C, false),
+        edit(2, "2026-01-02T10:00:06+00:00", KEY_D, false),
+    ];
+    remote
+        .editing
+        .sort_by(|x, y| y["date"].as_str().cmp(&x["date"].as_str()));
+    remote.media.clear();
+    fixture
+        .call(Method::DELETE, &format!("/persons/{a}"), None)
+        .await;
+
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/start",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
+    fixture.converse(step, &remote).await;
+    let review = fixture
+        .call(Method::GET, "/geneanet/sync/review", None)
+        .await;
+    let records = review["records"].as_array().unwrap().clone();
+    let find = |change: &str| {
+        records
+            .iter()
+            .find(|r| r["change"] == change)
+            .unwrap_or_else(|| panic!("{change} in {review}"))
+            .clone()
+    };
+    // Deleted on Geneanet, changed here: a conflict.
+    let conflict = records
+        .iter()
+        .find(|r| r["entity_id"] == b.to_string())
+        .unwrap();
+    assert_eq!(conflict["needs_choice"], true);
+    let deleted = records
+        .iter()
+        .find(|r| r["entity_id"] == d.to_string())
+        .unwrap();
+    assert_eq!(deleted["change"], "deleted_on_geneanet");
+    assert_eq!(find("deleted_in_oxidgene")["to_geneanet"], true);
+    // The rename is found again by its index: a change of the name only.
+    let renamed = records
+        .iter()
+        .find(|r| r["entity_id"] == c.to_string())
+        .unwrap_or_else(|| panic!("the renamed person in {review}"));
+    assert_eq!(renamed["change"], "changed");
+    assert_eq!(renamed["lines"][0]["field"], "first_name", "{renamed}");
+
+    let receipt = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/apply",
+            Some(json!({ "resolutions": [
+                { "record": conflict["id"], "side": "oxidgene" },
+                { "record": deleted["id"], "side": "geneanet" },
+            ]})),
+        )
+        .await;
+    assert_eq!(receipt["persons_deleted"], 1, "{receipt}");
+    assert_eq!(given_names(&fixture, c).await, "person_g");
+    assert_eq!(fixture.person(KEY_G).await, c);
+    let (code, _) = send(
+        &fixture.app,
+        Method::GET,
+        &fixture.uri(&format!("/persons/{d}")),
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
+    // Person b stays, waiting to be created on Geneanet; person a's
+    // deletion waits too, and so does the family that lost them.
+    fixture
+        .call(Method::GET, &format!("/persons/{b}"), None)
+        .await;
+    let status = fixture.call(Method::GET, "/geneanet/sync", None).await;
+    assert_eq!(status["waiting"], 3, "{status}");
+}
+
+#[tokio::test]
+async fn a_postponed_record_comes_back_at_the_next_sync() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let a = fixture.person(KEY_A).await;
+    let mut remote = fixture.remote().await;
+    remote.person_mut(KEY_A).occupation = Some("Weaver".to_owned());
+    remote.person_mut(KEY_A).digest = "digest-a2".to_owned();
+    remote.editing = vec![
+        edit(17, "2026-01-02T10:00:00+00:00", KEY_A, true),
+        edit(2, "2026-01-01T10:00:00+00:00", KEY_A, true),
+    ];
+    for round in 0..2 {
+        let step = fixture
+            .call(
+                Method::POST,
+                "/geneanet/sync/start",
+                Some(json!({ "base": "base_a" })),
+            )
+            .await;
+        fixture.converse(step, &remote).await;
+        let review = fixture
+            .call(Method::GET, "/geneanet/sync/review", None)
+            .await;
+        let record = review["records"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|r| r["entity_id"] == a.to_string())
+            .unwrap_or_else(|| panic!("round {round}: {review}"))
+            .clone();
+        let receipt = fixture
+            .call(
+                Method::POST,
+                "/geneanet/sync/apply",
+                Some(json!({ "resolutions": [
+                    { "record": record["id"], "postpone": round == 0 },
+                ]})),
+            )
+            .await;
+        assert_eq!(receipt["postponed"], u32::from(round == 0), "{receipt}");
+    }
+    let events = fixture
+        .call(
+            Method::GET,
+            &format!("/events?person_id={a}&first=50"),
+            None,
+        )
+        .await;
+    assert!(
+        events["edges"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|e| e["node"]["description"] == "Weaver"),
+        "{events}"
+    );
+}
+
+#[tokio::test]
+async fn a_refused_mode_or_a_signed_out_window_ends_the_conversation() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/link",
+            Some(json!({
+                "gw_base64": base64::engine::general_purpose::STANDARD.encode(FAMILY_GW),
+                "file_name": "export.gw",
+                "base": "base_a",
+            })),
+        )
+        .await;
+    // The configuration answered with an HTML page: a refused mode.
+    let answers: Vec<Value> = step["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|request| match request["kind"].as_str().unwrap() {
+            "saisie" => json!({
+                "id": request["id"], "status": 200,
+                "data": base64::engine::general_purpose::STANDARD.encode(b"<html>error</html>"),
+            }),
+            _ => json!({
+                "id": request["id"], "status": 200,
+                "data": json!({"elements": [], "total_elements": 0}).to_string(),
+            }),
+        })
+        .collect();
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/answers",
+            Some(json!({ "answers": answers })),
+        )
+        .await;
+    assert_eq!(step["failure"], "refused", "{step}");
+    // The conversation is over.
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/answers",
+            Some(json!({ "answers": [] })),
+        )
+        .await;
+    assert_eq!(step["failure"], "no_session");
+
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/start",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
+    let id = step["requests"][0]["id"].clone();
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/answers",
+            Some(json!({ "answers": [{ "id": id, "status": 403, "error": "HTTP 403" }] })),
+        )
+        .await;
+    assert_eq!(step["failure"], "signed_out");
+    // Another tree than the one linked.
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/start",
+            Some(json!({ "base": "base_b" })),
+        )
+        .await;
+    assert_eq!(step["failure"], "wrong_tree");
+}
+
+#[tokio::test]
+async fn graphql_links_and_reads_as_rest_does() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    let tree = fixture.tree.clone();
+    let data = gql_ok(
+        &fixture.app,
+        "query($t: ID!) { geneanetSyncStatus(treeId: $t) { linked waiting review } }",
+        json!({ "t": tree }),
+    )
+    .await;
+    assert_eq!(data["geneanetSyncStatus"]["linked"], false);
+    let errors = gql(
+        &fixture.app,
+        "mutation($t: ID!) { startGeneanetSync(treeId: $t, base: \"base_a\") { phase } }",
+        json!({ "t": tree }),
+    )
+    .await;
+    assert_eq!(gql_error_code(&errors), "CONFLICT");
+    let errors = gql(
+        &fixture.app,
+        "query($t: ID!) { geneanetReview(treeId: $t) { indexedRecords } }",
+        json!({ "t": tree }),
+    )
+    .await;
+    assert_eq!(gql_error_code(&errors), "CONFLICT");
+
+    let data = gql_ok(
+        &fixture.app,
+        "mutation($t: ID!, $i: GeneanetLinkInput!) {
+            startGeneanetLink(treeId: $t, input: $i) {
+                phase requests { id kind url body } failure
+            }
+        }",
+        json!({ "t": tree, "i": {
+            "gwBase64": base64::engine::general_purpose::STANDARD.encode(FAMILY_GW),
+            "fileName": "export.gw",
+            "base": "base_a",
+        }}),
+    )
+    .await;
+    let remote = Remote::default();
+    let answers: Vec<Value> = data["startGeneanetLink"]["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            let request = json!({
+                "id": r["id"], "kind": r["kind"].as_str().unwrap().to_lowercase(),
+                "url": r["url"], "body": r["body"],
+            });
+            remote.answer(&request)
+        })
+        .collect();
+    let data = gql_ok(
+        &fixture.app,
+        "mutation($t: ID!, $i: GeneanetAnswersInput!) {
+            answerGeneanet(treeId: $t, input: $i) { phase failure requests { id } }
+        }",
+        json!({ "t": tree, "i": { "answers": answers } }),
+    )
+    .await;
+    assert_eq!(data["answerGeneanet"]["phase"], "READY", "{data}");
+    let data = gql_ok(
+        &fixture.app,
+        "query($t: ID!) { geneanetLinkProposal(treeId: $t) { byIdentity remoteCount } }",
+        json!({ "t": tree }),
+    )
+    .await;
+    assert_eq!(data["geneanetLinkProposal"]["byIdentity"], 4);
+    let data = gql_ok(
+        &fixture.app,
+        "mutation($t: ID!) {
+            confirmGeneanetLink(treeId: $t, input: {}) { linked base waiting }
+        }",
+        json!({ "t": tree }),
+    )
+    .await;
+    assert_eq!(data["confirmGeneanetLink"]["linked"], true);
+    assert_eq!(data["confirmGeneanetLink"]["base"], "base_a");
+
+    let data = gql_ok(
+        &fixture.app,
+        "mutation($t: ID!) { startGeneanetSync(treeId: $t, base: \"base_a\") { phase requests { id kind url } } }",
+        json!({ "t": tree }),
+    )
+    .await;
+    let answers: Vec<Value> = data["startGeneanetSync"]["requests"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|r| {
+            json!({"id": r["id"], "status": 200,
+                   "data": json!({"elements": [], "total_elements": 0}).to_string()})
+        })
+        .collect();
+    let data = gql_ok(
+        &fixture.app,
+        "mutation($t: ID!, $i: GeneanetAnswersInput!) {
+            answerGeneanet(treeId: $t, input: $i) { phase }
+        }",
+        json!({ "t": tree, "i": { "answers": answers } }),
+    )
+    .await;
+    assert_eq!(data["answerGeneanet"]["phase"], "READY");
+    let data = gql_ok(
+        &fixture.app,
+        "query($t: ID!) { geneanetReview(treeId: $t) { records { id } media { id } } }",
+        json!({ "t": tree }),
+    )
+    .await;
+    // At the first sync every linked record is compared, and the tree is
+    // the export: nothing differs.
+    assert_eq!(data["geneanetReview"]["records"], json!([]), "{data}");
+    let data = gql_ok(
+        &fixture.app,
+        "mutation($t: ID!) {
+            applyGeneanetSync(treeId: $t, input: {}) { reviewChanged waiting }
+        }",
+        json!({ "t": tree }),
+    )
+    .await;
+    assert_eq!(data["applyGeneanetSync"]["waiting"], 0);
+    let data = gql_ok(
+        &fixture.app,
+        "mutation($t: ID!) { unlinkGeneanet(treeId: $t) }",
+        json!({ "t": tree }),
+    )
+    .await;
+    assert_eq!(data["unlinkGeneanet"], true);
+}

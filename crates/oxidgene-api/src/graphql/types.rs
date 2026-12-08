@@ -66,6 +66,13 @@ pub(crate) fn work_dir_from_ctx<'a>(
     ctx.data_unchecked::<oxidgene_service::workdir::WorkDir>()
 }
 
+/// The Geneanet links and synchronisations under way.
+pub(crate) fn geneanet_sync_from_ctx<'a>(
+    ctx: &'a Context<'_>,
+) -> &'a Arc<oxidgene_service::service::geneanet_sync::Sessions> {
+    ctx.data_unchecked::<Arc<oxidgene_service::service::geneanet_sync::Sessions>>()
+}
+
 /// How much the backend takes in.
 pub(crate) fn limits_from_ctx(ctx: &Context<'_>) -> oxidgene_service::limits::IntakeLimits {
     *ctx.data_unchecked::<oxidgene_service::limits::IntakeLimits>()

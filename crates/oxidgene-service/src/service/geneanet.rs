@@ -609,6 +609,90 @@ pub async fn import(
     Ok(summary)
 }
 
+/// Imports the deposits of `manifest` a synchronisation found new, as the
+/// import imports them (docs/geneanet-sync.md §10.2): joined onto the
+/// tree's persons by the keys their identities hold, `keys[i]` naming
+/// `persons[i]`, each page stored from the rendition `fetched` maps to a
+/// file, linked to the persons it names, boxed where Geneanet boxed them,
+/// and each recorded as an identity. A reference to nobody of the tree is
+/// left out; an event a reference names is not looked for, the link going
+/// to the person.
+pub(crate) async fn import_synced_media(
+    db: &impl ConnectionTrait,
+    store: &dyn MediaStore,
+    tree_id: Uuid,
+    manifest: &Manifest,
+    keys: &[String],
+    persons: &[Uuid],
+    fetched: &HashMap<String, String>,
+) -> Result<GeneanetImportSummary, OxidGeneError> {
+    let index = join::PersonIndex::from_keys(keys);
+    let joined = join::join(manifest, &index);
+    let person_by_xref: HashMap<String, Uuid> = persons
+        .iter()
+        .enumerate()
+        .map(|(position, person)| (format!("@I{}@", position + 1), *person))
+        .collect();
+    let identities = Identities {
+        person_by_xref: &person_by_xref,
+        event_matcher: &GeneanetEventMatcher {
+            candidates_by_person: HashMap::new(),
+        },
+        isolated: &HashMap::new(),
+        portraits: &HashMap::new(),
+    };
+    let mut summary = GeneanetImportSummary::default();
+    attach_media(
+        db,
+        store,
+        tree_id,
+        manifest,
+        &joined,
+        &identities,
+        &HashMap::new(),
+        &[],
+        fetched,
+        &ImportProgress::default(),
+        &mut summary,
+    )
+    .await?;
+    Ok(summary)
+}
+
+/// The deposits of `manifest` that would be imported onto the persons
+/// `keys` name, with the rendition to fetch for each of their pages
+/// (renditions kept, as [`plan`] plans them).
+pub(crate) fn synced_media_urls(manifest: &Manifest, keys: &[String]) -> Vec<(i64, String)> {
+    let joined = join::join(manifest, &join::PersonIndex::from_keys(keys));
+    let attached = joined.imported_deposit_ids();
+    manifest
+        .deposits
+        .iter()
+        .filter(|deposit| attached.contains(&deposit.id))
+        .flat_map(|deposit| {
+            pages_in_order(deposit)
+                .into_iter()
+                .filter_map(stored_rendition_url)
+                .map(|url| (deposit.id, url))
+        })
+        .collect()
+}
+
+/// Boxes `person` on page `media_id` where Geneanet drew `face`, as the
+/// import does; `None` when the page has no size or the box no area.
+pub(crate) async fn box_person(
+    db: &impl ConnectionTrait,
+    media_id: Uuid,
+    face: &oxidgene_geneanet::model::FacePosition,
+    person_id: Uuid,
+    warnings: &mut Vec<String>,
+) -> Result<Option<Uuid>, OxidGeneError> {
+    let mut summary = GeneanetImportSummary::default();
+    let vignette = add_vignette(db, media_id, face, person_id, &mut summary).await?;
+    warnings.append(&mut summary.skipped);
+    Ok(vignette)
+}
+
 /// The Geneanet identities of the persons a `.gw` import wrote
 /// (docs/geneanet-sync.md §4): each person's GeneWeb key, `keys[i]` naming
 /// the individual with xref `@I{i+1}@`, which is how the conversion numbers

@@ -159,10 +159,23 @@ pub fn build_schema(
         profiles,
         purge,
         media,
-        WorkDir::temporary(),
-        Arc::new(ArchivePortals::native()),
-        oxidgene_service::limits::IntakeLimits::default(),
+        Services {
+            work_dir: WorkDir::temporary(),
+            archives: Arc::new(ArchivePortals::native()),
+            limits: oxidgene_service::limits::IntakeLimits::default(),
+            geneanet_sync: Arc::new(oxidgene_service::service::geneanet_sync::Sessions::new()),
+        },
     )
+}
+
+/// What the resolvers use besides the database and the media: where
+/// requests stage their files, the archive portals, the intake limits, and
+/// the Geneanet links and synchronisations under way.
+pub(crate) struct Services {
+    pub(crate) work_dir: WorkDir,
+    pub(crate) archives: Arc<ArchivePortals>,
+    pub(crate) limits: oxidgene_service::limits::IntakeLimits,
+    pub(crate) geneanet_sync: Arc<oxidgene_service::service::geneanet_sync::Sessions>,
 }
 
 /// Queries read through the reader ([`types::reader_from_ctx`]), mutations
@@ -176,9 +189,7 @@ pub(crate) fn build_schema_on(
     profiles: Arc<ProfileService>,
     purge: PurgeQueue,
     media: Arc<dyn MediaStore>,
-    work_dir: WorkDir,
-    archives: Arc<ArchivePortals>,
-    limits: oxidgene_service::limits::IntakeLimits,
+    services: Services,
 ) -> OxidGeneSchema {
     Schema::build(
         QueryRoot::default(),
@@ -196,9 +207,10 @@ pub(crate) fn build_schema_on(
     .data(profiles)
     .data(purge)
     .data(media)
-    .data(work_dir)
-    .data(archives)
-    .data(limits)
+    .data(services.work_dir)
+    .data(services.archives)
+    .data(services.limits)
+    .data(services.geneanet_sync)
     .finish()
 }
 

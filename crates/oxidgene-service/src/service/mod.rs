@@ -26,6 +26,7 @@ pub mod family_names;
 pub mod gallery;
 pub mod gedcom;
 pub mod geneanet;
+pub mod geneanet_sync;
 pub mod history;
 pub mod history_reads;
 pub mod intake;

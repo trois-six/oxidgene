@@ -616,6 +616,51 @@ const PARITY: &[(&str, &str, Twin)] = &[
         LocalFiles(LOCAL_FILES),
     ),
     (
+        "GET",
+        "/api/v1/trees/{tree_id}/geneanet/sync",
+        Gql(&["Query.geneanetSyncStatus"]),
+    ),
+    (
+        "POST",
+        "/api/v1/trees/{tree_id}/geneanet/sync/answers",
+        Gql(&["Mutation.answerGeneanet"]),
+    ),
+    (
+        "POST",
+        "/api/v1/trees/{tree_id}/geneanet/sync/apply",
+        Gql(&["Mutation.applyGeneanetSync"]),
+    ),
+    (
+        "GET",
+        "/api/v1/trees/{tree_id}/geneanet/sync/link",
+        Gql(&["Query.geneanetLinkProposal"]),
+    ),
+    (
+        "POST",
+        "/api/v1/trees/{tree_id}/geneanet/sync/link",
+        Gql(&["Mutation.startGeneanetLink"]),
+    ),
+    (
+        "DELETE",
+        "/api/v1/trees/{tree_id}/geneanet/sync/link",
+        Gql(&["Mutation.unlinkGeneanet"]),
+    ),
+    (
+        "POST",
+        "/api/v1/trees/{tree_id}/geneanet/sync/link/confirm",
+        Gql(&["Mutation.confirmGeneanetLink"]),
+    ),
+    (
+        "GET",
+        "/api/v1/trees/{tree_id}/geneanet/sync/review",
+        Gql(&["Query.geneanetReview"]),
+    ),
+    (
+        "POST",
+        "/api/v1/trees/{tree_id}/geneanet/sync/start",
+        Gql(&["Mutation.startGeneanetSync"]),
+    ),
+    (
         "POST",
         "/api/v1/trees/{tree_id}/geneweb/inspect",
         Gql(&["Query.inspectGeneweb"]),

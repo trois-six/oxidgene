@@ -2104,6 +2104,61 @@ impl TreeQuery {
         .await
     }
 
+    // ── Geneanet synchronisation ─────────────────────────────────────
+
+    /// Whether tree `treeId` is linked to a Geneanet tree, as
+    /// `GET /trees/{treeId}/geneanet/sync` answers.
+    async fn geneanet_sync_status(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+    ) -> Result<oxidgene_contract::geneanet_sync::GeneanetStatus> {
+        boxed(async move {
+            let tree_id = live_tree(ctx, &tree_id).await?;
+            Ok(oxidgene_service::service::geneanet_sync::status(
+                super::types::db_from_ctx(ctx),
+                super::types::geneanet_sync_from_ctx(ctx),
+                tree_id,
+            )
+            .await?)
+        })
+        .await
+    }
+
+    /// The matching of the link of tree `treeId` under way, as
+    /// `GET /trees/{treeId}/geneanet/sync/link` answers.
+    async fn geneanet_link_proposal(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+    ) -> Result<oxidgene_contract::geneanet_sync::GeneanetLinkProposal> {
+        boxed(async move {
+            let tree_id = live_tree(ctx, &tree_id).await?;
+            Ok(oxidgene_service::service::geneanet_sync::link_proposal(
+                super::types::geneanet_sync_from_ctx(ctx),
+                tree_id,
+            )?)
+        })
+        .await
+    }
+
+    /// The review of the synchronisation of tree `treeId` under way, as
+    /// `GET /trees/{treeId}/geneanet/sync/review` answers.
+    async fn geneanet_review(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+    ) -> Result<oxidgene_contract::geneanet_sync::GeneanetReview> {
+        boxed(async move {
+            let tree_id = live_tree(ctx, &tree_id).await?;
+            Ok(oxidgene_service::service::geneanet_sync::review(
+                super::types::geneanet_sync_from_ctx(ctx),
+                tree_id,
+            )?)
+        })
+        .await
+    }
+
     // ── Projection queries ───────────────────────────────────────────
 
     /// Get a single profile (denormalised) person profile.

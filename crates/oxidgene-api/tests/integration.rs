@@ -39,6 +39,7 @@ mod gedcom_place_test;
 mod gedcom_tag_test;
 mod geneanet_identity_test;
 mod geneanet_session_test;
+mod geneanet_sync_test;
 #[cfg(feature = "graphql")]
 mod graphql_test;
 mod guards;

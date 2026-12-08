@@ -617,11 +617,101 @@ type FamilyRecord {
 }
 
 """
+What the window answered to one request.
+"""
+input GeneanetAnswerInput {
+	"""
+	The request's [`GeneanetRequest::id`].
+	"""
+	id: Int!
+	"""
+	The HTTP status, absent after a network failure.
+	"""
+	status: Int
+	"""
+	The answer, as [`GeneanetRequestKind`] says.
+	"""
+	data: String
+	"""
+	What went wrong, for a failed request.
+	"""
+	error: String
+}
+
+"""
+The answers of one step's requests.
+"""
+input GeneanetAnswersInput {
+	answers: [GeneanetAnswerInput!]!
+}
+
+"""
+What Apply sends: every choice of the review.
+"""
+input GeneanetApplyInput {
+	resolutions: [GeneanetResolutionInput!]! = []
+	"""
+	The media changes left out of this sync.
+	"""
+	postponedMedia: [String!]! = []
+}
+
+"""
 One deposit's byte size, collected by the desktop login window.
 """
 input GeneanetDepositSizeInput {
 	depositId: Int!
 	size: Int!
+}
+
+"""
+The reader's choice on one record.
+"""
+input GeneanetFieldChoiceInput {
+	path: String!
+	side: GqlGeneanetSide!
+}
+
+"""
+The reader's choices on the matching, which record the link.
+"""
+input GeneanetLinkChoicesInput {
+	"""
+	Remote persons matched by hand to a person of the tree.
+	"""
+	matches: [GeneanetManualMatchInput!]! = []
+	"""
+	Local persons left out of the synchronisation.
+	"""
+	localOnly: [ID!]! = []
+}
+
+"""
+What starts a link: the Geneanet tree's GeneWeb export and what the
+window read of the tree's page.
+"""
+input GeneanetLinkInput {
+	"""
+	The `.gw` file, base64-encoded.
+	"""
+	gwBase64: String!
+	fileName: String!
+	"""
+	The GeneWeb base name.
+	"""
+	base: String!
+	"""
+	The base's Sosa reference (`indexZ`), when the page gave it.
+	"""
+	sosaReference: Int
+}
+
+"""
+A remote person matched by hand.
+"""
+input GeneanetManualMatchInput {
+	key: String!
+	personId: ID!
 }
 
 """
@@ -637,6 +727,28 @@ input GeneanetPreviewInput {
 	`depositSizes`.
 	"""
 	mediaFidelity: GqlGeneanetMediaFidelity! = RENDITIONS
+}
+
+"""
+How the reader settled one record.
+"""
+input GeneanetResolutionInput {
+	"""
+	The record's [`GeneanetReviewRecord::id`].
+	"""
+	record: String!
+	"""
+	Left out of this sync, to come back at the next.
+	"""
+	postpone: Boolean! = false
+	"""
+	The side the whole record keeps.
+	"""
+	side: GqlGeneanetSide
+	"""
+	The side each conflict keeps.
+	"""
+	fields: [GeneanetFieldChoiceInput!]! = []
 }
 
 """
@@ -2512,6 +2624,28 @@ type GqlGalleryVignette {
 }
 
 """
+What a changed field or element does.
+"""
+enum GqlGeneanetChangeKind {
+	"""
+	Changed in OxidGene only: waits to be sent to Geneanet.
+	"""
+	TO_GENEANET
+	"""
+	Changed on Geneanet only: applied to OxidGene.
+	"""
+	TO_OXIDGENE
+	"""
+	Changed alike on both sides.
+	"""
+	SAME
+	"""
+	Changed differently on both sides: the reader settles it.
+	"""
+	CONFLICT
+}
+
+"""
 The size of a single-page deposit, as a pair: GraphQL has no map, which
 REST writes the sizes as.
 """
@@ -2593,6 +2727,87 @@ type GqlGeneanetIsolatedPerson {
 	personId: ID!
 	surname: String!
 	givenNames: String!
+}
+
+"""
+The matching of a link (docs/geneanet-sync.md §5, step 3).
+"""
+type GqlGeneanetLinkProposal {
+	"""
+	The GeneWeb base name the link records.
+	"""
+	base: String!
+	"""
+	Persons of the export.
+	"""
+	remoteCount: Int!
+	"""
+	Matched by the identity an import recorded.
+	"""
+	byIdentity: Int!
+	"""
+	Matched by their key, years and parents.
+	"""
+	byKey: Int!
+	"""
+	Matched by their place among the families.
+	"""
+	byStructure: Int!
+	"""
+	The export's persons left unmatched: created in the tree unless
+	matched by hand.
+	"""
+	remoteUnmatched: [GqlGeneanetUnmatched!]!
+	"""
+	The tree's persons left unmatched: waiting to be created on Geneanet
+	unless matched by hand or kept local.
+	"""
+	localUnmatched: [GqlGeneanetUnmatched!]!
+}
+
+"""
+One media change from Geneanet.
+"""
+type GqlGeneanetMediaChange {
+	"""
+	The change's id in the review, which a postponement names.
+	"""
+	id: String!
+	kind: GqlGeneanetMediaChangeKind!
+	"""
+	The medium's title on Geneanet.
+	"""
+	title: String
+	"""
+	The person concerned, by name.
+	"""
+	person: String
+}
+
+"""
+What changed in a medium on Geneanet (docs/geneanet-sync.md §10.1).
+"""
+enum GqlGeneanetMediaChangeKind {
+	"""
+	A new deposit, imported with its links.
+	"""
+	NEW_MEDIUM
+	"""
+	A new reference of a known page: a new link, boxed when it is.
+	"""
+	NEW_LINK
+	"""
+	A reference removed: its link or box removed.
+	"""
+	REMOVED_LINK
+	"""
+	A box redrawn.
+	"""
+	MOVED_BOX
+	"""
+	A page's transcript changed.
+	"""
+	TRANSCRIPT
 }
 
 """
@@ -2722,6 +2937,212 @@ type GqlGeneanetPreview {
 }
 
 """
+What Apply did, or why it did nothing.
+"""
+type GqlGeneanetReceipt {
+	"""
+	Nothing was applied: OxidGene changed records of the plan while the
+	review was open, and the review, read again, marks them.
+	"""
+	reviewChanged: Boolean!
+	"""
+	Persons created, changed and deleted in OxidGene.
+	"""
+	personsCreated: Int!
+	personsChanged: Int!
+	personsDeleted: Int!
+	"""
+	Families created, changed and deleted in OxidGene.
+	"""
+	familiesCreated: Int!
+	familiesChanged: Int!
+	familiesDeleted: Int!
+	"""
+	Media changes applied in OxidGene.
+	"""
+	mediaChanges: Int!
+	"""
+	Records whose OxidGene changes wait to be sent to Geneanet.
+	"""
+	waiting: Int!
+	"""
+	Records and media changes postponed.
+	"""
+	postponed: Int!
+	"""
+	What could not be applied, one line each.
+	"""
+	warnings: [String!]!
+}
+
+"""
+What became of a record as a whole.
+"""
+enum GqlGeneanetRecordChange {
+	"""
+	Changed on one side or both.
+	"""
+	CHANGED
+	"""
+	Created on Geneanet: created in OxidGene once confirmed.
+	"""
+	CREATED_ON_GENEANET
+	"""
+	Created in OxidGene: waits to be created on Geneanet.
+	"""
+	CREATED_IN_OXIDGENE
+	"""
+	Deleted on Geneanet: deleted in OxidGene once confirmed.
+	"""
+	DELETED_ON_GENEANET
+	"""
+	Deleted in OxidGene: waits to be deleted on Geneanet.
+	"""
+	DELETED_IN_OXIDGENE
+	"""
+	Merged into another person on Geneanet.
+	"""
+	MERGED_ON_GENEANET
+}
+
+"""
+A person or a family.
+"""
+enum GqlGeneanetRecordKind {
+	PERSON
+	FAMILY
+}
+
+"""
+One request for the window to send.
+"""
+type GqlGeneanetRequest {
+	"""
+	The request's number in the conversation, which its answer repeats.
+	"""
+	id: Int!
+	kind: GqlGeneanetRequestKind!
+	"""
+	See [`GeneanetRequestKind`]; empty for the media collection.
+	"""
+	url: String!
+	"""
+	The form body of a saisie request.
+	"""
+	body: String
+}
+
+"""
+What a request of the window does.
+"""
+enum GqlGeneanetRequestKind {
+	"""
+	A `POST` of the saisie API on `gw.geneanet.org`: `url` is its path
+	with its query, `body` its form body; answered with the answer's
+	bytes, base64-encoded.
+	"""
+	SAISIE
+	"""
+	A page of one of the two histories on `gw.geneanet.org`: `url` is its
+	path with its query; answered with the page's JSON.
+	"""
+	HISTORY
+	"""
+	The media collection, read on `www.geneanet.org` as the import reads
+	it; answered with the collection's JSON.
+	"""
+	MEDIA_COLLECTION
+	"""
+	A medium's bytes: `url` is absolute, on a Geneanet host; answered
+	with the bytes, base64-encoded.
+	"""
+	FETCH
+}
+
+"""
+The review of a sync (docs/ui-settings.md §10b).
+"""
+type GqlGeneanetReview {
+	"""
+	The records that changed, those needing a choice first.
+	"""
+	records: [GqlGeneanetReviewRecord!]!
+	"""
+	The media changes from Geneanet.
+	"""
+	media: [GqlGeneanetMediaChange!]!
+	"""
+	Links of the media history to Geneanet's indexed records, for
+	information (§10.4).
+	"""
+	indexedRecords: Int!
+}
+
+"""
+One changed field or list element of a record, with its three values
+as text, `None` where it is absent.
+"""
+type GqlGeneanetReviewLine {
+	"""
+	Where, as `field`, `list[element]` or `list[element].field`; empty
+	for the whole record.
+	"""
+	path: String!
+	"""
+	The field's name, the last part of `path` without its element.
+	"""
+	field: String!
+	kind: GqlGeneanetChangeKind!
+	base: String
+	oxidgene: String
+	geneanet: String
+}
+
+"""
+A person or a family that changed.
+"""
+type GqlGeneanetReviewRecord {
+	"""
+	The record's id in the review, which a resolution names.
+	"""
+	id: String!
+	kind: GqlGeneanetRecordKind!
+	change: GqlGeneanetRecordChange!
+	"""
+	The person's name and years, or the spouses' names.
+	"""
+	label: String!
+	"""
+	The local person or family, when it exists.
+	"""
+	entityId: ID
+	"""
+	Whether a choice of the reader's is needed: a conflict, or a
+	deletion or merge to confirm.
+	"""
+	needsChoice: Boolean!
+	"""
+	Whether it has changes for OxidGene.
+	"""
+	toOxidgene: Boolean!
+	"""
+	Whether it has changes waiting for Geneanet.
+	"""
+	toGeneanet: Boolean!
+	"""
+	Whether OxidGene changed it again while the review was open: its
+	lines were read again.
+	"""
+	marked: Boolean!
+	"""
+	The editor and date of its newest Geneanet history entry.
+	"""
+	editor: String
+	editedAt: DateTime
+	lines: [GqlGeneanetReviewLine!]!
+}
+
+"""
 What a saved session holds, read without keeping its media, as
 `POST /trees/{treeId}/geneanet/session/read` answers it. The deposit
 sizes are a resolver, as pairs.
@@ -2739,6 +3160,142 @@ type GqlGeneanetSessionContents {
 	The byte length of each single-page deposit.
 	"""
 	depositSizes: [GqlGeneanetDepositSize!]!
+}
+
+"""
+One side of the synchronisation.
+"""
+enum GqlGeneanetSide {
+	OXIDGENE
+	GENEANET
+}
+
+"""
+Whether and how a tree is linked.
+"""
+type GqlGeneanetStatus {
+	linked: Boolean!
+	"""
+	The GeneWeb base name of the Geneanet tree.
+	"""
+	base: String
+	"""
+	When the last synchronisation ended.
+	"""
+	syncedAt: DateTime
+	"""
+	The persons and families whose OxidGene changes wait to be sent to
+	Geneanet.
+	"""
+	waiting: Int!
+	"""
+	Whether a review is held, to show again until the next sync.
+	"""
+	review: Boolean!
+}
+
+"""
+The next requests of a link or a sync, or its end.
+"""
+type GqlGeneanetStep {
+	phase: GqlGeneanetSyncPhase!
+	"""
+	What is read so far of the phase's records or media.
+	"""
+	done: Int!
+	"""
+	How many the phase reads; 0 when not known.
+	"""
+	total: Int!
+	"""
+	What the window sends next; none once the phase is
+	[`GeneanetSyncPhase::Ready`] or the conversation failed.
+	"""
+	requests: [GqlGeneanetRequest!]!
+	"""
+	Why the conversation stopped, which ends it.
+	"""
+	failure: GqlGeneanetSyncFailure
+}
+
+"""
+Why a link or a sync stopped. The client words it.
+"""
+enum GqlGeneanetSyncFailure {
+	"""
+	Geneanet answered as to someone signed out (401, 403).
+	"""
+	SIGNED_OUT
+	"""
+	The base is locked by another write (409).
+	"""
+	LOCKED
+	"""
+	Another HTTP error, or a network failure.
+	"""
+	HTTP
+	"""
+	Geneanet answered a request with something other than its answer:
+	the mode was refused or renamed (docs/geneanet-sync.md §12, V10).
+	"""
+	REFUSED
+	"""
+	The window is signed in to another tree than the one linked.
+	"""
+	WRONG_TREE
+	"""
+	No link or sync is under way: the server restarted, or another one
+	replaced it.
+	"""
+	NO_SESSION
+}
+
+"""
+What a link or a sync is reading.
+"""
+enum GqlGeneanetSyncPhase {
+	"""
+	The two histories, and at a link the tree's configuration.
+	"""
+	HISTORIES
+	"""
+	The indexes of the persons known by their key alone.
+	"""
+	KEYS
+	"""
+	The persons and families the histories name: `done` of `total`.
+	"""
+	RECORDS
+	"""
+	The media collection.
+	"""
+	MEDIA
+	"""
+	The new media's bytes: `done` of `total`.
+	"""
+	FETCHING
+	"""
+	Nothing more to read: the matching or the review is ready.
+	"""
+	READY
+}
+
+"""
+A person of one side that the matching did not pair.
+"""
+type GqlGeneanetUnmatched {
+	"""
+	The remote person's GeneWeb key; `None` for a local person.
+	"""
+	key: String
+	"""
+	The local person; `None` for a remote person.
+	"""
+	personId: ID
+	"""
+	Their name and years, as the matching read them.
+	"""
+	label: String!
 }
 
 """
@@ -6329,6 +6886,37 @@ type MutationRoot {
 	"""
 	cancelExportJob(treeId: ID!, jobId: ID!): GqlExportJobStatus!
 	"""
+	Start linking tree `treeId` to a Geneanet tree, as
+	`POST /trees/{treeId}/geneanet/sync/link` does.
+	"""
+	startGeneanetLink(treeId: ID!, input: GeneanetLinkInput!): GqlGeneanetStep!
+	"""
+	Record the link of tree `treeId` under way, as
+	`POST /trees/{treeId}/geneanet/sync/link/confirm` does.
+	"""
+	confirmGeneanetLink(treeId: ID!, input: GeneanetLinkChoicesInput!): GqlGeneanetStatus!
+	"""
+	Unlink tree `treeId`, as `DELETE /trees/{treeId}/geneanet/sync/link`
+	does. Answers `true`.
+	"""
+	unlinkGeneanet(treeId: ID!): Boolean!
+	"""
+	Start a synchronisation of tree `treeId`, as
+	`POST /trees/{treeId}/geneanet/sync/start` does.
+	"""
+	startGeneanetSync(treeId: ID!, base: String!): GqlGeneanetStep!
+	"""
+	Hand the answers of the last step of tree `treeId`'s link or
+	synchronisation, as `POST /trees/{treeId}/geneanet/sync/answers`
+	does.
+	"""
+	answerGeneanet(treeId: ID!, input: GeneanetAnswersInput!): GqlGeneanetStep!
+	"""
+	Apply the review of tree `treeId`'s synchronisation, as
+	`POST /trees/{treeId}/geneanet/sync/apply` does.
+	"""
+	applyGeneanetSync(treeId: ID!, input: GeneanetApplyInput!): GqlGeneanetReceipt!
+	"""
 	Queue a Geneanet tree import with the media of a saved session sent
 	with it, as `POST /trees/{treeId}/geneanet/session-import` does: the
 	session's media are copied into job storage before the answer, and
@@ -6984,6 +7572,21 @@ type QueryRoot {
 	fetch for an import into tree `treeId`.
 	"""
 	geneanetPlan(treeId: ID!, input: GeneanetPreviewInput!): [GqlGeneanetNeededMedia!]!
+	"""
+	Whether tree `treeId` is linked to a Geneanet tree, as
+	`GET /trees/{treeId}/geneanet/sync` answers.
+	"""
+	geneanetSyncStatus(treeId: ID!): GqlGeneanetStatus!
+	"""
+	The matching of the link of tree `treeId` under way, as
+	`GET /trees/{treeId}/geneanet/sync/link` answers.
+	"""
+	geneanetLinkProposal(treeId: ID!): GqlGeneanetLinkProposal!
+	"""
+	The review of the synchronisation of tree `treeId` under way, as
+	`GET /trees/{treeId}/geneanet/sync/review` answers.
+	"""
+	geneanetReview(treeId: ID!): GqlGeneanetReview!
 	"""
 	Get a single profile (denormalised) person profile.
 	

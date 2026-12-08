@@ -3,7 +3,7 @@ type: "API Reference"
 title: "Geneanet Upload — API Specification"
 description: "Reverse-engineered reference for the Geneanet Upload app's api.geneanet.org surface, Cloudflare behavior per HTTP client, originals versus renditions, login, and the online editing API and histories of gw.geneanet.org."
 tags: [oxidgene, reference, geneanet, api]
-generated: { by: human:maintainer, at: 2026-12-07T21:16:16Z }
+generated: { by: human:maintainer, at: 2026-12-08T11:41:23Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api — server-side source of the GeneWeb plugin API"
@@ -820,6 +820,22 @@ data=%08%8C%01
   accepts a key `{n, p, oc}`, which the plugin resolves to the
   person[^geneweb-plugin-api-gnt].
 - The session is the website's: `gntsess5` or `REMEMBERME`.
+- Opening a family's form sends one call, `arbre=edit_family_request`
+  with `AddChildRequest{index = <the person's index>}`, answered by
+  `EditFamilyRequest{spouses: [FamilySpouse], first_family:
+  EditFamily{person_lastname, person_firstname, family: Family}}`; the
+  family's `digest` is present but empty. Choosing another spouse in the form
+  sends `edit_family_request` again, then `arbre=edit_family` with
+  `IndexPersonAndFamily{index_person = the person, index_family = the
+  spouse's family}`, answered by `EditFamily` (fields 1-3). Both decode
+  whole against the `gnt` `.proto` (observed 2026-12-07, a person of three
+  spouses). `get_config` is not called by these forms.
+- The form also reads `GET /api/saisie/edit-person-data/<base>/<index>.json`:
+  `{person: {index, sex, names, n, p, oc, occ, aliases…, dates, places,
+  sources, titles, related, rparents, father, mother, families: [{index,
+  spouse, marriage_*, divorce_type, children, witnesses}], events{elements,
+  page_number, total_count}…}, documents}`. It carries no `digest`, so the
+  synchronisation does not use it: `edit_person` remains its read.
 
 ### Edit history
 

@@ -1,0 +1,816 @@
+//! Linking a tree to the user's Geneanet tree (docs/geneanet-sync.md §5).
+//!
+//! The export is the whole remote tree, read without a request and
+//! imported in memory as a `.gw` import would write it, so that both sides
+//! are gathered the same way ([`super::records`]). The window gives the
+//! starting cursors and the tree's place format. Each person of the export
+//! is matched to a person of the tree by the identity an import recorded,
+//! else by their key with the same years and parents, else by their place
+//! among the families; the reader settles what stays unmatched, and the
+//! link records the identities, the base and the cursors.
+
+use std::collections::{BTreeSet, HashMap, HashSet};
+
+use oxidgene_contract::geneanet_sync::{
+    GeneanetAnswer, GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart,
+    GeneanetRequestKind, GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,
+};
+use oxidgene_core::access::ViewerContext;
+use oxidgene_core::error::OxidGeneError;
+use oxidgene_core::history::{AuditAction, AuditEntity};
+use oxidgene_core::id::Id;
+use oxidgene_db::entities::sea_enums::GeneanetBaseKind;
+use oxidgene_db::repo::{
+    GeneanetBase, GeneanetIdentity, GeneanetLink, GeneanetRecord, GeneanetRepo, HistoryCursor,
+};
+use oxidgene_db::sea_orm::ConnectionTrait;
+use oxidgene_geneanet::key::RemoteKey;
+use oxidgene_geneanet::script::HistoryFeed;
+use oxidgene_geneanet::sync::canonical::{self, GwPerson, GwRef};
+use oxidgene_geneanet::sync::history::{self, EditEntry, MediaEntry, Page, Scan, Step};
+use oxidgene_geneanet::sync::proto::write;
+use oxidgene_geneanet::sync::rename::{self, Candidate, Neighbours, Renamed};
+use oxidgene_geneanet::sync::{local, request};
+use uuid::Uuid;
+
+use super::apply::{Refs, Writer};
+use super::records::{Index, TreeRecords, life_years};
+use super::{
+    Conversation, LANGUAGE, SYNC_CATEGORY, SyncContext, answer_bytes, answer_failure, failed,
+    sync_details,
+};
+use crate::profile::invalidation;
+use crate::service::history::Change;
+use crate::service::scope::{begin_tree_write, commit_tx};
+
+/// What one request of a link asked.
+enum Ask {
+    Page(HistoryFeed),
+    Config,
+}
+
+/// A link under way.
+pub(super) struct LinkSession {
+    base: String,
+    /// The export, as a `.gw` import of it would write it.
+    remote: TreeRecords,
+    /// The GeneWeb key of each person of the export who has one.
+    keys: HashMap<Uuid, String>,
+    editing: Scan<EditEntry>,
+    media: Scan<MediaEntry>,
+    place_format: Option<String>,
+    conversation: Conversation<Ask>,
+    matching: Option<Matching>,
+}
+
+/// What the matching found.
+struct Matching {
+    /// Export person → tree person.
+    pairs: HashMap<Uuid, Uuid>,
+    proposal: GeneanetLinkProposal,
+}
+
+impl LinkSession {
+    pub(super) async fn start(
+        tree_id: Uuid,
+        start: GeneanetLinkStart,
+    ) -> Result<(Self, GeneanetStep), OxidGeneError> {
+        use base64::Engine as _;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(start.gw_base64.as_bytes())
+            .map_err(|_| OxidGeneError::Validation("the export is not base64".to_owned()))?;
+        let file_name = start.file_name.clone();
+        let (remote, keys) =
+            crate::service::background_job::parse_off_thread("geneweb", move || {
+                let (database, _) = oxidgene_geneanet::parse_gw(&bytes, &file_name)
+                    .map_err(|error| OxidGeneError::Validation(error.to_string()))?;
+                let result = oxidgene_gedcom::geneweb::import_geneweb(&bytes, &file_name, tree_id)
+                    .map_err(OxidGeneError::Gedcom)?;
+                let mut keys = HashMap::new();
+                for (position, person) in database.persons.iter().enumerate() {
+                    let key = oxidgene_geneanet::key::identity_key(
+                        &person.surname,
+                        &person.first_name,
+                        person.occ,
+                    );
+                    let id = result.person_by_xref.get(&format!("@I{}@", position + 1));
+                    if let (Some(key), Some(id)) = (key, id) {
+                        keys.insert(*id, key);
+                    }
+                }
+                Ok((TreeRecords::from_import(result), keys))
+            })
+            .await?;
+        let call = request::Base {
+            name: start.base.clone(),
+            lang: LANGUAGE.to_owned(),
+            sosa_reference: start.sosa_reference,
+        };
+        let mut session = Self {
+            base: start.base,
+            remote,
+            keys,
+            editing: Scan::new(None, history::PAGE_SIZE),
+            media: Scan::new(None, history::PAGE_SIZE),
+            place_format: None,
+            conversation: Conversation::default(),
+            matching: None,
+        };
+        for feed in [HistoryFeed::Editing, HistoryFeed::Media] {
+            session.ask_page(feed, 0);
+        }
+        session
+            .conversation
+            .saisie(Ask::Config, &call.read_config());
+        let step = session
+            .conversation
+            .step(GeneanetSyncPhase::Histories, 0, 0);
+        Ok((session, step))
+    }
+
+    fn ask_page(&mut self, feed: HistoryFeed, offset: u32) {
+        let url = feed.page_url(&self.base, history::PAGE_SIZE, offset);
+        self.conversation
+            .ask(Ask::Page(feed), GeneanetRequestKind::History, url, None);
+    }
+
+    pub(super) fn proposal(&self) -> Option<GeneanetLinkProposal> {
+        self.matching.as_ref().map(|m| m.proposal.clone())
+    }
+
+    pub(super) async fn answer(
+        &mut self,
+        context: &SyncContext<'_>,
+        tree_id: Uuid,
+        answers: Vec<GeneanetAnswer>,
+    ) -> Result<GeneanetStep, OxidGeneError> {
+        for answer in answers {
+            let Some(ask) = self.conversation.take(answer.id) else {
+                continue;
+            };
+            if let Some(failure) = answer_failure(&answer) {
+                return Ok(failed(failure));
+            }
+            match ask {
+                Ask::Page(feed) => {
+                    let json = answer.data.as_deref().unwrap_or("");
+                    let next = match feed {
+                        HistoryFeed::Editing => serde_json::from_str::<Page<EditEntry>>(json)
+                            .map(|page| self.editing.feed(page)),
+                        HistoryFeed::Media => serde_json::from_str::<Page<MediaEntry>>(json)
+                            .map(|page| self.media.feed(page)),
+                    };
+                    match next {
+                        Ok(Step::Next { offset }) => self.ask_page(feed, offset),
+                        Ok(Step::Done) => {}
+                        Err(_) => return Ok(failed(GeneanetSyncFailure::Refused)),
+                    }
+                }
+                Ask::Config => {
+                    let decoded = answer_bytes(&answer)
+                        .and_then(|bytes| request::decode::<write::Config>(&bytes).ok());
+                    let Some(config) = decoded else {
+                        return Ok(failed(GeneanetSyncFailure::Refused));
+                    };
+                    self.place_format = canonical::clean(Some(&config.gwf_place_format));
+                }
+            }
+        }
+        if !self.conversation.idle() {
+            return Ok(self.conversation.step(GeneanetSyncPhase::Histories, 0, 0));
+        }
+        let tree = TreeRecords::load(context.db, tree_id).await?;
+        let identities = GeneanetRepo::identities_in_tree(context.db, tree_id).await?;
+        self.matching = Some(self.match_persons(&tree, &identities));
+        Ok(self.conversation.step(GeneanetSyncPhase::Ready, 0, 0))
+    }
+
+    /// The export's persons in the canonical form, each naming the others
+    /// by their key.
+    fn remote_refs(&self) -> impl Fn(Uuid) -> GwRef + '_ {
+        |person| {
+            self.keys
+                .get(&person)
+                .map_or_else(|| GwRef(format!("@{person}")), |key| GwRef(key.clone()))
+        }
+    }
+
+    fn match_persons(&self, tree: &TreeRecords, identities: &[GeneanetIdentity]) -> Matching {
+        let remote = Index::new(&self.remote);
+        let local = Index::new(tree);
+        let remote_refs = self.remote_refs();
+        let remote_gw: HashMap<Uuid, GwPerson> = self
+            .remote
+            .persons
+            .iter()
+            .filter_map(|p| {
+                let person = remote.local_person(p.id, &remote_refs)?;
+                Some((p.id, local::person(&person)))
+            })
+            .collect();
+        let local_refs = |person: Uuid| GwRef(format!("@{person}"));
+        let local_gw: HashMap<Uuid, GwPerson> = tree
+            .persons
+            .iter()
+            .filter_map(|p| {
+                let person = local.local_person(p.id, &local_refs)?;
+                Some((p.id, local::person(&person)))
+            })
+            .collect();
+
+        let mut pairs: HashMap<Uuid, Uuid> = HashMap::new();
+        let mut taken: HashSet<Uuid> = HashSet::new();
+        // 1. The identity an import recorded.
+        let mut by_identity: HashMap<&str, Vec<Uuid>> = HashMap::new();
+        for identity in identities {
+            if let (GeneanetRecord::Person(person), Some(key)) =
+                (identity.record, identity.remote_key.as_deref())
+            {
+                by_identity.entry(key).or_default().push(person);
+            }
+        }
+        let mut counts = [0u32; 3];
+        for person in &self.remote.persons {
+            let Some(key) = self.keys.get(&person.id) else {
+                continue;
+            };
+            let free: Vec<Uuid> = by_identity
+                .get(key.as_str())
+                .map(|list| {
+                    list.iter()
+                        .copied()
+                        .filter(|id| !taken.contains(id) && local_gw.contains_key(id))
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let [one] = free.as_slice() {
+                pairs.insert(person.id, *one);
+                taken.insert(*one);
+                counts[0] += 1;
+            }
+        }
+        // 2. The folded key, with the same years and parents.
+        let names = |gw: &GwPerson| name_key(&gw.surname, &gw.first_name);
+        let mut by_name: HashMap<String, Vec<Uuid>> = HashMap::new();
+        for (id, gw) in &local_gw {
+            by_name.entry(names(gw)).or_default().push(*id);
+        }
+        let parents_of = |index: &Index<'_>, gw: &HashMap<Uuid, GwPerson>, person: Uuid| {
+            let mut parents: Vec<String> = index
+                .parents_of(person)
+                .into_iter()
+                .filter_map(|parent| gw.get(&parent).map(names))
+                .collect();
+            parents.sort();
+            parents
+        };
+        let mut remote_ids: Vec<Uuid> = self.remote.persons.iter().map(|p| p.id).collect();
+        remote_ids.sort();
+        for id in &remote_ids {
+            if pairs.contains_key(id) {
+                continue;
+            }
+            let Some(gw) = remote_gw.get(id) else {
+                continue;
+            };
+            let years = life_years(gw);
+            let parents = parents_of(&remote, &remote_gw, *id);
+            let fitting: Vec<Uuid> = by_name
+                .get(&names(gw))
+                .map(|list| {
+                    list.iter()
+                        .copied()
+                        .filter(|candidate| !taken.contains(candidate))
+                        .filter(|candidate| {
+                            local_gw
+                                .get(candidate)
+                                .is_some_and(|l| life_years(l) == years)
+                                && parents_of(&local, &local_gw, *candidate) == parents
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            if let [one] = fitting.as_slice() {
+                pairs.insert(*id, *one);
+                taken.insert(*one);
+                counts[1] += 1;
+            }
+        }
+        // 3. The place among the families, as long as it finds more.
+        loop {
+            let found = self.match_structure(
+                &remote, &local, &remote_gw, &local_gw, &mut pairs, &mut taken,
+            );
+            if found == 0 {
+                break;
+            }
+            counts[2] += found;
+        }
+
+        let remote_unmatched = remote_ids
+            .iter()
+            .filter(|id| !pairs.contains_key(id))
+            .filter_map(|id| {
+                Some(GeneanetUnmatched {
+                    key: Some(self.keys.get(id)?.clone()),
+                    person_id: None,
+                    label: remote.label(*id),
+                })
+            })
+            .collect();
+        let mut local_ids: Vec<Uuid> = tree.persons.iter().map(|p| p.id).collect();
+        local_ids.sort();
+        let local_unmatched = local_ids
+            .into_iter()
+            .filter(|id| !taken.contains(id))
+            .map(|id| GeneanetUnmatched {
+                key: None,
+                person_id: Some(Id(id)),
+                label: local.label(id),
+            })
+            .collect();
+        Matching {
+            pairs,
+            proposal: GeneanetLinkProposal {
+                base: self.base.clone(),
+                remote_count: u32::try_from(self.remote.persons.len()).unwrap_or(u32::MAX),
+                by_identity: counts[0],
+                by_key: counts[1],
+                by_structure: counts[2],
+                remote_unmatched,
+                local_unmatched,
+            },
+        }
+    }
+
+    /// One round of the structural matching (§6.3): an export person and a
+    /// tree person with the same matched parents, spouses and children, sex
+    /// and dates are one, when no other fits.
+    fn match_structure(
+        &self,
+        remote: &Index<'_>,
+        local: &Index<'_>,
+        remote_gw: &HashMap<Uuid, GwPerson>,
+        local_gw: &HashMap<Uuid, GwPerson>,
+        pairs: &mut HashMap<Uuid, Uuid>,
+        taken: &mut HashSet<Uuid>,
+    ) -> u32 {
+        let reverse: HashMap<Uuid, Uuid> = pairs.iter().map(|(r, l)| (*l, *r)).collect();
+        let remote_ref = |person: Uuid| GwRef(format!("@{person}"));
+        let local_ref = |person: Uuid| {
+            GwRef(format!(
+                "@{}",
+                reverse.get(&person).copied().unwrap_or(person)
+            ))
+        };
+        let neighbours =
+            |index: &Index<'_>, person: Uuid, name: &dyn Fn(Uuid) -> GwRef| Neighbours {
+                parents: index.parents_of(person).into_iter().map(name).collect(),
+                spouses: index.partners_of(person).into_iter().map(name).collect(),
+                children: index.offspring_of(person).into_iter().map(name).collect(),
+            };
+        let as_key = |id: Uuid| RemoteKey {
+            n: id.to_string(),
+            p: String::new(),
+            oc: 0,
+        };
+        let gone: Vec<Candidate<'_>> = remote_gw
+            .iter()
+            .filter(|(id, _)| !pairs.contains_key(id))
+            .map(|(id, person)| Candidate {
+                key: as_key(*id),
+                index: None,
+                person,
+                neighbours: neighbours(remote, *id, &remote_ref),
+            })
+            .collect();
+        let new: Vec<Candidate<'_>> = local_gw
+            .iter()
+            .filter(|(id, _)| !taken.contains(id))
+            .map(|(id, person)| Candidate {
+                key: as_key(*id),
+                index: None,
+                person,
+                neighbours: neighbours(local, *id, &local_ref),
+            })
+            .collect();
+        let mut found = 0;
+        for renamed in rename::match_renames(&gone, &new) {
+            if let Renamed::Matched { gone, new } = renamed {
+                let (Ok(remote_id), Ok(local_id)) = (gone.n.parse(), new.n.parse()) else {
+                    continue;
+                };
+                if taken.insert(local_id) {
+                    pairs.insert(remote_id, local_id);
+                    found += 1;
+                }
+            }
+        }
+        found
+    }
+
+    /// Records the link (§5, step 4): creates in the tree the export's
+    /// persons the reader did not match, and the families between persons
+    /// of both; records every identity, the base of each pair as the
+    /// export's record, and the cursors.
+    pub(super) async fn confirm(
+        &self,
+        viewer: &ViewerContext,
+        context: &SyncContext<'_>,
+        tree_id: Uuid,
+        choices: &GeneanetLinkChoices,
+    ) -> Result<(), OxidGeneError> {
+        let Some(matching) = &self.matching else {
+            return Err(OxidGeneError::Conflict(
+                "the matching is not ready yet".to_owned(),
+            ));
+        };
+        let txn = begin_tree_write(context.db, tree_id).await?;
+        if GeneanetRepo::link(&txn, tree_id).await?.is_some() {
+            return Err(OxidGeneError::Conflict(
+                "the tree is already linked to a Geneanet tree".to_owned(),
+            ));
+        }
+        let tree = TreeRecords::load(&txn, tree_id).await?;
+        let pending = self
+            .write_link(viewer, context, &txn, tree_id, matching, choices, &tree)
+            .await?;
+        pending.record(&txn).await?;
+        commit_tx(txn).await
+    }
+
+    /// [`Self::confirm`]'s writes, on its transaction; the change history's
+    /// entry to record.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "the confirmation's own arguments and what it read for them"
+    )]
+    async fn write_link(
+        &self,
+        viewer: &ViewerContext,
+        context: &SyncContext<'_>,
+        txn: &impl ConnectionTrait,
+        tree_id: Uuid,
+        matching: &Matching,
+        choices: &GeneanetLinkChoices,
+        tree: &TreeRecords,
+    ) -> Result<crate::service::history::PendingChange, OxidGeneError> {
+        let local = Index::new(tree);
+        let remote = Index::new(&self.remote);
+        let pairs = self.final_pairs(matching, choices, &local)?;
+        let family_pairs = pair_families(&remote, &local, &pairs);
+        let named = families_to_name(&remote, &pairs, &family_pairs);
+        let mut to_create: Vec<Uuid> = self
+            .remote
+            .persons
+            .iter()
+            .map(|p| p.id)
+            .filter(|id| !pairs.contains_key(id))
+            .collect();
+        to_create.sort();
+        let pending = Change::new(
+            viewer,
+            tree_id,
+            AuditAction::Import,
+            AuditEntity::Tree,
+            tree_id,
+        )
+        .about_tree()
+        .category(SYNC_CATEGORY)
+        .details(sync_details(to_create.len()))
+        .persons(named.iter().copied())
+        .prepare(txn)
+        .await?;
+
+        let mut refs = Refs::default();
+        for (remote_id, local_id) in &pairs {
+            if let Some(key) = self.keys.get(remote_id) {
+                refs.insert(key, *local_id);
+            }
+        }
+        let mut writer = Writer::new(txn, tree_id, refs, &local);
+        let created = self
+            .create_persons(&mut writer, &remote, &local, &to_create)
+            .await?;
+        let (families, mut bases) = self
+            .write_families(&mut writer, &remote, &local, &family_pairs)
+            .await?;
+        let all_pairs: Vec<(Uuid, Uuid)> =
+            pairs.iter().map(|(r, l)| (*r, *l)).chain(created).collect();
+        let local_only: HashSet<Uuid> = choices.local_only.iter().map(|id| id.uuid()).collect();
+        self.record_identities(txn, tree_id, tree, &all_pairs, &families, &local_only)
+            .await?;
+        bases.extend(self.person_bases(tree_id, &remote, &all_pairs));
+        GeneanetRepo::insert_base(txn, &bases).await?;
+        self.save_link(txn, tree_id).await?;
+
+        let touched: Vec<Uuid> = writer.touched.iter().copied().collect();
+        let affected = invalidation::affected_persons_of_all(txn, &touched).await?;
+        let refresh =
+            oxidgene_core::collections::sorted_unique(affected.into_iter().chain(touched));
+        context
+            .profiles
+            .invalidate_for_mutation(txn, tree_id, &refresh)
+            .await?;
+        Ok(pending)
+    }
+
+    /// The matching's pairs, with the reader's: export person → tree
+    /// person.
+    fn final_pairs(
+        &self,
+        matching: &Matching,
+        choices: &GeneanetLinkChoices,
+        local: &Index<'_>,
+    ) -> Result<HashMap<Uuid, Uuid>, OxidGeneError> {
+        let by_key: HashMap<&str, Uuid> = self
+            .keys
+            .iter()
+            .map(|(id, key)| (key.as_str(), *id))
+            .collect();
+        let mut pairs = matching.pairs.clone();
+        for manual in &choices.matches {
+            let Some(remote_id) = by_key.get(manual.key.as_str()) else {
+                continue;
+            };
+            let person = manual.person_id.uuid();
+            if !local.has_person(person) {
+                return Err(OxidGeneError::NotFound {
+                    entity: "Person",
+                    id: person,
+                });
+            }
+            pairs.retain(|_, local_id| *local_id != person);
+            pairs.insert(*remote_id, person);
+        }
+        Ok(pairs)
+    }
+
+    /// An export person in the canonical form.
+    fn gw_of(&self, remote: &Index<'_>, id: Uuid) -> Option<GwPerson> {
+        let refs = self.remote_refs();
+        remote
+            .local_person(id, &refs)
+            .map(|person| local::person(&person))
+    }
+
+    /// Creates the export's persons the reader did not match: each
+    /// created first, then written, so that every record names them.
+    async fn create_persons<C: ConnectionTrait>(
+        &self,
+        writer: &mut Writer<'_, C>,
+        remote: &Index<'_>,
+        local: &Index<'_>,
+        to_create: &[Uuid],
+    ) -> Result<Vec<(Uuid, Uuid)>, OxidGeneError> {
+        let mut created = Vec::new();
+        for id in to_create {
+            let Some(record) = self.gw_of(remote, *id) else {
+                continue;
+            };
+            let person = writer.create_person(&record).await?;
+            created.push((*id, person));
+            if let Some(key) = self.keys.get(id) {
+                writer.refs.insert(key, person);
+            }
+        }
+        for (remote_id, person) in &created {
+            if let Some(record) = self.gw_of(remote, *remote_id) {
+                writer.write_person(*person, local, &record).await?;
+            }
+        }
+        Ok(created)
+    }
+
+    /// Writes the export's families the tree lacks; returns every family
+    /// of the export's tree family, and their base rows.
+    async fn write_families<C: ConnectionTrait>(
+        &self,
+        writer: &mut Writer<'_, C>,
+        remote: &Index<'_>,
+        local: &Index<'_>,
+        family_pairs: &HashMap<Uuid, Uuid>,
+    ) -> Result<(Vec<Uuid>, Vec<GeneanetBase>), OxidGeneError> {
+        let refs = self.remote_refs();
+        let mut families = Vec::new();
+        let mut bases = Vec::new();
+        for family in remote.family_ids() {
+            let Some(record) = remote
+                .local_family(family, &refs)
+                .map(|f| local::family(&f))
+            else {
+                continue;
+            };
+            let local_id = match family_pairs.get(&family) {
+                Some(id) => *id,
+                None => {
+                    let id = writer.create_family().await?;
+                    writer.write_family(id, local, &record).await?;
+                    id
+                }
+            };
+            families.push(local_id);
+            bases.push(base_row(
+                writer.tree_id(),
+                GeneanetBaseKind::Family,
+                local_id,
+                None,
+                &record,
+            ));
+        }
+        Ok((families, bases))
+    }
+
+    /// The base of every export person paired with a tree person.
+    fn person_bases(
+        &self,
+        tree_id: Uuid,
+        remote: &Index<'_>,
+        pairs: &[(Uuid, Uuid)],
+    ) -> Vec<GeneanetBase> {
+        pairs
+            .iter()
+            .filter_map(|(remote_id, person)| {
+                let record = self.gw_of(remote, *remote_id)?;
+                let key = self.keys.get(remote_id).cloned();
+                Some(base_row(
+                    tree_id,
+                    GeneanetBaseKind::Person,
+                    *person,
+                    key,
+                    &record,
+                ))
+            })
+            .collect()
+    }
+
+    /// The identity of every tree person: an export person's key for each
+    /// paired, none for the others, kept local or waiting to be created on
+    /// Geneanet; and one per family of the export.
+    async fn record_identities(
+        &self,
+        txn: &impl ConnectionTrait,
+        tree_id: Uuid,
+        tree: &TreeRecords,
+        pairs: &[(Uuid, Uuid)],
+        families: &[Uuid],
+        local_only: &HashSet<Uuid>,
+    ) -> Result<(), OxidGeneError> {
+        let mut identity_of: HashMap<Uuid, GeneanetIdentity> = HashMap::new();
+        for identity in GeneanetRepo::identities_in_tree(txn, tree_id).await? {
+            if let GeneanetRecord::Person(person) = identity.record {
+                identity_of.entry(person).or_insert(identity);
+            }
+        }
+        let mut wanted: Vec<(Uuid, Option<String>, bool)> = pairs
+            .iter()
+            .map(|(remote_id, person)| (*person, self.keys.get(remote_id).cloned(), false))
+            .collect();
+        let linked: HashSet<Uuid> = pairs.iter().map(|(_, person)| *person).collect();
+        wanted.extend(
+            tree.persons
+                .iter()
+                .filter(|person| !linked.contains(&person.id))
+                .map(|person| (person.id, None, local_only.contains(&person.id))),
+        );
+        let mut inserts = Vec::new();
+        for (person, key, local_only) in wanted {
+            match identity_of.remove(&person) {
+                Some(identity) => {
+                    let identity = GeneanetIdentity {
+                        remote_index: identity.remote_index.filter(|_| key.is_some()),
+                        remote_key: key,
+                        local_only,
+                        ..identity
+                    };
+                    GeneanetRepo::update_identity(txn, &identity).await?;
+                }
+                None => inserts.push(GeneanetIdentity {
+                    remote_key: key,
+                    local_only,
+                    ..GeneanetIdentity::new(tree_id, GeneanetRecord::Person(person))
+                }),
+            }
+        }
+        inserts.extend(
+            families
+                .iter()
+                .map(|family| GeneanetIdentity::new(tree_id, GeneanetRecord::Family(*family))),
+        );
+        GeneanetRepo::insert_identities(txn, inserts).await
+    }
+
+    /// The link itself, its cursors the newest entries the window read.
+    async fn save_link(
+        &self,
+        txn: &impl ConnectionTrait,
+        tree_id: Uuid,
+    ) -> Result<(), OxidGeneError> {
+        let cursor = |cursor: Option<history::Cursor>| {
+            cursor.map(|c| HistoryCursor {
+                at: c.at,
+                count: i32::try_from(c.count).unwrap_or(i32::MAX),
+            })
+        };
+        GeneanetRepo::save_link(
+            txn,
+            &GeneanetLink {
+                tree_id,
+                base: self.base.clone(),
+                editing_cursor: cursor(self.editing.clone().finish().cursor),
+                media_cursor: cursor(self.media.clone().finish().cursor),
+                local_cursor: None,
+                synced_at: None,
+                record_writes: false,
+                place_format: self.place_format.clone(),
+            },
+        )
+        .await
+    }
+}
+
+/// The tree persons of the export's families the tree lacks, which their
+/// creation changes.
+fn families_to_name(
+    remote: &Index<'_>,
+    pairs: &HashMap<Uuid, Uuid>,
+    family_pairs: &HashMap<Uuid, Uuid>,
+) -> BTreeSet<Uuid> {
+    let mut named = BTreeSet::new();
+    for family in remote.family_ids() {
+        if family_pairs.contains_key(&family) {
+            continue;
+        }
+        let (father, mother) = remote.couple(family);
+        let children = remote.children_of(family);
+        let members = [father, mother]
+            .into_iter()
+            .flatten()
+            .chain(children.iter().map(|c| c.person_id));
+        named.extend(members.filter_map(|id| pairs.get(&id).copied()));
+    }
+    named
+}
+
+/// A person's folded surname and first names, the key without its
+/// occurrence.
+fn name_key(surname: &str, first_name: &str) -> String {
+    let key = RemoteKey::folded(surname, first_name, 0);
+    format!("{}|{}", key.n, key.p)
+}
+
+/// The families of the export whose spouses the tree has as a family:
+/// export family → tree family.
+fn pair_families(
+    remote: &Index<'_>,
+    local: &Index<'_>,
+    pairs: &HashMap<Uuid, Uuid>,
+) -> HashMap<Uuid, Uuid> {
+    let mut out = HashMap::new();
+    let mut taken = HashSet::new();
+    for family in remote.family_ids() {
+        let (father, mother) = remote.couple(family);
+        let spouses: BTreeSet<Uuid> = [father, mother]
+            .into_iter()
+            .flatten()
+            .filter_map(|id| pairs.get(&id).copied())
+            .collect();
+        let wanted = [father, mother].into_iter().flatten().count();
+        if spouses.is_empty() || spouses.len() != wanted {
+            continue;
+        }
+        let first = *spouses.iter().next().expect("one spouse");
+        let found = local.unions_of(first).into_iter().find(|candidate| {
+            let (f, m) = local.couple(*candidate);
+            let theirs: BTreeSet<Uuid> = [f, m].into_iter().flatten().collect();
+            theirs == spouses && !taken.contains(candidate)
+        });
+        if let Some(found) = found {
+            taken.insert(found);
+            out.insert(family, found);
+        }
+    }
+    out
+}
+
+/// A base row of the link: the export's record, agreed by both sides.
+fn base_row<T: canonical::Canonical>(
+    tree_id: Uuid,
+    kind: GeneanetBaseKind,
+    entity_id: Uuid,
+    remote_key: Option<String>,
+    record: &T,
+) -> GeneanetBase {
+    GeneanetBase {
+        id: Uuid::now_v7(),
+        tree_id,
+        kind,
+        entity_id,
+        remote_key,
+        remote_index: None,
+        record: canonical::to_json(record),
+        format_version: canonical::FORMAT_VERSION,
+        digest: None,
+        waiting: false,
+    }
+}
