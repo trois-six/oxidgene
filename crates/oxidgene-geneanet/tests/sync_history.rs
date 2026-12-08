@@ -383,3 +383,53 @@ fn the_new_entries_group_into_the_records_to_read() {
     assert!(!changes.strings.notes && !changes.strings.sources);
     assert!(changes.strings.any());
 }
+
+#[test]
+fn a_postponed_entry_is_read_again_from_the_cursor_before_it() {
+    // Newest first: two entries of 10:00:05, one of 10:00:03; the stored
+    // cursor had read one entry of 10:00:03 already.
+    let entries = page(
+        vec![
+            edit(2, "2026-01-01T10:00:05+00:00", "person a", true),
+            edit(2, "2026-01-01T10:00:05+00:00", "person b", true),
+            edit(2, "2026-01-01T10:00:03+00:00", "person c", true),
+        ],
+        3,
+    )
+    .elements;
+    let stored = Some(Cursor {
+        at: at("2026-01-01 10:00:03"),
+        count: 1,
+    });
+    // Postponing person a: of 10:00:05, only person b is older and read.
+    assert_eq!(
+        cursor_before(&entries, 0, stored),
+        Some(Cursor {
+            at: at("2026-01-01 10:00:05"),
+            count: 1
+        })
+    );
+    // Postponing person c: the stored cursor's own entry stays read.
+    let back = cursor_before(&entries, 2, stored).unwrap();
+    assert_eq!(
+        back,
+        Cursor {
+            at: at("2026-01-01 10:00:03"),
+            count: 1
+        }
+    );
+    // Fed the same history again, a walk from it finds the three entries.
+    let mut scan = Scan::new(Some(back), 25);
+    let mut history = entries.clone();
+    history.push(EditEntry {
+        date: at("2026-01-01 10:00:03"),
+        ..entries[2].clone()
+    });
+    scan.feed(Page {
+        elements: history,
+        total_elements: Some(4),
+    });
+    assert_eq!(scan.finish().entries.len(), 3);
+    // Past the end, the stored cursor stands.
+    assert_eq!(cursor_before(&entries, 9, stored), stored);
+}

@@ -786,7 +786,10 @@ mod tests {
             sosa_reference: None,
         };
         let call = base.read_person(7);
-        assert_eq!(ipc_saisie(3, &call), ipc_saisie_at(3, &call.url, &call.body));
+        assert_eq!(
+            ipc_saisie(3, &call),
+            ipc_saisie_at(3, &call.url, &call.body)
+        );
         assert_eq!(
             ipc_history(4, HistoryFeed::Editing, "base_a", 25, 0),
             ipc_history_at(4, &HistoryFeed::Editing.page_url("base_a", 25, 0))

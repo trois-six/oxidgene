@@ -14,3 +14,8 @@
 
 pub mod read;
 pub mod write;
+
+/// The trait every message implements, so that a caller decoding or
+/// encoding one through [`super::request`] names it without depending on
+/// `prost` itself.
+pub use prost::Message;

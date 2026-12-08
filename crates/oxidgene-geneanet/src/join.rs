@@ -376,7 +376,10 @@ mod tests {
 
     #[test]
     fn an_index_of_keys_numbers_the_persons_by_their_position() {
-        let keys = ["branch_b|person_b|".to_owned(), "branch_a|person_a|".to_owned()];
+        let keys = [
+            "branch_b|person_b|".to_owned(),
+            "branch_a|person_a|".to_owned(),
+        ];
         let manifest = manifest(vec![view(10, vec![reference(Some("branch_a|person_a|"))])]);
         let joined = join(&manifest, &PersonIndex::from_keys(&keys));
         assert_eq!(joined.attachments.len(), 1);

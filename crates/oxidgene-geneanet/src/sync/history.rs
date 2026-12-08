@@ -55,10 +55,14 @@ pub fn cursor_before<E: Dated>(
         .iter()
         .filter(|other| other.at() == at)
         .count();
-    let before = stored.filter(|cursor| cursor.at == at).map_or(0, |c| c.count);
+    let before = stored
+        .filter(|cursor| cursor.at == at)
+        .map_or(0, |c| c.count);
     Some(Cursor {
         at,
-        count: u32::try_from(later).unwrap_or(u32::MAX).saturating_add(before),
+        count: u32::try_from(later)
+            .unwrap_or(u32::MAX)
+            .saturating_add(before),
     })
 }
 

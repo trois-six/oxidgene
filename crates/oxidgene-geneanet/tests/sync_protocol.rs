@@ -18,6 +18,20 @@ fn base() -> Base {
 }
 
 #[test]
+fn a_call_body_reads_back_as_its_message() {
+    let call = base().read_family(140, 3);
+    let bytes = request::body_bytes(&call.body).expect("a form body");
+    let message = write::IndexPersonAndFamily::decode(bytes.as_slice()).expect("decodes");
+    assert_eq!((message.index_person, message.index_family), (140, 3));
+    assert_eq!(
+        request::encode(&message),
+        request::body_bytes("data=%08%8C%01%10%03").unwrap()
+    );
+    assert_eq!(request::body_bytes("nodata"), None);
+    assert_eq!(request::body_bytes("data=%G0"), None);
+}
+
+#[test]
 fn reading_a_person_posts_its_index_as_the_website_does() {
     // The website's own call for `Index{index = 140}` sends `data=%08%8C%01`
     // (docs/geneanet-upload-api.md §14): field 1, varint 140.

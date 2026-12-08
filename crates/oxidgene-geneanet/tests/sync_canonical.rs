@@ -613,3 +613,21 @@ fn a_family_projects_alike_from_both_sides() {
         from_remote
     );
 }
+
+#[test]
+fn each_canonical_event_is_traced_back_to_its_oxidgene_event() {
+    let person = local_person();
+    let traced = local::person_events(&person);
+    // Birth (0), baptism (1) and burial (2); the empty death (3) is not
+    // compared, and the occupation (4) is the occupation string.
+    let mut expected = vec![0, 1, 2];
+    expected
+        .sort_by_key(|at| vocabulary::event_name(person.events[*at].event.event_type, None, false));
+    let positions: Vec<usize> = traced.events.iter().map(|(at, _)| *at).collect();
+    assert_eq!(positions, expected);
+    assert_eq!(traced.occupation, Some((4, "Carpenter".to_owned())));
+    assert!(traced.dead);
+    assert_eq!(traced.godparents.len(), 1);
+    let events: Vec<_> = traced.events.into_iter().map(|(_, event)| event).collect();
+    assert_eq!(local::person(&person).events, events);
+}

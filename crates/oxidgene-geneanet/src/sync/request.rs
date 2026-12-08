@@ -154,6 +154,32 @@ pub fn decode<M: Message + Default>(bytes: &[u8]) -> Result<M> {
     M::decode(bytes).context("the saisie answer is not the expected protobuf message")
 }
 
+/// A message's bytes, as a call's body carries them and as Geneanet
+/// answers: what a fake remote of the tests answers with.
+pub fn encode(message: &impl Message) -> Vec<u8> {
+    message.encode_to_vec()
+}
+
+/// The protobuf bytes of a call's form body (`data=<percent-encoded>`), or
+/// `None` when it is not one.
+pub fn body_bytes(body: &str) -> Option<Vec<u8>> {
+    let encoded = body.strip_prefix("data=")?;
+    let bytes = encoded.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut at = 0;
+    while at < bytes.len() {
+        if bytes[at] == b'%' {
+            let hex = std::str::from_utf8(bytes.get(at + 1..at + 3)?).ok()?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            at += 3;
+        } else {
+            out.push(bytes[at]);
+            at += 1;
+        }
+    }
+    Some(out)
+}
+
 /// A node's person found by [`Base::resolve_key`], with the family it
 /// belongs to for a spouse or a child.
 #[derive(Clone, Debug, PartialEq, Eq)]

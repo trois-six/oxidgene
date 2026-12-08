@@ -131,6 +131,73 @@ pub fn render_notes(notes: &[String]) -> Option<String> {
     clean(Some(&parts.join(NOTE_SEPARATOR)))
 }
 
+/// What of a person's events the canonical form reads, and where each
+/// comes from.
+#[derive(Clone, Debug, Default)]
+pub struct PersonEvents {
+    /// The individual events in the canonical order, each with the position
+    /// in [`LocalPerson::events`] of the event it projects.
+    pub events: Vec<(usize, GwEvent)>,
+    /// The title facts, with their positions.
+    pub titles: Vec<(usize, GwTitle)>,
+    /// The occupation fact read as GeneWeb's occupation string.
+    pub occupation: Option<(usize, String)>,
+    /// The godparents, the birth's `GODF` and `GODM` witnesses.
+    pub godparents: Vec<GwRelatedParent>,
+    /// Whether an event says the person died.
+    pub dead: bool,
+}
+
+/// A person's events as the canonical form reads them, each traced back to
+/// its OxidGene event: what the service matches the canonical events it
+/// writes against.
+pub fn person_events(person: &LocalPerson) -> PersonEvents {
+    let mut out = PersonEvents::default();
+    for (position, local) in person.events.iter().enumerate() {
+        let event = &local.event;
+        match event.event_type {
+            EventType::NobilityTitle => out.titles.push((position, title(local))),
+            EventType::Occupation if out.occupation.is_none() && is_occupation_string(local) => {
+                out.occupation = clean(event.description.as_deref()).map(|text| (position, text));
+            }
+            _ => {
+                let mut projected = self::event(local, false);
+                if event.event_type == EventType::Birth {
+                    take_godparents(&mut projected, local, &mut out.godparents);
+                }
+                out.dead |= tells_death(&projected.name);
+                if !(is_birth_or_death(&projected.name) && is_empty_event(&projected)) {
+                    out.events.push((position, projected));
+                }
+            }
+        }
+    }
+    sort_traced(&mut out.events);
+    out
+}
+
+/// Sorts traced events as [`Canonical::normalize`] sorts a record's: by
+/// type, those of one type in the order they came, witnesses sorted.
+fn sort_traced(events: &mut [(usize, GwEvent)]) {
+    events.sort_by(|a, b| a.1.name.cmp(&b.1.name));
+    for (_, event) in events {
+        event.witnesses.sort();
+    }
+}
+
+/// A family's events in the canonical order, each with the position in
+/// [`LocalFamily::events`] of the event it projects.
+pub fn family_events(family: &LocalFamily) -> Vec<(usize, GwEvent)> {
+    let mut events: Vec<(usize, GwEvent)> = family
+        .events
+        .iter()
+        .enumerate()
+        .map(|(position, local)| (position, event(local, true)))
+        .collect();
+    sort_traced(&mut events);
+    events
+}
+
 /// A person in the canonical form.
 pub fn person(person: &LocalPerson) -> GwPerson {
     let primary = PersonName::primary(&person.names);
@@ -140,9 +207,7 @@ pub fn person(person: &LocalPerson) -> GwPerson {
             name.given_names.clone().unwrap_or_default(),
         )
     });
-    let mut events = Vec::new();
-    let mut titles = Vec::new();
-    let mut occupation = None;
+    let traced = person_events(person);
     let mut related_parents: Vec<GwRelatedParent> = person
         .related_parents
         .iter()
@@ -151,26 +216,11 @@ pub fn person(person: &LocalPerson) -> GwPerson {
             parent: p.parent.clone(),
         })
         .collect();
-    let mut dead = false;
-    for local in &person.events {
-        let event = &local.event;
-        match event.event_type {
-            EventType::NobilityTitle => titles.push(title(local)),
-            EventType::Occupation if occupation.is_none() && is_occupation_string(local) => {
-                occupation = clean(event.description.as_deref());
-            }
-            _ => {
-                let mut projected = self::event(local, false);
-                if event.event_type == EventType::Birth {
-                    take_godparents(&mut projected, local, &mut related_parents);
-                }
-                dead |= tells_death(&projected.name);
-                if !(is_birth_or_death(&projected.name) && is_empty_event(&projected)) {
-                    events.push(projected);
-                }
-            }
-        }
-    }
+    related_parents.extend(traced.godparents);
+    let events = traced.events.into_iter().map(|(_, event)| event).collect();
+    let titles = traced.titles.into_iter().map(|(_, title)| title).collect();
+    let occupation = traced.occupation.map(|(_, text)| text);
+    let dead = traced.dead;
     let mut record = GwPerson {
         surname: surname.trim().to_owned(),
         first_name: first_name.trim().to_owned(),
