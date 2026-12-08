@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-08T11:41:23Z }
+generated: { by: human:maintainer, at: 2026-12-08T20:21:31Z }
 ---
 
 
@@ -628,7 +628,9 @@ link of [Geneanet Synchronisation §5](geneanet-sync.md):
 
 1. the GeneWeb export of the Geneanet tree, chosen as in the import
    ([Import §9.3](ui-import.md));
-2. the Geneanet window, where the user signs in;
+2. the Geneanet window, where the user signs in; an account holds one
+   tree, so the link ends there, saying so, when that tree is linked to
+   another tree of OxidGene, which must be unlinked first;
 3. the matching: the count of the export's persons, of those matched by an
    import's identity, by key, years and parents, and by structure, then the
    unmatched lists. A person only on Geneanet is created in OxidGene, unless

@@ -127,8 +127,13 @@ pub enum GeneanetSyncFailure {
     /// Geneanet answered a request with something other than its answer:
     /// the mode was refused or renamed (docs/geneanet-sync.md §12, V10).
     Refused,
-    /// The window is signed in to another tree than the one linked.
+    /// The window is signed in to another account than the linked tree's:
+    /// a Geneanet account holds one tree.
     WrongTree,
+    /// The tree of the account the window is signed in to is already
+    /// linked to another tree: an account's one tree is linked to one tree
+    /// at a time (docs/geneanet-sync.md §5).
+    LinkedElsewhere,
     /// No link or sync is under way: the server restarted, or another one
     /// replaced it.
     NoSession,

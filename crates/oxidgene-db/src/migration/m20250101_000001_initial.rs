@@ -2642,6 +2642,9 @@ async fn create_gedcom_kept(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
 /// synchronisation): the link of a tree, the remote identities of its
 /// records, and the base of the three-way merge.
 ///
+/// `geneanet_link.base` is unique: a Geneanet account holds one tree,
+/// linked to one tree at a time.
+///
 /// `geneanet_identity` names its record as `record_tag` does: one nullable
 /// foreign key per kind of record, paired with `tree_id`, a `CHECK` that
 /// exactly one is set, and an index on each, so that deleting the record
@@ -2672,6 +2675,17 @@ async fn create_geneanet(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
                         .to(Tree::Table, Tree::Id)
                         .on_delete(ForeignKeyAction::Cascade),
                 )
+                .to_owned(),
+        )
+        .await?;
+    // A Geneanet account holds one tree, linked to one tree at a time.
+    manager
+        .create_index(
+            Index::create()
+                .name("uq_geneanet_link_base")
+                .table(GeneanetLink::Table)
+                .col(GeneanetLink::Base)
+                .unique()
                 .to_owned(),
         )
         .await?;

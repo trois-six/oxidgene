@@ -243,6 +243,13 @@ pub async fn start_link(
             "the tree is already linked to a Geneanet tree".to_owned(),
         ));
     }
+    context.sessions.forget(tree_id);
+    if GeneanetRepo::link_of_base(context.db, &start.base)
+        .await?
+        .is_some()
+    {
+        return Ok(failed(GeneanetSyncFailure::LinkedElsewhere));
+    }
     let (session, step) = link::LinkSession::start(tree_id, start).await?;
     context
         .sessions

@@ -143,6 +143,7 @@ fn failure_key(failure: GeneanetSyncFailure) -> &'static str {
         GeneanetSyncFailure::Http => "geneanet_sync.failure_http",
         GeneanetSyncFailure::Refused => "geneanet_sync.failure_refused",
         GeneanetSyncFailure::WrongTree => "geneanet_sync.failure_wrong_tree",
+        GeneanetSyncFailure::LinkedElsewhere => "geneanet_sync.failure_linked_elsewhere",
         GeneanetSyncFailure::NoSession => "geneanet_sync.failure_no_session",
     }
 }

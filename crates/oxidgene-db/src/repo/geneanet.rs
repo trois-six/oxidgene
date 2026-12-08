@@ -353,6 +353,20 @@ impl GeneanetRepo {
             .map(GeneanetLink::from_model))
     }
 
+    /// The link to GeneWeb base `base`, whichever tree holds it: a Geneanet
+    /// account holds one tree, linked to one tree at a time.
+    pub async fn link_of_base(
+        db: &impl ConnectionTrait,
+        base: &str,
+    ) -> Result<Option<GeneanetLink>, OxidGeneError> {
+        Ok(geneanet_link::Entity::find()
+            .filter(geneanet_link::Column::Base.eq(base))
+            .one(db)
+            .await
+            .map_err(db_err)?
+            .map(GeneanetLink::from_model))
+    }
+
     /// Write `link`, the tree's only one: created, or replacing the
     /// previous.
     pub async fn save_link(

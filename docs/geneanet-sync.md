@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-08T11:41:23Z }
+generated: { by: human:maintainer, at: 2026-12-08T20:21:31Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -78,6 +78,9 @@ web build.
    account and appear in Geneanet's history as theirs. Writes in OxidGene go
    through the ordinary services, with their projections, triggers and
    change history (§11.3).
+6. **One tree per account.** A Geneanet account holds a single tree, its
+   GeneWeb base. That tree is linked to one tree of OxidGene at a time
+   (§5), and replacing it (§9.2) replaces the account's only tree.
 
 ## 3. Geneanet surfaces used
 
@@ -155,7 +158,7 @@ synchronisation's own state.
 | Column | Content |
 |---|---|
 | `tree_id` | The tree, unique |
-| `base` | The GeneWeb base name, as the history and the saisie API take it |
+| `base` | The GeneWeb base name, as the history and the saisie API take it; unique, an account's one tree being linked to one tree at a time |
 | `editing_cursor` | The date and the number of entries at that date of the newest edit history entry the last sync read (two columns, [Data Model](data-model.md#geneanet-synchronisation)) |
 | `media_cursor` | The same for the media history |
 | `local_cursor` | The id of the newest `audit_entry` of the tree the last sync covered |
@@ -227,7 +230,9 @@ A tree is linked once, from the Geneanet section of the tree's settings
    request.
 2. **The window.** The user signs in; OxidGene reads the base name, the
    Sosa reference `iz`, the newest entry of each history (the starting
-   cursors) and `API_GET_CONFIG`.
+   cursors) and `API_GET_CONFIG`. A base another tree is linked to ends
+   the link at once (`linked_elsewhere`): the account's one tree is
+   unlinked from that tree first. The link's last step checks it again.
 3. **The matching.** Each person of the export is matched to a person of
    the tree:
    - by the identity an import recorded (§13 phase 0 makes every Geneanet
@@ -586,7 +591,7 @@ from its pending writes.
 Without record writes, and for a tree that has no Geneanet counterpart yet,
 OxidGene writes the merged tree as a file that Geneanet's "Remplacer
 l'arbre" takes[^geneanet-help-update] and the user sends it themselves in
-the window; Geneanet keeps the media and their links across a
+the window, replacing the account's only tree (§2); Geneanet keeps the media and their links across a
 replacement[^geneanet-help-update]. The file keeps every person's GeneWeb
 key so that the links of the media, which Geneanet keys by it, still find
 their persons (§12, V5). The replacement rebuilds the base: the sync then
@@ -672,7 +677,7 @@ thing, on the user's own tree:
 | V2 | The `edit_person_ok` request and its answer, accepted and refused on a stale digest | Phase 3 |
 | V3 | Reading and writing a family; adding a child and parents; deleting | Phase 3 |
 | V4 | How a key is resolved to an index without the person's page: `API_GRAPH_TREE_V2` by `IdentifierPerson{n, p, oc}` (§6.2); `iz` is the Sosa reference, not the record (2026-12-07) | Done |
-| V5 | After "Remplacer l'arbre" with the same keys: are the occurrences and media links kept, and what does the history show? | Phase 2 |
+| V5 | After "Remplacer l'arbre" with the same keys: are the occurrences and media links kept, and what does the history show? Observed on an account whose one tree may be replaced, not on the user's own tree | Phase 2 |
 | V6 | The website's upload of a new deposit, and the deletion of a reference and of a deposit | Phase 3 media |
 | V7 | Does the edit history show the user's own writes made through the API, and under which editor? | Phase 3 |
 | V8 | The first path segment of the media history: `/my-tree/`, as the edit history's (2026-12-07) | Done |

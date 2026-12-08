@@ -3240,9 +3240,16 @@ enum GqlGeneanetSyncFailure {
 	"""
 	REFUSED
 	"""
-	The window is signed in to another tree than the one linked.
+	The window is signed in to another account than the linked tree's:
+	a Geneanet account holds one tree.
 	"""
 	WRONG_TREE
+	"""
+	The tree of the account the window is signed in to is already
+	linked to another tree: an account's one tree is linked to one tree
+	at a time (docs/geneanet-sync.md §5).
+	"""
+	LINKED_ELSEWHERE
 	"""
 	No link or sync is under way: the server restarted, or another one
 	replaced it.

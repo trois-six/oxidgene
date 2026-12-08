@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-12-08T11:41:23Z }
+generated: { by: human:maintainer, at: 2026-12-08T20:21:31Z }
 ---
 
 
@@ -828,7 +828,7 @@ agreed on. They have no REST, GraphQL or MCP surface.
 | Column | Type | Notes |
 |---|---|---|
 | `tree_id` | UUID v7 | PK; FK → Tree (cascade) |
-| `base` | String | The GeneWeb base name |
+| `base` | String | The GeneWeb base name; unique (`uq_geneanet_link_base`): a Geneanet account holds one tree, linked to one tree at a time |
 | `editing_cursor_at`, `editing_cursor_count` | DateTime?, i32 | The date of the newest edit-history entry the last sync read, in UTC (the history gives its offset), and how many entries of that date it read |
 | `media_cursor_at`, `media_cursor_count` | DateTime?, i32 | The same for the media history, whose dates are Geneanet's local time without an offset, kept as written |
 | `local_cursor` | UUID v7? | The newest `audit_entry` of the tree the last sync covered, by ID alone |

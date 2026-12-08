@@ -431,6 +431,16 @@ impl LinkSession {
                 "the tree is already linked to a Geneanet tree".to_owned(),
             ));
         }
+        // Another tree linked to the same account while this matching was
+        // read: an account's one tree is linked to one tree at a time.
+        if GeneanetRepo::link_of_base(&txn, &self.base)
+            .await?
+            .is_some()
+        {
+            return Err(OxidGeneError::Conflict(
+                "the Geneanet tree is already linked to another tree".to_owned(),
+            ));
+        }
         let tree = TreeRecords::load(&txn, tree_id).await?;
         let pending = self
             .write_link(viewer, context, &txn, tree_id, matching, choices, &tree)

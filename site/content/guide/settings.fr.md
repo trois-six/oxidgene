@@ -84,6 +84,10 @@ Téléchargez l’arbre en GEDCOM ou en GEDZIP, choisissez le logiciel de destin
 4. OxidGene fait correspondre les personnes de l’export à celles de votre arbre — par l’identité qu’un import Geneanet ou GeneWeb précédent a enregistrée, puis par le nom, les années et les parents, puis par leur place dans les familles — et en affiche les comptes. Les personnes trouvées sur Geneanet seulement sont créées dans l’arbre, sauf si vous choisissez **Faire correspondre à une personne** ; celles trouvées dans votre arbre seulement attendent d’être envoyées à Geneanet, sauf si vous cochez **Garder … dans OxidGene seulement**.
 5. Cliquez sur **Lier**.
 
+Un compte Geneanet ne contient qu’un arbre : il ne peut être lié qu’à un arbre d’OxidGene à la fois. Lier un deuxième arbre au même compte s’arrête à la connexion, tant que le premier n’est pas délié.
+
+Si l’arbre a changé sur Geneanet depuis que vous l’avez importé dans OxidGene, la liaison ne peut pas savoir de quel côté viennent ces différences : la première synchronisation les liste sous **Vers Geneanet**. Choisissez **Garder Geneanet pour tout** dans ce filtre pour reprendre les valeurs de Geneanet.
+
 **Délier** oublie ce qu’OxidGene garde pour synchroniser, après confirmation ; rien n’est supprimé dans l’arbre ni sur Geneanet.
 
 ### Synchroniser

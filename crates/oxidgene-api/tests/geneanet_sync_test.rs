@@ -1034,6 +1034,63 @@ async fn a_refused_mode_or_a_signed_out_window_ends_the_conversation() {
     assert_eq!(step["failure"], "wrong_tree");
 }
 
+/// A Geneanet account holds one tree, linked to one tree at a time: the
+/// link of a second tree to the same account ends at once, on both
+/// surfaces, and the first link stays.
+#[tokio::test]
+async fn an_account_s_tree_is_linked_to_one_tree_at_a_time() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let other = ok(
+        &fixture.app,
+        Method::POST,
+        "/api/v1/trees",
+        Some(json!({ "name": "Another" })),
+    )
+    .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let step = ok(
+        &fixture.app,
+        Method::POST,
+        &format!("/api/v1/trees/{other}/geneanet/sync/link"),
+        Some(json!({
+            "gw_base64": base64::engine::general_purpose::STANDARD.encode(FAMILY_GW),
+            "file_name": "export.gw",
+            "base": "base_a",
+        })),
+    )
+    .await;
+    assert_eq!(step["failure"], "linked_elsewhere", "{step}");
+    assert!(step["requests"].as_array().unwrap().is_empty());
+    let data = gql_ok(
+        &fixture.app,
+        "mutation($t: ID!, $i: GeneanetLinkInput!) {
+            startGeneanetLink(treeId: $t, input: $i) { requests { id } failure }
+        }",
+        json!({ "t": other, "i": {
+            "gwBase64": base64::engine::general_purpose::STANDARD.encode(FAMILY_GW),
+            "fileName": "export.gw",
+            "base": "base_a",
+        }}),
+    )
+    .await;
+    assert_eq!(data["startGeneanetLink"]["failure"], "LINKED_ELSEWHERE");
+    let status = ok(
+        &fixture.app,
+        Method::GET,
+        &format!("/api/v1/trees/{other}/geneanet/sync"),
+        None,
+    )
+    .await;
+    assert_eq!(status["linked"], false);
+    let status = fixture.call(Method::GET, "/geneanet/sync", None).await;
+    assert_eq!(status["linked"], true);
+    assert_eq!(status["base"], "base_a");
+}
+
 #[tokio::test]
 async fn graphql_links_and_reads_as_rest_does() {
     let fixture = Fixture::new().await;

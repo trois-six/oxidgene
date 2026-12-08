@@ -84,6 +84,10 @@ Download the tree as GEDCOM or GEDZIP, choose the destination program and the op
 4. OxidGene matches the persons of the export with those of your tree — by the identity an earlier Geneanet or GeneWeb import recorded, then by name, years and parents, then by their place in the families — and shows the counts. Persons found on Geneanet only are created in the tree unless you **Match to a person** by hand; persons found in your tree only wait to be sent to Geneanet, unless you tick **Keep … in OxidGene only**.
 5. Click **Link**.
 
+A Geneanet account holds a single tree, so it can be linked to one tree of OxidGene at a time: linking a second tree to the same account stops at the sign-in, until the first is unlinked.
+
+If the tree changed on Geneanet since you imported it into OxidGene, the link cannot tell which side made those differences: the first synchronisation lists them under **To Geneanet**. Choose **Keep Geneanet for all** in that filter to take Geneanet's values.
+
 **Unlink** forgets what OxidGene keeps to synchronise, after a confirmation; nothing is deleted in the tree or on Geneanet.
 
 ### Synchronise
