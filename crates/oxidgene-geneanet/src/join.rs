@@ -34,6 +34,21 @@ impl PersonIndex {
         }
     }
 
+    /// Indexes persons known by their key alone, `keys[i]` naming person
+    /// `i`: what a synchronisation joins a collection onto, the tree's
+    /// identities standing in for the `.gw` (docs/geneanet-sync.md §10.2).
+    /// The keys are folded as [`geneanet_key`] folds them.
+    pub fn from_keys(keys: &[String]) -> Self {
+        let mut by_key: HashMap<String, Vec<usize>> = HashMap::new();
+        for (index, key) in keys.iter().enumerate() {
+            by_key.entry(key.clone()).or_default().push(index);
+        }
+        Self {
+            by_key,
+            person_count: keys.len(),
+        }
+    }
+
     pub fn person_count(&self) -> usize {
         self.person_count
     }
@@ -357,6 +372,16 @@ mod tests {
             by_key,
             person_count,
         }
+    }
+
+    #[test]
+    fn an_index_of_keys_numbers_the_persons_by_their_position() {
+        let keys = ["branch_b|person_b|".to_owned(), "branch_a|person_a|".to_owned()];
+        let manifest = manifest(vec![view(10, vec![reference(Some("branch_a|person_a|"))])]);
+        let joined = join(&manifest, &PersonIndex::from_keys(&keys));
+        assert_eq!(joined.attachments.len(), 1);
+        assert_eq!(joined.attachments[0].person, 1);
+        assert_eq!(PersonIndex::from_keys(&keys).person_count(), 2);
     }
 
     #[test]

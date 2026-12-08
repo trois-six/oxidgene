@@ -4,7 +4,8 @@
 use chrono::NaiveDateTime;
 use oxidgene_geneanet::key::RemoteKey;
 use oxidgene_geneanet::sync::history::{
-    Cursor, EditEntry, EditKind, MediaEntry, MediaKind, Page, Scan, Step, group_edits, group_media,
+    Cursor, EditEntry, EditKind, MediaEntry, MediaKind, Page, Scan, Step, cursor_before,
+    group_edits, group_media,
 };
 use serde_json::json;
 

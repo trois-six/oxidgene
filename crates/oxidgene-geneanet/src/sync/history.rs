@@ -31,6 +31,37 @@ pub struct Cursor {
     pub count: u32,
 }
 
+/// The cursor that makes the next walk read again `entries[position]` and
+/// every newer entry: what is stored when the reader postpones the record
+/// that entry names (docs/geneanet-sync.md §8.2), so that it comes back at
+/// the next sync.
+///
+/// `entries` are a finished scan's, newest first, and `stored` the cursor
+/// the scan started from. The cursor counts the entries of its date already
+/// read, which are the oldest of that date: here those after `position` in
+/// `entries`, and, when the date is the stored cursor's, the ones the
+/// stored cursor counted. The stored cursor when `position` is past the
+/// end.
+pub fn cursor_before<E: Dated>(
+    entries: &[E],
+    position: usize,
+    stored: Option<Cursor>,
+) -> Option<Cursor> {
+    let Some(entry) = entries.get(position) else {
+        return stored;
+    };
+    let at = entry.at();
+    let later = entries[position + 1..]
+        .iter()
+        .filter(|other| other.at() == at)
+        .count();
+    let before = stored.filter(|cursor| cursor.at == at).map_or(0, |c| c.count);
+    Some(Cursor {
+        at,
+        count: u32::try_from(later).unwrap_or(u32::MAX).saturating_add(before),
+    })
+}
+
 /// An entry of either history, by its date.
 pub trait Dated {
     /// The date the cursor compares.

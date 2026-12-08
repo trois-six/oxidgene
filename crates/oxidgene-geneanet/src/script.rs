@@ -240,6 +240,53 @@ pub const PROBE: &str = r"
 })();
 ";
 
+/// Runs on every page the synchronisation's window loads, and reports, on a
+/// page of `gw.geneanet.org`, what the page says of the signed-in user's
+/// tree: `{kind: 'tree', base, sosa_reference}`, either `null` when the page
+/// does not say (docs/geneanet-sync.md §5, step 2).
+///
+/// The base name is the GeneWeb base the history and the saisie API take:
+/// read from the page's configuration (`basename`), else from the address
+/// of a tree page (`/<base>?…`, `/<base>_w?…`). The Sosa reference is the
+/// configuration's `indexZ` (docs/geneanet-upload-api.md §14). Both are read
+/// from the page as it is served, no request is made; on another host the
+/// script says nothing. The page is read once loaded, its configuration
+/// being an inline script.
+pub const TREE_PROBE: &str = r#"
+(() => {
+  if (location.hostname !== 'gw.geneanet.org') return;
+  const read = () => {
+    const send = (m) => window.ipc.postMessage(JSON.stringify(m));
+    const html = document.documentElement ? document.documentElement.innerHTML : '';
+    const found = (pattern) => { const m = html.match(pattern); return m ? m[1] : null; };
+    let base = found(/["']?basename["']?\s*[:=]\s*["']([A-Za-z0-9_.-]+)["']/);
+    if (!base) {
+      const segment = (location.pathname.split('/')[1] || '').replace(/_w$/, '');
+      const generic = ['', 'my-tree', 'setup', 'public', 'api', 'static'];
+      if (/^[A-Za-z0-9_.-]+$/.test(segment) && !generic.includes(segment)) base = segment;
+    }
+    const reference = found(/["']?index[zZ]["']?\s*[:=]\s*["']?(\d+)/);
+    send({ kind: 'tree', base, sosa_reference: reference === null ? null : parseInt(reference, 10) });
+  };
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', read, { once: true });
+  } else {
+    read();
+  }
+})();
+"#;
+
+/// What [`TREE_PROBE`] reports.
+#[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
+pub struct TreePage {
+    /// The GeneWeb base name, when the page names it.
+    #[serde(default)]
+    pub base: Option<String>,
+    /// The base's Sosa reference (`indexZ`), when the page gives it.
+    #[serde(default)]
+    pub sosa_reference: Option<i32>,
+}
+
 /// The collection, reporting progress and its result over the WebView's IPC
 /// channel instead of downloading a file.
 ///
@@ -402,8 +449,15 @@ const PACED: &str = r"
 /// Evaluated on a page of `gw.geneanet.org`, whose session cookie the
 /// request carries (`credentials: 'same-origin'`).
 pub fn ipc_saisie(id: u64, call: &crate::sync::request::Call) -> String {
-    let url = json_string(&call.url);
-    let body = json_string(&call.body);
+    ipc_saisie_at(id, &call.url, &call.body)
+}
+
+/// [`ipc_saisie`] of a call already built: its path with its query, and its
+/// form body. The service hands the window calls it built with
+/// [`crate::sync::request::Base`], as these two strings.
+pub fn ipc_saisie_at(id: u64, url: &str, body: &str) -> String {
+    let url = json_string(url);
+    let body = json_string(body);
     format!(
         r"
 (async () => {{
@@ -452,17 +506,29 @@ impl HistoryFeed {
             Self::Media => "/my-tree/api/history/media",
         }
     }
+
+    /// The address of one page of the feed: `limit` entries from `offset`,
+    /// relative to `gw.geneanet.org`.
+    pub fn page_url(self, base: &str, limit: u32, offset: u32) -> String {
+        format!(
+            "{}?basename={}&limit={limit}&offset={offset}",
+            self.path(),
+            crate::sync::request::percent_encode(base.as_bytes())
+        )
+    }
 }
 
 /// One page of a history, its JSON text sent back: `{kind: 'history', id,
 /// status, data}`, or `{…, error}` ([`SyncReply`]), paced as [`ipc_saisie`]
 /// is.
 pub fn ipc_history(id: u64, feed: HistoryFeed, base: &str, limit: u32, offset: u32) -> String {
-    let url = json_string(&format!(
-        "{}?basename={}&limit={limit}&offset={offset}",
-        feed.path(),
-        crate::sync::request::percent_encode(base.as_bytes())
-    ));
+    ipc_history_at(id, &feed.page_url(base, limit, offset))
+}
+
+/// [`ipc_history`] of a page whose address is already built
+/// ([`HistoryFeed::page_url`]).
+pub fn ipc_history_at(id: u64, url: &str) -> String {
+    let url = json_string(url);
     format!(
         r"
 (async () => {{
@@ -693,6 +759,38 @@ mod tests {
         assert!(script.contains("collectDetails"));
         assert!(script.contains("Math.min(4, ids.length)"));
         assert!(script.contains("window.ipc.postMessage"));
+    }
+
+    #[test]
+    fn the_tree_probe_reads_the_page_and_sends_no_request() {
+        // It runs on every page of the window: it must cost Geneanet nothing.
+        assert!(!TREE_PROBE.contains("fetch("));
+        assert!(TREE_PROBE.contains("gw.geneanet.org"));
+        assert!(TREE_PROBE.contains("kind: 'tree'"));
+        let page: TreePage =
+            serde_json::from_str(r#"{"kind":"tree","base":"base_a","sosa_reference":12}"#)
+                .expect("parses");
+        assert_eq!(page.base.as_deref(), Some("base_a"));
+        assert_eq!(page.sosa_reference, Some(12));
+        let unknown: TreePage =
+            serde_json::from_str(r#"{"kind":"tree","base":null,"sosa_reference":null}"#)
+                .expect("parses");
+        assert_eq!(unknown.base, None);
+    }
+
+    #[test]
+    fn a_built_call_and_its_parts_give_the_same_script() {
+        let base = crate::sync::request::Base {
+            name: "base_a".to_owned(),
+            lang: "en".to_owned(),
+            sosa_reference: None,
+        };
+        let call = base.read_person(7);
+        assert_eq!(ipc_saisie(3, &call), ipc_saisie_at(3, &call.url, &call.body));
+        assert_eq!(
+            ipc_history(4, HistoryFeed::Editing, "base_a", 25, 0),
+            ipc_history_at(4, &HistoryFeed::Editing.page_url("base_a", 25, 0))
+        );
     }
 
     #[test]
