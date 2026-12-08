@@ -447,6 +447,8 @@ fn MatchingCard(
         .iter()
         .filter_map(|p| Some((p.person_id?.uuid(), p.label.clone())))
         .collect();
+    let local_ids: Vec<Uuid> = labels.keys().copied().collect();
+    let every_local = local_ids.clone();
     let confirm = move |_| {
         let api = api.clone();
         let (mut view, mut error) = (tools.view, tools.error);
@@ -480,6 +482,9 @@ fn MatchingCard(
                 li { {i18n.t_args("geneanet_sync.count_identity", &[("count", &count(proposal.by_identity))])} }
                 li { {i18n.t_args("geneanet_sync.count_key", &[("count", &count(proposal.by_key))])} }
                 li { {i18n.t_args("geneanet_sync.count_structure", &[("count", &count(proposal.by_structure))])} }
+                if proposal.outside_tree > 0 {
+                    li { {i18n.t_args("geneanet_sync.count_outside", &[("count", &count(proposal.outside_tree))])} }
+                }
             }
             if !proposal.remote_unmatched.is_empty() {
                 h4 { class: "geneanet-sync-subtitle", {i18n.t("geneanet_sync.remote_unmatched")} }
@@ -491,6 +496,17 @@ fn MatchingCard(
             if !proposal.local_unmatched.is_empty() {
                 h4 { class: "geneanet-sync-subtitle", {i18n.t("geneanet_sync.local_unmatched")} }
                 p { class: "settings-card-desc", {i18n.t("geneanet_sync.local_unmatched_desc")} }
+                label { class: "settings-check",
+                    input {
+                        r#type: "checkbox",
+                        checked: !local_ids.is_empty() && local_ids.iter().all(|id| local_only().contains(id)),
+                        onchange: move |event: FormEvent| {
+                            let mut set = local_only.write();
+                            if event.checked() { set.extend(every_local.iter().copied()); } else { set.clear(); }
+                        },
+                    }
+                    span { class: "settings-check-label", {i18n.t("geneanet_sync.keep_all_local")} }
+                }
                 for person in proposal.local_unmatched.clone() {
                     if let Some(id) = person.person_id.map(|id| id.uuid()) {
                         label { class: "settings-check", key: "{id}",
@@ -533,7 +549,18 @@ fn RemoteUnmatched(
 ) -> Element {
     let i18n = use_i18n();
     let mut matches = matches;
-    let key = person.key.clone().unwrap_or_default();
+    // A person GeneWeb names by no key (`? ?`) is matched by key only: it
+    // can only be created.
+    let Some(key) = person.key.clone() else {
+        return rsx! {
+            div { class: "geneanet-sync-unmatched",
+                div { class: "geneanet-sync-unmatched-label",
+                    strong { "{person.label}" }
+                    span { class: "text-muted", {i18n.t("geneanet_sync.create_in_oxidgene")} }
+                }
+            }
+        };
+    };
     let chosen = matches.read().get(&key).copied();
     let selected = chosen.map(|id| {
         let label = labels

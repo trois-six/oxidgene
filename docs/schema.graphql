@@ -2763,6 +2763,12 @@ type GqlGeneanetLinkProposal {
 	unless matched by hand or kept local.
 	"""
 	localUnmatched: [GqlGeneanetUnmatched!]!
+	"""
+	The tree's persons Geneanet identifies on its media outside its
+	tree, which an import of its media created: no person of the
+	export, kept in OxidGene only (docs/geneanet-sync.md §5, step 3).
+	"""
+	outsideTree: Int!
 }
 
 """
@@ -3292,7 +3298,9 @@ A person of one side that the matching did not pair.
 """
 type GqlGeneanetUnmatched {
 	"""
-	The remote person's GeneWeb key; `None` for a local person.
+	The remote person's GeneWeb key; `None` for a local person, and for
+	a remote person GeneWeb names by no key (`? ?`), which can only be
+	created in the tree.
 	"""
 	key: String
 	"""

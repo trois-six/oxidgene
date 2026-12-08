@@ -116,8 +116,13 @@ pub fn match_renames(gone: &[Candidate<'_>], new: &[Candidate<'_>]) -> Vec<Renam
 fn fits(gone: &Candidate<'_>, new: &Candidate<'_>) -> bool {
     !gone.neighbours.is_empty()
         && gone.neighbours.sorted() == new.neighbours.sorted()
-        && gone.person.sex == new.person.sex
-        && life_dates(gone.person) == life_dates(new.person)
+        && alike(gone.person, new.person)
+}
+
+/// Whether two records may be one person whatever their names: the same
+/// sex and the same birth and death dates, or both without them.
+pub fn alike(one: &GwPerson, other: &GwPerson) -> bool {
+    one.sex == other.sex && life_dates(one) == life_dates(other)
 }
 
 fn life_dates(person: &GwPerson) -> [Option<&GwDate>; 2] {

@@ -15,7 +15,9 @@ use axum::http::{Method, StatusCode};
 use base64::Engine as _;
 use oxidgene_api::{AppState, build_router};
 use oxidgene_db::entities::sea_enums::GeneanetBaseKind;
-use oxidgene_db::repo::{GeneanetBase, GeneanetRecord, GeneanetRepo};
+use oxidgene_db::repo::{
+    GeneanetBase, GeneanetIdentity, GeneanetRecord, GeneanetRepo, MediaLinkRepo, MediaRepo,
+};
 use oxidgene_db::sea_orm::DatabaseConnection;
 use oxidgene_geneanet::key::RemoteKey;
 use oxidgene_geneanet::sync::canonical::{self, GwDate, GwEventName, GwFamily, GwPerson};
@@ -44,6 +46,14 @@ beg\n\
 - f person_d.0\n\
 end\n\n\
 fam BRANCH_E person_e.0 + BRANCH_F person_f.0\n";
+
+/// A couple of two unknown spouses (`? ?`) with two named children.
+const UNKNOWN_COUPLE_GW: &str = "encoding: utf-8\n\n\
+fam ? ? + ? ?\n\
+beg\n\
+- h person_u BRANCH_U\n\
+- f person_v BRANCH_U\n\
+end\n";
 
 const KEY_A: &str = "branch a|person a|";
 const KEY_B: &str = "branch b|person b|";
@@ -164,6 +174,20 @@ impl Fixture {
 
     /// Links the tree to [`EXPORT_GW`] or `gw`, accepting the matching.
     async fn link(&self, gw: &str, local_only: Vec<String>) -> Value {
+        let proposal = self.propose(gw).await;
+        let status = self
+            .call(
+                Method::POST,
+                "/geneanet/sync/link/confirm",
+                Some(json!({ "local_only": local_only })),
+            )
+            .await;
+        assert_eq!(status["linked"], true, "{status}");
+        proposal
+    }
+
+    /// Starts linking the tree to `gw`, up to its matching; the matching.
+    async fn propose(&self, gw: &str) -> Value {
         let step = self
             .call(
                 Method::POST,
@@ -181,16 +205,7 @@ impl Fixture {
             ..Remote::default()
         };
         self.converse(step, &remote).await;
-        let proposal = self.call(Method::GET, "/geneanet/sync/link", None).await;
-        let status = self
-            .call(
-                Method::POST,
-                "/geneanet/sync/link/confirm",
-                Some(json!({ "local_only": local_only })),
-            )
-            .await;
-        assert_eq!(status["linked"], true, "{status}");
-        proposal
+        self.call(Method::GET, "/geneanet/sync/link", None).await
     }
 
     /// The remote as the link left it: each person and family of the base,
@@ -1221,4 +1236,181 @@ async fn graphql_links_and_reads_as_rest_does() {
     )
     .await;
     assert_eq!(data["unlinkGeneanet"], true);
+}
+
+/// Two unknown spouses (`? ?`) of one family wait for each other: the
+/// couple rule pairs them by role once their children are matched.
+#[tokio::test]
+async fn the_unknown_spouses_of_one_family_are_matched_as_a_couple() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(UNKNOWN_COUPLE_GW).await;
+    let proposal = fixture.link(UNKNOWN_COUPLE_GW, Vec::new()).await;
+    assert_eq!(proposal["remote_count"], 4, "{proposal}");
+    assert_eq!(proposal["by_identity"], 2, "{proposal}");
+    assert_eq!(proposal["by_structure"], 2, "{proposal}");
+    assert!(proposal["remote_unmatched"].as_array().unwrap().is_empty());
+    assert!(proposal["local_unmatched"].as_array().unwrap().is_empty());
+    // Matched, not created: the tree keeps its four persons.
+    let persons = fixture.call(Method::GET, "/persons?first=50", None).await;
+    assert_eq!(persons["edges"].as_array().unwrap().len(), 4);
+    // The base names the unknown spouses as the tree's records do, by the
+    // tree person (`@<id>`), never by the export's own ids.
+    let tree_persons: Vec<String> = persons["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|edge| edge["node"]["id"].as_str().unwrap().to_owned())
+        .collect();
+    let family = fixture
+        .bases()
+        .await
+        .into_iter()
+        .find(|base| base.kind == GeneanetBaseKind::Family)
+        .expect("the family's base");
+    let named: Vec<&str> = family
+        .record
+        .split("\"@")
+        .skip(1)
+        .map(|rest| &rest[..36])
+        .collect();
+    assert_eq!(named.len(), 2, "{}", family.record);
+    assert!(
+        named.iter().all(|id| tree_persons.iter().any(|p| p == id)),
+        "{}",
+        family.record
+    );
+}
+
+/// A person Geneanet identifies on its media outside its tree is no
+/// person of the export: counted apart and kept local; an export person
+/// GeneWeb names by no key is listed, without a key, and created.
+#[tokio::test]
+async fn persons_outside_the_tree_are_kept_local_and_keyless_ones_are_listed() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    let named = |surname: &'static str, given: &'static str| {
+        let fixture = &fixture;
+        async move {
+            let person = fixture
+                .call(Method::POST, "/persons", Some(json!({ "sex": "unknown" })))
+                .await["id"]
+                .as_str()
+                .unwrap()
+                .to_owned();
+            fixture
+                .call(
+                    Method::POST,
+                    &format!("/persons/{person}/names"),
+                    Some(json!({
+                        "name_type": "birth",
+                        "given_names": given,
+                        "surname": surname,
+                        "is_primary": true
+                    })),
+                )
+                .await;
+            person
+        }
+    };
+    let outside = named("BRANCH_X", "person_x").await;
+    let local = named("BRANCH_Y", "person_y").await;
+    // The photograph Geneanet identifies the first on, by one reference.
+    let document = MediaRepo::create_document(
+        &fixture.db,
+        Uuid::now_v7(),
+        fixture.tree_id(),
+        Some("Photograph".to_owned()),
+        chrono::Utc::now(),
+    )
+    .await
+    .unwrap();
+    let link = MediaLinkRepo::create(
+        &fixture.db,
+        Uuid::now_v7(),
+        document.id,
+        Some(outside.parse().unwrap()),
+        None,
+        None,
+        None,
+        0,
+    )
+    .await
+    .unwrap();
+    GeneanetRepo::insert_identities(
+        &fixture.db,
+        vec![GeneanetIdentity {
+            reference_id: Some(31),
+            ..GeneanetIdentity::new(fixture.tree_id(), GeneanetRecord::MediaLink(link.id))
+        }],
+    )
+    .await
+    .unwrap();
+    // The second, linked to a medium by no reference, is a tree person.
+    MediaLinkRepo::create(
+        &fixture.db,
+        Uuid::now_v7(),
+        document.id,
+        Some(local.parse().unwrap()),
+        None,
+        None,
+        None,
+        1,
+    )
+    .await
+    .unwrap();
+
+    let export = format!("{FAMILY_GW}\nfam BRANCH_A person_a.0 + ? ?\n");
+    let proposal = fixture.propose(&export).await;
+    assert_eq!(proposal["outside_tree"], 1, "{proposal}");
+    let local_unmatched: Vec<&str> = proposal["local_unmatched"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["person_id"].as_str().unwrap())
+        .collect();
+    assert_eq!(local_unmatched, [local.as_str()]);
+    let remote_unmatched = proposal["remote_unmatched"].as_array().unwrap();
+    assert_eq!(remote_unmatched.len(), 1, "{proposal}");
+    assert!(remote_unmatched[0]["key"].is_null());
+    assert!(remote_unmatched[0]["person_id"].is_null());
+    // GraphQL reads the same matching.
+    let data = gql_ok(
+        &fixture.app,
+        "query($t: ID!) { geneanetLinkProposal(treeId: $t) {
+            outsideTree remoteUnmatched { key label } localUnmatched { personId }
+        } }",
+        json!({ "t": fixture.tree }),
+    )
+    .await;
+    let gql_proposal = &data["geneanetLinkProposal"];
+    assert_eq!(gql_proposal["outsideTree"], 1);
+    assert!(gql_proposal["remoteUnmatched"][0]["key"].is_null());
+    assert_eq!(
+        gql_proposal["localUnmatched"][0]["personId"],
+        local.as_str()
+    );
+
+    let status = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/link/confirm",
+            Some(json!({ "local_only": [] })),
+        )
+        .await;
+    assert_eq!(status["linked"], true, "{status}");
+    // Kept local without being ticked; the keyless person created.
+    let identities = GeneanetRepo::identities_in_tree(&fixture.db, fixture.tree_id())
+        .await
+        .unwrap();
+    let local_only = |person: &str| {
+        let person: Uuid = person.parse().unwrap();
+        identities
+            .iter()
+            .find(|identity| identity.record == GeneanetRecord::Person(person))
+            .is_some_and(|identity| identity.local_only)
+    };
+    assert!(local_only(&outside));
+    assert!(!local_only(&local));
+    let persons = fixture.call(Method::GET, "/persons?first=50", None).await;
+    assert_eq!(persons["edges"].as_array().unwrap().len(), 7, "{persons}");
 }

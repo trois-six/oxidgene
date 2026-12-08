@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-08T20:21:31Z }
+generated: { by: human:maintainer, at: 2026-12-08T21:08:45Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -240,12 +240,29 @@ A tree is linked once, from the Geneanet section of the tree's settings
      person it creates);
    - otherwise by the folded key against the tree's names, accepted only
      when the birth and death years and the parents' keys agree;
-   - otherwise by the structural matching of §6.3.
+   - otherwise by the structural matching of §6.3;
+   - otherwise as a couple: an export family and a tree family none of
+     whose spouses is matched yet, with the same children, all matched,
+     and as many spouses, are one when no other tree family has those
+     children, and their spouses pair by role (husband, partner, wife, each
+     in the family's order), each pair of the same sex and life dates. Two
+     unknown spouses (`? ?`) of one family, each the other's only unmatched
+     neighbour, are found so. The last two rules run again as long as
+     either finds more.
+
+   A tree person without a GeneWeb key, a family, an event or a testimony,
+   whose every media link, one at least, stands for a reference of
+   Geneanet's media is a person Geneanet identifies on a medium outside its
+   tree (*hors de l'arbre*, which an import of the media creates, [Geneanet
+   Media Import](geneanet-media-import.md)): no person of the export,
+   matched by no rule, it is counted apart and recorded local only.
 
    Families follow their spouses. What stays unmatched on either side is
-   listed: a remote person can be created in the tree, a local person can be
-   created on Geneanet (phase 3) or left out of the synchronisation, which
-   records it as local only.
+   listed, an export person GeneWeb names by no key (`? ?`) included,
+   without a key: a remote person can be created in the tree, or matched by
+   hand when it has a key; a local person can be created on Geneanet
+   (phase 3) or left out of the synchronisation, which records it as local
+   only.
 4. **The base.** For each matched pair, the base is the remote record. A
    difference between the pair then shows at the first sync as a local
    change, which the reader sees in the review before anything is sent, and

@@ -16,12 +16,15 @@ use oxidgene_contract::geneanet_sync::{
     GeneanetRequestKind, GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,
 };
 use oxidgene_core::access::ViewerContext;
+use oxidgene_core::enums::SpouseRole;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::history::{AuditAction, AuditEntity};
 use oxidgene_core::id::Id;
+use oxidgene_core::types::{FamilySpouse, MediaLink};
 use oxidgene_db::entities::sea_enums::GeneanetBaseKind;
 use oxidgene_db::repo::{
     GeneanetBase, GeneanetIdentity, GeneanetLink, GeneanetRecord, GeneanetRepo, HistoryCursor,
+    MediaLinkRepo,
 };
 use oxidgene_db::sea_orm::ConnectionTrait;
 use oxidgene_geneanet::key::RemoteKey;
@@ -67,6 +70,9 @@ pub(super) struct LinkSession {
 struct Matching {
     /// Export person → tree person.
     pairs: HashMap<Uuid, Uuid>,
+    /// The tree's persons Geneanet identifies on its media outside its
+    /// tree, kept local at the link.
+    outside: HashSet<Uuid>,
     proposal: GeneanetLinkProposal,
 }
 
@@ -181,7 +187,10 @@ impl LinkSession {
         }
         let tree = TreeRecords::load(context.db, tree_id).await?;
         let identities = GeneanetRepo::identities_in_tree(context.db, tree_id).await?;
-        self.matching = Some(self.match_persons(&tree, &identities));
+        let candidates = outside_candidates(&tree, &identities);
+        let links = MediaLinkRepo::list_by_persons(context.db, &candidates).await?;
+        let outside = outside_tree(&candidates, &identities, &links);
+        self.matching = Some(self.match_persons(&tree, &identities, outside));
         Ok(self.conversation.step(GeneanetSyncPhase::Ready, 0, 0))
     }
 
@@ -195,7 +204,12 @@ impl LinkSession {
         }
     }
 
-    fn match_persons(&self, tree: &TreeRecords, identities: &[GeneanetIdentity]) -> Matching {
+    fn match_persons(
+        &self,
+        tree: &TreeRecords,
+        identities: &[GeneanetIdentity],
+        outside: HashSet<Uuid>,
+    ) -> Matching {
         let remote = Index::new(&self.remote);
         let local = Index::new(tree);
         let remote_refs = self.remote_refs();
@@ -209,9 +223,12 @@ impl LinkSession {
             })
             .collect();
         let local_refs = |person: Uuid| GwRef(format!("@{person}"));
+        // A person identified outside the tree is not the namesake the
+        // export may hold: the owner said so on Geneanet.
         let local_gw: HashMap<Uuid, GwPerson> = tree
             .persons
             .iter()
+            .filter(|p| !outside.contains(&p.id))
             .filter_map(|p| {
                 let person = local.local_person(p.id, &local_refs)?;
                 Some((p.id, local::person(&person)))
@@ -296,9 +313,12 @@ impl LinkSession {
                 counts[1] += 1;
             }
         }
-        // 3. The place among the families, as long as it finds more.
+        // 3. The place among the families, and the couples of two unknown
+        // spouses, as long as either finds more.
         loop {
             let found = self.match_structure(
+                &remote, &local, &remote_gw, &local_gw, &mut pairs, &mut taken,
+            ) + match_couples(
                 &remote, &local, &remote_gw, &local_gw, &mut pairs, &mut taken,
             );
             if found == 0 {
@@ -310,19 +330,17 @@ impl LinkSession {
         let remote_unmatched = remote_ids
             .iter()
             .filter(|id| !pairs.contains_key(id))
-            .filter_map(|id| {
-                Some(GeneanetUnmatched {
-                    key: Some(self.keys.get(id)?.clone()),
-                    person_id: None,
-                    label: remote.label(*id),
-                })
+            .map(|id| GeneanetUnmatched {
+                key: self.keys.get(id).cloned(),
+                person_id: None,
+                label: remote.label(*id),
             })
             .collect();
         let mut local_ids: Vec<Uuid> = tree.persons.iter().map(|p| p.id).collect();
         local_ids.sort();
         let local_unmatched = local_ids
             .into_iter()
-            .filter(|id| !taken.contains(id))
+            .filter(|id| !taken.contains(id) && !outside.contains(id))
             .map(|id| GeneanetUnmatched {
                 key: None,
                 person_id: Some(Id(id)),
@@ -332,6 +350,7 @@ impl LinkSession {
         Matching {
             pairs,
             proposal: GeneanetLinkProposal {
+                outside_tree: u32::try_from(outside.len()).unwrap_or(u32::MAX),
                 base: self.base.clone(),
                 remote_count: u32::try_from(self.remote.persons.len()).unwrap_or(u32::MAX),
                 by_identity: counts[0],
@@ -340,6 +359,7 @@ impl LinkSession {
                 remote_unmatched,
                 local_unmatched,
             },
+            outside,
         }
     }
 
@@ -500,17 +520,23 @@ impl LinkSession {
         }
         let mut writer = Writer::new(txn, tree_id, refs, &local);
         let created = self
-            .create_persons(&mut writer, &remote, &local, &to_create)
-            .await?;
-        let (families, mut bases) = self
-            .write_families(&mut writer, &remote, &local, &family_pairs)
+            .create_persons(&mut writer, &remote, &local, &to_create, &pairs)
             .await?;
         let all_pairs: Vec<(Uuid, Uuid)> =
             pairs.iter().map(|(r, l)| (*r, *l)).chain(created).collect();
-        let local_only: HashSet<Uuid> = choices.local_only.iter().map(|id| id.uuid()).collect();
+        let tree_person: HashMap<Uuid, Uuid> = all_pairs.iter().copied().collect();
+        let (families, mut bases) = self
+            .write_families(&mut writer, &remote, &local, &family_pairs, &tree_person)
+            .await?;
+        let local_only: HashSet<Uuid> = choices
+            .local_only
+            .iter()
+            .map(|id| id.uuid())
+            .chain(matching.outside.iter().copied())
+            .collect();
         self.record_identities(txn, tree_id, tree, &all_pairs, &families, &local_only)
             .await?;
-        bases.extend(self.person_bases(tree_id, &remote, &all_pairs));
+        bases.extend(self.person_bases(tree_id, &remote, &all_pairs, &tree_person));
         GeneanetRepo::insert_base(txn, &bases).await?;
         self.save_link(txn, tree_id).await?;
 
@@ -556,9 +582,31 @@ impl LinkSession {
         Ok(pairs)
     }
 
-    /// An export person in the canonical form.
-    fn gw_of(&self, remote: &Index<'_>, id: Uuid) -> Option<GwPerson> {
-        let refs = self.remote_refs();
+    /// The export's persons as the link writes them, each named by their
+    /// key; one GeneWeb names by no key (`? ?`), by the tree person it is
+    /// paired with or created as (`tree_person`), as the tree's own records
+    /// name it ([`Refs::of`](super::apply::Refs)).
+    fn link_refs<'s>(
+        &'s self,
+        tree_person: &'s HashMap<Uuid, Uuid>,
+    ) -> impl Fn(Uuid) -> GwRef + 's {
+        move |person| match self.keys.get(&person) {
+            Some(key) => GwRef(key.clone()),
+            None => GwRef(format!(
+                "@{}",
+                tree_person.get(&person).copied().unwrap_or(person)
+            )),
+        }
+    }
+
+    /// An export person in the canonical form, as the link writes it.
+    fn gw_of(
+        &self,
+        remote: &Index<'_>,
+        id: Uuid,
+        tree_person: &HashMap<Uuid, Uuid>,
+    ) -> Option<GwPerson> {
+        let refs = self.link_refs(tree_person);
         remote
             .local_person(id, &refs)
             .map(|person| local::person(&person))
@@ -572,10 +620,11 @@ impl LinkSession {
         remote: &Index<'_>,
         local: &Index<'_>,
         to_create: &[Uuid],
+        pairs: &HashMap<Uuid, Uuid>,
     ) -> Result<Vec<(Uuid, Uuid)>, OxidGeneError> {
         let mut created = Vec::new();
         for id in to_create {
-            let Some(record) = self.gw_of(remote, *id) else {
+            let Some(record) = self.gw_of(remote, *id, pairs) else {
                 continue;
             };
             let person = writer.create_person(&record).await?;
@@ -584,8 +633,13 @@ impl LinkSession {
                 writer.refs.insert(key, person);
             }
         }
+        let tree_person: HashMap<Uuid, Uuid> = pairs
+            .iter()
+            .map(|(r, l)| (*r, *l))
+            .chain(created.iter().copied())
+            .collect();
         for (remote_id, person) in &created {
-            if let Some(record) = self.gw_of(remote, *remote_id) {
+            if let Some(record) = self.gw_of(remote, *remote_id, &tree_person) {
                 writer.write_person(*person, local, &record).await?;
             }
         }
@@ -600,8 +654,9 @@ impl LinkSession {
         remote: &Index<'_>,
         local: &Index<'_>,
         family_pairs: &HashMap<Uuid, Uuid>,
+        tree_person: &HashMap<Uuid, Uuid>,
     ) -> Result<(Vec<Uuid>, Vec<GeneanetBase>), OxidGeneError> {
-        let refs = self.remote_refs();
+        let refs = self.link_refs(tree_person);
         let mut families = Vec::new();
         let mut bases = Vec::new();
         for family in remote.family_ids() {
@@ -637,11 +692,12 @@ impl LinkSession {
         tree_id: Uuid,
         remote: &Index<'_>,
         pairs: &[(Uuid, Uuid)],
+        tree_person: &HashMap<Uuid, Uuid>,
     ) -> Vec<GeneanetBase> {
         pairs
             .iter()
             .filter_map(|(remote_id, person)| {
-                let record = self.gw_of(remote, *remote_id)?;
+                let record = self.gw_of(remote, *remote_id, tree_person)?;
                 let key = self.keys.get(remote_id).cloned();
                 Some(base_row(
                     tree_id,
@@ -736,6 +792,159 @@ impl LinkSession {
             },
         )
         .await
+    }
+}
+
+/// The tree's persons that may be identified outside the tree on
+/// Geneanet: without a GeneWeb key, a family, an event or a testimony —
+/// what an import of Geneanet's media creates for a name it identifies
+/// outside the tree (docs/geneanet-sync.md §5, step 3).
+fn outside_candidates(tree: &TreeRecords, identities: &[GeneanetIdentity]) -> Vec<Uuid> {
+    let keyed: HashSet<Uuid> = identities
+        .iter()
+        .filter_map(|identity| match identity.record {
+            GeneanetRecord::Person(person) if identity.remote_key.is_some() => Some(person),
+            _ => None,
+        })
+        .collect();
+    let related: HashSet<Uuid> = tree
+        .spouses
+        .iter()
+        .map(|spouse| spouse.person_id)
+        .chain(tree.children.iter().map(|child| child.person_id))
+        .chain(tree.events.iter().filter_map(|event| event.person_id))
+        .chain(tree.witnesses.iter().map(|witness| witness.person_id))
+        .collect();
+    let mut candidates: Vec<Uuid> = tree
+        .persons
+        .iter()
+        .map(|person| person.id)
+        .filter(|id| !keyed.contains(id) && !related.contains(id))
+        .collect();
+    candidates.sort();
+    candidates
+}
+
+/// Of `candidates`, the persons Geneanet identifies on its media outside
+/// its tree: those with a media link, every one of which stands for a
+/// reference of Geneanet's media (`links` are the candidates' links).
+fn outside_tree(
+    candidates: &[Uuid],
+    identities: &[GeneanetIdentity],
+    links: &[MediaLink],
+) -> HashSet<Uuid> {
+    let referenced: HashSet<Uuid> = identities
+        .iter()
+        .filter_map(|identity| match identity.record {
+            GeneanetRecord::MediaLink(link) if identity.reference_id.is_some() => Some(link),
+            _ => None,
+        })
+        .collect();
+    let candidates: HashSet<Uuid> = candidates.iter().copied().collect();
+    let mut seen: HashMap<Uuid, bool> = HashMap::new();
+    for link in links {
+        let Some(person) = link.person_id.filter(|person| candidates.contains(person)) else {
+            continue;
+        };
+        *seen.entry(person).or_insert(true) &= referenced.contains(&link.id);
+    }
+    seen.into_iter()
+        .filter_map(|(person, all_referenced)| all_referenced.then_some(person))
+        .collect()
+}
+
+/// One round of the couple rule (docs/geneanet-sync.md §5, step 3): an
+/// export family and a tree family none of whose spouses is matched yet,
+/// with the same children, all matched, and as many spouses, are one when
+/// no other tree family has those children; their spouses pair by role
+/// (husband, partner, wife, each in the family's order), each pair of the
+/// same role, sex and life dates. Two unknown spouses (`? ?`) of one
+/// family, each the other's only unmatched neighbour, are found so.
+fn match_couples(
+    remote: &Index<'_>,
+    local: &Index<'_>,
+    remote_gw: &HashMap<Uuid, GwPerson>,
+    local_gw: &HashMap<Uuid, GwPerson>,
+    pairs: &mut HashMap<Uuid, Uuid>,
+    taken: &mut HashSet<Uuid>,
+) -> u32 {
+    let mut by_children: HashMap<Vec<Uuid>, Vec<Uuid>> = HashMap::new();
+    for family in local.family_ids() {
+        let spouses = local.spouses_of(family);
+        if spouses.is_empty()
+            || spouses
+                .iter()
+                .any(|s| taken.contains(&s.person_id) || !local_gw.contains_key(&s.person_id))
+        {
+            continue;
+        }
+        let mut children: Vec<Uuid> = local
+            .children_of(family)
+            .iter()
+            .map(|child| child.person_id)
+            .collect();
+        if children.is_empty() {
+            continue;
+        }
+        children.sort();
+        by_children.entry(children).or_default().push(family);
+    }
+    let mut found = 0;
+    for family in remote.family_ids() {
+        let spouses = ordered_spouses(remote, family);
+        if spouses.is_empty()
+            || spouses
+                .iter()
+                .any(|s| pairs.contains_key(&s.person_id) || !remote_gw.contains_key(&s.person_id))
+        {
+            continue;
+        }
+        let children: Option<Vec<Uuid>> = remote
+            .children_of(family)
+            .iter()
+            .map(|child| pairs.get(&child.person_id).copied())
+            .collect();
+        let Some(mut children) = children.filter(|children| !children.is_empty()) else {
+            continue;
+        };
+        children.sort();
+        let Some(&[tree_family]) = by_children.get(&children).map(Vec::as_slice) else {
+            continue;
+        };
+        let partners = ordered_spouses(local, tree_family);
+        let fits = partners.len() == spouses.len()
+            && spouses.iter().zip(&partners).all(|(one, other)| {
+                one.role == other.role
+                    && !taken.contains(&other.person_id)
+                    && rename::alike(&remote_gw[&one.person_id], &local_gw[&other.person_id])
+            });
+        if !fits {
+            continue;
+        }
+        for (one, other) in spouses.iter().zip(&partners) {
+            pairs.insert(one.person_id, other.person_id);
+            taken.insert(other.person_id);
+            found += 1;
+        }
+    }
+    found
+}
+
+/// A family's spouses in the order they pair in ([`role_rank`], then the
+/// family's order).
+fn ordered_spouses<'a>(index: &Index<'a>, family: Uuid) -> Vec<&'a FamilySpouse> {
+    let mut spouses = index.spouses_of(family);
+    spouses.sort_by_key(|spouse| (role_rank(spouse.role), spouse.sort_order));
+    spouses
+}
+
+/// The order a family's spouses pair in: the husband, a partner of no
+/// stated role, then the wife.
+const fn role_rank(role: SpouseRole) -> u8 {
+    match role {
+        SpouseRole::Husband => 0,
+        SpouseRole::Partner => 1,
+        SpouseRole::Wife => 2,
     }
 }
 

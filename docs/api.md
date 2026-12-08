@@ -3,7 +3,7 @@ type: "API Specification"
 title: "API Contract"
 description: "REST and GraphQL contract for OxidGene, including endpoints, pagination, and payload conventions."
 tags: [oxidgene, specification, api, contract]
-generated: { by: human:maintainer, at: 2026-12-08T20:21:31Z }
+generated: { by: human:maintainer, at: 2026-12-08T21:08:45Z }
 ---
 
 
@@ -1982,7 +1982,7 @@ writes into the tree what Geneanet changed.
 |--------|------|-------------|
 | `GET` | `/trees/{tree_id}/geneanet/sync` | `{ linked, base, synced_at, waiting, review }`: whether the tree is linked, to which GeneWeb base, when the last sync ended, how many persons and families wait to be sent to Geneanet, and whether a review is held. GraphQL: `geneanetSyncStatus(treeId)` |
 | `POST` | `/trees/{tree_id}/geneanet/sync/link` | **Start a link.** `{ gw_base64, file_name, base, sosa_reference? }`: the Geneanet tree's GeneWeb export, and the base name and Sosa reference the window read. Answers the first step: the newest page of each history and the tree's configuration; a step whose `failure` is `linked_elsewhere` when another tree is linked to `base`. `409` when the tree is linked. GraphQL: `startGeneanetLink(treeId, input)` |
-| `GET` | `/trees/{tree_id}/geneanet/sync/link` | **The matching**, once the link's last step is answered: `{ base, remote_count, by_identity, by_key, by_structure, remote_unmatched, local_unmatched }`, each unmatched person `{ key?, person_id?, label }`. `409` before. GraphQL: `geneanetLinkProposal(treeId)` |
+| `GET` | `/trees/{tree_id}/geneanet/sync/link` | **The matching**, once the link's last step is answered: `{ base, remote_count, by_identity, by_key, by_structure, remote_unmatched, local_unmatched, outside_tree }`, each unmatched person `{ key?, person_id?, label }` — a remote person GeneWeb names by no key (`? ?`) has neither, and can only be created; `outside_tree` counts the tree's persons Geneanet identifies on its media outside its tree, kept local by the link ([Geneanet Synchronisation §5](geneanet-sync.md)). `409` before. GraphQL: `geneanetLinkProposal(treeId)` |
 | `POST` | `/trees/{tree_id}/geneanet/sync/link/confirm` | **Record the link.** `{ matches: [{ key, person_id }], local_only: [person_id] }`: the export's persons matched by hand, the tree's left out of the synchronisation. Creates in the tree the export's persons left unmatched and the families between persons of both, records the identities, the base and the cursors, in one transaction with its change history entry. `409` when another tree was linked to the base meanwhile. Answers the status. GraphQL: `confirmGeneanetLink(treeId, input)` |
 | `DELETE` | `/trees/{tree_id}/geneanet/sync/link` | **Unlink**: deletes the tree's link, identities and base, nothing else. `204`. GraphQL: `unlinkGeneanet(treeId)` |
 | `POST` | `/trees/{tree_id}/geneanet/sync/start` | **Start a sync.** `{ base }`: the base name the window read, which must be the linked tree's (otherwise the step's `failure` is `wrong_tree`). Answers the first step. `409` when the tree is not linked. GraphQL: `startGeneanetSync(treeId, base)` |

@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-08T20:21:31Z }
+generated: { by: human:maintainer, at: 2026-12-08T21:08:45Z }
 ---
 
 
@@ -633,10 +633,14 @@ link of [Geneanet Synchronisation §5](geneanet-sync.md):
    another tree of OxidGene, which must be unlinked first;
 3. the matching: the count of the export's persons, of those matched by an
    import's identity, by key, years and parents, and by structure, then the
-   unmatched lists. A person only on Geneanet is created in OxidGene, unless
-   matched by hand with the person picker; a person only in OxidGene waits
-   to be created on Geneanet (**Create on Geneanet**, phase 3), unless ticked
-   **Keep … in OxidGene only**. **Link** records the link.
+   unmatched lists. A line counts the persons identified on media outside
+   the Geneanet tree, kept in OxidGene only, when there are any. A person
+   only on Geneanet is created in OxidGene, unless matched by hand with the
+   person picker, which a person GeneWeb names by no key (`? ?`) does not
+   offer; a person only in OxidGene waits to be created on Geneanet
+   (**Create on Geneanet**, phase 3), unless ticked **Keep … in OxidGene
+   only**, which **Keep all of them in OxidGene only**, above the list,
+   ticks or unticks for every person of it. **Link** records the link.
 
 ### Linked
 

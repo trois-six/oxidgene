@@ -206,7 +206,9 @@ pub struct GeneanetLinkStart {
     graphql(name = "GqlGeneanetUnmatched")
 )]
 pub struct GeneanetUnmatched {
-    /// The remote person's GeneWeb key; `None` for a local person.
+    /// The remote person's GeneWeb key; `None` for a local person, and for
+    /// a remote person GeneWeb names by no key (`? ?`), which can only be
+    /// created in the tree.
     pub key: Option<String>,
     /// The local person; `None` for a remote person.
     pub person_id: Option<Id>,
@@ -238,6 +240,10 @@ pub struct GeneanetLinkProposal {
     /// The tree's persons left unmatched: waiting to be created on Geneanet
     /// unless matched by hand or kept local.
     pub local_unmatched: Vec<GeneanetUnmatched>,
+    /// The tree's persons Geneanet identifies on its media outside its
+    /// tree, which an import of its media created: no person of the
+    /// export, kept in OxidGene only (docs/geneanet-sync.md §5, step 3).
+    pub outside_tree: u32,
 }
 
 /// A remote person matched by hand.

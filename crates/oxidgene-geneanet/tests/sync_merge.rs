@@ -8,9 +8,9 @@ use oxidgene_geneanet::sync::canonical::{
 use oxidgene_geneanet::sync::merge::{
     self, ChangeKind, Outcome, Resolution, Side, merge, merge_read, unchanged_since_base,
 };
-use oxidgene_geneanet::sync::proto::write::{Calendar, PeventName, Precision, WitnessType};
+use oxidgene_geneanet::sync::proto::write::{Calendar, PeventName, Precision, Sex, WitnessType};
 use oxidgene_geneanet::sync::remote;
-use oxidgene_geneanet::sync::rename::{Candidate, Neighbours, Renamed, match_renames};
+use oxidgene_geneanet::sync::rename::{Candidate, Neighbours, Renamed, alike, match_renames};
 use serde_json::json;
 
 use crate::sync_fixtures::remote_person;
@@ -538,4 +538,23 @@ fn a_rename_after_a_rebuild_is_found_by_its_place_among_the_families() {
     ));
     // Nobody around: no guess.
     assert!(match_renames(&gone, &[new("person b", &person, Neighbours::default())]).is_empty());
+}
+
+#[test]
+fn two_records_are_alike_by_sex_and_life_dates_alone() {
+    let person = base();
+    let mut renamed = base();
+    renamed.first_name = "person renamed".to_owned();
+    assert!(alike(&person, &renamed), "the names do not count");
+    let mut undated = base();
+    undated.events.clear();
+    assert!(!alike(&person, &undated));
+    assert!(alike(&undated, &undated.clone()));
+    let mut other_sex = base();
+    other_sex.sex = if person.sex == Sex::Male {
+        Sex::Female
+    } else {
+        Sex::Male
+    };
+    assert!(!alike(&person, &other_sex));
 }
