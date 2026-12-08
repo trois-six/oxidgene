@@ -72,6 +72,32 @@ Les autres outils d’un arbre (anomalies, lieux non localisés, doublons, conve
 
 Téléchargez l’arbre en GEDCOM ou en GEDZIP, choisissez le logiciel de destination et les options, et renseignez l’émetteur. Voir [Import et export](@/guide/import-export.fr.md).
 
+## Geneanet (bureau)
+
+**Geneanet**, dans le groupe **Exporter** de l’application de bureau, garde l’arbre en phase avec votre propre arbre sur Geneanet. Tout se passe dans une fenêtre Geneanet où vous vous connectez vous-même ; OxidGene ne voit jamais votre mot de passe, et rien n’est écrit d’un côté ni de l’autre avant votre confirmation. La version web n’affiche ni l’entrée ni la section.
+
+### Lier l’arbre
+
+1. Téléchargez l’export GeneWeb (`.gw`) de votre arbre sur Geneanet, comme pour un [import](@/guide/import-export.fr.md).
+2. Cliquez sur **Lier à mon arbre Geneanet** et choisissez le fichier `.gw`.
+3. Connectez-vous à Geneanet dans la fenêtre qui s’ouvre. Une fois sur une page de votre arbre, elle en lit le nom et devient un petit panneau d’état ; si elle reste sur Geneanet, ouvrez-y votre arbre.
+4. OxidGene fait correspondre les personnes de l’export à celles de votre arbre — par l’identité qu’un import Geneanet ou GeneWeb précédent a enregistrée, puis par le nom, les années et les parents, puis par leur place dans les familles — et en affiche les comptes. Les personnes trouvées sur Geneanet seulement sont créées dans l’arbre, sauf si vous choisissez **Faire correspondre à une personne** ; celles trouvées dans votre arbre seulement attendent d’être envoyées à Geneanet, sauf si vous cochez **Garder … dans OxidGene seulement**.
+5. Cliquez sur **Lier**.
+
+**Délier** oublie ce qu’OxidGene garde pour synchroniser, après confirmation ; rien n’est supprimé dans l’arbre ni sur Geneanet.
+
+### Synchroniser
+
+Cliquez sur **Synchroniser** et reconnectez-vous dans la fenêtre. Elle lit ce qui a changé sur Geneanet depuis la dernière fois — l’historique de l’arbre, puis chaque fiche qu’il cite, puis les médias — avec une ligne indiquant où elle en est ; fermez la fenêtre pour arrêter. La **Revue** liste ensuite les personnes et familles modifiées, sous trois filtres :
+
+- **Conflits** : les fiches modifiées différemment des deux côtés, et les suppressions, fusions et nouvelles personnes à confirmer. Choisissez **Garder OxidGene** ou **Garder Geneanet**, ligne par ligne ou pour toute la fiche, ou **Reporter** à la prochaine synchronisation.
+- **Vers OxidGene** : ce qui a changé sur Geneanet, appliqué à l’arbre.
+- **Vers Geneanet** : ce que vous avez modifié dans OxidGene. Cette version n’écrit pas encore sur Geneanet : ces modifications attendent et sont listées à nouveau à chaque synchronisation.
+
+Chaque ligne montre la valeur d’avant, celle d’OxidGene et celle de Geneanet. **Garder OxidGene pour tout** et **Garder Geneanet pour tout** règlent toutes les fiches du filtre affiché. Les nouvelles photos, les liens, les cadres d’identification et les transcriptions venus de Geneanet sont listés sous **Médias**. **Appliquer** devient disponible quand chaque conflit est réglé ou reporté ; il écrit les modifications de Geneanet dans l’arbre et se termine sur un récapitulatif. Si vous avez modifié l’arbre pendant que la revue était ouverte, rien n’est appliqué et la revue montre à nouveau les fiches concernées.
+
+Chaque modification écrite par une synchronisation est consignée dans l’[Historique](#historique) de l’arbre comme un import : l’historique d’une personne montre ce qui vient de Geneanet, et une restauration peut l’annuler.
+
 ## Paramètres de l’application
 
 Les paramètres de l’application comptent sept sections : **Apparence**, **Langue**, **Pedigree**, **Noms**, **Affichage des dates**, **Options de saisie** et **API**. Toutes sauf API figurent aussi sous **Préférences globales** dans les paramètres de chaque arbre, sauf si vous êtes connecté à la version web ; c’est la même préférence aux deux endroits, et non un réglage de l’arbre, et elle vaut pour tous les arbres que vous ouvrez sur cet appareil.

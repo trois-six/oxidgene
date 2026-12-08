@@ -60,6 +60,14 @@ pub use oxidgene_contract::geneanet::{
     ArchiveIndex, GeneanetPlan, GeneanetPreview, GeneanetSession, GeneanetSessionContents,
     GwInspection, IndexedArchive, NeededMedia,
 };
+pub use oxidgene_contract::geneanet_sync::{
+    GeneanetAnswer, GeneanetAnswers, GeneanetApply, GeneanetChangeKind, GeneanetFieldChoice,
+    GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart, GeneanetManualMatch,
+    GeneanetMediaChange, GeneanetMediaChangeKind, GeneanetReceipt, GeneanetRecordChange,
+    GeneanetRecordKind, GeneanetRequest, GeneanetRequestKind, GeneanetResolution, GeneanetReview,
+    GeneanetReviewLine, GeneanetReviewRecord, GeneanetSide, GeneanetStatus, GeneanetStep,
+    GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,
+};
 pub use oxidgene_contract::import::{GeneanetImportSummary, ImportSummary, IsolatedPerson};
 pub use oxidgene_contract::job::{
     DownloadableExport, ExportJobStatus, ImportJobStatus, JobStarted,
@@ -4034,6 +4042,104 @@ impl ApiClient {
     ) -> Result<JobStarted, ApiError> {
         self.post(&format!("/api/v1/trees/{tree_id}/geneanet/import"), body)
             .await
+    }
+
+    // ── Geneanet synchronisation ────────────────────────────────────
+    //
+    // A link and a sync are conversations of steps whose requests the
+    // desktop's Geneanet window runs (docs/api.md, Geneanet
+    // synchronisation). Every step is a write: it moves the conversation.
+
+    /// Whether the tree is linked to a Geneanet tree.
+    pub async fn geneanet_sync_status(&self, tree_id: Uuid) -> Result<GeneanetStatus, ApiError> {
+        self.get(&format!("/api/v1/trees/{tree_id}/geneanet/sync"))
+            .await
+    }
+
+    /// Starts linking the tree to the Geneanet tree of `start`.
+    pub async fn start_geneanet_link(
+        &self,
+        tree_id: Uuid,
+        start: &GeneanetLinkStart,
+    ) -> Result<GeneanetStep, ApiError> {
+        self.post(
+            &format!("/api/v1/trees/{tree_id}/geneanet/sync/link"),
+            start,
+        )
+        .await
+    }
+
+    /// The matching of the link under way.
+    pub async fn geneanet_link_proposal(
+        &self,
+        tree_id: Uuid,
+    ) -> Result<GeneanetLinkProposal, ApiError> {
+        self.get(&format!("/api/v1/trees/{tree_id}/geneanet/sync/link"))
+            .await
+    }
+
+    /// Records the link with the reader's choices.
+    pub async fn confirm_geneanet_link(
+        &self,
+        tree_id: Uuid,
+        choices: &GeneanetLinkChoices,
+    ) -> Result<GeneanetStatus, ApiError> {
+        self.post(
+            &format!("/api/v1/trees/{tree_id}/geneanet/sync/link/confirm"),
+            choices,
+        )
+        .await
+    }
+
+    /// Unlinks the tree.
+    pub async fn unlink_geneanet(&self, tree_id: Uuid) -> Result<(), ApiError> {
+        self.delete_no_content(&format!("/api/v1/trees/{tree_id}/geneanet/sync/link"))
+            .await
+    }
+
+    /// Starts a sync with the Geneanet tree `base` names.
+    pub async fn start_geneanet_sync(
+        &self,
+        tree_id: Uuid,
+        base: &str,
+    ) -> Result<GeneanetStep, ApiError> {
+        self.post(
+            &format!("/api/v1/trees/{tree_id}/geneanet/sync/start"),
+            &serde_json::json!({ "base": base }),
+        )
+        .await
+    }
+
+    /// Hands the answers of the last step; the next step.
+    pub async fn answer_geneanet(
+        &self,
+        tree_id: Uuid,
+        answers: &GeneanetAnswers,
+    ) -> Result<GeneanetStep, ApiError> {
+        self.post(
+            &format!("/api/v1/trees/{tree_id}/geneanet/sync/answers"),
+            answers,
+        )
+        .await
+    }
+
+    /// The review of the sync under way.
+    pub async fn geneanet_review(&self, tree_id: Uuid) -> Result<GeneanetReview, ApiError> {
+        self.get(&format!("/api/v1/trees/{tree_id}/geneanet/sync/review"))
+            .await
+    }
+
+    /// Applies the review with the reader's choices.
+    pub async fn apply_geneanet_sync(
+        &self,
+        tree_id: Uuid,
+        choices: &GeneanetApply,
+    ) -> Result<GeneanetReceipt, ApiError> {
+        self.post(
+            &format!("/api/v1/trees/{tree_id}/geneanet/sync/apply"),
+            choices,
+        )
+        .await
     }
 
     /// The programs a GEDCOM export can be written for: the standard

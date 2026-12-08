@@ -154,11 +154,46 @@ pub enum Collect {
     ListAndSizes,
 }
 
+/// What the synchronisation's window reports (docs/geneanet-sync.md §5,
+/// §6.1).
+#[derive(Debug, Clone)]
+pub enum SyncWindowEvent {
+    /// The window is open, on Geneanet's sign-in when the user is signed
+    /// out.
+    Opened,
+    /// The window reached a page of the user's tree on `gw.geneanet.org`:
+    /// its base name, and its Sosa reference when the page gave it.
+    Ready {
+        base: String,
+        sosa_reference: Option<i32>,
+    },
+    /// One request's answer.
+    Answer(oxidgene_contract::geneanet_sync::GeneanetAnswer),
+    /// The user closed the window.
+    Cancelled,
+    /// The window could not go on.
+    Failed(GeneanetFailure),
+}
+
 /// Opens the Geneanet login window and drives the collection.
 ///
-/// Implemented by `oxidgene-desktop`. One method, because there is exactly one
-/// thing the UI cannot do for itself.
+/// Implemented by `oxidgene-desktop`: what the UI cannot do for itself,
+/// the import's collection and the synchronisation's requests.
 pub trait GeneanetCollector: Send + Sync {
+    /// Opens the window for a link or a sync: the user signs in, then the
+    /// window goes to their tree and reports [`SyncWindowEvent::Ready`].
+    /// `base` is the linked tree's base name, `None` for a link.
+    fn open_sync(
+        &self,
+        events: UnboundedSender<SyncWindowEvent>,
+        strings: WindowStrings,
+        base: Option<String>,
+    );
+
+    /// Runs a step's requests in the window opened by
+    /// [`Self::open_sync`], each answered by a [`SyncWindowEvent::Answer`].
+    fn run_sync(&self, requests: Vec<oxidgene_contract::geneanet_sync::GeneanetRequest>);
+
     /// Opens the window and reports progress on `events` until it sends a
     /// terminal event ([`GeneanetEvent::Collected`],
     /// [`GeneanetEvent::Cancelled`] or [`GeneanetEvent::Failed`]).
@@ -218,6 +253,19 @@ impl GeneanetBridge {
 
     pub fn close(&self) {
         self.0.close();
+    }
+
+    pub fn open_sync(
+        &self,
+        events: UnboundedSender<SyncWindowEvent>,
+        strings: WindowStrings,
+        base: Option<String>,
+    ) {
+        self.0.open_sync(events, strings, base);
+    }
+
+    pub fn run_sync(&self, requests: Vec<oxidgene_contract::geneanet_sync::GeneanetRequest>) {
+        self.0.run_sync(requests);
     }
 }
 

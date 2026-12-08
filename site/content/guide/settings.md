@@ -72,6 +72,32 @@ The other tools of a tree (anomalies, places not located, duplicates, date conve
 
 Download the tree as GEDCOM or GEDZIP, choose the destination program and the options, and set the submitter. See [Import and export](@/guide/import-export.md#export-a-tree).
 
+## Geneanet (desktop)
+
+**Geneanet**, in the **Export** group of the desktop application, keeps the tree in step with your own tree on Geneanet. Everything happens in a Geneanet window where you sign in yourself; OxidGene never sees your password, and nothing is written on either side before you confirm. The web version shows neither the item nor the section.
+
+### Link the tree
+
+1. Download the GeneWeb export (`.gw`) of your tree from Geneanet, as for an [import](@/guide/import-export.md).
+2. Click **Link to my Geneanet tree** and choose the `.gw` file.
+3. Sign in to Geneanet in the window that opens. Once it reaches a page of your tree, it reads the tree's name and turns into a small status panel; if it stays on Geneanet, open your tree in it.
+4. OxidGene matches the persons of the export with those of your tree — by the identity an earlier Geneanet or GeneWeb import recorded, then by name, years and parents, then by their place in the families — and shows the counts. Persons found on Geneanet only are created in the tree unless you **Match to a person** by hand; persons found in your tree only wait to be sent to Geneanet, unless you tick **Keep … in OxidGene only**.
+5. Click **Link**.
+
+**Unlink** forgets what OxidGene keeps to synchronise, after a confirmation; nothing is deleted in the tree or on Geneanet.
+
+### Synchronise
+
+Click **Synchronise** and sign in again in the window. It reads what changed on Geneanet since the last time — the tree's history, then each record it names, then the media — with a line saying how far it is; you can close the window to stop. Then the **Review** lists the persons and families that changed, under three filters:
+
+- **Conflicts**: records changed differently on both sides, and deletions, merges and new persons to confirm. Choose **Keep OxidGene** or **Keep Geneanet**, line by line or for the whole record, or **Postpone** it to the next synchronisation.
+- **To OxidGene**: what changed on Geneanet, applied to the tree.
+- **To Geneanet**: what you changed in OxidGene. This version does not write to Geneanet yet: these changes wait, and are listed again at each synchronisation.
+
+Each line shows the value before, in OxidGene and on Geneanet. **Keep OxidGene for all** and **Keep Geneanet for all** settle every record of the filter shown. New photos, links, identification boxes and transcripts from Geneanet are listed under **Media**. **Apply** becomes available once every conflict is settled or postponed; it writes Geneanet's changes into the tree and ends on a receipt. If you changed the tree while the review was open, nothing is applied and the review shows the records concerned again.
+
+Every change a synchronisation writes is recorded in the tree's [History](#history) as an import, so that a person's history shows what came from Geneanet and a restore can undo it.
+
 ## Application settings
 
 The application settings have seven sections: **Appearance**, **Language**, **Pedigree**, **Names**, **Date Display**, **Entry Options** and **API**. All but API also appear under **Global Preferences** in every tree's settings, unless you are signed in to the web version; it is the same preference in both places, not a setting of that tree, and it applies to every tree you open on this device.

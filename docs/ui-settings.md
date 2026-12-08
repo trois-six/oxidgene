@@ -1,9 +1,9 @@
 ---
 type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
-description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the planned Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
+description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-07T16:59:44Z }
+generated: { by: human:maintainer, at: 2026-12-08T11:41:23Z }
 ---
 
 
@@ -126,7 +126,7 @@ icon, not sections of this page.
 | Item | Section ID |
 |---|---|
 | Export tree | `export` |
-| Geneanet (desktop only, planned) | `geneanet` |
+| Geneanet (desktop only) | `geneanet` |
 
 ### Group 4 — Global Preferences
 
@@ -607,13 +607,17 @@ an upgrade) is described without its size.
 
 ---
 
-## 10b. Section: Geneanet (desktop only, planned)
+## 10b. Section: Geneanet (desktop only)
 
-> **Planned.** Specified with the synchronisation it drives,
-> [Geneanet Synchronisation](geneanet-sync.md); not implemented yet.
+> Specified with the synchronisation it drives,
+> [Geneanet Synchronisation](geneanet-sync.md). Phase 1 delivers the
+> sections below but **Write each change on Geneanet** and **Replace my
+> Geneanet tree**, which are planned with phases 3 and 2: until then the
+> changes for Geneanet are listed as waiting.
 
 The desktop lists **Geneanet** (`geneanet`) in the Export group, after
-Export tree. The web build shows neither the item nor the section.
+Export tree, to whom may import into the tree. The web build shows neither
+the item nor the section: it has no Geneanet window.
 
 ### Not linked
 
@@ -625,21 +629,24 @@ link of [Geneanet Synchronisation §5](geneanet-sync.md):
 1. the GeneWeb export of the Geneanet tree, chosen as in the import
    ([Import §9.3](ui-import.md));
 2. the Geneanet window, where the user signs in;
-3. the matching: counts of persons matched by key, by structure and
-   unmatched on each side, then the unmatched lists, each person with
-   **Create in OxidGene** or **Create on Geneanet** (or **Keep local only**)
-   and a person picker to match by hand; **Link** records the link.
+3. the matching: the count of the export's persons, of those matched by an
+   import's identity, by key, years and parents, and by structure, then the
+   unmatched lists. A person only on Geneanet is created in OxidGene, unless
+   matched by hand with the person picker; a person only in OxidGene waits
+   to be created on Geneanet (**Create on Geneanet**, phase 3), unless ticked
+   **Keep … in OxidGene only**. **Link** records the link.
 
 ### Linked
 
 The card names the Geneanet tree, says when the last synchronisation ended
 and how many changes wait to be sent, and offers:
 
-- **Synchronise**: opens the window, then the review below.
-- **Write each change on Geneanet**: the record-writes switch, off by
+- **Synchronise**: opens the window, then the review below; **Open the
+  review** shows again a review held since the last **Synchronise**.
+- **Write each change on Geneanet** (planned, phase 3): the record-writes switch, off by
   default, with Geneanet's article 4 quoted beside it in the user's
   language. Off, the changes for Geneanet wait for **Replace my Geneanet
-  tree**, which writes the file of [Geneanet Synchronisation
+  tree** (planned, phase 2), which writes the file of [Geneanet Synchronisation
   §9.2](geneanet-sync.md) and explains how to send it.
 - **Unlink**, behind a confirmation that says nothing is deleted on either
   side.
@@ -653,8 +660,9 @@ changed, conflicts first, under three filters with their counts:
 
 - Each record shows its name and dates, and one line per changed field or
   list element: its value in the base, in OxidGene and on Geneanet, the
-  side that changed it marked, and, on Geneanet's side, the editor and date
-  the history gives.
+  side that changed it marked; the record says the editor and date of its
+  newest entry in Geneanet's history, and is marked when OxidGene changed
+  it again while the review was open.
 - A conflict line has two choices, **Keep OxidGene** and **Keep Geneanet**;
   the record has the same two for all its lines, and **Postpone**.
 - Deletions, merges and created persons are lines of their own, which the
@@ -662,10 +670,17 @@ changed, conflicts first, under three filters with their counts:
 - Above the list, **Keep OxidGene for all** and **Keep Geneanet for all**
   settle every line of the filter shown.
 
-**Apply** is enabled once every conflict is settled or postponed. It shows
-the progress of the local writes, then of each write to Geneanet, and ends
-on a receipt: what changed on each side, and the writes Geneanet refused
-with its message, which stay waiting for the next synchronisation. Leaving
+Below the records, the media changes from Geneanet (new media, new or
+removed links, boxes moved, transcripts changed), each of which can be
+postponed, and the count of links to Geneanet's indexed records, which stay
+there. **Apply** is enabled once every conflict, deletion, merge and
+created person is settled or postponed; **Later** leaves the review. Apply
+writes Geneanet's changes into the tree and ends on a receipt: what changed
+in OxidGene, what waits for Geneanet, what was postponed, and what could not
+be applied. When the tree changed while the review was open, nothing is
+applied and the review, read again, marks the records concerned. Phases 2
+and 3 add the progress of each write to Geneanet and the writes Geneanet
+refused. Leaving
 the page keeps the review until the next **Synchronise**; the changes it
 reads again are marked.
 

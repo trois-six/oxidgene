@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-12-08T11:45:00Z }
+generated: { by: human:maintainer, at: 2026-12-08T12:38:15Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -749,7 +749,7 @@ the desktop ([Geneanet Synchronisation](geneanet-sync.md)):
 - [x] Phase 0: a Geneanet import records each person's GeneWeb key and its
   media identities, a `.gw` file import each person's key; the link,
   identity and base tables.
-- [ ] Phase 1: linking a tree, reading Geneanet's edit and media histories
+- [x] Phase 1: linking a tree, reading Geneanet's edit and media histories
   and the records they name, the three-way merge, the review with its
   conflicts, and Geneanet's changes applied to OxidGene.
 - [ ] Phase 2: the full push through "Remplacer l'arbre", and the re-link

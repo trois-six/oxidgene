@@ -184,7 +184,13 @@ const SETTINGS_NAV: [(&str, &[(&str, &str)]); 4] = [
         ],
     ),
     ("settings.tools", &[("history", "settings.history")]),
-    ("common.export", &[("export", "settings.export_tree")]),
+    (
+        "common.export",
+        &[
+            ("export", "settings.export_tree"),
+            ("geneanet", "geneanet_sync.title"),
+        ],
+    ),
     (
         "settings.global_preferences",
         &[
@@ -216,6 +222,9 @@ fn offers_section(
         "export" => permissions.can(Permission::Export),
         // The owner's sections of the web build (§8c, §8d).
         "members" | "sharing" => permissions.shares() && permissions.can(Permission::MembersManage),
+        // Offered by [`with_geneanet`] alone, where the build has a
+        // Geneanet window.
+        "geneanet" => false,
         _ => preferences,
     }
 }
@@ -236,11 +245,30 @@ pub(crate) fn use_offered_sections() -> Option<Vec<&'static str>> {
     if matches!(*account, crate::account::AccountState::Loading) || permissions.is_pending() {
         return None;
     }
-    Some(offered_sections(
+    let offered = offered_sections(permissions, leaves, account.me().is_none());
+    Some(with_geneanet(
+        offered,
+        crate::geneanet::use_geneanet_bridge().is_some(),
         permissions,
-        leaves,
-        account.me().is_none(),
     ))
+}
+
+/// `offered`, with the Geneanet synchronisation after the export where the
+/// build has a Geneanet window — the desktop's — for whom may import into
+/// the tree (docs/ui-settings.md §10b).
+fn with_geneanet(
+    mut offered: Vec<&'static str>,
+    window: bool,
+    permissions: TreePermissions,
+) -> Vec<&'static str> {
+    if window && permissions.can(Permission::Import) {
+        let at = offered
+            .iter()
+            .position(|section| *section == "export")
+            .map_or(offered.len(), |at| at + 1);
+        offered.insert(at, "geneanet");
+    }
+    offered
 }
 
 /// Where an export is saved: in the browser, the save picker, opened
@@ -697,6 +725,9 @@ pub fn Settings(tree_id: String) -> Element {
                     "names" => rsx! { NamesSection { sort_particles } },
                     "date-display" => rsx! { DateDisplaySection {} },
                     "entry-options" => rsx! { EntryOptionsSection {} },
+                    "geneanet" if tree_id_parsed.is_some() => rsx! {
+                        super::geneanet_settings::GeneanetSection { tree_id: tree_id_parsed.unwrap_or_default() }
+                    },
                     "history" if tree_id_parsed.is_some() => rsx! {
                         AuditLogSection { tree_id: tree_id_parsed.unwrap_or_default() }
                     },
@@ -2060,6 +2091,25 @@ mod tests {
         "date-display",
         "entry-options",
     ];
+
+    #[test]
+    fn the_geneanet_section_needs_the_window_and_the_right_to_import() {
+        let local = TreePermissions::local();
+        let offered = super::with_geneanet(offered_sections(local, false, true), true, local);
+        let export = offered.iter().position(|s| *s == "export").unwrap();
+        assert_eq!(offered[export + 1], "geneanet");
+        // The web build has no window: neither the item nor the section.
+        assert!(!offered_sections(local, false, true).contains(&"geneanet"));
+        assert!(
+            !super::with_geneanet(offered_sections(local, false, true), false, local)
+                .contains(&"geneanet")
+        );
+        let visitor = of(TreeRole::Visitor);
+        assert!(
+            !super::with_geneanet(offered_sections(visitor, false, true), true, visitor)
+                .contains(&"geneanet")
+        );
+    }
 
     #[test]
     fn the_owner_and_the_local_user_are_offered_every_section() {

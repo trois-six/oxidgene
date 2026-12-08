@@ -1,0 +1,1129 @@
+//! Tree Settings → Geneanet (docs/ui-settings.md §10b): linking the tree to
+//! the user's own Geneanet tree, synchronising it, and the review of a
+//! sync. Desktop only: the section needs the Geneanet window the desktop
+//! injects ([`crate::geneanet`]), and the web build offers neither the item
+//! nor the section.
+//!
+//! A link and a sync are conversations with the server: each step's
+//! requests run in the window, and their answers go back to the server,
+//! which says what to send next ([`converse`]).
+
+use std::collections::{BTreeMap, HashMap, HashSet};
+
+use dioxus::prelude::*;
+use futures_channel::mpsc::{UnboundedReceiver, unbounded};
+use uuid::Uuid;
+
+use crate::api::{
+    ApiClient, GeneanetAnswers, GeneanetApply, GeneanetChangeKind, GeneanetFieldChoice,
+    GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart, GeneanetManualMatch,
+    GeneanetMediaChange, GeneanetMediaChangeKind, GeneanetReceipt, GeneanetRecordChange,
+    GeneanetResolution, GeneanetReview, GeneanetReviewRecord, GeneanetSide, GeneanetStatus,
+    GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,
+};
+use crate::components::confirm_dialog::ConfirmDialog;
+use crate::components::person_picker::PersonPicker;
+use crate::geneanet::{GeneanetBridge, SyncWindowEvent, WindowStrings, use_geneanet_bridge};
+use crate::i18n::{I18n, use_i18n};
+
+/// What the section shows.
+#[derive(Clone, PartialEq)]
+enum View {
+    /// The status card: not linked, or linked.
+    Status,
+    /// The link's matching, waiting for the reader's choices.
+    Matching(GeneanetLinkProposal),
+    /// A sync's review.
+    Review(GeneanetReview),
+    /// What Apply did.
+    Receipt(GeneanetReceipt),
+}
+
+/// Where a link or a sync stands while the window reads.
+#[derive(Clone, PartialEq)]
+struct Progress {
+    phase: GeneanetSyncPhase,
+    done: u32,
+    total: u32,
+}
+
+#[component]
+pub(crate) fn GeneanetSection(tree_id: Uuid) -> Element {
+    let i18n = use_i18n();
+    let api = use_context::<ApiClient>();
+    let bridge = use_geneanet_bridge();
+    let view = use_signal(|| View::Status);
+    let progress = use_signal(|| None::<Progress>);
+    let error = use_signal(|| None::<String>);
+    let mut refresh = use_signal(|| 0u32);
+    let status = crate::ui_observability::use_ui_resource("geneanet_sync_status", move || {
+        let api = api.clone();
+        let _ = refresh();
+        async move { api.geneanet_sync_status(tree_id).await.ok() }
+    });
+    let Some(bridge) = bridge else {
+        return rsx! {};
+    };
+
+    let tools = Tools {
+        tree_id,
+        bridge,
+        view,
+        progress,
+        error,
+    };
+    rsx! {
+        div { class: "settings-section geneanet-sync",
+            div { class: "settings-section-eyebrow", {i18n.t("common.export")} }
+            h2 { class: "settings-section-title", {i18n.t("geneanet_sync.title")} }
+            p { class: "settings-section-subtitle", {i18n.t("geneanet_sync.subtitle")} }
+            if let Some(line) = progress().map(|p| progress_line(&i18n, &p)) {
+                p { class: "geneanet-sync-progress", role: "status", "{line}" }
+            }
+            if let Some(message) = error() {
+                p { class: "settings-feedback text-danger", role: "alert", "{message}" }
+            }
+            match view() {
+                View::Status => rsx! {
+                    StatusCard { tools: tools.clone(), status: status().flatten(), on_changed: move |_| *refresh.write() += 1 }
+                },
+                View::Matching(proposal) => rsx! {
+                    MatchingCard { tools: tools.clone(), proposal, on_changed: move |_| *refresh.write() += 1 }
+                },
+                View::Review(review) => rsx! {
+                    ReviewCard { tools: tools.clone(), review, on_changed: move |_| *refresh.write() += 1 }
+                },
+                View::Receipt(receipt) => rsx! {
+                    ReceiptCard { tools: tools.clone(), receipt }
+                },
+            }
+        }
+    }
+}
+
+/// What every part of the section shares.
+#[derive(Clone)]
+struct Tools {
+    tree_id: Uuid,
+    bridge: GeneanetBridge,
+    view: Signal<View>,
+    progress: Signal<Option<Progress>>,
+    error: Signal<Option<String>>,
+}
+
+impl PartialEq for Tools {
+    fn eq(&self, other: &Self) -> bool {
+        self.tree_id == other.tree_id
+    }
+}
+
+/// The line saying what the window reads.
+fn progress_line(i18n: &I18n, progress: &Progress) -> String {
+    let (done, total) = (progress.done.to_string(), progress.total.to_string());
+    match progress.phase {
+        GeneanetSyncPhase::Records if progress.total > 0 => i18n.t_args(
+            "geneanet_sync.reading_records",
+            &[("done", &done), ("total", &total)],
+        ),
+        GeneanetSyncPhase::Fetching if progress.total > 0 => i18n.t_args(
+            "geneanet_sync.reading_media",
+            &[("done", &done), ("total", &total)],
+        ),
+        GeneanetSyncPhase::Media => i18n.t("geneanet_sync.reading_collection"),
+        GeneanetSyncPhase::Keys => i18n.t("geneanet_sync.reading_keys"),
+        _ => i18n.t("geneanet_sync.reading_histories"),
+    }
+}
+
+/// The message of a conversation's failure.
+fn failure_key(failure: GeneanetSyncFailure) -> &'static str {
+    match failure {
+        GeneanetSyncFailure::SignedOut => "geneanet_sync.failure_signed_out",
+        GeneanetSyncFailure::Locked => "geneanet_sync.failure_locked",
+        GeneanetSyncFailure::Http => "geneanet_sync.failure_http",
+        GeneanetSyncFailure::Refused => "geneanet_sync.failure_refused",
+        GeneanetSyncFailure::WrongTree => "geneanet_sync.failure_wrong_tree",
+        GeneanetSyncFailure::NoSession => "geneanet_sync.failure_no_session",
+    }
+}
+
+/// What the window shows of itself, in the user's language.
+fn window_strings(i18n: &I18n) -> WindowStrings {
+    WindowStrings {
+        title: i18n.t("geneanet.window_title"),
+        heading: i18n.t("geneanet_sync.window_heading"),
+        reading_list: i18n.t("geneanet_sync.reading_histories"),
+        matching: i18n.t("geneanet_sync.reading_collection"),
+        cancel_hint: i18n.t("geneanet.window_cancel_hint"),
+        idle: i18n.t("geneanet_sync.window_idle"),
+    }
+}
+
+/// Opens the window and waits for it to reach the user's tree: the base
+/// name and Sosa reference it read, and the channel its answers come on.
+async fn open_window(
+    bridge: &GeneanetBridge,
+    strings: WindowStrings,
+    base: Option<String>,
+) -> Result<(UnboundedReceiver<SyncWindowEvent>, String, Option<i32>), &'static str> {
+    use futures_util::StreamExt as _;
+    let (events, mut rx) = unbounded();
+    bridge.open_sync(events, strings, base);
+    while let Some(event) = rx.next().await {
+        match event {
+            SyncWindowEvent::Ready {
+                base,
+                sosa_reference,
+            } => return Ok((rx, base, sosa_reference)),
+            SyncWindowEvent::Failed(failure) => return Err(failure.i18n_key()),
+            SyncWindowEvent::Cancelled => return Err("geneanet_sync.cancelled"),
+            SyncWindowEvent::Opened | SyncWindowEvent::Answer(_) => {}
+        }
+    }
+    Err("geneanet_sync.cancelled")
+}
+
+/// Runs every step's requests in the window and hands their answers to the
+/// server, until a step asks for nothing more. The error is a message key.
+async fn converse(
+    api: &ApiClient,
+    tools: &Tools,
+    rx: &mut UnboundedReceiver<SyncWindowEvent>,
+    mut step: GeneanetStep,
+) -> Result<(), &'static str> {
+    use futures_util::StreamExt as _;
+    let mut progress = tools.progress;
+    loop {
+        if let Some(failure) = step.failure {
+            return Err(failure_key(failure));
+        }
+        if step.requests.is_empty() {
+            return Ok(());
+        }
+        progress.set(Some(Progress {
+            phase: step.phase,
+            done: step.done,
+            total: step.total,
+        }));
+        let wanted = step.requests.len();
+        tools.bridge.run_sync(step.requests);
+        let mut answers = Vec::with_capacity(wanted);
+        while answers.len() < wanted {
+            match rx.next().await {
+                Some(SyncWindowEvent::Answer(answer)) => answers.push(answer),
+                Some(SyncWindowEvent::Failed(failure)) => return Err(failure.i18n_key()),
+                Some(SyncWindowEvent::Cancelled) | None => return Err("geneanet_sync.cancelled"),
+                Some(_) => {}
+            }
+        }
+        step = api
+            .answer_geneanet(tools.tree_id, &GeneanetAnswers { answers })
+            .await
+            .map_err(|_| "geneanet_sync.failure_server")?;
+    }
+}
+
+/// Ends a conversation: the window closes, the progress line goes, and a
+/// failure is said.
+fn finish(tools: &Tools, i18n: &I18n, outcome: Result<(), &'static str>) {
+    let (mut progress, mut error) = (tools.progress, tools.error);
+    tools.bridge.close();
+    progress.set(None);
+    if let Err(key) = outcome {
+        error.set(Some(i18n.t(key)));
+    }
+}
+
+/// Picks the Geneanet tree's GeneWeb export.
+async fn pick_export(i18n: &I18n) -> Option<(String, Vec<u8>)> {
+    let file = rfd::AsyncFileDialog::new()
+        .add_filter("GeneWeb", &["gw"])
+        .add_filter(i18n.t("common.all_files"), &["*"])
+        .set_title(i18n.t("geneanet_sync.pick_export"))
+        .pick_file()
+        .await?;
+    Some((file.file_name(), file.read().await))
+}
+
+/// The link, up to its matching (docs/geneanet-sync.md §5, steps 1-3).
+async fn link(api: ApiClient, tools: Tools, i18n: I18n) {
+    let (mut view, mut error) = (tools.view, tools.error);
+    error.set(None);
+    let Some((file_name, bytes)) = pick_export(&i18n).await else {
+        return;
+    };
+    let outcome = async {
+        let (mut rx, base, sosa_reference) =
+            open_window(&tools.bridge, window_strings(&i18n), None).await?;
+        let start = GeneanetLinkStart {
+            gw_base64: encode(&bytes),
+            file_name,
+            base,
+            sosa_reference,
+        };
+        let step = api
+            .start_geneanet_link(tools.tree_id, &start)
+            .await
+            .map_err(|_| "geneanet_sync.failure_server")?;
+        converse(&api, &tools, &mut rx, step).await?;
+        api.geneanet_link_proposal(tools.tree_id)
+            .await
+            .map_err(|_| "geneanet_sync.failure_server")
+    }
+    .await;
+    match outcome {
+        Ok(proposal) => {
+            finish(&tools, &i18n, Ok(()));
+            view.set(View::Matching(proposal));
+        }
+        Err(key) => finish(&tools, &i18n, Err(key)),
+    }
+}
+
+/// A sync, up to its review (docs/geneanet-sync.md §6.1, steps 1-4).
+async fn synchronise(api: ApiClient, tools: Tools, i18n: I18n, base: String) {
+    let (mut view, mut error) = (tools.view, tools.error);
+    error.set(None);
+    let outcome = async {
+        let (mut rx, read, _) =
+            open_window(&tools.bridge, window_strings(&i18n), Some(base)).await?;
+        let step = api
+            .start_geneanet_sync(tools.tree_id, &read)
+            .await
+            .map_err(|_| "geneanet_sync.failure_server")?;
+        converse(&api, &tools, &mut rx, step).await?;
+        api.geneanet_review(tools.tree_id)
+            .await
+            .map_err(|_| "geneanet_sync.failure_server")
+    }
+    .await;
+    match outcome {
+        Ok(review) => {
+            finish(&tools, &i18n, Ok(()));
+            view.set(View::Review(review));
+        }
+        Err(key) => finish(&tools, &i18n, Err(key)),
+    }
+}
+
+fn encode(bytes: &[u8]) -> String {
+    use base64::Engine as _;
+    base64::engine::general_purpose::STANDARD.encode(bytes)
+}
+
+/// Not linked: what the synchronisation does, and the link; linked: the
+/// Geneanet tree, the last sync, what waits, Synchronise and Unlink.
+#[component]
+fn StatusCard(
+    tools: Tools,
+    status: Option<GeneanetStatus>,
+    on_changed: EventHandler<()>,
+) -> Element {
+    let i18n = use_i18n();
+    let api = use_context::<ApiClient>();
+    let busy = tools.progress.read().is_some();
+    let Some(status) = status.filter(|s| s.linked) else {
+        let tools = tools.clone();
+        return rsx! {
+            div { class: "settings-card",
+                h3 { class: "settings-card-title", {i18n.t("geneanet_sync.not_linked_title")} }
+                p { class: "settings-card-desc", {i18n.t("geneanet_sync.not_linked_desc")} }
+                p { class: "settings-card-desc", {i18n.t("geneanet_sync.not_linked_window")} }
+                button {
+                    class: "btn btn-primary",
+                    r#type: "button",
+                    disabled: busy,
+                    onclick: move |_| { spawn(link(api.clone(), tools.clone(), i18n)); },
+                    {i18n.t("geneanet_sync.link")}
+                }
+            }
+        };
+    };
+    let base = status.base.clone().unwrap_or_default();
+    let synced = status.synced_at.map_or_else(
+        || i18n.t("geneanet_sync.never_synced"),
+        |at| crate::components::history_diff::format_timestamp(&i18n, at),
+    );
+    let waiting = status.waiting.to_string();
+    let review_held = status.review;
+    let api_review = api.clone();
+    let tools_review = tools.clone();
+    rsx! {
+        div { class: "settings-card",
+            h3 { class: "settings-card-title", {i18n.t_args("geneanet_sync.linked_title", &[("base", &base)])} }
+            p { class: "settings-card-desc", {i18n.t_args("geneanet_sync.last_sync", &[("date", &synced)])} }
+            p { class: "settings-card-desc", {i18n.t_args("geneanet_sync.waiting", &[("count", &waiting)])} }
+            div { class: "geneanet-sync-actions",
+                button {
+                    class: "btn btn-primary",
+                    r#type: "button",
+                    disabled: busy,
+                    onclick: move |_| { spawn(synchronise(api.clone(), tools.clone(), i18n, base.clone())); },
+                    {i18n.t("geneanet_sync.synchronise")}
+                }
+                if review_held {
+                    button {
+                        class: "btn btn-outline",
+                        r#type: "button",
+                        disabled: busy,
+                        onclick: move |_| {
+                            let (api, mut view) = (api_review.clone(), tools_review.view);
+                            let tree_id = tools_review.tree_id;
+                            spawn(async move {
+                                if let Ok(review) = api.geneanet_review(tree_id).await {
+                                    view.set(View::Review(review));
+                                }
+                            });
+                        },
+                        {i18n.t("geneanet_sync.open_review")}
+                    }
+                }
+                UnlinkButton { tree_id: tools.tree_id, disabled: busy, on_changed }
+            }
+        }
+    }
+}
+
+/// Unlink, behind a confirmation that says nothing is deleted.
+#[component]
+fn UnlinkButton(tree_id: Uuid, disabled: bool, on_changed: EventHandler<()>) -> Element {
+    let i18n = use_i18n();
+    let api = use_context::<ApiClient>();
+    let mut confirming = use_signal(|| false);
+    let mut error = use_signal(|| None::<String>);
+    let mut working = use_signal(|| false);
+    rsx! {
+        button {
+            class: "btn btn-outline btn-danger-outline",
+            r#type: "button",
+            disabled,
+            onclick: move |_| confirming.set(true),
+            {i18n.t("geneanet_sync.unlink")}
+        }
+        if confirming() {
+            ConfirmDialog {
+                title: i18n.t("geneanet_sync.unlink"),
+                message: i18n.t("geneanet_sync.unlink_confirm"),
+                confirm_label: i18n.t("geneanet_sync.unlink"),
+                error: error(),
+                busy: working(),
+                on_confirm: move |_| {
+                    let api = api.clone();
+                    working.set(true);
+                    spawn(async move {
+                        match api.unlink_geneanet(tree_id).await {
+                            Ok(()) => {
+                                confirming.set(false);
+                                on_changed.call(());
+                            }
+                            Err(_) => error.set(Some(i18n.t("geneanet_sync.failure_server"))),
+                        }
+                        working.set(false);
+                    });
+                },
+                on_cancel: move |_| confirming.set(false),
+            }
+        }
+    }
+}
+
+/// The link's matching: the counts, the unmatched persons of each side
+/// with their choices, and Link (docs/geneanet-sync.md §5, step 3).
+#[component]
+fn MatchingCard(
+    tools: Tools,
+    proposal: GeneanetLinkProposal,
+    on_changed: EventHandler<()>,
+) -> Element {
+    let i18n = use_i18n();
+    let api = use_context::<ApiClient>();
+    let matches = use_signal(HashMap::<String, Uuid>::new);
+    let mut local_only = use_signal(HashSet::<Uuid>::new);
+    let mut working = use_signal(|| false);
+    let count = |n: u32| n.to_string();
+    let labels: HashMap<Uuid, String> = proposal
+        .local_unmatched
+        .iter()
+        .filter_map(|p| Some((p.person_id?.uuid(), p.label.clone())))
+        .collect();
+    let confirm = move |_| {
+        let api = api.clone();
+        let (mut view, mut error) = (tools.view, tools.error);
+        let choices = GeneanetLinkChoices {
+            matches: matches()
+                .into_iter()
+                .map(|(key, person)| GeneanetManualMatch {
+                    key,
+                    person_id: person.into(),
+                })
+                .collect(),
+            local_only: local_only().into_iter().map(Into::into).collect(),
+        };
+        working.set(true);
+        spawn(async move {
+            match api.confirm_geneanet_link(tools.tree_id, &choices).await {
+                Ok(_) => {
+                    view.set(View::Status);
+                    on_changed.call(());
+                }
+                Err(_) => error.set(Some(i18n.t("geneanet_sync.failure_server"))),
+            }
+            working.set(false);
+        });
+    };
+    rsx! {
+        div { class: "settings-card geneanet-sync-matching",
+            h3 { class: "settings-card-title", {i18n.t("geneanet_sync.matching_title")} }
+            ul { class: "geneanet-sync-counts",
+                li { {i18n.t_args("geneanet_sync.count_remote", &[("count", &count(proposal.remote_count))])} }
+                li { {i18n.t_args("geneanet_sync.count_identity", &[("count", &count(proposal.by_identity))])} }
+                li { {i18n.t_args("geneanet_sync.count_key", &[("count", &count(proposal.by_key))])} }
+                li { {i18n.t_args("geneanet_sync.count_structure", &[("count", &count(proposal.by_structure))])} }
+            }
+            if !proposal.remote_unmatched.is_empty() {
+                h4 { class: "geneanet-sync-subtitle", {i18n.t("geneanet_sync.remote_unmatched")} }
+                p { class: "settings-card-desc", {i18n.t("geneanet_sync.remote_unmatched_desc")} }
+                for person in proposal.remote_unmatched.clone() {
+                    RemoteUnmatched { key: "{person.label}{person.key:?}", tree_id: tools.tree_id, person, matches, labels: labels.clone() }
+                }
+            }
+            if !proposal.local_unmatched.is_empty() {
+                h4 { class: "geneanet-sync-subtitle", {i18n.t("geneanet_sync.local_unmatched")} }
+                p { class: "settings-card-desc", {i18n.t("geneanet_sync.local_unmatched_desc")} }
+                for person in proposal.local_unmatched.clone() {
+                    if let Some(id) = person.person_id.map(|id| id.uuid()) {
+                        label { class: "settings-check", key: "{id}",
+                            input {
+                                r#type: "checkbox",
+                                checked: local_only().contains(&id),
+                                onchange: move |event: FormEvent| {
+                                    let mut set = local_only.write();
+                                    if event.checked() { set.insert(id); } else { set.remove(&id); }
+                                },
+                            }
+                            span { class: "settings-check-label",
+                                {i18n.t_args("geneanet_sync.keep_local", &[("person", &person.label)])}
+                            }
+                        }
+                    }
+                }
+            }
+            div { class: "geneanet-sync-actions",
+                button {
+                    class: "btn btn-primary",
+                    r#type: "button",
+                    disabled: working(),
+                    onclick: confirm,
+                    {i18n.t("geneanet_sync.confirm_link")}
+                }
+            }
+        }
+    }
+}
+
+/// An export person left unmatched: created in OxidGene, unless matched
+/// by hand to a person of the tree.
+#[component]
+fn RemoteUnmatched(
+    tree_id: Uuid,
+    person: GeneanetUnmatched,
+    matches: Signal<HashMap<String, Uuid>>,
+    labels: HashMap<Uuid, String>,
+) -> Element {
+    let i18n = use_i18n();
+    let mut matches = matches;
+    let key = person.key.clone().unwrap_or_default();
+    let chosen = matches.read().get(&key).copied();
+    let selected = chosen.map(|id| {
+        let label = labels
+            .get(&id)
+            .cloned()
+            .unwrap_or_else(|| i18n.t("geneanet_sync.matched_by_hand"));
+        rsx! { span { "{label}" } }
+    });
+    rsx! {
+        div { class: "geneanet-sync-unmatched",
+            div { class: "geneanet-sync-unmatched-label",
+                strong { "{person.label}" }
+                span { class: "text-muted",
+                    if chosen.is_some() { {i18n.t("geneanet_sync.matched_by_hand")} } else { {i18n.t("geneanet_sync.create_in_oxidgene")} }
+                }
+            }
+            PersonPicker {
+                tree_id,
+                selected,
+                search_placeholder: i18n.t("geneanet_sync.match_search"),
+                change_label: i18n.t("geneanet_sync.match_by_hand"),
+                clear_label: i18n.t("geneanet_sync.create_in_oxidgene"),
+                empty_label: String::new(),
+                on_change: move |picked: Option<Uuid>| {
+                    let mut all = matches.write();
+                    match picked {
+                        Some(id) => { all.insert(key.clone(), id); }
+                        None => { all.remove(&key); }
+                    }
+                },
+            }
+        }
+    }
+}
+
+/// The reader's choice on one record.
+#[derive(Clone, Default, PartialEq)]
+struct Choice {
+    side: Option<GeneanetSide>,
+    postpone: bool,
+    fields: BTreeMap<String, GeneanetSide>,
+}
+
+impl Choice {
+    /// Whether it settles `record`.
+    fn settles(&self, record: &GeneanetReviewRecord) -> bool {
+        if self.postpone || self.side.is_some() {
+            return true;
+        }
+        let conflicts: Vec<&str> = record
+            .lines
+            .iter()
+            .filter(|line| line.kind == GeneanetChangeKind::Conflict)
+            .map(|line| line.path.as_str())
+            .collect();
+        !conflicts.is_empty() && conflicts.iter().all(|path| self.fields.contains_key(*path))
+    }
+}
+
+/// Which records the review lists.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Filter {
+    Conflicts,
+    ToOxidgene,
+    ToGeneanet,
+}
+
+impl Filter {
+    fn shows(self, record: &GeneanetReviewRecord) -> bool {
+        match self {
+            Self::Conflicts => record.needs_choice,
+            Self::ToOxidgene => record.to_oxidgene,
+            Self::ToGeneanet => record.to_geneanet,
+        }
+    }
+}
+
+/// The review: the records under three filters, each record's lines and
+/// choices, the media changes, and Apply (docs/ui-settings.md §10b).
+#[component]
+fn ReviewCard(tools: Tools, review: GeneanetReview, on_changed: EventHandler<()>) -> Element {
+    let i18n = use_i18n();
+    let api = use_context::<ApiClient>();
+    let mut filter = use_signal(|| Filter::Conflicts);
+    let mut choices = use_signal(HashMap::<String, Choice>::new);
+    let postponed_media = use_signal(HashSet::<String>::new);
+    let mut working = use_signal(|| false);
+    let records = review.records.clone();
+    let count = |f: Filter| records.iter().filter(|r| f.shows(r)).count().to_string();
+    let settled = records
+        .iter()
+        .filter(|r| r.needs_choice)
+        .all(|r| choices.read().get(&r.id).is_some_and(|c| c.settles(r)));
+    let shown: Vec<GeneanetReviewRecord> = records
+        .iter()
+        .filter(|r| filter().shows(r))
+        .cloned()
+        .collect();
+    let shown_ids: Vec<String> = shown.iter().map(|r| r.id.clone()).collect();
+    let mut keep_all = move |side: GeneanetSide| {
+        let mut all = choices.write();
+        for id in &shown_ids {
+            all.entry(id.clone()).or_default().side = Some(side);
+        }
+    };
+    let mut keep_all_geneanet = keep_all.clone();
+    let apply = move |_| {
+        let api = api.clone();
+        let (mut view, mut error) = (tools.view, tools.error);
+        let body = apply_body(&choices(), &postponed_media());
+        working.set(true);
+        spawn(async move {
+            match api.apply_geneanet_sync(tools.tree_id, &body).await {
+                Ok(receipt) if receipt.review_changed => {
+                    if let Ok(review) = api.geneanet_review(tools.tree_id).await {
+                        view.set(View::Review(review));
+                    }
+                    error.set(Some(i18n.t("geneanet_sync.review_changed")));
+                }
+                Ok(receipt) => {
+                    view.set(View::Receipt(receipt));
+                    on_changed.call(());
+                }
+                Err(_) => error.set(Some(i18n.t("geneanet_sync.failure_server"))),
+            }
+            working.set(false);
+        });
+    };
+    let tabs = [
+        (Filter::Conflicts, "geneanet_sync.filter_conflicts"),
+        (Filter::ToOxidgene, "geneanet_sync.filter_to_oxidgene"),
+        (Filter::ToGeneanet, "geneanet_sync.filter_to_geneanet"),
+    ];
+    rsx! {
+        div { class: "settings-card geneanet-sync-review",
+            h3 { class: "settings-card-title", {i18n.t("geneanet_sync.review_title")} }
+            if records.is_empty() && review.media.is_empty() {
+                p { class: "settings-card-desc", {i18n.t("geneanet_sync.review_empty")} }
+            }
+            div { class: "geneanet-sync-filters", role: "tablist",
+                for (tab, key) in tabs {
+                    button {
+                        class: if filter() == tab { "btn btn-sm btn-primary" } else { "btn btn-sm btn-outline" },
+                        r#type: "button",
+                        role: "tab",
+                        aria_selected: filter() == tab,
+                        onclick: move |_| filter.set(tab),
+                        {i18n.t_args(key, &[("count", &count(tab))])}
+                    }
+                }
+            }
+            if !shown.is_empty() {
+                div { class: "geneanet-sync-actions",
+                    button { class: "btn btn-sm btn-outline", r#type: "button",
+                        onclick: move |_| keep_all(GeneanetSide::Oxidgene),
+                        {i18n.t("geneanet_sync.keep_oxidgene_all")}
+                    }
+                    button { class: "btn btn-sm btn-outline", r#type: "button",
+                        onclick: move |_| keep_all_geneanet(GeneanetSide::Geneanet),
+                        {i18n.t("geneanet_sync.keep_geneanet_all")}
+                    }
+                }
+            }
+            for record in shown {
+                RecordReview { key: "{record.id}", record, choices }
+            }
+            if !review.media.is_empty() {
+                h4 { class: "geneanet-sync-subtitle", {i18n.t("geneanet_sync.media_title")} }
+                for change in review.media.clone() {
+                    MediaReview { key: "{change.id}", change, postponed: postponed_media }
+                }
+            }
+            if review.indexed_records > 0 {
+                p { class: "settings-card-desc",
+                    {i18n.t_args("geneanet_sync.indexed_records", &[("count", &review.indexed_records.to_string())])}
+                }
+            }
+            div { class: "geneanet-sync-actions",
+                button {
+                    class: "btn btn-primary",
+                    r#type: "button",
+                    disabled: working() || !settled,
+                    onclick: apply,
+                    {i18n.t("geneanet_sync.apply")}
+                }
+                button {
+                    class: "btn btn-outline",
+                    r#type: "button",
+                    onclick: move |_| { let mut view = tools.view; view.set(View::Status); },
+                    {i18n.t("geneanet_sync.later")}
+                }
+            }
+        }
+    }
+}
+
+/// What Apply sends.
+fn apply_body(choices: &HashMap<String, Choice>, postponed: &HashSet<String>) -> GeneanetApply {
+    GeneanetApply {
+        resolutions: choices
+            .iter()
+            .map(|(record, choice)| GeneanetResolution {
+                record: record.clone(),
+                postpone: choice.postpone,
+                side: choice.side,
+                fields: choice
+                    .fields
+                    .iter()
+                    .map(|(path, side)| GeneanetFieldChoice {
+                        path: path.clone(),
+                        side: *side,
+                    })
+                    .collect(),
+            })
+            .collect(),
+        postponed_media: postponed.iter().cloned().collect(),
+    }
+}
+
+/// One record of the review: its name, what became of it, its lines, and
+/// its choices.
+#[component]
+fn RecordReview(record: GeneanetReviewRecord, choices: Signal<HashMap<String, Choice>>) -> Element {
+    let i18n = use_i18n();
+    let mut choices = choices;
+    let id = record.id.clone();
+    let choice = choices.read().get(&id).cloned().unwrap_or_default();
+    let edited = match (&record.editor, record.edited_at) {
+        (Some(editor), Some(at)) => Some(i18n.t_args(
+            "geneanet_sync.edited_by",
+            &[
+                ("editor", editor),
+                (
+                    "date",
+                    &crate::components::history_diff::format_timestamp(&i18n, at),
+                ),
+            ],
+        )),
+        _ => None,
+    };
+    let (id_side, id_postpone) = (id.clone(), id.clone());
+    let mut set_side = move |side: GeneanetSide| {
+        let mut all = choices.write();
+        let entry = all.entry(id_side.clone()).or_default();
+        entry.side = (entry.side != Some(side)).then_some(side);
+        entry.postpone = false;
+    };
+    let mut set_side_geneanet = set_side.clone();
+    let class = if record.needs_choice {
+        "geneanet-sync-record geneanet-sync-record-choice"
+    } else {
+        "geneanet-sync-record"
+    };
+    rsx! {
+        div { class,
+            div { class: "geneanet-sync-record-head",
+                strong { "{record.label}" }
+                span { class: "geneanet-sync-badge", {i18n.t(change_key(record.change))} }
+                if record.marked {
+                    span { class: "geneanet-sync-badge geneanet-sync-badge-marked", {i18n.t("geneanet_sync.marked")} }
+                }
+            }
+            if let Some(edited) = edited {
+                p { class: "text-muted geneanet-sync-edited", "{edited}" }
+            }
+            table { class: "geneanet-sync-lines",
+                thead {
+                    tr {
+                        th { {i18n.t("geneanet_sync.column_field")} }
+                        th { {i18n.t("geneanet_sync.column_base")} }
+                        th { {i18n.t("geneanet_sync.column_oxidgene")} }
+                        th { {i18n.t("geneanet_sync.column_geneanet")} }
+                        th {}
+                    }
+                }
+                tbody {
+                    for line in record.lines.clone() {
+                        LineReview { key: "{line.path}", record: id.clone(), line, choices }
+                    }
+                }
+            }
+            div { class: "geneanet-sync-actions",
+                button {
+                    class: if choice.side == Some(GeneanetSide::Oxidgene) { "btn btn-sm btn-primary" } else { "btn btn-sm btn-outline" },
+                    r#type: "button",
+                    onclick: move |_| set_side(GeneanetSide::Oxidgene),
+                    {i18n.t("geneanet_sync.keep_oxidgene")}
+                }
+                button {
+                    class: if choice.side == Some(GeneanetSide::Geneanet) { "btn btn-sm btn-primary" } else { "btn btn-sm btn-outline" },
+                    r#type: "button",
+                    onclick: move |_| set_side_geneanet(GeneanetSide::Geneanet),
+                    {i18n.t("geneanet_sync.keep_geneanet")}
+                }
+                button {
+                    class: if choice.postpone { "btn btn-sm btn-primary" } else { "btn btn-sm btn-outline" },
+                    r#type: "button",
+                    onclick: move |_| {
+                        let mut all = choices.write();
+                        let entry = all.entry(id_postpone.clone()).or_default();
+                        entry.postpone = !entry.postpone;
+                    },
+                    {i18n.t("geneanet_sync.postpone")}
+                }
+            }
+        }
+    }
+}
+
+/// One changed field or element: its three values, and for a conflict
+/// the side it keeps.
+#[component]
+fn LineReview(
+    record: String,
+    line: crate::api::GeneanetReviewLine,
+    choices: Signal<HashMap<String, Choice>>,
+) -> Element {
+    let i18n = use_i18n();
+    let mut choices = choices;
+    let kept = choices
+        .read()
+        .get(&record)
+        .and_then(|c| c.fields.get(&line.path).copied());
+    let conflict = line.kind == GeneanetChangeKind::Conflict;
+    let path = line.path.clone();
+    let mut keep = move |side: GeneanetSide| {
+        let mut all = choices.write();
+        all.entry(record.clone())
+            .or_default()
+            .fields
+            .insert(path.clone(), side);
+    };
+    let mut keep_geneanet = keep.clone();
+    let empty = String::from("—");
+    rsx! {
+        tr { class: if conflict { "geneanet-sync-line-conflict" } else { "" },
+            td { {field_label(&i18n, &line.field)} }
+            td { {line.base.clone().unwrap_or_else(|| empty.clone())} }
+            td { class: if line.kind == GeneanetChangeKind::ToGeneanet { "geneanet-sync-changed" } else { "" },
+                {line.oxidgene.clone().unwrap_or_else(|| empty.clone())}
+            }
+            td { class: if line.kind == GeneanetChangeKind::ToOxidgene { "geneanet-sync-changed" } else { "" },
+                {line.geneanet.clone().unwrap_or_else(|| empty.clone())}
+            }
+            td {
+                if conflict {
+                    button {
+                        class: if kept == Some(GeneanetSide::Oxidgene) { "btn btn-sm btn-primary" } else { "btn btn-sm btn-outline" },
+                        r#type: "button",
+                        onclick: move |_| keep(GeneanetSide::Oxidgene),
+                        {i18n.t("geneanet_sync.keep_oxidgene")}
+                    }
+                    button {
+                        class: if kept == Some(GeneanetSide::Geneanet) { "btn btn-sm btn-primary" } else { "btn btn-sm btn-outline" },
+                        r#type: "button",
+                        onclick: move |_| keep_geneanet(GeneanetSide::Geneanet),
+                        {i18n.t("geneanet_sync.keep_geneanet")}
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// One media change, which the reader may postpone.
+#[component]
+fn MediaReview(change: GeneanetMediaChange, postponed: Signal<HashSet<String>>) -> Element {
+    let i18n = use_i18n();
+    let mut postponed = postponed;
+    let id = change.id.clone();
+    let what = i18n.t(media_key(change.kind));
+    let about = [change.title.clone(), change.person.clone()]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join(" — ");
+    rsx! {
+        label { class: "settings-check",
+            input {
+                r#type: "checkbox",
+                checked: postponed.read().contains(&id),
+                onchange: move |event: FormEvent| {
+                    let mut all = postponed.write();
+                    if event.checked() { all.insert(id.clone()); } else { all.remove(&id); }
+                },
+            }
+            span { class: "settings-check-label", "{what} {about} · " {i18n.t("geneanet_sync.postpone")} }
+        }
+    }
+}
+
+/// What Apply did: on each side, and what Geneanet's side could not take.
+#[component]
+fn ReceiptCard(tools: Tools, receipt: GeneanetReceipt) -> Element {
+    let i18n = use_i18n();
+    let lines = [
+        (
+            "geneanet_sync.receipt_persons_created",
+            receipt.persons_created,
+        ),
+        (
+            "geneanet_sync.receipt_persons_changed",
+            receipt.persons_changed,
+        ),
+        (
+            "geneanet_sync.receipt_persons_deleted",
+            receipt.persons_deleted,
+        ),
+        (
+            "geneanet_sync.receipt_families_created",
+            receipt.families_created,
+        ),
+        (
+            "geneanet_sync.receipt_families_changed",
+            receipt.families_changed,
+        ),
+        (
+            "geneanet_sync.receipt_families_deleted",
+            receipt.families_deleted,
+        ),
+        ("geneanet_sync.receipt_media", receipt.media_changes),
+        ("geneanet_sync.receipt_waiting", receipt.waiting),
+        ("geneanet_sync.receipt_postponed", receipt.postponed),
+    ];
+    rsx! {
+        div { class: "settings-card",
+            h3 { class: "settings-card-title", {i18n.t("geneanet_sync.receipt_title")} }
+            ul { class: "geneanet-sync-counts",
+                for (key, count) in lines.into_iter().filter(|(_, n)| *n > 0) {
+                    li { {i18n.t_args(key, &[("count", &count.to_string())])} }
+                }
+            }
+            if !receipt.warnings.is_empty() {
+                h4 { class: "geneanet-sync-subtitle", {i18n.t("geneanet_sync.receipt_warnings")} }
+                ul { class: "geneanet-sync-warnings",
+                    for warning in receipt.warnings.clone() {
+                        li { "{warning}" }
+                    }
+                }
+            }
+            button {
+                class: "btn btn-primary",
+                r#type: "button",
+                onclick: move |_| { let mut view = tools.view; view.set(View::Status); },
+                {i18n.t("common.close")}
+            }
+        }
+    }
+}
+
+fn change_key(change: GeneanetRecordChange) -> &'static str {
+    match change {
+        GeneanetRecordChange::Changed => "geneanet_sync.change_changed",
+        GeneanetRecordChange::CreatedOnGeneanet => "geneanet_sync.change_created_on_geneanet",
+        GeneanetRecordChange::CreatedInOxidgene => "geneanet_sync.change_created_in_oxidgene",
+        GeneanetRecordChange::DeletedOnGeneanet => "geneanet_sync.change_deleted_on_geneanet",
+        GeneanetRecordChange::DeletedInOxidgene => "geneanet_sync.change_deleted_in_oxidgene",
+        GeneanetRecordChange::MergedOnGeneanet => "geneanet_sync.change_merged_on_geneanet",
+    }
+}
+
+fn media_key(kind: GeneanetMediaChangeKind) -> &'static str {
+    match kind {
+        GeneanetMediaChangeKind::NewMedium => "geneanet_sync.media_new_medium",
+        GeneanetMediaChangeKind::NewLink => "geneanet_sync.media_new_link",
+        GeneanetMediaChangeKind::RemovedLink => "geneanet_sync.media_removed_link",
+        GeneanetMediaChangeKind::MovedBox => "geneanet_sync.media_moved_box",
+        GeneanetMediaChangeKind::Transcript => "geneanet_sync.media_transcript",
+    }
+}
+
+/// A field of the canonical form, in the user's language; a field without
+/// a label of its own as the canonical form names it.
+fn field_label(i18n: &I18n, field: &str) -> String {
+    let key = match field {
+        "" => "geneanet_sync.field_record",
+        "surname" => "geneanet_sync.field_surname",
+        "first_name" => "geneanet_sync.field_first_name",
+        "other_names" => "geneanet_sync.field_other_names",
+        "qualifiers" => "geneanet_sync.field_qualifiers",
+        "sex" => "geneanet_sync.field_sex",
+        "occupation" => "geneanet_sync.field_occupation",
+        "titles" => "geneanet_sync.field_titles",
+        "private" => "geneanet_sync.field_private",
+        "dead" => "geneanet_sync.field_dead",
+        "notes" | "note" => "geneanet_sync.field_notes",
+        "sources" | "source" => "geneanet_sync.field_sources",
+        "events" => "geneanet_sync.field_events",
+        "related_parents" => "geneanet_sync.field_related_parents",
+        "father" => "geneanet_sync.field_father",
+        "mother" => "geneanet_sync.field_mother",
+        "children" => "geneanet_sync.field_children",
+        "date" => "geneanet_sync.field_date",
+        "place" => "geneanet_sync.field_place",
+        "witnesses" => "geneanet_sync.field_witnesses",
+        other => return other.to_owned(),
+    };
+    i18n.t(key)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::api::{GeneanetRecordKind, GeneanetReviewLine};
+
+    fn record(needs_choice: bool, kinds: &[GeneanetChangeKind]) -> GeneanetReviewRecord {
+        GeneanetReviewRecord {
+            id: "p:a".to_owned(),
+            kind: GeneanetRecordKind::Person,
+            change: GeneanetRecordChange::Changed,
+            label: "Person A".to_owned(),
+            entity_id: None,
+            needs_choice,
+            to_oxidgene: kinds.contains(&GeneanetChangeKind::ToOxidgene),
+            to_geneanet: kinds.contains(&GeneanetChangeKind::ToGeneanet),
+            marked: false,
+            editor: None,
+            edited_at: None,
+            lines: kinds
+                .iter()
+                .enumerate()
+                .map(|(at, kind)| GeneanetReviewLine {
+                    path: format!("field{at}"),
+                    field: format!("field{at}"),
+                    kind: *kind,
+                    base: None,
+                    oxidgene: None,
+                    geneanet: None,
+                })
+                .collect(),
+        }
+    }
+
+    #[test]
+    fn a_conflict_is_settled_by_a_side_a_postponement_or_every_line() {
+        let record = record(
+            true,
+            &[GeneanetChangeKind::Conflict, GeneanetChangeKind::Conflict],
+        );
+        let mut choice = Choice::default();
+        assert!(!choice.settles(&record));
+        choice
+            .fields
+            .insert("field0".to_owned(), GeneanetSide::Geneanet);
+        assert!(!choice.settles(&record));
+        choice
+            .fields
+            .insert("field1".to_owned(), GeneanetSide::Oxidgene);
+        assert!(choice.settles(&record));
+        assert!(
+            Choice {
+                postpone: true,
+                ..Choice::default()
+            }
+            .settles(&record)
+        );
+        assert!(
+            Choice {
+                side: Some(GeneanetSide::Oxidgene),
+                ..Choice::default()
+            }
+            .settles(&record)
+        );
+    }
+
+    #[test]
+    fn the_filters_list_conflicts_and_each_direction() {
+        let both = record(
+            false,
+            &[
+                GeneanetChangeKind::ToOxidgene,
+                GeneanetChangeKind::ToGeneanet,
+            ],
+        );
+        assert!(!Filter::Conflicts.shows(&both));
+        assert!(Filter::ToOxidgene.shows(&both) && Filter::ToGeneanet.shows(&both));
+        assert!(Filter::Conflicts.shows(&record(true, &[GeneanetChangeKind::Conflict])));
+    }
+
+    #[test]
+    fn apply_sends_every_choice_and_postponed_medium() {
+        let mut choices = HashMap::new();
+        choices.insert(
+            "p:a".to_owned(),
+            Choice {
+                fields: BTreeMap::from([("notes".to_owned(), GeneanetSide::Geneanet)]),
+                ..Choice::default()
+            },
+        );
+        let body = apply_body(&choices, &HashSet::from(["m:d1".to_owned()]));
+        assert_eq!(body.resolutions[0].fields[0].path, "notes");
+        assert_eq!(body.postponed_media, ["m:d1"]);
+    }
+}

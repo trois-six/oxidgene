@@ -57,6 +57,7 @@
 
 mod archives;
 mod geneanet;
+mod geneanet_sync;
 mod languages;
 mod mcp;
 mod media_assets;

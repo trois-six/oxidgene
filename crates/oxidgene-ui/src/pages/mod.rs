@@ -9,6 +9,7 @@ pub mod dictionary_editors;
 pub mod dictionary_media;
 pub mod dictionary_repositories;
 pub mod dictionary_tags;
+pub(crate) mod geneanet_settings;
 pub mod home;
 pub mod home_sharing;
 pub mod instance_users;

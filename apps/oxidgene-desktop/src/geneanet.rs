@@ -44,9 +44,13 @@ use dioxus::desktop::{LogicalSize, WindowBuilder};
 use futures_channel::mpsc::UnboundedSender;
 use oxidgene_geneanet::{is_geneanet_host, script};
 use oxidgene_service::workdir::WorkDir;
+use oxidgene_ui::api::GeneanetRequest;
 use oxidgene_ui::geneanet::{
-    Collect, GeneanetBridge, GeneanetCollector, GeneanetEvent, GeneanetFailure, WindowStrings,
+    Collect, GeneanetBridge, GeneanetCollector, GeneanetEvent, GeneanetFailure, SyncWindowEvent,
+    WindowStrings,
 };
+
+use crate::geneanet_sync::{Said, SyncWindow};
 use serde::Deserialize;
 use tracing::{debug, warn};
 
@@ -107,6 +111,17 @@ enum Message {
     Error {
         message: String,
     },
+    /// [`script::TREE_PROBE`], on a page of `gw.geneanet.org`.
+    Tree {
+        #[serde(default)]
+        base: Option<String>,
+        #[serde(default)]
+        sosa_reference: Option<i32>,
+    },
+    /// A saisie call's answer ([`script::ipc_saisie`]).
+    Saisie(script::SyncAnswer),
+    /// A history page ([`script::ipc_history`]).
+    History(script::SyncAnswer),
 }
 
 /// Something the UI asked for, waiting for the event loop to pick it up.
@@ -117,6 +132,14 @@ enum Request {
     Fetch(Vec<String>, UnboundedSender<GeneanetEvent>),
     /// Done with the window — the import finished, or the wizard was dismissed.
     Close,
+    /// Open the synchronisation's window.
+    OpenSync(
+        UnboundedSender<SyncWindowEvent>,
+        WindowStrings,
+        Option<String>,
+    ),
+    /// Run a step's requests in it.
+    RunSync(Vec<GeneanetRequest>),
 }
 
 /// Requests from the UI, waiting for the event loop to pick them up.
@@ -152,6 +175,23 @@ impl GeneanetCollector for QueueingCollector {
     fn close(&self) {
         if let Ok(mut pending) = self.0.lock() {
             pending.push(Request::Close);
+        }
+    }
+
+    fn open_sync(
+        &self,
+        events: UnboundedSender<SyncWindowEvent>,
+        strings: WindowStrings,
+        base: Option<String>,
+    ) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.push(Request::OpenSync(events, strings, base));
+        }
+    }
+
+    fn run_sync(&self, requests: Vec<GeneanetRequest>) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.push(Request::RunSync(requests));
         }
     }
 }
@@ -338,7 +378,12 @@ pub fn install<T: 'static>(
 
     let bridge = GeneanetBridge::new(Arc::new(QueueingCollector(Arc::clone(&pending))));
 
-    let mut session: Option<Session> = None;
+    let mut windows = Windows {
+        session: None,
+        sync: None,
+        inbox: Arc::clone(&inbox),
+        work_dir,
+    };
     let handler_pending = Arc::clone(&pending);
     let handler_inbox = Arc::clone(&inbox);
 
@@ -349,34 +394,8 @@ pub fn install<T: 'static>(
             .lock()
             .map(|mut pending| pending.drain(..).collect())
             .unwrap_or_default();
-
         for request in queued {
-            match request {
-                Request::Open(events, strings, collect) => {
-                    if session.is_some() {
-                        let _ = events
-                            .unbounded_send(GeneanetEvent::Failed(GeneanetFailure::AlreadyOpen));
-                        continue;
-                    }
-                    session = open(
-                        target,
-                        events,
-                        strings,
-                        collect,
-                        Arc::clone(&handler_inbox),
-                        work_dir.clone(),
-                    );
-                }
-                // Dropping the session is what closes the window.
-                Request::Close => drop(session.take()),
-                Request::Fetch(urls, events) => match session.as_mut() {
-                    Some(open) => open.begin_fetch(urls, events),
-                    None => {
-                        let _ = events
-                            .unbounded_send(GeneanetEvent::Failed(GeneanetFailure::WindowClosed));
-                    }
-                },
-            }
+            windows.request(target, request);
         }
 
         // The user closed the window. Before signing in that is not an error,
@@ -387,30 +406,132 @@ pub fn install<T: 'static>(
             event: WindowEvent::CloseRequested,
             ..
         } = event
-            && session
-                .as_ref()
-                .is_some_and(|open| open.window.id() == *window_id)
-            && let Some(open) = session.take()
         {
-            open.send(GeneanetEvent::Cancelled);
+            windows.closed(*window_id);
         }
 
         let messages: Vec<_> = handler_inbox
             .lock()
             .map(|mut inbox| inbox.drain(..).collect())
             .unwrap_or_default();
-
         for message in messages {
-            if let Some(done) = handle(&mut session, message) {
-                session = None;
-                drop(done);
-            }
+            windows.message(message);
         }
     };
 
     (bridge, handler)
 }
 
+/// The Geneanet windows: the import's login window, or the
+/// synchronisation's, never both.
+struct Windows {
+    session: Option<Session>,
+    sync: Option<SyncWindow>,
+    inbox: Inbox,
+    work_dir: WorkDir,
+}
+
+impl Windows {
+    fn is_open(&self) -> bool {
+        self.session.is_some() || self.sync.is_some()
+    }
+
+    fn request<T: 'static>(&mut self, target: &EventLoopWindowTarget<T>, request: Request) {
+        match request {
+            Request::Open(events, strings, collect) => {
+                if self.is_open() {
+                    let _ =
+                        events.unbounded_send(GeneanetEvent::Failed(GeneanetFailure::AlreadyOpen));
+                    return;
+                }
+                self.session = open(
+                    target,
+                    events,
+                    strings,
+                    collect,
+                    Arc::clone(&self.inbox),
+                    self.work_dir.clone(),
+                );
+            }
+            Request::OpenSync(events, strings, base) => {
+                if self.is_open() {
+                    let _ = events
+                        .unbounded_send(SyncWindowEvent::Failed(GeneanetFailure::AlreadyOpen));
+                    return;
+                }
+                self.sync = open_sync(target, events, strings, base, Arc::clone(&self.inbox));
+            }
+            Request::RunSync(requests) => {
+                if let Some(sync) = self.sync.as_mut() {
+                    sync.run(requests);
+                }
+            }
+            // Dropping a window is what closes it.
+            Request::Close => {
+                drop(self.session.take());
+                drop(self.sync.take());
+            }
+            Request::Fetch(urls, events) => match self.session.as_mut() {
+                Some(open) => open.begin_fetch(urls, events),
+                None => {
+                    let _ =
+                        events.unbounded_send(GeneanetEvent::Failed(GeneanetFailure::WindowClosed));
+                }
+            },
+        }
+    }
+
+    fn closed(&mut self, window_id: dioxus::desktop::tao::window::WindowId) {
+        if self
+            .session
+            .as_ref()
+            .is_some_and(|open| open.window.id() == window_id)
+            && let Some(open) = self.session.take()
+        {
+            open.send(GeneanetEvent::Cancelled);
+        }
+        if self
+            .sync
+            .as_ref()
+            .is_some_and(|open| open.window.id() == window_id)
+            && let Some(open) = self.sync.take()
+        {
+            open.cancelled();
+        }
+    }
+
+    fn message(&mut self, message: Message) {
+        if let Some(sync) = self.sync.as_mut() {
+            if let Some(said) = said(message) {
+                sync.said(said);
+            }
+            return;
+        }
+        if let Some(done) = handle(&mut self.session, message) {
+            self.session = None;
+            drop(done);
+        }
+    }
+}
+
+/// What a script said, as the synchronisation's window reads it.
+fn said(message: Message) -> Option<Said> {
+    Some(match message {
+        Message::Auth { signed_in } => Said::Page { signed_in },
+        Message::Tree {
+            base,
+            sosa_reference,
+        } => Said::Tree {
+            base,
+            sosa_reference,
+        },
+        Message::Saisie(reply) | Message::History(reply) => Said::Reply(reply),
+        Message::Collected { data } => Said::Collected(data),
+        Message::Error { .. } => Said::CollectionFailed,
+        Message::Fetched { url, data, error } => Said::Fetched { url, data, error },
+        _ => return None,
+    })
+}
 /// Advances the session by one message.
 ///
 /// Returns the session when it is finished with, so the caller can drop it —
@@ -529,6 +650,8 @@ fn handle(session: &mut Option<Session>, message: Message) -> Option<Session> {
             None
         }
         Message::Error { message } => script_failed(session, &message),
+        // The synchronisation's window's messages: none of the import's.
+        Message::Tree { .. } | Message::Saisie(_) | Message::History(_) => None,
     }
 }
 
@@ -592,7 +715,7 @@ fn origin_of(url: &str) -> Option<String> {
     Some(format!("https://{}/", uri.authority()?))
 }
 
-fn is_geneanet_url(url: &str) -> bool {
+pub fn is_geneanet_url(url: &str) -> bool {
     url.parse::<axum::http::Uri>().is_ok_and(|uri| {
         uri.scheme_str() == Some("https") && uri.host().is_some_and(is_geneanet_host)
     })
@@ -646,6 +769,49 @@ fn open<T: 'static>(
     inbox: Inbox,
     work_dir: WorkDir,
 ) -> Option<Session> {
+    let (window, webview) = build_window(target, inbox, &[])?;
+    let _ = events.unbounded_send(GeneanetEvent::Opened);
+
+    Some(Session {
+        window,
+        webview,
+        events,
+        collecting: false,
+        collect,
+        collection: None,
+        strings,
+        fetching: None,
+        queued_fetch: Vec::new(),
+        staging: None,
+        work_dir,
+        written: 0,
+    })
+}
+
+/// Builds the synchronisation's window: the login window, with the probe
+/// that reads the user's tree from its pages.
+fn open_sync<T: 'static>(
+    target: &EventLoopWindowTarget<T>,
+    events: UnboundedSender<SyncWindowEvent>,
+    strings: WindowStrings,
+    base: Option<String>,
+    inbox: Inbox,
+) -> Option<SyncWindow> {
+    let Some((window, webview)) = build_window(target, inbox, &[script::TREE_PROBE]) else {
+        let _ = events.unbounded_send(SyncWindowEvent::Failed(GeneanetFailure::WindowClosed));
+        return None;
+    };
+    Some(SyncWindow::new(window, webview, events, strings, base))
+}
+
+/// A Geneanet window on the media manager, in an ephemeral context, with
+/// the sign-in probe, the remember-me script and `scripts`, its IPC
+/// delivering to `inbox`.
+fn build_window<T: 'static>(
+    target: &EventLoopWindowTarget<T>,
+    inbox: Inbox,
+    scripts: &[&str],
+) -> Option<(Window, WebView)> {
     let window = WindowBuilder::new()
         .with_title("Geneanet")
         .with_inner_size(LogicalSize::new(1100.0, 820.0))
@@ -683,6 +849,9 @@ fn open<T: 'static>(
             }
             deliver(&inbox, request.body());
         });
+    let builder = scripts.iter().fold(builder, |builder, script| {
+        builder.with_initialization_script(*script)
+    });
 
     // Building onto the window handle only works where the platform's webview
     // attaches to one. On WebKitGTK it does not: a tao window hands out an
@@ -728,23 +897,7 @@ fn open<T: 'static>(
             )
         })
         .ok()?;
-
-    let _ = events.unbounded_send(GeneanetEvent::Opened);
-
-    Some(Session {
-        window,
-        webview,
-        events,
-        collecting: false,
-        collect,
-        collection: None,
-        strings,
-        fetching: None,
-        queued_fetch: Vec::new(),
-        staging: None,
-        work_dir,
-        written: 0,
-    })
+    Some((window, webview))
 }
 
 #[cfg(test)]
@@ -866,5 +1019,30 @@ mod tests {
             Message::Sized { sizes } => assert_eq!(sizes.get("16053569"), Some(&69122)),
             other => panic!("got {other:?}"),
         }
+    }
+
+    #[test]
+    fn the_synchronisation_replies_are_the_shapes_this_module_parses() {
+        let tree: Message =
+            serde_json::from_str(r#"{"kind":"tree","base":"base_a","sosa_reference":1}"#)
+                .expect("parses");
+        assert!(matches!(
+            said(tree),
+            Some(Said::Tree {
+                base: Some(_),
+                sosa_reference: Some(1)
+            })
+        ));
+        let saisie: Message =
+            serde_json::from_str(r#"{"kind":"saisie","id":3,"status":200,"data":"AA=="}"#)
+                .expect("parses");
+        assert!(matches!(said(saisie), Some(Said::Reply(reply)) if reply.id == 3));
+        let history: Message =
+            serde_json::from_str(r#"{"kind":"history","id":4,"status":403,"error":"HTTP 403"}"#)
+                .expect("parses");
+        assert!(matches!(said(history), Some(Said::Reply(reply)) if reply.status == Some(403)));
+        let auth: Message =
+            serde_json::from_str(r#"{"kind":"auth","signed_in":false}"#).expect("parses");
+        assert!(matches!(said(auth), Some(Said::Page { signed_in: false })));
     }
 }
