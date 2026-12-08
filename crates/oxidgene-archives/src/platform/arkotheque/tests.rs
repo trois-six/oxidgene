@@ -8,7 +8,7 @@ use std::task::{Context, Poll, Waker};
 
 use super::*;
 use crate::Access;
-use crate::citation::Act;
+use crate::citation::{Act, CitedPerson};
 use crate::transport::{FetchError, PortalRequest};
 use crate::{ArchiveRegistry, platform};
 
@@ -1575,6 +1575,189 @@ fn a_register_over_two_years_is_searched_over_both() {
             ..
         })
     ));
+}
+
+const AD75_TABLES: &str = include_str!("../../../fixtures/arkotheque/ad75-tables.json");
+const AD75_TABLES_VIEWER: &str =
+    include_str!("../../../fixtures/arkotheque/ad75-tables-viewer.json");
+const AD75_TABLES_ENGINE: &str =
+    include_str!("../../../fixtures/arkotheque/ad75-tables-engine.json");
+
+/// Resolves a citation of the Paris decennial tables, about a person of
+/// `surname` when given, over the anonymized ranges of one table.
+fn tables(title: &str, surname: Option<&str>) -> (Result<ArchiveTarget, ResolveError>, Fixtures) {
+    let fetch = Fixtures {
+        viewer: AD75_TABLES_VIEWER,
+        engine: AD75_TABLES_ENGINE,
+        ..Fixtures::new(AD75_TABLES)
+    };
+    let registry = ArchiveRegistry::embedded();
+    let mut citation = registry.parse(title).expect("a normalized citation");
+    citation.person = surname.map(|surname| CitedPerson {
+        surname: surname.to_owned(),
+        given_names: Some("Jean".to_owned()),
+    });
+    let (archive, collections) = registry.candidates(&citation).expect("a catalogued act");
+    *fetch.page.lock().unwrap() = search_page(&Settings::read(collections[0]).unwrap().engine);
+    let target = block_on(Arkotheque.resolve(archive, collections[0], &citation, &fetch));
+    (target, fetch)
+}
+
+/// The search the resolution sent, after the engine's lists.
+fn table_search(fetch: &Fixtures) -> String {
+    fetch
+        .requests()
+        .into_iter()
+        .find(|request| request.contains("ficheFocus"))
+        .expect("a search")
+}
+
+fn results_count(target: &Result<ArchiveTarget, ResolveError>) -> Option<usize> {
+    match target {
+        Ok(ArchiveTarget::Results { matches, .. }) => *matches,
+        other => panic!("expected the results, got {other:?}"),
+    }
+}
+
+#[test]
+fn a_table_opens_on_the_range_of_the_cited_surname() {
+    let (target, fetch) = tables(
+        "AD75 - Paris 10e - TD - 1923-1932 - M - vue 5/21",
+        Some("Cexemple"),
+    );
+    let target = target.unwrap();
+    assert_eq!(opened_record(&target), fixture_record(0x7511));
+    let ArchiveTarget::View { views, .. } = &target else {
+        panic!("expected a view, got {target:?}");
+    };
+    assert!(
+        views[0].url.ends_with("/image/975101/4"),
+        "{}",
+        views[0].url
+    );
+    // The arrondissement, the kind and the decade are sent, the decade
+    // read from the engine's list; never the surname.
+    let search = table_search(&fetch);
+    for expected in [
+        "%5Bq%5D%5B%5D=10&",
+        "%5Bq%5D%5B%5D=Mariages&",
+        "%5Bq%5D%5B%5D=1923-1932&",
+    ] {
+        assert!(search.contains(expected), "{expected} in {search}");
+    }
+    for request in fetch.requests() {
+        assert!(!request.to_lowercase().contains("cexemple"), "{request}");
+    }
+    assert!(!target.url().to_lowercase().contains("cexemple"));
+}
+
+#[test]
+fn a_surname_is_compared_without_its_case_accents_or_particle() {
+    // `Ménexemple` bounds the range, cited without its accent.
+    let (target, _) = tables(
+        "AD75 - Paris 10e - TDM - 1923 - vue 5/20",
+        Some("MENEXEMPLIER"),
+    );
+    assert_eq!(opened_record(&target.unwrap()), fixture_record(0x7517));
+    // A particle the table files the name without; with it, the name falls
+    // between two ranges, where the table lists none.
+    let (target, _) = tables(
+        "AD75 - Paris 10e - TDM - 1923 - vue 5/21",
+        Some("de Hexemple"),
+    );
+    assert_eq!(opened_record(&target.unwrap()), fixture_record(0x7515));
+    // A particle that may be filed either way: both ranges are offered.
+    let (target, _) = tables("AD75 - Paris 10e - TDM - 1923", Some("de Yexemplon"));
+    assert_eq!(results_count(&target), Some(2));
+}
+
+#[test]
+fn a_surname_on_a_bound_leaves_the_ranges_sharing_it() {
+    // On the bound of two ranges: both may list it.
+    let (target, _) = tables(
+        "AD75 - Paris 10e - TDM - 1923 - vue 5/21",
+        Some("Brexemple"),
+    );
+    let Ok(ArchiveTarget::Results {
+        matches,
+        candidates,
+        ..
+    }) = &target
+    else {
+        panic!("expected the results, got {target:?}");
+    };
+    assert_eq!(*matches, Some(2));
+    assert_eq!(
+        candidates[0].title.as_deref(),
+        Some("V99E 1, Aabel – Brexemple")
+    );
+    // A surname spanning three ranges, the cited count choosing one.
+    let (target, _) = tables("AD75 - Paris 10e - TDM - 1923", Some("Exemple"));
+    assert_eq!(results_count(&target), Some(3));
+    let (target, _) = tables("AD75 - Paris 10e - TDM - 1923 - vue 5/8", Some("Exemple"));
+    assert_eq!(opened_record(&target.unwrap()), fixture_record(0x7514));
+}
+
+#[test]
+fn a_table_without_the_cited_surname_is_never_guessed() {
+    // No person: the ranges of the table, unless the citation's own parts
+    // single one out.
+    let (target, _) = tables("AD75 - Paris 10e - TDM - 1923 - V99E 2 - vue 5/21", None);
+    assert_eq!(results_count(&target), Some(3));
+    let (target, _) = tables("AD75 - Paris 10e - TDM - 1923 - V99E 2 - vue 5/20", None);
+    assert_eq!(opened_record(&target.unwrap()), fixture_record(0x7517));
+    // A surname no range holds.
+    let (target, _) = tables("AD75 - Paris 10e - TDM - 1923", Some("Dbexemple"));
+    assert_eq!(results_count(&target), Some(9));
+}
+
+#[test]
+fn a_decade_is_read_from_the_engine_s_list() {
+    // The first decade, longer than the others.
+    let (_, fetch) = tables("AD75 - Paris 10e - TDM - 1865", Some("Cexemple"));
+    let search = table_search(&fetch);
+    assert!(search.contains("%5Bq%5D%5B%5D=1860-1872&"), "{search}");
+    // Between two decades of tables, the engine has none: no search.
+    let (target, fetch) = tables("AD75 - Paris 10e - TDM - 1940", Some("Cexemple"));
+    assert_eq!(results_count(&target), Some(0));
+    assert!(
+        fetch
+            .requests()
+            .iter()
+            .all(|request| !request.contains("ficheFocus"))
+    );
+}
+
+#[test]
+fn tables_of_every_kind_are_searched_together() {
+    // A citation naming no kind searches the three, and the surname
+    // chooses the range among those of every kind found.
+    let (target, fetch) = tables("AD75 - Paris 10e - TD - 1923 - vue 5/21", Some("Cexemple"));
+    assert_eq!(opened_record(&target.unwrap()), fixture_record(0x7511));
+    let search = table_search(&fetch);
+    for expected in [
+        "%5Bop%5D=OR&",
+        "%5Bq%5D%5B%5D=Naissances&",
+        "%5Bq%5D%5B%5D=Mariages&",
+        "%5Bq%5D%5B%5D=D%C3%A9c%C3%A8s&",
+    ] {
+        assert!(search.contains(expected), "{expected} in {search}");
+    }
+}
+
+#[test]
+fn only_two_cells_bound_a_range_of_surnames() {
+    let registry = ArchiveRegistry::embedded();
+    let paris = registry.archive("AD75").unwrap();
+    let mut collection = paris
+        .collections
+        .iter()
+        .find(|collection| collection.id == "tables")
+        .unwrap()
+        .clone();
+    assert!(Arkotheque.searches_by_name(&collection));
+    collection.portal["cells"]["names"] = serde_json::json!(["tranche_debut"]);
+    assert!(Settings::read(&collection).is_err());
 }
 
 #[test]

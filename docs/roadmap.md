@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-12-07T17:33:14Z }
+generated: { by: human:maintainer, at: 2026-12-08T11:45:00Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -129,6 +129,10 @@ Profile](ui-person-profile.md#opening-a-cited-register)).
   in words or by code, and cemetery burial registers, through the
   collections of every adapter whose portals publish them
   ([Archive Portals §3.1, §5.1](archives.md#51-citation-recognition)).
+- [x] Open decennial tables split into ranges of surnames, each kind's
+  tables apart, on the range of the cited person's surname, compared and
+  never sent — the Archives de Paris' tables from 1860
+  ([Archive Portals §4.3, §11.3](archives.md#43-arkothèque)).
 - [x] Recognize citations written in any convention — the classic
   description, its short form, structured repository records with the cited
   event, portal addresses — with the words of each language as data, French

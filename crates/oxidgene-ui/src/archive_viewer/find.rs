@@ -54,7 +54,7 @@ pub(super) fn kind_label(i18n: &I18n, act: &Act) -> String {
 }
 
 /// The tables with a name of their own.
-const KNOWN_TABLES: [&str; 5] = ["TD", "TB", "TM", "TS", "TN"];
+const KNOWN_TABLES: [&str; 8] = ["TD", "TDN", "TDM", "TDD", "TB", "TM", "TS", "TN"];
 
 #[component]
 pub(super) fn FindInArchives(
@@ -244,6 +244,30 @@ mod tests {
                 .matches(" / ")
                 .count(),
             2
+        );
+    }
+
+    #[test]
+    fn decennial_tables_of_one_kind_have_a_name_of_their_own() {
+        let paris = ArchiveRegistry::embedded()
+            .archives()
+            .iter()
+            .find(|archive| archive.id == "fr-ad75")
+            .unwrap();
+        let i18n = I18n::new(Language::english());
+        let labels: Vec<String> = kinds_held(paris)
+            .iter()
+            .filter(|kind| matches!(kind, Act::Table(_)))
+            .map(|kind| kind_label(&i18n, kind))
+            .collect();
+        assert_eq!(
+            labels,
+            [
+                "Decennial tables of births",
+                "Decennial tables of marriages",
+                "Decennial tables of deaths",
+                "Decennial tables"
+            ]
         );
     }
 

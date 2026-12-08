@@ -228,6 +228,9 @@ fn names_phrase(field_words: &[&str], phrase: &str) -> bool {
         })
 }
 
+/// The code of the decennial tables of every kind of act.
+const DECENNIAL: &str = "TD";
+
 /// The kind of document a citation names, and an entry of a collection's
 /// `acts`.
 ///
@@ -267,6 +270,30 @@ impl Act {
         (!kinds.is_empty()).then_some(Self::Register(kinds))
     }
 
+    /// The decennial tables of every kind of act, `TD`.
+    pub fn decennial() -> Self {
+        Self::Table(DECENNIAL.to_owned())
+    }
+
+    /// The decennial tables of one kind of civil act, which an archive
+    /// filing each kind's tables apart holds by their own code: `TDN`,
+    /// `TDM`, `TDD`. `None` for a kind no civil register holds.
+    pub fn decennial_of(kind: ActKind) -> Option<Self> {
+        matches!(kind, ActKind::Birth | ActKind::Marriage | ActKind::Death)
+            .then(|| Self::Table(format!("{DECENNIAL}{}", kind.letter())))
+    }
+
+    /// The kind of act a decennial table of one kind indexes (`M` for
+    /// `TDM`); `None` for any other document, `TD` included.
+    pub fn decennial_kind(&self) -> Option<ActKind> {
+        let Self::Table(code) = self else {
+            return None;
+        };
+        let mut letters = code.strip_prefix(DECENNIAL)?.chars();
+        let kind = ActKind::from_letter(letters.next()?)?;
+        (letters.next().is_none() && Self::decennial_of(kind).is_some()).then_some(kind)
+    }
+
     /// The act kinds of a register; none for a table or a series.
     pub fn kinds(&self) -> &[ActKind] {
         match self {
@@ -294,10 +321,13 @@ impl Act {
     /// cited view proposes (Archive Portals §6.4): a parish record for
     /// baptisms and burials, a civil record for births and deaths, and for
     /// marriages and banns alone one or the other by `year`; a table is of
-    /// the acts its code names after the `T` (`TB`, `TD`), a civil record
-    /// otherwise; a series is of its own kind. `None` for a marriage without
-    /// a year.
+    /// the acts its code names after the `T` (`TB`, `TD`), a decennial
+    /// table of one kind of that kind's (`TDM`), a civil record otherwise; a
+    /// series is of its own kind. `None` for a marriage without a year.
     pub fn category(&self, year: Option<u16>) -> Option<DocumentCategory> {
+        if let Some(kind) = self.decennial_kind() {
+            return register_category(&[kind], year);
+        }
         match self {
             Self::Register(kinds) => register_category(kinds, year),
             Self::Table(code) => match code.strip_prefix("T").and_then(Self::from_code) {
@@ -965,7 +995,7 @@ impl CitationParts {
             .map(|at| fields[at])
             .filter(|parish| !parish.is_empty() && !grammar.is_no_parish(parish))
             .map(str::to_owned);
-        let act = Act::from_code(fields[act_at])?;
+        let mut act = Act::from_code(fields[act_at])?;
 
         let mut rest = &fields[act_at + 1..];
         let mut period = None;
@@ -976,6 +1006,22 @@ impl CitationParts {
         {
             period = Some(exact_period(field).to_owned());
             year = Some(first_year);
+            rest = &rest[1..];
+        }
+        // Decennial tables followed by the kind they index, `TD - 1923-1932
+        // - M`: the tables of that kind, which an archive filing them all
+        // together reads as `TD` (`ArchiveRegistry::parse`).
+        if act == Act::decennial()
+            && let Some(table) = rest
+                .first()
+                .and_then(|field| {
+                    let mut letters = field.chars();
+                    let kind = ActKind::from_letter(letters.next()?)?;
+                    letters.next().is_none().then_some(kind)
+                })
+                .and_then(Act::decennial_of)
+        {
+            act = table;
             rest = &rest[1..];
         }
         let tail = Tail::read(rest, grammar);

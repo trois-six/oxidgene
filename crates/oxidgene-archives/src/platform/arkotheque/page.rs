@@ -33,6 +33,9 @@ pub(super) struct Register {
     /// The record's title, when the answer carries it: a rendered page does
     /// not.
     pub(super) title: Option<String>,
+    /// The first and the last surname of a table split into ranges of
+    /// surnames, where the `names` cells show them.
+    pub(super) names: Option<(String, String)>,
 }
 
 /// Where a row shows one of its parts: a cell setting.
@@ -285,6 +288,12 @@ fn candidate(
             localities,
             viewer,
             title,
+            names: cells.names.as_ref().and_then(|CellList(cells)| {
+                let [first, last] = cells.as_slice() else {
+                    return None;
+                };
+                Some((row.first(Some(first))?, row.first(Some(last))?))
+            }),
         },
     }
 }

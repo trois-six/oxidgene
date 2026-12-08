@@ -22,10 +22,12 @@ mod settings;
 #[cfg(test)]
 mod tests;
 
+use oxidgene_core::types::split_surname_particle;
+
 use super::iiif::image_info;
 use super::licence::{DeclaredLicence, LicenceSource};
 use super::locality::{self, OtherNames};
-use super::markup::fold;
+use super::markup::{fold, letters};
 use super::select::{Candidate, Selection, describe, narrow, period_ranges, select};
 use super::view::{cited_views, view_target};
 use super::{BoxFuture, Platform, PortalEndpoint, Query};
@@ -82,6 +84,12 @@ impl Platform for Arkotheque {
     fn results_url(&self, collection: &Collection, citation: &CitationParts) -> Option<String> {
         let settings = Settings::read(collection).ok()?;
         Some(settings.results_page(citation, &Keys::default()))
+    }
+
+    /// Tables split into ranges of surnames: the cited person's surname
+    /// chooses the range, compared with the rows and never sent.
+    fn searches_by_name(&self, collection: &Collection) -> bool {
+        Settings::read(collection).is_ok_and(|settings| settings.reads_names())
     }
 
     fn resolve<'a>(
@@ -141,13 +149,80 @@ async fn keys(
     if let Some(filter) = settings.fields.period.as_ref().filter(|f| f.keyed)
         && let Some(year) = citation.year
     {
-        // A year the engine does not list is left to the rows' periods.
-        keys.period = listed(filter)?
-            .into_iter()
-            .find(|value| period_ranges(page::without_key(value)) == [(year, year)])
-            .map(str::to_owned);
+        match period_key(&listed(filter)?, year) {
+            PeriodKey::Listed(value) => keys.period = Some(value.to_owned()),
+            PeriodKey::Unlisted => {}
+            PeriodKey::Between => return Ok(None),
+        }
     }
     Ok(Some(keys))
+}
+
+/// What an engine's list of periods says of the cited year.
+enum PeriodKey<'v> {
+    /// The value naming the year alone, or else the one span of years
+    /// holding it: the decade of decennial tables (`1860-1872`).
+    Listed(&'v str),
+    /// None names it: the period filter is left out, and the year to the
+    /// rows' periods.
+    Unlisted,
+    /// The list holds spans of years, none of which holds the year: the
+    /// engine has no register of it, such as the years between two tables.
+    Between,
+}
+
+fn period_key<'v>(values: &[&'v str], year: u16) -> PeriodKey<'v> {
+    let span = |value: &str| match period_ranges(page::without_key(value)).as_slice() {
+        [(first, last)] => Some((*first, *last)),
+        _ => None,
+    };
+    if let Some(alone) = values
+        .iter()
+        .find(|value| span(value) == Some((year, year)))
+    {
+        return PeriodKey::Listed(alone);
+    }
+    let spans: Vec<(&str, (u16, u16))> = values
+        .iter()
+        .filter_map(|value| Some((*value, span(value)?)))
+        .filter(|(_, (first, last))| first < last)
+        .collect();
+    let holding: Vec<&str> = spans
+        .iter()
+        .filter(|(_, (first, last))| (*first..=*last).contains(&year))
+        .map(|(value, _)| *value)
+        .collect();
+    match holding.as_slice() {
+        [only] => PeriodKey::Listed(only),
+        [] if !spans.is_empty() => PeriodKey::Between,
+        _ => PeriodKey::Unlisted,
+    }
+}
+
+/// The rows of a table split into ranges of surnames whose range holds the
+/// cited person's surname: with its particle (`de la Exemple`) or without
+/// it, its letters folded (case, accents, spaces and punctuation ignored),
+/// a surname equal to a bound being in both ranges that share it. Every
+/// row when the citation names no person, the rows show no ranges, or none
+/// holds the surname — the tree and the table spelling it otherwise.
+fn of_person(rows: &[Candidate<Register>], citation: &CitationParts) -> Vec<Candidate<Register>> {
+    let Some(person) = &citation.person else {
+        return rows.to_vec();
+    };
+    let (_, root) = split_surname_particle(&person.surname);
+    let mut keys = vec![letters(&person.surname), letters(&root)];
+    keys.dedup();
+    keys.retain(|key| !key.is_empty());
+    let named: Vec<Candidate<Register>> = rows
+        .iter()
+        .filter(|row| keys.iter().any(|key| holds_surname(&row.payload, key)))
+        .cloned()
+        .collect();
+    if named.is_empty() {
+        rows.to_vec()
+    } else {
+        named
+    }
 }
 
 /// Reads into `settings` the content identifiers the collection's search
@@ -317,10 +392,14 @@ async fn resolve(
         }
         None => None,
     };
-    let rows = match &again {
-        Some((_, rows)) => rows,
-        None => &rows,
-    };
+    let rows = of_person(
+        match &again {
+            Some((_, rows)) => rows,
+            None => &rows,
+        },
+        citation,
+    );
+    let rows = &rows;
     let results = |matches| match &again {
         Some((url, _)) => ArchiveTarget::Results {
             url: url.clone(),
@@ -412,10 +491,32 @@ fn listing(
         };
         *candidates = shown
             .into_iter()
-            .map(|row| describe(row, citation, row.payload.title.clone()))
+            .map(|row| describe(row, citation, title(&row.payload)))
             .collect();
     }
     target
+}
+
+/// Whether a register's range of surnames holds the surname of `key`, its
+/// folded letters: from its first surname to its last, both included.
+fn holds_surname(register: &Register, key: &[char]) -> bool {
+    register.names.as_ref().is_some_and(|(first, last)| {
+        letters(first).as_slice() <= key && key <= letters(last).as_slice()
+    })
+}
+
+/// A register's title for the reader choosing among several: the record's,
+/// followed by the range of surnames of a table split by them
+/// (`V99E 999, Exemple – Sample`).
+fn title(register: &Register) -> Option<String> {
+    let Some((first, last)) = &register.names else {
+        return register.title.clone();
+    };
+    let range = format!("{first} – {last}");
+    Some(match &register.title {
+        Some(title) => format!("{title}, {range}"),
+        None => range,
+    })
 }
 
 /// A view's whole image: the image path the viewer lists is an IIIF Image

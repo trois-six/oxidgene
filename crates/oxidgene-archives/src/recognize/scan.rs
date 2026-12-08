@@ -68,9 +68,10 @@ impl Facts {
             || self.call_number.is_some()
     }
 
-    /// Every document kind the text names, the likeliest first: its act
-    /// kinds together — `baptême` within `BMS de Saint-Exemple` —, then its
-    /// act codes, tables and series in order.
+    /// Every document kind the text names, the likeliest first: its
+    /// tables, whose act kinds say what they index (`tables décennales des
+    /// mariages`), then its act kinds together — `baptême` within `BMS de
+    /// Saint-Exemple` —, then its act codes and series in order.
     pub fn acts(&self) -> impl Iterator<Item = Act> + '_ {
         let mut kinds = Vec::new();
         for kind in &self.kinds {
@@ -78,10 +79,18 @@ impl Facts {
                 kinds.push(*kind);
             }
         }
-        (!kinds.is_empty())
-            .then_some(Act::Register(kinds))
-            .into_iter()
-            .chain(self.documents.iter().cloned())
+        let is_table = |act: &&Act| matches!(act, Act::Table(_));
+        self.documents
+            .iter()
+            .filter(is_table)
+            .cloned()
+            .chain((!kinds.is_empty()).then_some(Act::Register(kinds)))
+            .chain(
+                self.documents
+                    .iter()
+                    .filter(move |act| !is_table(act))
+                    .cloned(),
+            )
     }
 
     /// The register's year: a period written with its document — a

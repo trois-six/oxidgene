@@ -408,14 +408,20 @@ impl ArchiveRegistry {
     }
 
     /// Reads a source title with the grammar of the archive its code names,
-    /// or the default grammar for a code the catalogue does not list.
+    /// or the default grammar for a code the catalogue does not list. The
+    /// decennial tables of one kind (`TD - 1923-1932 - M`) are read as the
+    /// archive files them ([`Archive::decennial_table`]).
     pub fn parse(&self, title: &str) -> Option<CitationParts> {
         let code = citation::code_of(title)?;
-        let grammar = self
-            .archive(code)
+        let archive = self.archive(code);
+        let grammar = archive
             .map(|archive| archive.citation.clone())
             .unwrap_or_default();
-        CitationParts::parse(title, &grammar)
+        let mut parts = CitationParts::parse(title, &grammar)?;
+        if let Some(archive) = archive {
+            parts.act = archive.decennial_table(parts.act, None);
+        }
+        Some(parts)
     }
 
     /// The archive of a source title, when the title is a citation of a

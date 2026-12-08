@@ -12,7 +12,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use crate::citation::{Act, CitationGrammar, CitationParts, Series};
+use crate::citation::{Act, ActKind, CitationGrammar, CitationParts, Series};
 use crate::platform::{Access, Platform};
 
 /// The administrative level of an archive service.
@@ -191,6 +191,22 @@ impl Archive {
         self.collections
             .iter()
             .any(|collection| collection.holds(act))
+    }
+
+    /// The decennial tables a citation names, as the archive files them:
+    /// those of the one `kind` they index (`TDM`) where the archive holds
+    /// each kind's apart, the tables of every kind (`TD`) where it holds
+    /// them only together. Any other document is kept.
+    pub fn decennial_table(&self, act: Act, kind: Option<ActKind>) -> Act {
+        let written = act.decennial_kind();
+        if act != Act::decennial() && written.is_none() {
+            return act;
+        }
+        match kind.or(written).and_then(Act::decennial_of) {
+            Some(table) if self.holds(&table) => table,
+            _ if self.holds(&Act::decennial()) => Act::decennial(),
+            _ => act,
+        }
     }
 
     /// The attribution template filled with the call number and the views

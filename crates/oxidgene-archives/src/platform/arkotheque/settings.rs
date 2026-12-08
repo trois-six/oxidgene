@@ -219,6 +219,12 @@ pub(super) struct Cells {
     /// Default `#title`.
     #[serde(default)]
     pub(super) call_number: Option<Cell>,
+    /// The first and the last surname a table split into ranges of
+    /// surnames lists in the row's register (`tranche_debut`,
+    /// `tranche_fin`): two cells, which the cited person's surname is
+    /// compared with, never sent.
+    #[serde(default)]
+    pub(super) names: Option<CellList>,
 }
 
 /// The values of the keyed filters, read from the engine's lists.
@@ -286,7 +292,21 @@ impl Settings {
         if self.reads_pages() {
             self.check_pages()?;
         }
+        if self
+            .cells
+            .names
+            .as_ref()
+            .is_some_and(|CellList(cells)| cells.len() != 2)
+        {
+            return Err(invalid("cells.names is the first and the last surname"));
+        }
         Ok(())
+    }
+
+    /// Whether the collection's registers are tables split into ranges of
+    /// surnames, one of which the cited person's surname chooses.
+    pub(super) fn reads_names(&self) -> bool {
+        self.cells.names.is_some()
     }
 
     /// Whether the portal admits page loads only: the search loads the
@@ -373,14 +393,22 @@ impl Settings {
     /// Whether the rows' act cells must be read for the cited act, because
     /// the search cannot single it out: the engine has no act filter, or
     /// the act's filter values are another code's too (`Baptêmes /
-    /// Naissances` for both `B` and `N`).
+    /// Naissances` for both `B` and `N`). The decennial tables of every
+    /// kind (`TD`) share their values with those of each kind (`TDN`),
+    /// which they hold: the search finds the cited ones all the same.
     pub(super) fn reads_acts(&self, act: &Act) -> bool {
         let Some(values) = self.act_values(act) else {
             return true;
         };
+        let decennial = |code: &str| {
+            Act::from_code(code)
+                .is_some_and(|other| other == Act::decennial() || other.decennial_kind().is_some())
+        };
+        let cited = decennial(&act.to_string());
         self.acts
-            .values()
-            .filter(|Values(other)| other.iter().any(|value| values.contains(value)))
+            .iter()
+            .filter(|(code, _)| **code == act.to_string() || !(cited && decennial(code)))
+            .filter(|(_, Values(other))| other.iter().any(|value| values.contains(value)))
             .count()
             > 1
     }

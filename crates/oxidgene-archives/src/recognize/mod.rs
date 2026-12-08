@@ -933,6 +933,18 @@ impl Weighing<'_> {
         {
             *kinds = vec![*kind];
         }
+        // Decennial tables cited without the kind they index, in an archive
+        // holding each kind's apart: the one kind the words name beside
+        // them (`tables décennales des mariages`), failing that the cited
+        // event's.
+        if let Some((written, signal)) = &mut act.0
+            && *signal != Signal::Reader
+            && *written == Act::decennial()
+        {
+            *written = self
+                .archive
+                .decennial_table(Act::decennial(), self.decennial_kind());
+        }
         let from_event = self.evidence.event.as_ref().and_then(|event| {
             self.registry
                 .act_of_event(self.archive, event, &self.reading.families(), cited_year)
@@ -942,6 +954,26 @@ impl Weighing<'_> {
             Signal::Event,
         );
         Ok(act)
+    }
+
+    /// The kind of civil act cited decennial tables index: the one kind the
+    /// words name beside them, failing that the cited event's.
+    fn decennial_kind(&self) -> Option<ActKind> {
+        let named = self
+            .reading
+            .register_texts()
+            .filter(|facts| facts.documents.contains(&Act::decennial()))
+            .find_map(|facts| match facts.kinds.as_slice() {
+                [kind] if Act::decennial_of(*kind).is_some() => Some(*kind),
+                _ => None,
+            });
+        named.or_else(|| {
+            let event = self.evidence.event.as_ref()?;
+            event_kinds(event.event_type)
+                .iter()
+                .copied()
+                .find(|kind| Act::decennial_of(*kind).is_some())
+        })
     }
 
     /// The locality, the parish, and whether the place dictionary confirmed

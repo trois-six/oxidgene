@@ -71,6 +71,7 @@ A few rules help:
 - The archive must be named: by its code (`AD72`), its name, a repository holding the source, or the address of its website. The place of an event never designates an archive, because an act is not always recorded where the event happened.
 - A citation's page completes its source: the views and act number given in the page win over those in the title.
 - If the source or citation contains the address of a page on the archive's portal, that address opens as it is, without any search.
+- Some archives split their decennial tables into ranges of surnames, as the Archives de Paris do, each range with its own images. Such a table opens on the range holding the surname of the person the citation belongs to: the surname is compared by OxidGene and never sent to the portal. A table cited for a family's event, or without its kind of act (`TD - 1923-1932 - M` names the marriages' tables), opens on the list of its ranges instead. Paris' marriage tables seem to list the husband only: a wife's marriage is found under her husband's surname.
 - Citations may be written in any language of the interface — English, French, German, Spanish, Italian, Dutch, Polish or Portuguese: `AD72, civil registration of Exampleville, births 1872, image 45` opens the same register as its French counterpart.
 
 A citation that names no archive, an archive outside the catalogue, or a kind of document the archive does not publish stays plain text.

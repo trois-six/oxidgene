@@ -14,13 +14,13 @@
 
 use super::page::{self, EngineAnswer, without_key};
 use super::settings::{Filter, Keys, Values};
-use super::{Arkotheque, Settings, keys, read_contents, rows, search_answer};
+use super::{Arkotheque, Settings, holds_surname, keys, read_contents, rows, search_answer};
 use crate::catalog::Collection;
-use crate::citation::{Act, CitationParts};
+use crate::citation::{Act, CitationParts, CitedPerson};
 use crate::live::{Failure, Probe, Register, Step};
 use crate::platform::BoxFuture;
 use crate::platform::locality::LocalityStyle;
-use crate::platform::markup::fold;
+use crate::platform::markup::{fold, letters};
 use crate::platform::select::Candidate;
 use crate::transport::PortalFetch;
 
@@ -309,10 +309,12 @@ async fn registers(
         .iter()
         .any(|row| row.images.is_some_and(|images| images > 1));
     let reads_pages = settings.reads_pages();
+    let people: Vec<Option<CitedPerson>> = rows.iter().map(|row| first_named(row, &rows)).collect();
     Ok(rows
         .into_iter()
-        .filter(|row| !several || row.images != Some(1))
-        .map(|row| Register {
+        .zip(people)
+        .filter(|(row, _)| !several || row.images != Some(1))
+        .map(|(row, person)| Register {
             // A row without a locality cell is the searched locality's.
             locality: row.locality.unwrap_or_else(|| searched.to_owned()),
             call_number: row.call_number,
@@ -324,9 +326,33 @@ async fn registers(
             images: if reads_pages { row.images } else { None },
             address: row.payload.viewer,
             numbers: row.numbers,
-            person: None,
+            person,
         })
         .collect())
+}
+
+/// The person a table split into ranges of surnames is cited for, as a
+/// reader's citation carries the person it is about: the first surname of
+/// the row's range, read from the portal and compared with its rows only.
+/// None where another range of the same table holds that surname too — a
+/// bound two ranges share —, which would leave the citation both.
+fn first_named(
+    row: &Candidate<page::Register>,
+    rows: &[Candidate<page::Register>],
+) -> Option<CitedPerson> {
+    let (first, _) = row.payload.names.as_ref()?;
+    let key = letters(first);
+    let same_table = |other: &Candidate<page::Register>| {
+        other.period == row.period && other.act == row.act && other.locality == row.locality
+    };
+    let holding = rows
+        .iter()
+        .filter(|other| same_table(other) && holds_surname(&other.payload, &key))
+        .count();
+    (holding == 1).then(|| CitedPerson {
+        surname: first.clone(),
+        given_names: None,
+    })
 }
 
 /// The image count of a register whose row does not show it: the length of

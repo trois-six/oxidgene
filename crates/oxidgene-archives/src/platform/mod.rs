@@ -172,9 +172,11 @@ pub trait Platform: Send + Sync {
         false
     }
 
-    /// Whether the collection is an index of persons whose search takes the
-    /// cited person's name ([`CitationParts::person`]): the one kind of
-    /// collection a resolution passes the name to. `false` by default.
+    /// Whether the collection is told apart by the cited person's name
+    /// ([`CitationParts::person`]): an index of persons whose search takes
+    /// it, or tables split into ranges of surnames, which compare it with
+    /// their rows and never send it. The one kind of collection a
+    /// resolution passes the name to. `false` by default.
     fn searches_by_name(&self, _collection: &Collection) -> bool {
         false
     }

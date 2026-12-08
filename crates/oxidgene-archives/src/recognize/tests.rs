@@ -1952,6 +1952,87 @@ fn reads_an_arrondissement_however_it_is_written() {
 }
 
 #[test]
+fn reads_the_decennial_tables_of_one_kind() {
+    let registry = ArchiveRegistry::embedded();
+    let table = |act: &str| at(AD75).act(act).locality("Paris 10e").year(1923);
+    let cases = [
+        // The kind after the decade, or within the code.
+        (
+            "AD75 - Paris 10e - TD - 1923-1932 - M - V99E 999 - vue 5/21",
+            table("TDM").call("V99E 999").views("5").of(21),
+        ),
+        (
+            "AD75 - Paris 10e - TDN - 1923-1932 - vue 5/21",
+            table("TDN").views("5").of(21),
+        ),
+        // No kind: the tables of every kind.
+        ("AD75 - Paris 10e - TD - 1923-1932", table("TD")),
+        // The words: the tables, then the kind they index.
+        (
+            "AD75, Paris 10e, tables décennales des mariages 1923-1932, vue 5",
+            table("TDM").views("5"),
+        ),
+        (
+            "Archives de Paris, Paris Xe, table décennale, décès, 1923-1932, V99E 999, vue 5/21",
+            table("TDD").call("V99E 999").views("5").of(21),
+        ),
+        (
+            "AD75, tables décennales des naissances du 10e arrondissement de Paris, 1923-1932",
+            table("TDN"),
+        ),
+    ];
+    assert_eq!(corpus(registry, &cases), 6);
+
+    // The cited event gives the kind the citation leaves out.
+    let marriage = CitationEvidence {
+        event: Some(CitedEvent {
+            event_type: EventType::Marriage,
+            year: Some(1925),
+            place: Some("Paris".to_owned()),
+            agency: None,
+        }),
+        ..title("AD75 - Paris 10e - TD - 1923-1932 - vue 5/21")
+    };
+    assert_eq!(
+        recognized(registry, &marriage),
+        table("TDM").views("5").of(21)
+    );
+    let words = CitationEvidence {
+        event: Some(CitedEvent {
+            event_type: EventType::Death,
+            year: Some(1925),
+            place: Some("Paris".to_owned()),
+            agency: None,
+        }),
+        ..title("AD75, Paris 10e, tables décennales 1923-1932, vue 5")
+    };
+    assert_eq!(recognized(registry, &words), table("TDD").views("5"));
+}
+
+#[test]
+fn an_archive_filing_its_tables_together_reads_their_kind_as_its_tables() {
+    let cases = [
+        (
+            "AD99 - Exampleville - TD - 1853-1862 - M - vue 4",
+            at(AD99)
+                .act("TD")
+                .locality("Exampleville")
+                .year(1853)
+                .views("4"),
+        ),
+        (
+            "AD99, tables décennales des mariages de Exampleville 1853-1862, vue 4",
+            at(AD99)
+                .act("TD")
+                .locality("Exampleville")
+                .year(1853)
+                .views("4"),
+        ),
+    ];
+    assert_eq!(corpus(&registry(), &cases), 2);
+}
+
+#[test]
 fn reads_a_cemetery_burial_register() {
     let registry = ArchiveRegistry::embedded();
     let register = |locality: &str, year: u16| at(AD75).act("RI").locality(locality).year(year);

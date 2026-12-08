@@ -52,6 +52,38 @@
       }
     },
     {
+      "id": "tables",
+      "acts": ["TDN", "TDM", "TDD", "TD"],
+      "period": [1860, 1984],
+      "platform": "arkotheque",
+      "portal": {
+        "origin": "https://archives.paris.fr",
+        "transport": "any",
+        "search_path": "/archives-numerisees/etat-civil-de-paris/etat-civil-a-partir-de-1860/consulter-les-tables-decennales",
+        "engine": "arko_default_649aab45cbb40",
+        "display_mode": "arko_default_649aab89f2ce8",
+        "fields": {
+          "locality": { "ref": "arko_default_649aab843ec05", "mode": "select" },
+          "act": "arko_default_649aab8433ede",
+          "period": { "ref": "arko_default_649aab843afcd", "mode": "select", "keyed": true }
+        },
+        "acts": {
+          "TD": ["Naissances", "Mariages", "Décès"],
+          "TDN": "Naissances",
+          "TDM": "Mariages",
+          "TDD": "Décès"
+        },
+        "locality_style": "district",
+        "cells": {
+          "locality": "arrondissement",
+          "act": "type_doc",
+          "period": "decennie",
+          "call_number": "cote",
+          "names": ["tranche_debut", "tranche_fin"]
+        }
+      }
+    },
+    {
       "id": "cemetery-registers",
       "acts": ["RI"],
       "period": [1804, 1975],

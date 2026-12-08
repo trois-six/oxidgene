@@ -446,4 +446,48 @@ write('ad75-cemetery.json', generic(AD75_CEMETERY, [
     cemetery_part(5, 'XXX_RJ19181918_01', ('20/04/1918', 1201), ('12/07/1918', 1811), 21)]))
 write('ad75-cemetery-viewer.json', viewer(AD75_CEMETERY, record(0x7504), 100075, 975004, 31, '', '00000'))
 
+# fr-ad75 `tables`: the decennial tables of one arrondissement, one kind and
+# one decade, each split into ranges of surnames with their own images, the
+# first and last surname in two cells; ranges share a bound (a surname on it
+# is in both), one spans a single surname, and the table leaves a gap where
+# no listed name falls. One call number groups several ranges. The surnames
+# are fictitious.
+AD75_TABLES = dict(engine='arko_default_649aab45cbb40', image_field='arko_default_649aabd0c56dc')
+AD75_DECADE_FIELD = 'arko_default_649aa8c1cf0a0'
+def name_range(index, first, last, cote, count, kind='Mariages', decade='1923-1932'):
+    return dict(record=record(0x7510 + index), file=975100 + index, images=count, title=cote, cells=[
+        ('tranche_debut', first), ('tranche_fin', last), ('arrondissement', '10'),
+        ('decennie', decade), ('type_doc', kind), ('cote', cote)])
+write('ad75-tables.json', generic(AD75_TABLES, [
+    name_range(0, 'Aabel', 'Brexemple', 'V99E 1', 21),
+    name_range(1, 'Brexemple', 'Daxemple', 'V99E 1', 21),
+    name_range(2, 'Dexemple', 'Exemple', 'V99E 1', 21),
+    name_range(3, 'Exemple', 'Exemple', 'V99E 1', 21),
+    name_range(4, 'Exemple', 'Fexemple', 'V99E 1', 8),
+    name_range(5, 'Gexemple', 'Lexemple', 'V99E 2', 21),
+    name_range(6, 'Lexemple', 'Ménexemple', 'V99E 2', 21),
+    name_range(7, 'Ménexemple', 'Rexemple', 'V99E 2', 20),
+    name_range(8, 'Rexemple', 'Zexemple', 'V99E 2', 21)]))
+write('ad75-tables-viewer.json', viewer(AD75_TABLES, record(0x7511), 100076, 975101, 21, '', '00000'))
+write('ad75-tables-engine.json', {
+    "refUnique": AD75_TABLES['engine'],
+    "filtres": [
+        {"refUnique": "arko_default_649aab8433ede", "type": "select", "intitule": "Type d'acte",
+         "properties": [{"fieldName": "arko_default_649aa897725a1"}]},
+        {"refUnique": "arko_default_649aab84437c1", "type": "tranche", "intitule": "Nom de la personne recherchée",
+         "properties": [{"fieldName": "arko_default_649aa88932475"}, {"fieldName": "arko_default_649aa88d90044"}]},
+        {"refUnique": "arko_default_649aab843afcd", "type": "select", "intitule": "Décennie",
+         "properties": [{"fieldName": AD75_DECADE_FIELD}]},
+        {"refUnique": "arko_default_649aab843ec05", "type": "select", "intitule": "Arrondissement",
+         "properties": [{"fieldName": "arko_default_649aa8be50498"}]}],
+    "restits": [{"refUnique": "arko_default_649aab89f2ce8", "mode": {"intituleCourt": "tableau"}}],
+    "resultats": {"total": 0, "count": 0, "results": [], "html": "", "aggregations": [{
+        # The decades of the tables, the first one longer; none between
+        # 1933 and 1954.
+        **terms(AD75_DECADE_FIELD, [(decade, 100) for decade in [
+            '1955-1964', '1860-1872', '1913-1922', '1923-1932', '1903-1912', '1965-1974',
+            '1893-1902', '1883-1892', '1873-1882', '1975-1984']]),
+        **terms('arko_default_649aa897725a1', [("Décès", 500), ("Mariages", 400), ("Naissances", 300)]),
+        **terms('arko_default_649aa8be50498', [(f"{n:02}", 60) for n in range(1, 21)])}]}})
+
 print(sorted(p.name for p in OUT.iterdir()))
