@@ -137,11 +137,14 @@ impl Toasts {
     }
 }
 
-/// Create the application's toast queue: called once, by the shell.
+/// Create the application's toast queue: called once, by the shell. Its
+/// signals belong to the root scope, where a toast's timer runs
+/// ([`dioxus::core::spawn_forever`]), so that the timer never reads them
+/// from a scope that outlives their owner.
 pub fn use_init_toasts() -> Toasts {
     use_context_provider(|| Toasts {
-        queue: Signal::new(ToastQueue::default()),
-        outlets: Signal::new(Vec::new()),
+        queue: Signal::new_in_scope(ToastQueue::default(), ScopeId::ROOT),
+        outlets: Signal::new_in_scope(Vec::new(), ScopeId::ROOT),
     })
 }
 
