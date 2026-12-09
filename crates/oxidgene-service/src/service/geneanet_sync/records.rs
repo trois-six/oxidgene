@@ -16,16 +16,19 @@ use oxidgene_core::types::{
     Citation, Event, EventWitness, Family, FamilyChild, FamilySpouse, Note, Person, PersonName,
     Place, Source,
 };
+use oxidgene_db::html::sanitize_note_html;
 use oxidgene_db::repo::{
     CitationRepo, EventRepo, EventWitnessRepo, FamilyChildRepo, FamilyRepo, FamilySpouseRepo,
     NoteRepo, PersonNameRepo, PersonRepo, PlaceRepo, SourceRepo,
 };
 use oxidgene_db::sea_orm::ConnectionTrait;
-use oxidgene_geneanet::sync::canonical::{GwEventName, GwPerson, GwRef};
+use oxidgene_geneanet::sync::canonical::{self, GwEventName, GwFamily, GwPerson, GwRef};
 use oxidgene_geneanet::sync::local::{
     LocalCitation, LocalEvent, LocalFamily, LocalPerson, LocalRelatedParent, LocalWitness,
 };
+use oxidgene_geneanet::sync::proto::write;
 use oxidgene_geneanet::sync::proto::write::{PeventName, RelationParentType};
+use oxidgene_geneanet::sync::remote;
 use uuid::Uuid;
 
 /// Every record of a tree the canonical form reads.
@@ -45,8 +48,13 @@ pub(crate) struct TreeRecords {
 }
 
 impl TreeRecords {
-    /// The records an import of a `.gw` read in memory would write.
-    pub(crate) fn from_import(result: oxidgene_gedcom::ImportResult) -> Self {
+    /// The records an import of a `.gw` read in memory would write: the
+    /// notes as an import stores them, sanitized, so that they compare with
+    /// the tree's (docs/geneanet-sync.md §7.5).
+    pub(crate) fn from_import(mut result: oxidgene_gedcom::ImportResult) -> Self {
+        for note in &mut result.notes {
+            note.text = sanitize_note_html(&note.text);
+        }
         Self {
             persons: result.persons,
             names: result.person_names,
@@ -563,4 +571,19 @@ fn year_of(date: &oxidgene_geneanet::sync::canonical::GwDate) -> Option<i32> {
         }
         _ => None,
     }
+}
+
+/// A person Geneanet's saisie API read, in the canonical form, with its
+/// notes as OxidGene stores them (docs/geneanet-sync.md §7.5).
+pub(crate) fn remote_person(person: &write::Person) -> GwPerson {
+    let mut person = remote::person(person);
+    canonical::store_person_notes(&mut person, sanitize_note_html);
+    person
+}
+
+/// [`remote_person`] for a family.
+pub(crate) fn remote_family(family: &write::Family) -> GwFamily {
+    let mut family = remote::family(family);
+    canonical::store_family_notes(&mut family, sanitize_note_html);
+    family
 }

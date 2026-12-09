@@ -81,6 +81,13 @@
         border-bottom: 1px solid var(--border);
     }
     .geneanet-sync-lines th { color: var(--text-secondary); font-weight: normal; }
+    /* The three values: a note keeps its line breaks, and a long word — a
+       URL — breaks anywhere rather than pushing the table out of its card
+       (`anywhere` also lowers the columns' minimum width). */
+    .geneanet-sync-lines td:nth-child(n + 2):nth-child(-n + 4) {
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+    }
     .geneanet-sync-lines td button + button { margin-left: var(--space-2); }
     .geneanet-sync-line-conflict td:first-child { color: var(--warning-text); }
     .geneanet-sync-changed { font-weight: 600; color: var(--text-primary); }

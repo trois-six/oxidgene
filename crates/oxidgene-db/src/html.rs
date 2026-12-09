@@ -420,6 +420,18 @@ mod tests {
         assert_eq!(sanitize_note_html("un<br>deux"), "un\ndeux");
         assert_eq!(sanitize_note_html("un<br/>deux"), "un\ndeux");
         assert_eq!(sanitize_note_html("un<br />deux"), "un\ndeux");
+        // GeneWeb notes also close a line with `</br>`, in any case.
+        assert_eq!(sanitize_note_html("un</br>deux"), "un\ndeux");
+        assert_eq!(sanitize_note_html("un<BR>deux"), "un\ndeux");
+    }
+
+    #[test]
+    fn an_ampersand_is_stored_as_its_entity_once() {
+        // Stored as HTML: a bare `&` and its entity both become `&amp;`, and
+        // a second pass changes nothing.
+        let stored = sanitize_note_html("https://example.org/?a=1&b=2 et a&amp;b");
+        assert_eq!(stored, "https://example.org/?a=1&amp;b=2 et a&amp;b");
+        assert_eq!(sanitize_note_html(&stored), stored);
     }
 
     #[test]

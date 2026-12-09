@@ -34,16 +34,16 @@ use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection};
 use oxidgene_geneanet::key::RemoteKey;
 use oxidgene_geneanet::sync::canonical::{self, Canonical, GwFamily, GwPerson, GwRef};
 use oxidgene_geneanet::sync::history::{self, Cursor};
+use oxidgene_geneanet::sync::local;
 use oxidgene_geneanet::sync::merge::{
     self, ChangeKind, FieldChange, Outcome, RecordMerge, Resolution, Side,
 };
 use oxidgene_geneanet::sync::rename::{self, Candidate, Neighbours, Renamed};
-use oxidgene_geneanet::sync::{local, remote};
 use serde_json::Value;
 use uuid::Uuid;
 
 use super::apply::{Refs, Writer};
-use super::records::{Index, TreeRecords, years_label};
+use super::records::{Index, TreeRecords, remote_family, remote_person, years_label};
 use super::sync::Read;
 use super::{SYNC_CATEGORY, SyncContext, sync_details};
 use crate::profile::invalidation;
@@ -1230,12 +1230,12 @@ impl<'a> Builder<'a> {
                 }
                 let me = GwRef::key(key);
                 for family in self.read.families.values() {
-                    collect_neighbours(&remote::family(family), &me, &mut neighbours, false);
+                    collect_neighbours(&remote_family(family), &me, &mut neighbours, false);
                 }
                 Some((
                     key.clone(),
                     Some(person.index),
-                    remote::person(person),
+                    remote_person(person),
                     neighbours,
                 ))
             })
@@ -1300,7 +1300,7 @@ impl<'a> Builder<'a> {
             self.person_item(
                 Some(key.to_string()),
                 local,
-                Some((remote::person(person), Some(person.digest.clone()))),
+                Some((remote_person(person), Some(person.digest.clone()))),
                 Some(person.index),
                 None,
             );
@@ -1474,7 +1474,7 @@ impl<'a> Builder<'a> {
         let mut paired: HashSet<Uuid> = HashSet::new();
         // Geneanet's families read.
         for (family_index, family) in &read.families {
-            let record = remote::family(family);
+            let record = remote_family(family);
             let local = self.family_of_remote(*family_index, &record);
             if let Some(local) = local {
                 paired.insert(local);

@@ -17,6 +17,7 @@ use oxidgene_api::{AppState, build_router};
 use oxidgene_db::entities::sea_enums::GeneanetBaseKind;
 use oxidgene_db::repo::{
     GeneanetBase, GeneanetIdentity, GeneanetRecord, GeneanetRepo, MediaLinkRepo, MediaRepo,
+    NoteRepo,
 };
 use oxidgene_db::sea_orm::DatabaseConnection;
 use oxidgene_geneanet::key::RemoteKey;
@@ -54,6 +55,22 @@ beg\n\
 - h person_u BRANCH_U\n\
 - f person_v BRANCH_U\n\
 end\n";
+
+/// [`FAMILY_GW`] with a person's note written as GeneWeb writes notes: its
+/// lines closed by each spelling of a break, and a URL with a bare `&`.
+const NOTED_GW: &str = "encoding: utf-8\n\n\
+fam BRANCH_A person_a.0 +1/5/1925 BRANCH_B person_b.0\n\
+beg\n\
+- h person_c.2\n\
+- f person_d.0\n\
+end\n\n\
+notes BRANCH_A person_a.0\n\
+beg\n\
+First line<br>\n\
+Second line</br>\n\
+Third line<br />\n\
+See https://example.org/record?a=1&b=2 and <i>more</i><BR>\n\
+end notes\n";
 
 const KEY_A: &str = "branch a|person a|";
 const KEY_B: &str = "branch b|person b|";
@@ -217,7 +234,8 @@ impl Fixture {
             index += 1;
             match base.kind {
                 GeneanetBaseKind::Person => {
-                    let record: GwPerson = canonical::from_json(&base.record, 1).unwrap();
+                    let record: GwPerson =
+                        canonical::from_json(&base.record, canonical::FORMAT_VERSION).unwrap();
                     let key = base.remote_key.clone().unwrap();
                     remote.persons.insert(
                         index,
@@ -225,7 +243,8 @@ impl Fixture {
                     );
                 }
                 GeneanetBaseKind::Family => {
-                    let record: GwFamily = canonical::from_json(&base.record, 1).unwrap();
+                    let record: GwFamily =
+                        canonical::from_json(&base.record, canonical::FORMAT_VERSION).unwrap();
                     remote.family_records.insert(index, record);
                 }
             }
@@ -1445,4 +1464,38 @@ async fn persons_outside_the_tree_are_kept_local_and_keyless_ones_are_listed() {
     assert_eq!(code, StatusCode::NO_CONTENT);
     let proposal = fixture.propose(&export).await;
     assert_eq!(proposal["outside_tree"], 1, "{proposal}");
+}
+
+/// A tree imported from a `.gw` whose notes GeneWeb writes with break tags
+/// and bare ampersands, linked to the same file, has nothing to synchronise:
+/// the notes compare as OxidGene stores them on both sides.
+#[tokio::test]
+async fn notes_written_as_geneweb_writes_them_compare_with_the_stored_ones() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(NOTED_GW).await;
+    let person = fixture.person(KEY_A).await;
+    // Stored as HTML, its breaks as newlines.
+    let notes = NoteRepo::list_by_persons(&fixture.db, fixture.tree_id(), &[person])
+        .await
+        .unwrap();
+    assert_eq!(notes.len(), 1);
+    assert!(
+        notes[0].text.contains("First line\nSecond line") && notes[0].text.contains("a=1&amp;b=2"),
+        "{}",
+        notes[0].text
+    );
+    fixture.link(NOTED_GW, Vec::new()).await;
+
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/start",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
+    fixture.converse(step, &Remote::default()).await;
+    let review = fixture
+        .call(Method::GET, "/geneanet/sync/review", None)
+        .await;
+    assert!(review["records"].as_array().unwrap().is_empty(), "{review}");
 }

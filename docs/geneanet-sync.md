@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-08T21:47:48Z }
+generated: { by: human:maintainer, at: 2026-12-09T18:35:56Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -526,11 +526,29 @@ several renders them joined by a blank line; a change made to that text on
 Geneanet is shown in the review against the local notes and is not split by
 guesswork: the reader keeps either side's text (§8.2).
 
+Notes compare in the form OxidGene stores them
+([Data Model](data-model.md), Note): sanitized HTML whose line breaks are
+newlines (`oxidgene_db::html::sanitize_note_html`). A GeneWeb note is
+HTML-ish text whose lines end with a break tag, spelled `<br>`, `<br/>`,
+`<br />` or `</br>` in any case, usually followed by the file's own
+newline, with bare `&` in its URLs; an import stores it sanitized: each
+break, with the newline beside it, one newline, `&` as `&amp;`, a no-break
+space as `&nbsp;`, the tags a note keeps (links, emphasis…) kept and the
+others unwrapped. Every note read from Geneanet — the export a link reads
+and each record a sync reads, a person's, a family's and their events' —
+is put in that form before it is compared, so that a note neither side
+changed never shows as a change, and a base recorded in another form is
+read again ([`FORMAT_VERSION`](#76-format) 2). The other way, a note
+written to Geneanet (phase 3) goes back to GeneWeb's form: each newline a
+`<br>` followed by a newline, the entities of the stored HTML kept, which
+Geneanet displays as the characters they stand for.
+
 ### 7.6 Format
 
 A record of the canonical form is stored as JSON in `geneanet_base.record`,
-under `format_version` 1, bumped whenever a field appears or changes
-meaning; a base of another version is not compared but read again. Every
+under `format_version` 2 (notes in their stored form, §7.5), bumped
+whenever a field appears or changes meaning; a base of another version
+is not compared but read again. Every
 field is written, an absent value as `null`; strings are trimmed, Windows
 line breaks made plain, and an empty string is absent; the lists compared
 as sets are sorted, and events ordered as §7.3 says. Another person is

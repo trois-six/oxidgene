@@ -23,7 +23,7 @@ use super::proto::write::{
 /// The version of the canonical form `geneanet_base.format_version` stores.
 /// Bumped whenever a field changes meaning or appears: a base of another
 /// version is not compared but re-read (§4).
-pub const FORMAT_VERSION: i32 = 1;
+pub const FORMAT_VERSION: i32 = 2;
 
 /// Another person as a record names them: their key (`n|p|oc`, see
 /// [`crate::key::RemoteKey`]), or `#<index>` for a person GeneWeb does not
@@ -253,6 +253,29 @@ pub fn from_json<T: Canonical>(json: &str, format_version: i32) -> Result<T> {
         bail!("a base of canonical format {format_version}, not {FORMAT_VERSION}");
     }
     Ok(serde_json::from_str(json)?)
+}
+
+/// Every note of a person — its own and its events' — rewritten by
+/// `stored`, the form OxidGene stores a note in, then cleaned (§7.5): a
+/// GeneWeb note, HTML-ish, compares with the stored one only once both are
+/// in that form.
+pub fn store_person_notes(person: &mut GwPerson, stored: impl Fn(&str) -> String) {
+    person.notes = store_note(person.notes.take(), &stored);
+    for event in &mut person.events {
+        event.note = store_note(event.note.take(), &stored);
+    }
+}
+
+/// [`store_person_notes`] for a family: its own notes and its events'.
+pub fn store_family_notes(family: &mut GwFamily, stored: impl Fn(&str) -> String) {
+    family.notes = store_note(family.notes.take(), &stored);
+    for event in &mut family.events {
+        event.note = store_note(event.note.take(), &stored);
+    }
+}
+
+fn store_note(note: Option<String>, stored: &impl Fn(&str) -> String) -> Option<String> {
+    clean(note.map(|note| stored(&note)).as_deref())
 }
 
 /// A string of either side made comparable: Windows line breaks made

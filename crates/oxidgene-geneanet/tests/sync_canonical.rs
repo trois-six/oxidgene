@@ -631,3 +631,27 @@ fn each_canonical_event_is_traced_back_to_its_oxidgene_event() {
     let events: Vec<_> = traced.events.into_iter().map(|(_, event)| event).collect();
     assert_eq!(local::person(&person).events, events);
 }
+
+/// A note read from Geneanet is rewritten in the form OxidGene stores, its
+/// own and its events', and cleaned again; an absent note stays absent.
+#[test]
+fn notes_are_rewritten_as_stored_on_both_records() {
+    let stored = |note: &str| format!(" {} \n", note.replace("<br>", "\n"));
+    let mut person = remote::person(&remote_person());
+    person.notes = Some("one<br>two".to_owned());
+    person.events[0].note = Some("three<br>".to_owned());
+    canonical::store_person_notes(&mut person, stored);
+    assert_eq!(person.notes.as_deref(), Some("one\ntwo"));
+    assert_eq!(person.events[0].note.as_deref(), Some("three"));
+
+    let mut family = GwFamily {
+        father: None,
+        mother: None,
+        children: Vec::new(),
+        events: Vec::new(),
+        notes: Some("<br>".to_owned()),
+        sources: None,
+    };
+    canonical::store_family_notes(&mut family, stored);
+    assert_eq!(family.notes, None);
+}
