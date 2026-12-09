@@ -13,9 +13,13 @@
 //!    since the citation, on the citation's evidence ([`OtherNames`]);
 //! 2. narrows them by the citation's parts, in order: call number, act kind,
 //!    parish, period, the act or matricule number within the numbers a
-//!    register spans, image count, stopping at the first that leaves exactly
-//!    one. A part the citation lacks is skipped, and so is one that would
-//!    leave none, since a portal may write a parish or a period differently.
+//!    register spans, image count, then, among registers carrying the cited
+//!    call number, the period written exactly as cited (`1696` among
+//!    `1695-1696 (janvier)` and `1696`, a year being otherwise read as the
+//!    act's rather than the register's), stopping at the first that leaves
+//!    exactly one. A part the citation lacks is skipped, and so is one that
+//!    would leave none, since a portal may write a parish or a period
+//!    differently.
 //!    The call number is the exception: a cited call number that no
 //!    candidate carries means the register may not be among them, and the
 //!    answer is the results rather than a guess — unless exactly one
@@ -452,11 +456,14 @@ fn without_cited_call_number<'c, T>(
 /// overlapping it (a register of half a month among a year's). Among the
 /// parts of one register, `parts_of_register`, the cited number comes before
 /// the year and the period: a part's period dates where it starts, its
-/// numbers bound it.
+/// numbers bound it. Last, among the parts of one call number the rest
+/// cannot tell apart, the one whose period spans exactly the cited one, a
+/// single year included: a call number cited with `1696` names the register
+/// of that year, not only the act's year.
 fn criteria<'c, T>(
     citation: &'c CitationParts,
     parts_of_register: bool,
-) -> [Option<Criterion<'c, T>>; 8] {
+) -> [Option<Criterion<'c, T>>; 9] {
     let cited = cited_span(citation);
     let spanning = move |test: fn((u32, u32), (u32, u32)) -> bool| {
         cited.map(|cited| {
@@ -505,6 +512,20 @@ fn criteria<'c, T>(
             Box::new(move |candidate: &Candidate<T>| candidate.images == Some(count))
                 as Criterion<'c, T>
         }),
+        citation
+            .period
+            .as_deref()
+            .filter(|_| parts_of_register)
+            .map(|cited| {
+                let cited = period_spans(cited);
+                Box::new(move |candidate: &Candidate<T>| {
+                    !cited.is_empty()
+                        && candidate
+                            .period
+                            .as_deref()
+                            .is_some_and(|period| period_spans(period) == cited)
+                }) as Criterion<'c, T>
+            }),
     ];
     if parts_of_register {
         // The number, after the year and the three period bounds, first.
@@ -1058,6 +1079,37 @@ mod tests {
             chosen(
                 &candidates,
                 "AB12 - Exampleville - Saint-Exemple - BMS - 1693 - 3E99/1 - vue 13g/20"
+            ),
+            Selection::Many(101)
+        );
+    }
+
+    #[test]
+    fn a_year_cited_as_the_register_s_period_singles_out_that_register() {
+        // Two registers under one call number with the same image count: the
+        // one ending in January of the cited year and the cited year's own.
+        let candidates = [
+            candidate(
+                "Exampleville",
+                "3E99/2",
+                "BMS",
+                "1695-1696 (janvier)",
+                22,
+                1,
+            ),
+            candidate("Exampleville", "3E99/2", "BMS", "1696", 22, 2),
+        ];
+        assert_eq!(
+            chosen(
+                &candidates,
+                "AB12 - Exampleville - Saint-Exemple - BMS - 1696 - 3E99/2 - vue 2d/22"
+            ),
+            Selection::Many(102)
+        );
+        assert_eq!(
+            chosen(
+                &candidates,
+                "AB12 - Exampleville - Saint-Exemple - BMS - 1695-1696 (janvier) - 3E99/2 - vue 2d/22"
             ),
             Selection::Many(101)
         );
