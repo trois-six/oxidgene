@@ -571,7 +571,7 @@ async fn a_link_matches_by_identity_creates_the_rest_and_lists_what_stays_unmatc
     assert_eq!(status["linked"], true);
     assert_eq!(status["waiting"], 0, "{status}");
 
-    // A second link is refused; unlinking deletes the state alone.
+    // A second link is refused; unlinking keeps the base and the keys.
     let (code, _) = send(
         &fixture.app,
         Method::POST,
@@ -592,7 +592,12 @@ async fn a_link_matches_by_identity_creates_the_rest_and_lists_what_stays_unmatc
     )
     .await;
     assert_eq!(code, StatusCode::NO_CONTENT);
-    assert!(fixture.bases().await.is_empty());
+    let kept = fixture.bases().await;
+    assert_eq!(kept.len(), 8);
+    assert!(
+        kept.iter()
+            .all(|row| !row.waiting && row.remote_record.is_none())
+    );
     let persons = fixture.call(Method::GET, "/persons?first=50", None).await;
     assert_eq!(persons["edges"].as_array().unwrap().len(), 7);
     // What each person is on Geneanet stays, without the link's marks: the
@@ -1498,4 +1503,107 @@ async fn notes_written_as_geneweb_writes_them_compare_with_the_stored_ones() {
         .call(Method::GET, "/geneanet/sync/review", None)
         .await;
     assert!(review["records"].as_array().unwrap().is_empty(), "{review}");
+}
+
+/// The tree's family as Geneanet changed it since the import of
+/// [`FAMILY_GW`]: the marriage a day later, and the daughter made a man.
+const CHANGED_GW: &str = "encoding: utf-8\n\n\
+fam BRANCH_A person_a.0 +2/5/1925 BRANCH_B person_b.0\n\
+beg\n\
+- h person_c.2\n\
+- h person_d.0\n\
+end\n";
+
+/// The sync's review once the tree is linked to `gw`: its records by
+/// entity.
+async fn first_review(fixture: &Fixture, gw: &str) -> HashMap<String, Value> {
+    fixture.link(gw, Vec::new()).await;
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/start",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
+    fixture.converse(step, &Remote::default()).await;
+    let review = fixture
+        .call(Method::GET, "/geneanet/sync/review", None)
+        .await;
+    review["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| {
+            (
+                record["entity_id"].as_str().unwrap().to_owned(),
+                record.clone(),
+            )
+        })
+        .collect()
+}
+
+/// An import records each record as imported, the base a later link merges
+/// from: linked to an export Geneanet changed since, the first sync takes
+/// Geneanet's changes to OxidGene, sends OxidGene's to Geneanet, and sets a
+/// field both changed differently as a conflict; unlinking and linking
+/// again merges from the same base.
+#[tokio::test]
+async fn a_link_merges_from_the_records_as_imported() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    let bases = fixture.bases().await;
+    let count = |kind: GeneanetBaseKind| bases.iter().filter(|b| b.kind == kind).count();
+    assert_eq!(count(GeneanetBaseKind::Person), 4, "{bases:?}");
+    assert_eq!(count(GeneanetBaseKind::Family), 1, "{bases:?}");
+    let (b, d) = (fixture.person(KEY_B).await, fixture.person(KEY_D).await);
+    let family = bases
+        .iter()
+        .find(|row| row.kind == GeneanetBaseKind::Family)
+        .unwrap()
+        .entity_id
+        .to_string();
+    // OxidGene since the import: person b made private, person d of
+    // unknown sex.
+    fixture
+        .call(
+            Method::PUT,
+            &format!("/persons/{b}"),
+            Some(json!({ "privacy": "private" })),
+        )
+        .await;
+    fixture
+        .call(
+            Method::PUT,
+            &format!("/persons/{d}"),
+            Some(json!({ "sex": "unknown" })),
+        )
+        .await;
+
+    let check = |records: &HashMap<String, Value>| {
+        assert_eq!(records[&family]["to_oxidgene"], true, "{records:?}");
+        assert_eq!(records[&family]["to_geneanet"], false, "{records:?}");
+        assert_eq!(records[&b.to_string()]["to_geneanet"], true, "{records:?}");
+        assert_eq!(records[&b.to_string()]["to_oxidgene"], false, "{records:?}");
+        assert_eq!(records[&d.to_string()]["needs_choice"], true, "{records:?}");
+        assert_eq!(records.len(), 3, "{records:?}");
+    };
+    check(&first_review(&fixture, CHANGED_GW).await);
+    // The base is still the import's, Geneanet's state beside it.
+    let kept = fixture.bases().await;
+    let family_row = kept
+        .iter()
+        .find(|row| row.entity_id.to_string() == family)
+        .unwrap();
+    assert!(family_row.remote_record.is_some());
+    assert_eq!(kept.len(), 5);
+
+    let (code, _) = send(
+        &fixture.app,
+        Method::DELETE,
+        &fixture.uri("/geneanet/sync/link"),
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::NO_CONTENT);
+    check(&first_review(&fixture, CHANGED_GW).await);
 }

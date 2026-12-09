@@ -431,8 +431,10 @@ impl LinkSession {
 
     /// Records the link (§5, step 4): creates in the tree the export's
     /// persons the reader did not match, and the families between persons
-    /// of both; records every identity, the base of each pair as the
-    /// export's record, and the cursors.
+    /// of both; records every identity, the base of each pair — the one an
+    /// import or an earlier link agreed on, with the export's record beside
+    /// it as Geneanet's state to review, or else the export's record —, and
+    /// the cursors.
     pub(super) async fn confirm(
         &self,
         viewer: &ViewerContext,
@@ -537,7 +539,10 @@ impl LinkSession {
         self.record_identities(txn, tree_id, tree, &all_pairs, &families, &local_only)
             .await?;
         bases.extend(self.person_bases(tree_id, &remote, &all_pairs, &tree_person));
-        GeneanetRepo::insert_base(txn, &bases).await?;
+        let existing = GeneanetRepo::base_of_tree(txn, tree_id).await?;
+        let (inserts, rewrites) = keep_agreed_bases(&existing, bases);
+        GeneanetRepo::save_base(txn, tree_id, &rewrites).await?;
+        GeneanetRepo::insert_base(txn, &inserts).await?;
         self.save_link(txn, tree_id).await?;
 
         let touched: Vec<Uuid> = writer.touched.iter().copied().collect();
@@ -1012,8 +1017,49 @@ fn pair_families(
     out
 }
 
+/// The link's base rows `exported`, the export's records, against the
+/// tree's base `existing` (docs/geneanet-sync.md §5, step 4): a record
+/// whose base an import or an earlier link agreed on, in the current
+/// form, keeps it, with the export's record beside it as Geneanet's state
+/// to review when it differs; any other takes the export's record, in place
+/// of a row of an older form. Returns the rows to insert and those to
+/// rewrite in place.
+fn keep_agreed_bases(
+    existing: &[GeneanetBase],
+    exported: Vec<GeneanetBase>,
+) -> (Vec<GeneanetBase>, Vec<GeneanetBase>) {
+    let by_record: HashMap<(GeneanetBaseKind, Uuid), &GeneanetBase> = existing
+        .iter()
+        .map(|row| ((row.kind, row.entity_id), row))
+        .collect();
+    let mut inserts = Vec::new();
+    let mut rewrites = Vec::new();
+    for row in exported {
+        match by_record.get(&(row.kind, row.entity_id)) {
+            None => inserts.push(row),
+            Some(agreed) if agreed.format_version != canonical::FORMAT_VERSION => {
+                rewrites.push(GeneanetBase {
+                    id: agreed.id,
+                    ..row
+                });
+            }
+            Some(agreed) => {
+                let remote_record = (agreed.record != row.record).then_some(row.record);
+                if remote_record.is_some() || agreed.remote_key != row.remote_key {
+                    rewrites.push(GeneanetBase {
+                        remote_key: row.remote_key,
+                        remote_record,
+                        ..(*agreed).clone()
+                    });
+                }
+            }
+        }
+    }
+    (inserts, rewrites)
+}
+
 /// A base row of the link: the export's record, agreed by both sides.
-fn base_row<T: canonical::Canonical>(
+pub(super) fn base_row<T: canonical::Canonical>(
     tree_id: Uuid,
     kind: GeneanetBaseKind,
     entity_id: Uuid,
@@ -1031,5 +1077,73 @@ fn base_row<T: canonical::Canonical>(
         format_version: canonical::FORMAT_VERSION,
         digest: None,
         waiting: false,
+        remote_record: None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn row(entity: u128, record: &str, format_version: i32) -> GeneanetBase {
+        GeneanetBase {
+            id: Uuid::from_u128(100 + entity),
+            tree_id: Uuid::nil(),
+            kind: GeneanetBaseKind::Person,
+            entity_id: Uuid::from_u128(entity),
+            remote_key: Some(format!("branch a|person {entity}|")),
+            remote_index: None,
+            record: record.to_owned(),
+            format_version,
+            digest: None,
+            waiting: false,
+            remote_record: None,
+        }
+    }
+
+    /// A record whose base is agreed keeps it, the export's state beside it
+    /// when it differs; one without, or with an older form's, takes the
+    /// export's.
+    #[test]
+    fn a_link_keeps_the_agreed_base_and_puts_the_export_beside_it() {
+        let current = canonical::FORMAT_VERSION;
+        let existing = [
+            row(1, "{\"same\":1}", current),
+            row(2, "{\"old\":1}", current),
+            row(3, "{\"older\":1}", current - 1),
+        ];
+        let exported = vec![
+            GeneanetBase {
+                id: Uuid::from_u128(201),
+                ..row(1, "{\"same\":1}", current)
+            },
+            GeneanetBase {
+                id: Uuid::from_u128(202),
+                ..row(2, "{\"new\":1}", current)
+            },
+            GeneanetBase {
+                id: Uuid::from_u128(203),
+                ..row(3, "{\"new\":1}", current)
+            },
+            GeneanetBase {
+                id: Uuid::from_u128(204),
+                ..row(4, "{\"new\":1}", current)
+            },
+        ];
+        let (inserts, rewrites) = keep_agreed_bases(&existing, exported);
+        assert_eq!(inserts.len(), 1);
+        assert_eq!(inserts[0].entity_id, Uuid::from_u128(4));
+        assert_eq!(rewrites.len(), 2, "{rewrites:?}");
+        let kept = &rewrites[0];
+        assert_eq!(
+            (kept.id, kept.record.as_str()),
+            (Uuid::from_u128(102), "{\"old\":1}")
+        );
+        assert_eq!(kept.remote_record.as_deref(), Some("{\"new\":1}"));
+        let replaced = &rewrites[1];
+        assert_eq!(replaced.id, Uuid::from_u128(103));
+        assert_eq!(replaced.record, "{\"new\":1}");
+        assert_eq!(replaced.format_version, current);
+        assert_eq!(replaced.remote_record, None);
     }
 }

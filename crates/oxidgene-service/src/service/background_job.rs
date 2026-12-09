@@ -1125,8 +1125,14 @@ impl BackgroundJobWorker {
         scratch: &Path,
         progress: &gedcom::FileImportProgress,
     ) -> Result<gedcom::ImportSummary, OxidGeneError> {
+        // A GeneWeb file records each person's key: its records as imported
+        // are the base of a later Geneanet link (docs/geneanet-sync.md §4).
+        let geneweb = matches!(file, gedcom::ImportFile::Converted(..));
         let summary =
             gedcom::stream_import(transaction, store, tree_id, file, scratch, progress).await?;
+        if geneweb {
+            crate::service::geneanet_sync::record_import_base(transaction, tree_id).await?;
+        }
         // A file the quota refused left its record without bytes: the
         // import fails as a whole rather than half of its media.
         store.check()?;
@@ -1255,10 +1261,7 @@ impl BackgroundJobWorker {
             .await?;
             // As for a file import: past the quota, nothing is kept.
             store.check().and_then(|()| progress.check_cancelled())?;
-            self.profiles
-                .rebuild_tree_full(&transaction, job.tree_id)
-                .instrument(tracing::info_span!("import.projections"))
-                .await?;
+            self.base_and_projections(&transaction, job.tree_id).await?;
             progress.check_cancelled()?;
             Ok(summary)
         };
@@ -1272,6 +1275,22 @@ impl BackgroundJobWorker {
         self.complete_import(transaction, job, summary.receipt.persons_count, &summary)
             .await?;
         self.release_job_objects(job.id).await;
+        Ok(())
+    }
+
+    /// What a Geneanet import writes once its records are: the tree as
+    /// imported, the base of a later Geneanet link (docs/geneanet-sync.md
+    /// §4), then the tree's projections.
+    async fn base_and_projections(
+        &self,
+        transaction: &DatabaseTransaction,
+        tree_id: Uuid,
+    ) -> Result<(), OxidGeneError> {
+        crate::service::geneanet_sync::record_import_base(transaction, tree_id).await?;
+        self.profiles
+            .rebuild_tree_full(transaction, tree_id)
+            .instrument(tracing::info_span!("import.projections"))
+            .await?;
         Ok(())
     }
 

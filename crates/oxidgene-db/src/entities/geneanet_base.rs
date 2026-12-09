@@ -28,6 +28,11 @@ pub struct Model {
     /// OxidGene's state differs from `record` and waits to be sent to
     /// Geneanet.
     pub waiting: bool,
+    /// Geneanet's state read since `record` was agreed and not yet reviewed,
+    /// in the same canonical form: the export's record at a link whose base
+    /// an import recorded before it.
+    #[sea_orm(column_type = "Text", nullable)]
+    pub remote_record: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-12-08T20:21:31Z }
+generated: { by: human:maintainer, at: 2026-12-09T18:58:23Z }
 ---
 
 
@@ -863,8 +863,10 @@ of both spouses' references, or a person's link on a document naming them
 on several pages. A reference whose person was boxed is also the box's
 identity.
 
-**`geneanet_base`** — one per remote person and family the last sync agreed
-on: the base of the three-way merge.
+**`geneanet_base`** — one per remote person and family both sides last
+agreed on: the base of the three-way merge, recorded by an import that
+records identities and by a link, rewritten by each sync's apply, kept by an
+unlink.
 
 | Column | Type | Notes |
 |---|---|---|
@@ -877,6 +879,7 @@ on: the base of the three-way merge.
 | `format_version` | i32 | The version of the canonical form `record` is written in |
 | `digest` | String? | The Geneanet `digest` read with the record |
 | `waiting` | bool | OxidGene's state differs from `record` and waits to be sent to Geneanet; `false` by default |
+| `remote_record` | Text? | Geneanet's state found since `record` and not yet reviewed, in the same form: the export's record at a link whose base predates it |
 
 Indexes, each led by `tree_id`: `entity_id`, `remote_key`, `remote_index`.
 

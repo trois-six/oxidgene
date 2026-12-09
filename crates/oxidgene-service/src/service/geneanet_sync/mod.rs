@@ -20,6 +20,7 @@
 //! applies its changes as the import would.
 
 mod apply;
+mod import_base;
 mod link;
 mod media;
 mod records;
@@ -42,8 +43,10 @@ use oxidgene_db::sea_orm::DatabaseConnection;
 use uuid::Uuid;
 
 use crate::media::MediaStore;
+
 use crate::profile::ProfileService;
 use crate::workdir::WorkDir;
+pub(crate) use import_base::record_import_base;
 
 /// The format the change history records a sync's writes under, with the
 /// `import` category (docs/geneanet-sync.md §11.3).

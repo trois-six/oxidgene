@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-09T18:35:56Z }
+generated: { by: human:maintainer, at: 2026-12-09T19:00:04Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -198,13 +198,20 @@ The index changes when Geneanet rebuilds the base, which a full
 replacement does (§9); the key changes when the person is renamed. Both are
 kept, and §6.3 says how either is found again.
 
-**`geneanet_base`**: one per remote person and family the last sync
+**`geneanet_base`**: one per remote person and family both sides last
 agreed on, the base of the three-way merge: whether it is a person or a
 family, its remote key and index, the
 local record's id (kept as a plain value, so that the row outlives the
-record's deletion), the record as both sides agreed on it at the end of the
-last sync in the canonical form of §7 (JSON, versioned by a
-`format_version`), and the Geneanet `digest` read at that moment. Media keep
+record's deletion), the record as both sides agreed on it in the canonical
+form of §7 (JSON, versioned by a `format_version`), and the Geneanet
+`digest` read at that moment. An import that records identities (§13 phase
+0: a Geneanet import, a `.gw` file import) also records, in its
+transaction, a row for each person its identity keys and for each family,
+the record as imported: what the tree and Geneanet's tree held alike that
+day, the base a later link merges from. A sync's apply rewrites the rows
+it settles. `remote_record` holds Geneanet's state found since the base
+and not yet reviewed, in the same form: the export's record at a link
+whose base predates it (§5, step 4). Media keep
 their base beside their identity in `geneanet_identity` (the reference's
 person, box and the transcript's text hash, columns phase 1 adds), and a
 deleted medium's in the base of the persons it was linked to.
@@ -263,27 +270,39 @@ A tree is linked once, from the Geneanet section of the tree's settings
    hand when it has a key; a local person can be created on Geneanet
    (phase 3) or left out of the synchronisation, which records it as local
    only.
-4. **The base.** For each matched pair, the base is the remote record. A
-   difference between the pair then shows at the first sync as a local
-   change, which the reader sees in the review before anything is sent, and
-   can turn around (§8.3).
+4. **The base.** A matched pair whose tree record has a base in the current
+   form — the one its import recorded, or the one an earlier link and its
+   syncs agreed on — keeps it, and the export's record goes beside it as
+   Geneanet's state to review (`remote_record`) when it differs: the first
+   sync then merges the three states, Geneanet's changes since that base
+   going to OxidGene, OxidGene's to Geneanet, and a field both changed
+   differently a conflict (§8). Any other pair takes the export's record as
+   its base, a base of an older form included: a difference between the
+   pair then shows at the first sync as a local change, which the reader
+   sees in the review before anything is sent, and can turn around (§8.3).
+   Records the link creates take the export's record.
 
 The link is one transaction: the export's persons left unmatched are
 created in the tree with the families between persons of both sides, every
 identity and base row is written, and the link with the newest entry of each
 history as its cursors (none for a history still empty, whose every later
 entry is new) and no change history cursor: the first sync compares every
-linked record, which is how the differences found at the link show. The
+linked record, which is how the differences found at the link show; a
+record Geneanet's history does not name takes as Geneanet's state the one
+the link found beside its base, else the base, and a record still holding
+one comes back at each sync until a review settles it. The
 export is read in memory as a `.gw` import would write it, so that both sides
 are gathered and projected by the same code.
 
 A tree imported from Geneanet before phase 0 links like any other tree.
-Unlinking deletes the tree's link and base, and the identities naming no
-Geneanet record: a person left local or waiting to be created, a family's
-index. It keeps what each other record is on Geneanet — a person's key, a
-medium's deposit, view and reference —, which an import recorded and a new
-link matches by, without the synchronisation's index, choice
-(`local_only`) and media base. Nothing of the tree is deleted.
+Unlinking deletes the tree's link and the identities naming no Geneanet
+record: a person left local or waiting to be created, a family's index. It
+keeps what each other record is on Geneanet — a person's key, a medium's
+deposit, view and reference —, which an import recorded and a new link
+matches by, and the base, the last state both sides agreed on, which a new
+link merges from; without the synchronisation's indexes, choice
+(`local_only`), waiting marks, unreviewed Geneanet states (`remote_record`)
+and media base. Nothing of the tree is deleted.
 
 ## 6. A synchronisation
 

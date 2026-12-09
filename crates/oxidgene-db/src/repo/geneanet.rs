@@ -240,6 +240,10 @@ pub struct GeneanetBase {
     pub digest: Option<String>,
     /// OxidGene's state differs from `record` and waits to be sent.
     pub waiting: bool,
+    /// Geneanet's state read since `record` was agreed and not yet
+    /// reviewed, in the same form: the export's record at a link whose base
+    /// an import recorded before it (docs/geneanet-sync.md §4).
+    pub remote_record: Option<String>,
 }
 
 /// The records of a tree its change history names after a point
@@ -425,6 +429,7 @@ impl GeneanetRepo {
                 format_version: Set(row.format_version),
                 digest: Set(row.digest.clone()),
                 waiting: Set(row.waiting),
+                remote_record: Set(row.remote_record.clone()),
             });
             geneanet_base::Entity::insert_many(models)
                 .exec(db)
@@ -457,6 +462,7 @@ impl GeneanetRepo {
                 format_version: model.format_version,
                 digest: model.digest,
                 waiting: model.waiting,
+                remote_record: model.remote_record,
             })
             .collect())
     }
@@ -537,16 +543,26 @@ impl GeneanetRepo {
         Ok(())
     }
 
-    /// Unlink tree `tree_id`: delete its link and base, and the identities
-    /// naming no Geneanet record (a person left local or waiting to be
-    /// created, a family's index); keep what each other record is on
-    /// Geneanet — a person's key, a medium's deposit, view and reference —,
-    /// which an import recorded and a new link matches by, without the
-    /// synchronisation's index, choice and media base (docs/geneanet-sync.md
-    /// §5).
+    /// Unlink tree `tree_id`: delete its link and the identities naming no
+    /// Geneanet record (a person left local or waiting to be created, a
+    /// family's index); keep what each other record is on Geneanet — a
+    /// person's key, a medium's deposit, view and reference —, which an
+    /// import recorded and a new link matches by, and the base, the last
+    /// state both sides agreed on, which a new link merges from; without
+    /// the synchronisation's indexes, choice, waiting marks, unreviewed
+    /// Geneanet states and media base (docs/geneanet-sync.md §5).
     pub async fn unlink(db: &impl ConnectionTrait, tree_id: Uuid) -> Result<(), OxidGeneError> {
         use geneanet_identity::Column;
-        geneanet_base::Entity::delete_many()
+        geneanet_base::Entity::update_many()
+            .col_expr(
+                geneanet_base::Column::RemoteIndex,
+                Expr::value(Option::<i64>::None),
+            )
+            .col_expr(geneanet_base::Column::Waiting, Expr::value(false))
+            .col_expr(
+                geneanet_base::Column::RemoteRecord,
+                Expr::value(Option::<String>::None),
+            )
             .filter(geneanet_base::Column::TreeId.eq(tree_id))
             .exec(db)
             .await

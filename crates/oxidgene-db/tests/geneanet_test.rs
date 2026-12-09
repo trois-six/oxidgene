@@ -149,6 +149,7 @@ async fn a_base_row_outlives_its_record() {
         format_version: 1,
         digest: Some("fixture-digest".to_owned()),
         waiting: false,
+        remote_record: None,
     };
     GeneanetRepo::insert_base(&db, std::slice::from_ref(&row))
         .await
@@ -174,7 +175,8 @@ async fn a_base_row_outlives_its_record() {
 }
 
 #[tokio::test]
-async fn an_identity_is_rewritten_in_place_and_unlinking_keeps_what_names_a_geneanet_record() {
+async fn an_identity_is_rewritten_in_place_and_unlinking_keeps_what_names_a_geneanet_record_and_the_base()
+ {
     let db = setup_db().await;
     let tree = create_tree(&db).await;
     let person = create_person(&db, tree).await;
@@ -207,18 +209,20 @@ async fn an_identity_is_rewritten_in_place_and_unlinking_keeps_what_names_a_gene
         format_version: 1,
         digest: None,
         waiting: false,
+        remote_record: None,
     };
     GeneanetRepo::save_base(&db, tree, std::slice::from_ref(&row))
         .await
         .expect("adds");
     row.waiting = true;
     row.record = "{\"a\":1}".to_owned();
+    row.remote_record = Some("{\"a\":2}".to_owned());
     GeneanetRepo::save_base(&db, tree, std::slice::from_ref(&row))
         .await
         .expect("replaces");
     assert_eq!(
         GeneanetRepo::base_of_tree(&db, tree).await.unwrap(),
-        vec![row]
+        vec![row.clone()]
     );
     let link = GeneanetLink {
         tree_id: tree,
@@ -255,11 +259,16 @@ async fn an_identity_is_rewritten_in_place_and_unlinking_keeps_what_names_a_gene
             ..identity
         }]
     );
-    assert!(
-        GeneanetRepo::base_of_tree(&db, tree)
-            .await
-            .unwrap()
-            .is_empty()
+    // The base stays, the last state both sides agreed on, without the
+    // index, the waiting mark and Geneanet's unreviewed state.
+    assert_eq!(
+        GeneanetRepo::base_of_tree(&db, tree).await.unwrap(),
+        vec![GeneanetBase {
+            remote_index: None,
+            waiting: false,
+            remote_record: None,
+            ..row
+        }]
     );
     // Nothing else goes: the person stays.
     PersonRepo::get(&db, person).await.expect("still there");

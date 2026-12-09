@@ -952,6 +952,7 @@ enum GeneanetBase {
     FormatVersion,
     Digest,
     Waiting,
+    RemoteRecord,
 }
 
 #[derive(DeriveIden)]
@@ -2815,6 +2816,10 @@ async fn create_geneanet(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
                 // OxidGene's state differs from the base and waits to be
                 // sent to Geneanet.
                 .col(boolean(GeneanetBase::Waiting).default(false))
+                // Geneanet's state read since `record` was agreed and not
+                // yet reviewed: the export's record at a link whose base an
+                // import recorded before it.
+                .col(text_null(GeneanetBase::RemoteRecord))
                 .check(enum_check::<sea_enums::GeneanetBaseKind>(
                     "geneanet_base",
                     "kind",

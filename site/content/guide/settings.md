@@ -86,9 +86,9 @@ Download the tree as GEDCOM or GEDZIP, choose the destination program and the op
 
 A Geneanet account holds a single tree, so it can be linked to one tree of OxidGene at a time: linking a second tree to the same account stops at the sign-in, until the first is unlinked.
 
-If the tree changed on Geneanet since you imported it into OxidGene, the link cannot tell which side made those differences: the first synchronisation lists them under **To Geneanet**. Choose **Keep Geneanet for all** in that filter to take Geneanet's values.
+Link with a fresh export of your tree. A Geneanet or GeneWeb import records each person and family as imported, so the first synchronisation after the link tells the two sides apart: what you changed on Geneanet since the import comes under **To OxidGene**, what you changed in OxidGene under **To Geneanet**, and a field changed differently on both sides under **Conflicts**. A tree imported before OxidGene recorded this, or created otherwise, has no such record: the first synchronisation then lists every difference under **To Geneanet**, and **Keep Geneanet for all** in that filter takes Geneanet's values.
 
-**Unlink** forgets what OxidGene keeps to synchronise, after a confirmation; nothing is deleted in the tree or on Geneanet. What an import recorded of each person and photo on Geneanet stays, so that linking again finds them at once.
+**Unlink** forgets what OxidGene keeps to synchronise, after a confirmation; nothing is deleted in the tree or on Geneanet. What an import recorded of each person and photo on Geneanet stays, and so does the last state both sides agreed on, so that linking again finds them at once and tells the two sides' changes apart.
 
 ### Synchronise
 

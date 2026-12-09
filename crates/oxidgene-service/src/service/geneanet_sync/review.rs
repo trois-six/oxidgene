@@ -772,6 +772,7 @@ impl Writes {
             format_version: canonical::FORMAT_VERSION,
             digest: item.digest.clone(),
             waiting: is_waiting,
+            remote_record: None,
         });
         let person = record.kind == GeneanetBaseKind::Person;
         let key = item.key.clone().filter(|_| person);
@@ -972,7 +973,7 @@ fn kept(cursor: Option<Cursor>) -> Option<HistoryCursor> {
 }
 
 /// The persons of the identities, by their keys.
-fn refs_of(identities: &[GeneanetIdentity]) -> Refs {
+pub(super) fn refs_of(identities: &[GeneanetIdentity]) -> Refs {
     let mut refs = Refs::default();
     for identity in identities {
         if let (GeneanetRecord::Person(person), Some(key)) =
@@ -1320,11 +1321,14 @@ impl<'a> Builder<'a> {
                 merged.then_some(merged_into).flatten(),
             );
         }
-        // OxidGene's changes, and what waits.
+        // OxidGene's changes, what waits, and Geneanet's states a link
+        // found but no review settled yet.
         let waiting: Vec<Uuid> = self
             .bases
             .iter()
-            .filter(|b| b.kind == GeneanetBaseKind::Person && b.waiting)
+            .filter(|b| {
+                b.kind == GeneanetBaseKind::Person && (b.waiting || b.remote_record.is_some())
+            })
             .map(|b| b.entity_id)
             .collect();
         let pending: Vec<Uuid> = self
@@ -1352,9 +1356,10 @@ impl<'a> Builder<'a> {
             let key = base
                 .and_then(|b| b.remote_key.clone())
                 .or_else(|| self.refs.key(person).map(str::to_owned));
-            // Unchanged on Geneanet: its state is the base's.
-            let remote = self
-                .base_person(base)
+            // Not read from Geneanet: its state is the one a link found,
+            // else the base's.
+            let remote = base
+                .and_then(unreviewed_remote::<GwPerson>)
                 .map(|p| (p, base.and_then(|b| b.digest.clone())));
             if !self.index.has_person(person) && base.is_none() {
                 continue;
@@ -1516,7 +1521,10 @@ impl<'a> Builder<'a> {
             .chain(
                 self.bases
                     .iter()
-                    .filter(|b| b.kind == GeneanetBaseKind::Family && b.waiting)
+                    .filter(|b| {
+                        b.kind == GeneanetBaseKind::Family
+                            && (b.waiting || b.remote_record.is_some())
+                    })
                     .map(|b| b.entity_id),
             )
             .collect();
@@ -1530,7 +1538,7 @@ impl<'a> Builder<'a> {
             if base.is_none() && !self.index.is_family(family) {
                 continue;
             }
-            let remote = base.and_then(|b| canonical::from_json(&b.record, b.format_version).ok());
+            let remote = base.and_then(unreviewed_remote::<GwFamily>);
             let index = base
                 .and_then(|b| b.remote_index)
                 .and_then(|i| i32::try_from(i).ok());
@@ -1651,6 +1659,14 @@ impl<'a> Builder<'a> {
         };
         format!("{} & {}", name(&family.father), name(&family.mother))
     }
+}
+
+/// Geneanet's state of a record not read from it: the one a link found
+/// beside the base and no review settled yet (`remote_record`), else the
+/// base's (docs/geneanet-sync.md §5, step 4).
+fn unreviewed_remote<T: canonical::Canonical>(base: &GeneanetBase) -> Option<T> {
+    let record = base.remote_record.as_deref().unwrap_or(&base.record);
+    canonical::from_json(record, base.format_version).ok()
 }
 
 /// What became of a record, from which of its three states exist.
