@@ -88,7 +88,7 @@ Un compte Geneanet ne contient qu’un arbre : il ne peut être lié qu’à un 
 
 Si l’arbre a changé sur Geneanet depuis que vous l’avez importé dans OxidGene, la liaison ne peut pas savoir de quel côté viennent ces différences : la première synchronisation les liste sous **Vers Geneanet**. Choisissez **Garder Geneanet pour tout** dans ce filtre pour reprendre les valeurs de Geneanet.
 
-**Délier** oublie ce qu’OxidGene garde pour synchroniser, après confirmation ; rien n’est supprimé dans l’arbre ni sur Geneanet.
+**Délier** oublie ce qu’OxidGene garde pour synchroniser, après confirmation ; rien n’est supprimé dans l’arbre ni sur Geneanet. Ce qu’un import a enregistré de chaque personne et de chaque photo sur Geneanet reste, pour qu’une nouvelle liaison les retrouve aussitôt.
 
 ### Synchroniser
 

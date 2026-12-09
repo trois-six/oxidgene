@@ -88,7 +88,7 @@ A Geneanet account holds a single tree, so it can be linked to one tree of OxidG
 
 If the tree changed on Geneanet since you imported it into OxidGene, the link cannot tell which side made those differences: the first synchronisation lists them under **To Geneanet**. Choose **Keep Geneanet for all** in that filter to take Geneanet's values.
 
-**Unlink** forgets what OxidGene keeps to synchronise, after a confirmation; nothing is deleted in the tree or on Geneanet.
+**Unlink** forgets what OxidGene keeps to synchronise, after a confirmation; nothing is deleted in the tree or on Geneanet. What an import recorded of each person and photo on Geneanet stays, so that linking again finds them at once.
 
 ### Synchronise
 

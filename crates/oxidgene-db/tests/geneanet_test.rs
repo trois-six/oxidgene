@@ -174,7 +174,7 @@ async fn a_base_row_outlives_its_record() {
 }
 
 #[tokio::test]
-async fn an_identity_is_rewritten_in_place_and_unlinking_empties_the_three_tables() {
+async fn an_identity_is_rewritten_in_place_and_unlinking_keeps_what_names_a_geneanet_record() {
     let db = setup_db().await;
     let tree = create_tree(&db).await;
     let person = create_person(&db, tree).await;
@@ -232,13 +232,28 @@ async fn an_identity_is_rewritten_in_place_and_unlinking_empties_the_three_table
     };
     GeneanetRepo::save_link(&db, &link).await.expect("links");
 
+    // A person waiting to be created on Geneanet: a mark of the link.
+    let waiting = create_person(&db, tree).await;
+    GeneanetRepo::insert_identities(
+        &db,
+        vec![GeneanetIdentity::new(tree, GeneanetRecord::Person(waiting))],
+    )
+    .await
+    .expect("records the mark");
+
     GeneanetRepo::unlink(&db, tree).await.expect("unlinks");
     assert!(GeneanetRepo::link(&db, tree).await.unwrap().is_none());
-    assert!(
-        GeneanetRepo::identities_in_tree(&db, tree)
-            .await
-            .unwrap()
-            .is_empty()
+    // The key stays, without the index, the choice and the media base.
+    assert_eq!(
+        GeneanetRepo::identities_in_tree(&db, tree).await.unwrap(),
+        vec![GeneanetIdentity {
+            remote_index: None,
+            local_only: false,
+            reference_person: None,
+            reference_box: None,
+            transcript_hash: None,
+            ..identity
+        }]
     );
     assert!(
         GeneanetRepo::base_of_tree(&db, tree)

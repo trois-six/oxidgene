@@ -576,6 +576,25 @@ async fn a_link_matches_by_identity_creates_the_rest_and_lists_what_stays_unmatc
     assert!(fixture.bases().await.is_empty());
     let persons = fixture.call(Method::GET, "/persons?first=50", None).await;
     assert_eq!(persons["edges"].as_array().unwrap().len(), 7);
+    // What each person is on Geneanet stays, without the link's marks: the
+    // person kept local is no longer marked, and indexes are read again.
+    let identities = GeneanetRepo::identities_in_tree(&fixture.db, fixture.tree_id())
+        .await
+        .unwrap();
+    assert_eq!(identities.len(), 6, "{identities:?}");
+    assert!(
+        identities
+            .iter()
+            .all(|identity| identity.remote_key.is_some()
+                && identity.remote_index.is_none()
+                && !identity.local_only)
+    );
+    // A new link finds every person by that identity.
+    let proposal = fixture.link(EXPORT_GW, vec![local]).await;
+    assert_eq!(proposal["by_identity"], 6, "{proposal}");
+    assert!(proposal["remote_unmatched"].as_array().unwrap().is_empty());
+    let persons = fixture.call(Method::GET, "/persons?first=50", None).await;
+    assert_eq!(persons["edges"].as_array().unwrap().len(), 7);
 }
 
 #[tokio::test]
@@ -1413,4 +1432,17 @@ async fn persons_outside_the_tree_are_kept_local_and_keyless_ones_are_listed() {
     assert!(!local_only(&local));
     let persons = fixture.call(Method::GET, "/persons?first=50", None).await;
     assert_eq!(persons["edges"].as_array().unwrap().len(), 7, "{persons}");
+
+    // Unlinking keeps the medium's reference: a new link still tells the
+    // person outside the tree apart.
+    let (code, _) = send(
+        &fixture.app,
+        Method::DELETE,
+        &fixture.uri("/geneanet/sync/link"),
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::NO_CONTENT);
+    let proposal = fixture.propose(&export).await;
+    assert_eq!(proposal["outside_tree"], 1, "{proposal}");
 }

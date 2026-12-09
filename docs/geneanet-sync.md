@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-08T21:08:45Z }
+generated: { by: human:maintainer, at: 2026-12-08T21:47:48Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -278,7 +278,12 @@ export is read in memory as a `.gw` import would write it, so that both sides
 are gathered and projected by the same code.
 
 A tree imported from Geneanet before phase 0 links like any other tree.
-Unlinking deletes the three tables' rows of the tree and nothing else.
+Unlinking deletes the tree's link and base, and the identities naming no
+Geneanet record: a person left local or waiting to be created, a family's
+index. It keeps what each other record is on Geneanet — a person's key, a
+medium's deposit, view and reference —, which an import recorded and a new
+link matches by, without the synchronisation's index, choice
+(`local_only`) and media base. Nothing of the tree is deleted.
 
 ## 6. A synchronisation
 

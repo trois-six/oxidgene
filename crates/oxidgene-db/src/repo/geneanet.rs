@@ -537,16 +537,40 @@ impl GeneanetRepo {
         Ok(())
     }
 
-    /// Unlink tree `tree_id`: delete its link, identities and base, and
-    /// nothing else (docs/geneanet-sync.md §5).
+    /// Unlink tree `tree_id`: delete its link and base, and the identities
+    /// naming no Geneanet record (a person left local or waiting to be
+    /// created, a family's index); keep what each other record is on
+    /// Geneanet — a person's key, a medium's deposit, view and reference —,
+    /// which an import recorded and a new link matches by, without the
+    /// synchronisation's index, choice and media base (docs/geneanet-sync.md
+    /// §5).
     pub async fn unlink(db: &impl ConnectionTrait, tree_id: Uuid) -> Result<(), OxidGeneError> {
+        use geneanet_identity::Column;
         geneanet_base::Entity::delete_many()
             .filter(geneanet_base::Column::TreeId.eq(tree_id))
             .exec(db)
             .await
             .map_err(db_err)?;
+        // The link's own marks: a person left local or waiting to be
+        // created, a family's index. Nothing names a Geneanet record.
         geneanet_identity::Entity::delete_many()
-            .filter(geneanet_identity::Column::TreeId.eq(tree_id))
+            .filter(Column::TreeId.eq(tree_id))
+            .filter(Column::RemoteKey.is_null())
+            .filter(Column::DepositId.is_null())
+            .filter(Column::ViewId.is_null())
+            .filter(Column::ReferenceId.is_null())
+            .exec(db)
+            .await
+            .map_err(db_err)?;
+        // What a record is on Geneanet stays, as an import recorded it; the
+        // synchronisation's index, choice and media base go.
+        geneanet_identity::Entity::update_many()
+            .col_expr(Column::RemoteIndex, Expr::value(Option::<i64>::None))
+            .col_expr(Column::LocalOnly, Expr::value(false))
+            .col_expr(Column::ReferencePerson, Expr::value(Option::<String>::None))
+            .col_expr(Column::ReferenceBox, Expr::value(Option::<String>::None))
+            .col_expr(Column::TranscriptHash, Expr::value(Option::<String>::None))
+            .filter(Column::TreeId.eq(tree_id))
             .exec(db)
             .await
             .map_err(db_err)?;
