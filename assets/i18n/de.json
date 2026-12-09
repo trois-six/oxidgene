@@ -7502,6 +7502,7 @@
     "geneanet_sync.not_linked_window": "Alles läuft in einem Geneanet-Fenster ab, in dem Sie sich selbst anmelden, und auf keiner der beiden Seiten wird etwas geschrieben, bevor Sie bestätigen.",
     "geneanet_sync.link": "Mit meinem Geneanet-Stammbaum verknüpfen",
     "geneanet_sync.pick_export": "Der GeneWeb-Export (.gw) Ihres Geneanet-Stammbaums",
+    "geneanet_sync.window_cancel_hint": "Bitte lassen Sie dieses Fenster während der Synchronisierung geöffnet. Wenn Sie es schließen, wird sie abgebrochen.",
     "geneanet_sync.window_heading": "Synchronisierung mit Geneanet",
     "geneanet_sync.window_idle": "Lesen abgeschlossen. Sie können zu OxidGene zurückkehren.",
     "geneanet_sync.reading_histories": "Der Verlauf Ihres Geneanet-Stammbaums wird gelesen…",

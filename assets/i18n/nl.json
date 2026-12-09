@@ -7502,6 +7502,7 @@
     "geneanet_sync.not_linked_window": "Alles verloopt in een Geneanet-venster waarin u zelf inlogt, en aan geen van beide kanten wordt iets weggeschreven voordat u bevestigt.",
     "geneanet_sync.link": "Koppelen aan mijn Geneanet-stamboom",
     "geneanet_sync.pick_export": "De GeneWeb-export (.gw) van uw Geneanet-stamboom",
+    "geneanet_sync.window_cancel_hint": "Laat dit venster open tijdens de synchronisatie. Als u het sluit, wordt die gestopt.",
     "geneanet_sync.window_heading": "Synchroniseren met Geneanet",
     "geneanet_sync.window_idle": "Lezen voltooid. U kunt teruggaan naar OxidGene.",
     "geneanet_sync.reading_histories": "De geschiedenis van uw Geneanet-stamboom wordt gelezen…",

@@ -7502,6 +7502,7 @@
     "geneanet_sync.not_linked_window": "Todo se realiza en una ventana de Geneanet en la que usted inicia sesión, y no se escribe nada en ninguno de los dos lados antes de que usted confirme.",
     "geneanet_sync.link": "Vincular con mi árbol de Geneanet",
     "geneanet_sync.pick_export": "La exportación GeneWeb (.gw) de su árbol de Geneanet",
+    "geneanet_sync.window_cancel_hint": "Deje esta ventana abierta durante la sincronización. Cerrarla la detiene.",
     "geneanet_sync.window_heading": "Sincronización con Geneanet",
     "geneanet_sync.window_idle": "Lectura terminada. Puede volver a OxidGene.",
     "geneanet_sync.reading_histories": "Leyendo el historial de su árbol de Geneanet…",

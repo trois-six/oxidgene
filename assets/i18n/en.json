@@ -7502,6 +7502,7 @@
     "geneanet_sync.not_linked_window": "Everything runs in a Geneanet window where you sign in yourself, and nothing is written on either side before you confirm.",
     "geneanet_sync.link": "Link to my Geneanet tree",
     "geneanet_sync.pick_export": "The GeneWeb export (.gw) of your Geneanet tree",
+    "geneanet_sync.window_cancel_hint": "Please leave this window open during the synchronisation. Closing it stops it.",
     "geneanet_sync.window_heading": "Synchronising with Geneanet",
     "geneanet_sync.window_idle": "Reading done. You can go back to OxidGene.",
     "geneanet_sync.reading_histories": "Reading your Geneanet tree's history…",

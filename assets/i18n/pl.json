@@ -7587,6 +7587,7 @@
     "geneanet_sync.not_linked_window": "Wszystko odbywa się w oknie Geneanet, w którym logowanie wykonuje się samodzielnie, a po żadnej ze stron nic nie jest zapisywane przed potwierdzeniem.",
     "geneanet_sync.link": "Połącz z moim drzewem w Geneanet",
     "geneanet_sync.pick_export": "Eksport GeneWeb (.gw) drzewa w Geneanet",
+    "geneanet_sync.window_cancel_hint": "Pozostaw to okno otwarte podczas synchronizacji. Zamknięcie go przerywa ją.",
     "geneanet_sync.window_heading": "Synchronizacja z Geneanet",
     "geneanet_sync.window_idle": "Odczyt zakończony. Można wrócić do OxidGene.",
     "geneanet_sync.reading_histories": "Odczyt historii drzewa w Geneanet…",

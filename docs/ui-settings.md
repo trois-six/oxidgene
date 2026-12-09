@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-08T21:08:45Z }
+generated: { by: human:maintainer, at: 2026-12-09T17:47:35Z }
 ---
 
 
@@ -640,7 +640,10 @@ link of [Geneanet Synchronisation §5](geneanet-sync.md):
    offer; a person only in OxidGene waits to be created on Geneanet
    (**Create on Geneanet**, phase 3), unless ticked **Keep … in OxidGene
    only**, which **Keep all of them in OxidGene only**, above the list,
-   ticks or unticks for every person of it. **Link** records the link.
+   ticks or unticks for every person of it. **Link** records the link,
+   with a spinner while it writes; the card then shows the linked tree at
+   once, from the status the link answers. **Apply** shows the same
+   spinner.
 
 ### Linked
 
@@ -662,7 +665,8 @@ and how many changes wait to be sent, and offers:
 While the window reads, a progress line says what it reads (the histories,
 then N records of M). The review then lists the persons and families that
 changed, conflicts first, under three filters with their counts:
-**Conflicts**, **To OxidGene**, **To Geneanet**.
+**Conflicts**, **To OxidGene**, **To Geneanet**, opening on the first that
+lists a record.
 
 - Each record shows its name and dates, and one line per changed field or
   list element: its value in the base, in OxidGene and on Geneanet, the

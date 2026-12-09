@@ -61,6 +61,15 @@ pub(crate) fn GeneanetSection(tree_id: Uuid) -> Element {
         let _ = refresh();
         async move { api.geneanet_sync_status(tree_id).await.ok() }
     });
+    // The status last known: read again after each change, and set at once
+    // from the answer of a change that returns it, so that the card never
+    // shows the state before the change while the status is read again.
+    let mut known = use_signal(|| None::<GeneanetStatus>);
+    use_effect(move || {
+        if let Some(Some(read)) = status() {
+            known.set(Some(read));
+        }
+    });
     let Some(bridge) = bridge else {
         return rsx! {};
     };
@@ -71,6 +80,7 @@ pub(crate) fn GeneanetSection(tree_id: Uuid) -> Element {
         view,
         progress,
         error,
+        status: known,
     };
     rsx! {
         div { class: "settings-section geneanet-sync",
@@ -85,7 +95,9 @@ pub(crate) fn GeneanetSection(tree_id: Uuid) -> Element {
             }
             match view() {
                 View::Status => rsx! {
-                    StatusCard { tools: tools.clone(), status: status().flatten(), on_changed: move |_| *refresh.write() += 1 }
+                    if let Some(status) = known() {
+                        StatusCard { tools: tools.clone(), status, on_changed: move |_| *refresh.write() += 1 }
+                    }
                 },
                 View::Matching(proposal) => rsx! {
                     MatchingCard { tools: tools.clone(), proposal, on_changed: move |_| *refresh.write() += 1 }
@@ -109,6 +121,8 @@ struct Tools {
     view: Signal<View>,
     progress: Signal<Option<Progress>>,
     error: Signal<Option<String>>,
+    /// The status last known ([`GeneanetSection`]).
+    status: Signal<Option<GeneanetStatus>>,
 }
 
 impl PartialEq for Tools {
@@ -155,7 +169,7 @@ fn window_strings(i18n: &I18n) -> WindowStrings {
         heading: i18n.t("geneanet_sync.window_heading"),
         reading_list: i18n.t("geneanet_sync.reading_histories"),
         matching: i18n.t("geneanet_sync.reading_collection"),
-        cancel_hint: i18n.t("geneanet.window_cancel_hint"),
+        cancel_hint: i18n.t("geneanet_sync.window_cancel_hint"),
         idle: i18n.t("geneanet_sync.window_idle"),
     }
 }
@@ -315,15 +329,11 @@ fn encode(bytes: &[u8]) -> String {
 /// Not linked: what the synchronisation does, and the link; linked: the
 /// Geneanet tree, the last sync, what waits, Synchronise and Unlink.
 #[component]
-fn StatusCard(
-    tools: Tools,
-    status: Option<GeneanetStatus>,
-    on_changed: EventHandler<()>,
-) -> Element {
+fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
     let busy = tools.progress.read().is_some();
-    let Some(status) = status.filter(|s| s.linked) else {
+    if !status.linked {
         let tools = tools.clone();
         return rsx! {
             div { class: "settings-card",
@@ -339,7 +349,7 @@ fn StatusCard(
                 }
             }
         };
-    };
+    }
     let base = status.base.clone().unwrap_or_default();
     let synced = status.synced_at.map_or_else(
         || i18n.t("geneanet_sync.never_synced"),
@@ -465,7 +475,9 @@ fn MatchingCard(
         working.set(true);
         spawn(async move {
             match api.confirm_geneanet_link(tools.tree_id, &choices).await {
-                Ok(_) => {
+                Ok(linked) => {
+                    let mut status = tools.status;
+                    status.set(Some(linked));
                     view.set(View::Status);
                     on_changed.call(());
                 }
@@ -526,12 +538,11 @@ fn MatchingCard(
                 }
             }
             div { class: "geneanet-sync-actions",
-                button {
-                    class: "btn btn-primary",
-                    r#type: "button",
-                    disabled: working(),
+                BusyButton {
+                    label: i18n.t("geneanet_sync.confirm_link"),
+                    busy: working(),
+                    disabled: false,
                     onclick: confirm,
-                    {i18n.t("geneanet_sync.confirm_link")}
                 }
             }
         }
@@ -629,6 +640,14 @@ enum Filter {
 }
 
 impl Filter {
+    /// The filter a review opens on: the first that lists a record.
+    fn first_listing(records: &[GeneanetReviewRecord]) -> Self {
+        [Self::Conflicts, Self::ToOxidgene, Self::ToGeneanet]
+            .into_iter()
+            .find(|filter| records.iter().any(|record| filter.shows(record)))
+            .unwrap_or(Self::Conflicts)
+    }
+
     fn shows(self, record: &GeneanetReviewRecord) -> bool {
         match self {
             Self::Conflicts => record.needs_choice,
@@ -644,7 +663,8 @@ impl Filter {
 fn ReviewCard(tools: Tools, review: GeneanetReview, on_changed: EventHandler<()>) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
-    let mut filter = use_signal(|| Filter::Conflicts);
+    let opening = Filter::first_listing(&review.records);
+    let mut filter = use_signal(move || opening);
     let mut choices = use_signal(HashMap::<String, Choice>::new);
     let postponed_media = use_signal(HashSet::<String>::new);
     let mut working = use_signal(|| false);
@@ -739,12 +759,11 @@ fn ReviewCard(tools: Tools, review: GeneanetReview, on_changed: EventHandler<()>
                 }
             }
             div { class: "geneanet-sync-actions",
-                button {
-                    class: "btn btn-primary",
-                    r#type: "button",
-                    disabled: working() || !settled,
+                BusyButton {
+                    label: i18n.t("geneanet_sync.apply"),
+                    busy: working(),
+                    disabled: !settled,
                     onclick: apply,
-                    {i18n.t("geneanet_sync.apply")}
                 }
                 button {
                     class: "btn btn-outline",
@@ -753,6 +772,25 @@ fn ReviewCard(tools: Tools, review: GeneanetReview, on_changed: EventHandler<()>
                     {i18n.t("geneanet_sync.later")}
                 }
             }
+        }
+    }
+}
+
+/// A step's primary button, which shows a spinner and takes no click while
+/// its request runs: the link and Apply write the whole tree at once.
+#[component]
+fn BusyButton(label: String, busy: bool, disabled: bool, onclick: EventHandler<()>) -> Element {
+    rsx! {
+        button {
+            class: "btn btn-primary",
+            r#type: "button",
+            disabled: busy || disabled,
+            "aria-busy": busy,
+            onclick: move |_| onclick.call(()),
+            if busy {
+                span { class: "btn-spinner" }
+            }
+            "{label}"
         }
     }
 }
