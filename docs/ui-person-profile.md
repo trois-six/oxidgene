@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Person Profile"
 description: "Full person detail view with identity, timeline, family connections, media, and notes."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-11-27T21:39:25Z }
+generated: { by: human:maintainer, at: 2026-12-09T18:59:02Z }
 ---
 
 
@@ -225,6 +225,13 @@ Listed below the parents section, grouped by shared parents.
 ```
 
 Each sibling is clickable. If no siblings are known, this section is hidden.
+
+The years beside a parent, a spouse, a child or a sibling are their
+lifespan as a pedigree card writes it: the birth year, or the baptism's
+when no birth is dated, and the death year, or the burial's, each with its
+qualifier (`1674-1683..1686`). They are therefore the years the anomaly
+rules compare ([Tools §3.3](ui-tools.md)), whose rows name the events and
+dates compared.
 
 ---
 

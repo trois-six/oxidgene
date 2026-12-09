@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tools"
 description: "Tree tools page in tabs, one tool each: the anomalies of dates, filiations, unions, witnesses, records and places with their catalogue, the places the statistics cannot locate, the completeness of the ancestry from the SOSA root, the potential duplicates to merge or keep apart, a converter of dates between calendars, and dates written out in every language and in Latin and read back."
 tags: [oxidgene, specification, ui, tools]
-generated: { by: human:maintainer, at: 2026-11-30T19:13:22Z }
+generated: { by: human:maintainer, at: 2026-12-09T18:59:02Z }
 ---
 
 # Visual & Functional Specifications — Tools
@@ -112,7 +112,11 @@ projections do not carry:
   their row in the [Dictionary](ui-dictionary.md), where a place is renamed
   or merged. Beside them, what the rule measured: an age, a gap, a distance,
   a count, the event concerned (the two events a rule compares, joined by
-  ↔), the text recorded.
+  ↔), the text recorded. A filiation rule comparing a child's birth with a
+  parent's names both events with their dates instead — « Naissance
+  (enfant) : 22 oct. 1669 · Baptême (parent) : 9 févr. 1674 » —, so that a
+  baptism or a burial standing in for an undated birth or death reads as
+  one.
 - A click anywhere else on a row opens the profile of its subject, where the
   anomaly is corrected — the Dictionary row of the first place of an
   anomaly naming places alone, the couple of a union's anomaly that names

@@ -4,7 +4,7 @@ use oxidgene_core::types::AnomalyThresholds;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-use crate::statistics::PersonRef;
+use crate::statistics::{PersonRef, RecordDate};
 
 /// A place an anomaly names.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -78,6 +78,12 @@ pub struct Anomaly {
     pub event_type: Option<String>,
     /// The event `event_type` is compared with, for the rules comparing two.
     pub other_event_type: Option<String>,
+    /// The date of `event_type` as recorded, for the rules comparing two
+    /// dates: a child's birth or baptism against a parent's.
+    pub date: Option<RecordDate>,
+    /// The date of `other_event_type` as recorded: the parent's birth or
+    /// baptism, death or burial.
+    pub other_date: Option<RecordDate>,
     /// Recorded text the rule is about: an unreadable date, a relation, a
     /// given name.
     pub text: Option<String>,

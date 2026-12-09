@@ -357,6 +357,29 @@ fn anomaly_detail(i18n: &I18n, rule: &str, anomaly: &Anomaly) -> String {
         };
         parts.push(part);
     }
+    if let (Some(first), Some(second), Some(date), Some(other_date)) = (
+        &anomaly.event_type,
+        &anomaly.other_event_type,
+        &anomaly.date,
+        &anomaly.other_date,
+    ) {
+        // The two dates a filiation rule compared, the child's then the
+        // parent's, each named by the event it is: a baptism standing in
+        // for a birth reads as one.
+        for (key, event, date) in [
+            ("tools.anomalies.detail.child_event", first, date),
+            ("tools.anomalies.detail.parent_event", second, other_date),
+        ] {
+            parts.push(i18n.t_args(
+                key,
+                &[
+                    ("event", &event_type_label(i18n, event)),
+                    ("date", &date_text(i18n, Some(date))),
+                ],
+            ));
+        }
+        return finish_detail(i18n, rule, anomaly, parts);
+    }
     match (&anomaly.event_type, &anomaly.other_event_type) {
         (Some(first), Some(second)) => parts.push(format!(
             "{} \u{2194} {}",
@@ -366,6 +389,11 @@ fn anomaly_detail(i18n: &I18n, rule: &str, anomaly: &Anomaly) -> String {
         (Some(event_type), None) => parts.push(event_type_label(i18n, event_type)),
         _ => {}
     }
+    finish_detail(i18n, rule, anomaly, parts)
+}
+
+/// [`anomaly_detail`]'s last part, the text recorded, and the parts joined.
+fn finish_detail(i18n: &I18n, rule: &str, anomaly: &Anomaly, mut parts: Vec<String>) -> String {
     if let Some(text) = &anomaly.text {
         // A recorded age reads in words; any other text as recorded.
         match crate::utils::age_label(i18n, text).filter(|_| rule == "recorded_age_mismatch") {
@@ -1604,6 +1632,32 @@ fn DateWordsTool() -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A filiation anomaly names the two events it compared with their
+    /// dates, a baptism standing in for the parent's birth reading as one.
+    #[test]
+    fn a_filiation_anomaly_names_the_events_and_dates_compared() {
+        let i18n = I18n::new(crate::i18n::Language::try_from_code("fr").unwrap());
+        let recorded = |value: &str| -> crate::api::RecordDate {
+            serde_json::from_value(serde_json::json!({
+                "value": value, "value2": null, "qualifier": "exact",
+                "calendar": "gregorian", "sort": null
+            }))
+            .expect("a date")
+        };
+        let anomaly: Anomaly = serde_json::from_value(serde_json::json!({
+            "persons": [], "family_id": null, "places": [], "value": null,
+            "event_type": "birth", "other_event_type": "baptism",
+            "date": recorded("22 OCT 1669"), "other_date": recorded("9 FEB 1674"),
+            "text": null
+        }))
+        .expect("an anomaly");
+        let detail = anomaly_detail(&i18n, "parent_born_after_child", &anomaly);
+        assert!(detail.contains("(enfant) : 22 oct. 1669"), "{detail}");
+        assert!(detail.contains("(parent) : 9 févr. 1674"), "{detail}");
+        assert!(detail.to_lowercase().contains("baptême"), "{detail}");
+        assert!(!detail.contains('\u{2194}'), "{detail}");
+    }
 
     #[test]
     fn a_complete_date_has_a_weekday_in_every_calendar() {

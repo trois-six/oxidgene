@@ -455,6 +455,44 @@ fn spouses_repeated_homonymous_or_related() {
     );
 }
 
+/// A filiation anomaly carries the two events it compared, their types
+/// and dates: a parent known by a baptism alone is compared through it.
+#[test]
+fn a_filiation_anomaly_carries_the_events_it_compared() {
+    let mut father = person("Father", Sex::Male);
+    father.baptism = Some(day(EventType::Baptism, 1674, 2, 9));
+    father.death = Some(year(EventType::Death, 1690));
+    let mut mother = born(person("Mother", Sex::Female), year(EventType::Birth, 1645));
+    mother.burial = Some(day(EventType::Burial, 1660, 3, 1));
+    let mut child = born(
+        person("Child", Sex::Female),
+        day(EventType::Birth, 1669, 10, 22),
+    );
+    family(&mut father, &mut mother, vec![], &mut [&mut child]);
+    let result = run(&[father, mother, child]);
+    let item = |rule: &str| {
+        result
+            .rules
+            .iter()
+            .find(|r| r.rule == rule)
+            .and_then(|r| r.items.first().cloned())
+            .unwrap_or_else(|| panic!("{rule} found"))
+    };
+
+    let born_after = item("parent_born_after_child");
+    assert_eq!(born_after.event_type.as_deref(), Some("birth"));
+    assert_eq!(born_after.other_event_type.as_deref(), Some("baptism"));
+    let date = |d: &Option<oxidgene_contract::statistics::RecordDate>| {
+        d.as_ref().and_then(|d| d.value.clone())
+    };
+    assert_eq!(date(&born_after.date).as_deref(), Some("22 OCT 1669"));
+    assert_eq!(date(&born_after.other_date).as_deref(), Some("9 FEB 1674"));
+    // The mother's death, known by her burial alone.
+    let after_death = item("born_after_mother_death");
+    assert_eq!(after_death.other_event_type.as_deref(), Some("burial"));
+    assert_eq!(date(&after_death.other_date).as_deref(), Some("1 MAR 1660"));
+}
+
 #[test]
 fn lines_have_no_loop_and_run_down_the_years() {
     let mut grandfather = born(

@@ -5236,6 +5236,33 @@ async fn anomalies_read_events_links_and_places_beyond_the_projections() {
     let south = place_via_api(&app, &tree_id, "Qzxv South", Some((45.764, 4.8357))).await;
     let south_again = place_via_api(&app, &tree_id, "QZXV  south", None).await;
     let traveller = person("female", "Traveller").await;
+    // A father known by a baptism dated after his child's birth.
+    let late_father = person("male", "LateFather").await;
+    let late_mother = person("female", "LateMother").await;
+    let early_child = person("female", "EarlyChild").await;
+    add_event_via_api(
+        &app,
+        &tree_id,
+        ("person_id", &late_father),
+        "baptism",
+        "9 FEB 1860",
+    )
+    .await;
+    add_event_via_api(
+        &app,
+        &tree_id,
+        ("person_id", &early_child),
+        "birth",
+        "22 OCT 1850",
+    )
+    .await;
+    create_family_via_api(
+        &app,
+        &tree_id,
+        &[(&late_father, "husband"), (&late_mother, "wife")],
+        &[&early_child],
+    )
+    .await;
     placed_event_via_api(&app, &tree_id, &traveller, "birth", "2 FEB 1850", &north).await;
     placed_event_via_api(&app, &tree_id, &traveller, "baptism", "2 FEB 1850", &south).await;
     placed_event_via_api(
@@ -5290,6 +5317,16 @@ async fn anomalies_read_events_links_and_places_beyond_the_projections() {
     assert_eq!(distant["places"][1]["place_id"], south.as_str());
     assert_eq!(distant["event_type"], "birth");
     assert_eq!(distant["other_event_type"], "baptism");
+
+    // The two events a filiation rule compared, with their dates.
+    let late = &anomaly_rule(&body, "parent_born_after_child")["items"][0];
+    assert_eq!(late["persons"][0]["person_id"], early_child.as_str());
+    assert_eq!(late["persons"][1]["person_id"], late_father.as_str());
+    assert_eq!(late["event_type"], "birth");
+    assert_eq!(late["other_event_type"], "baptism");
+    assert_eq!(late["date"]["value"], "22 OCT 1850");
+    assert_eq!(late["other_date"]["value"], "9 FEB 1860");
+    assert_eq!(late["other_date"]["qualifier"], "exact");
 }
 
 /// A tree's anomaly thresholds: the defaults until set, set all at once (a

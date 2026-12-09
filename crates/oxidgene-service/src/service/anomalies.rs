@@ -24,7 +24,7 @@ use uuid::Uuid;
 use crate::reference::{PlaceLocation, ReferenceLang};
 use crate::service::event_date;
 use crate::service::statistics::{
-    PersonRef, PlaceReadings, PlaceUsage, carries, locate_used, person_ref,
+    PersonRef, PlaceReadings, PlaceUsage, carries, locate_used, person_ref, record_date,
 };
 use crate::tree_cache::TreeCache;
 pub use oxidgene_contract::anomalies::{Anomaly, AnomalyPlace, AnomalyRule, TreeAnomalies};
@@ -220,6 +220,8 @@ fn anomaly(persons: Vec<PersonRef>) -> Anomaly {
         value: None,
         event_type: None,
         other_event_type: None,
+        date: None,
+        other_date: None,
         text: None,
     }
 }
@@ -231,6 +233,9 @@ trait Found: Sized {
     fn with_event(self, event_type: EventType) -> Self;
     fn with_family(self, family_id: Uuid) -> Self;
     fn with_text(self, text: &str) -> Self;
+    /// With the two events a rule compared, `event` the subject's and
+    /// `other` the other person's, their types and dates as recorded.
+    fn with_compared(self, event: &ProfileEvent, other: &ProfileEvent) -> Self;
 }
 
 impl Found for Anomaly {
@@ -257,6 +262,13 @@ impl Found for Anomaly {
     fn with_text(mut self, text: &str) -> Self {
         self.text = Some(text.to_string());
         self
+    }
+
+    fn with_compared(mut self, event: &ProfileEvent, other: &ProfileEvent) -> Self {
+        self.date = Some(record_date(event));
+        self.other_date = Some(record_date(other));
+        self.with_event(event.event_type)
+            .with_other_event(other.event_type)
     }
 }
 
@@ -1109,8 +1121,19 @@ fn filiation<'a>(
         let Some(parent) = parent_id.as_ref().and_then(life) else {
             continue;
         };
-        for (rule, value) in parent_rules(born, parent, father) {
-            let pair = anomaly(vec![me.at(), parent.at()]);
+        for (rule, value, end) in parent_rules(born, parent, father) {
+            let mut pair = anomaly(vec![me.at(), parent.at()]);
+            // The two events compared: the child's birth or baptism, the
+            // parent's of the end the rule reads.
+            let parent_event = match end {
+                ParentEnd::Birth => parent.profile.birth_or_baptism(),
+                ParentEnd::Death => parent.profile.death_or_burial(),
+            };
+            if let (Some(child_event), Some(parent_event)) =
+                (me.profile.birth_or_baptism(), parent_event)
+            {
+                pair = pair.with_compared(child_event, parent_event);
+            }
             let anomaly = match value {
                 Some(value) => pair.with_value(value),
                 None => pair,
@@ -1120,20 +1143,40 @@ fn filiation<'a>(
     }
 }
 
+/// Which end of a parent's life a filiation rule compares the child's
+/// birth with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum ParentEnd {
+    /// The parent's birth, or baptism.
+    Birth,
+    /// The parent's death, or burial.
+    Death,
+}
+
+/// A filiation rule broken: its id, its value when it has one, and the end
+/// of the parent's life it compared.
+type ParentRule = (&'static str, Option<f64>, ParentEnd);
+
 /// The filiation rules a child born at `born` breaks with a parent, the
-/// `father` or else the mother: each rule with its value, when it has one.
-fn parent_rules(born: Span, parent: &Life<'_>, father: bool) -> Vec<(&'static str, Option<f64>)> {
-    let mut broken: Vec<(&'static str, Option<f64>)> = Vec::new();
-    if let Some(parent_born) = parent.birth {
-        broken.extend(parent_age_rule(born, parent_born, father, parent.limits));
+/// `father` or else the mother.
+fn parent_rules(born: Span, parent: &Life<'_>, father: bool) -> Vec<ParentRule> {
+    let mut broken: Vec<ParentRule> = Vec::new();
+    if let Some(parent_born) = parent.birth
+        && let Some((rule, value)) = parent_age_rule(born, parent_born, father, parent.limits)
+    {
+        broken.push((rule, value, ParentEnd::Birth));
     }
     if let Some(parent_died) = parent.death {
         if !father && parent_died.before(born) {
-            broken.push(("born_after_mother_death", None));
+            broken.push(("born_after_mother_death", None, ParentEnd::Death));
         }
         let least = parent_died.least_days_to(born);
         if father && least > parent.limits.posthumous_days {
-            broken.push(("born_long_after_father_death", Some(least as f64)));
+            broken.push((
+                "born_long_after_father_death",
+                Some(least as f64),
+                ParentEnd::Death,
+            ));
         }
     }
     broken

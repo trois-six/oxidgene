@@ -3,7 +3,7 @@ type: "API Specification"
 title: "API Contract"
 description: "REST and GraphQL contract for OxidGene, including endpoints, pagination, and payload conventions."
 tags: [oxidgene, specification, api, contract]
-generated: { by: human:maintainer, at: 2026-12-08T21:47:48Z }
+generated: { by: human:maintainer, at: 2026-12-09T18:59:02Z }
 ---
 
 
@@ -1627,7 +1627,8 @@ one entry per rule that found something, in the order of the catalogue of
 `category` being `dates`, `filiation`, `unions`, `witnesses`,
 `data_quality` (shown as *records*) or `places`, `severity` `error` or
 `warning`, and `items` at most 500 of the `count` found. An item is
-`{persons, family_id, places, value, event_type, other_event_type, text}`:
+`{persons, family_id, places, value, event_type, other_event_type, date,
+other_date, text}`:
 the persons concerned as `{person_id, name}`, the subject first (none for
 `place_spellings`); the union concerned; the places concerned as
 `{place_id, name}` (for `place_spellings` and `distant_places_same_day`);
@@ -1637,10 +1638,18 @@ the figure measured, in whole years for ages and gaps in years, in days for
 `unique_event_twice` (events of the type) and `child_of_several_families`
 (families); the event concerned, an `EventType` in snake_case, and the event
 it is compared with for `qualifier_contradiction` and
-`distant_places_same_day`; and the recorded text for `unreadable_date` (the
+`distant_places_same_day`; for the filiation rules comparing a child's
+birth with a parent's life (`parent_born_after_child`, `parent_too_young`,
+`father_too_old`, `mother_too_old`, `born_after_mother_death`,
+`born_long_after_father_death`), the two events compared — the child's
+birth or baptism as `event_type`, the parent's birth or baptism, death or
+burial as `other_event_type` — with their dates as recorded, `date` and
+`other_date` (`{value, value2, qualifier, calendar, sort}`, as the
+statistics give them), for the client to write in its language; and the recorded text for `unreadable_date` (the
 date as typed), `godparent_sex` (the relation), `given_name_sex` (the first
 given name) and `same_name_living_siblings` (the given names). GraphQL names
-them `familyId`, `eventType` and `otherEventType`, a place `placeId`.
+them `familyId`, `eventType`, `otherEventType` and `otherDate`, a place
+`placeId`.
 
 **Potential duplicates** returns `{count, pairs}`: every pair found and at
 most 500 of them, best first, each `{score, reasons, first, second,

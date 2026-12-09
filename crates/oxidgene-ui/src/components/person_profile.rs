@@ -487,37 +487,42 @@ struct OwnFamilies {
     as_child: Vec<Uuid>,
 }
 
-/// The "birth-death" suffix of every person in `sexes` who has one.
+/// The "birth-death" suffix of every person in `sexes` who has one: the
+/// birth year, or the baptism's when no birth is dated, and the death year,
+/// or the burial's — the years a pedigree card draws and the anomaly rules
+/// compare (`PersonProfile::birth_or_baptism`).
 fn lifespans(
     detail: &PersonDetailBundle,
     sexes: &HashMap<Uuid, Sex>,
     dates: crate::i18n::DateStyle,
 ) -> HashMap<Uuid, String> {
     // Years carry their qualifier so the narrative hedges the same way the
-    // pedigree cards do — "ca 1849" in both places.
-    let mut birth_years: HashMap<Uuid, QualifiedYear> = HashMap::new();
-    let mut death_years: HashMap<Uuid, QualifiedYear> = HashMap::new();
+    // pedigree cards do — "ca 1849" in both places. Each end keeps the first
+    // dated event of its kinds, in order of preference.
+    let mut years: HashMap<(Uuid, EventType), QualifiedYear> = HashMap::new();
     for e in &detail.events {
         let (Some(pid), Some(year)) = (e.person_id, e.qualified_year()) else {
             continue;
         };
-        match e.event_type {
-            EventType::Birth => {
-                birth_years.entry(pid).or_insert(year);
-            }
-            EventType::Death => {
-                death_years.entry(pid).or_insert(year);
-            }
-            _ => {}
+        if matches!(
+            e.event_type,
+            EventType::Birth | EventType::Baptism | EventType::Death | EventType::Burial
+        ) {
+            years.entry((pid, e.event_type)).or_insert(year);
         }
     }
+    let first = |pid: Uuid, kinds: [EventType; 2]| {
+        kinds
+            .into_iter()
+            .find_map(|kind| years.get(&(pid, kind)).copied())
+    };
     sexes
         .keys()
         .filter_map(|pid| {
             let lifespan = crate::components::pedigree_chart::format_lifespan(
                 dates,
-                birth_years.get(pid).copied(),
-                death_years.get(pid).copied(),
+                first(*pid, [EventType::Birth, EventType::Baptism]),
+                first(*pid, [EventType::Death, EventType::Burial]),
             );
             (!lifespan.is_empty()).then_some((*pid, lifespan))
         })
@@ -2290,6 +2295,87 @@ mod tests {
             "gallery": { "media": [], "vignettes": [] }
         }))
         .expect("a page bundle")
+    }
+
+    /// A relative's lifespan falls back to the baptism and the burial when
+    /// no birth or death is dated, as a pedigree card's does and as the
+    /// anomaly rules read it; a dated birth still wins over a baptism.
+    #[test]
+    fn a_relative_s_lifespan_falls_back_to_baptism_and_burial() {
+        let (person, birth, marriage) =
+            (Uuid::from_u128(1), Uuid::from_u128(2), Uuid::from_u128(3));
+        let wife = Uuid::from_u128(16);
+        let mut detail = cited_bundle(person, birth, marriage);
+        let dated = |id: u128,
+                     kind: &str,
+                     who: Uuid,
+                     value: &str,
+                     sort: &str,
+                     qualifier: &str,
+                     value2: Option<&str>| {
+            serde_json::from_value::<DomainEvent>(serde_json::json!({
+                "id": Uuid::from_u128(id), "tree_id": Uuid::nil(), "event_type": kind,
+                "date_value": value, "date_sort": sort, "date_qualifier": qualifier,
+                "date_value2": value2, "calendar": "gregorian", "cause": null,
+                "place_id": null, "person_id": who, "family_id": null,
+                "description": null, "created_at": "2026-01-01T00:00:00Z",
+                "updated_at": "2026-01-01T00:00:00Z"
+            }))
+            .expect("an event")
+        };
+        detail.events.extend([
+            // Baptized, an undated birth stub, a death known as a range.
+            dated(
+                40,
+                "baptism",
+                person,
+                "9 FEB 1674",
+                "1674-02-09",
+                "exact",
+                None,
+            ),
+            dated(
+                41,
+                "death",
+                person,
+                "1683",
+                "1683-01-01",
+                "between",
+                Some("1686"),
+            ),
+            // Born and baptized: the birth wins; buried only.
+            dated(
+                42,
+                "birth",
+                wife,
+                "22 OCT 1669",
+                "1669-10-22",
+                "exact",
+                None,
+            ),
+            dated(
+                43,
+                "baptism",
+                wife,
+                "23 OCT 1670",
+                "1670-10-23",
+                "exact",
+                None,
+            ),
+            dated(
+                44,
+                "burial",
+                wife,
+                "8 FEB 1728",
+                "1728-02-08",
+                "exact",
+                None,
+            ),
+        ]);
+        let sexes = HashMap::from([(person, Sex::Male), (wife, Sex::Female)]);
+        let spans = lifespans(&detail, &sexes, crate::i18n::DateStyle::DEFAULT);
+        assert_eq!(spans[&person], "1674-1683..1686");
+        assert_eq!(spans[&wife], "1669-1728");
     }
 
     /// The citation of an individual event carries its principal's name to

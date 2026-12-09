@@ -199,6 +199,16 @@ type Anomaly {
 	"""
 	otherEventType: String
 	"""
+	The date of `event_type` as recorded, for the rules comparing two
+	dates: a child's birth or baptism against a parent's.
+	"""
+	date: RecordDate
+	"""
+	The date of `other_event_type` as recorded: the parent's birth or
+	baptism, death or burial.
+	"""
+	otherDate: RecordDate
+	"""
 	Recorded text the rule is about: an unreadable date, a relation, a
 	given name.
 	"""

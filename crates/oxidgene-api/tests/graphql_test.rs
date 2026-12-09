@@ -5477,6 +5477,21 @@ async fn graphql_anomalies_read_events_links_and_places_beyond_the_projections()
     let south = place("Qzxv South", ", latitude: 45.764, longitude: 4.8357").await;
     let south_again = place("QZXV  south", "").await;
     let traveller = gql_named_person(&app, &tree_id, "FEMALE", "Traveller", "BRANCH_A").await;
+    // A father known by a baptism dated after his child's birth.
+    let late_father = gql_named_person(&app, &tree_id, "MALE", "LateFather", "BRANCH_A").await;
+    let late_mother = gql_named_person(&app, &tree_id, "FEMALE", "LateMother", "BRANCH_A").await;
+    let early_child = gql_named_person(&app, &tree_id, "FEMALE", "EarlyChild", "BRANCH_A").await;
+    let late_owner = format!(r#"personId: "{late_father}""#);
+    gql_event(&app, &tree_id, &late_owner, "BAPTISM", "9 FEB 1860").await;
+    let early_owner = format!(r#"personId: "{early_child}""#);
+    gql_event(&app, &tree_id, &early_owner, "BIRTH", "22 OCT 1850").await;
+    gql_family(
+        &app,
+        &tree_id,
+        &[(&late_father, "HUSBAND"), (&late_mother, "WIFE")],
+        &[&early_child],
+    )
+    .await;
     for (kind, date, place) in [
         ("BIRTH", "2 FEB 1850", &north),
         ("BAPTISM", "2 FEB 1850", &south),
@@ -5497,7 +5512,8 @@ async fn graphql_anomalies_read_events_links_and_places_beyond_the_projections()
         &format!(
             r#"{{ treeAnomalies(treeId: "{tree_id}") {{ thresholds {{ maxSameDayDistanceKm }}
                 rules {{ rule category count items {{ persons {{ personId }} familyId
-                    places {{ placeId name }} value eventType otherEventType text }} }} }} }}"#
+                    places {{ placeId name }} value eventType otherEventType text
+                    date {{ value qualifier }} otherDate {{ value qualifier }} }} }} }} }}"#
         ),
         None,
     )
@@ -5526,6 +5542,16 @@ async fn graphql_anomalies_read_events_links_and_places_beyond_the_projections()
     );
     assert_eq!(distant["places"][0]["placeId"], north.as_str());
     assert_eq!(distant["otherEventType"], "baptism");
+
+    // The two events a filiation rule compared, with their dates.
+    let late = &gql_anomaly_rule(result, "parent_born_after_child")["items"][0];
+    assert_eq!(late["persons"][0]["personId"], early_child.as_str());
+    assert_eq!(late["persons"][1]["personId"], late_father.as_str());
+    assert_eq!(late["eventType"], "birth");
+    assert_eq!(late["otherEventType"], "baptism");
+    assert_eq!(late["date"]["value"], "22 OCT 1850");
+    assert_eq!(late["otherDate"]["value"], "9 FEB 1860");
+    assert_eq!(late["otherDate"]["qualifier"], "EXACT");
 }
 
 /// The thresholds are set through `updateTree` as through REST: all at once,
