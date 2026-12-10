@@ -254,7 +254,7 @@ impl Act {
         if let Some(series) = Series::from_code(code) {
             return Some(Self::Series(series));
         }
-        if let Some(table) = code.strip_prefix('T') {
+        if let Some(table) = code.strip_prefix("T") {
             let valid = (1..=4).contains(&table.len())
                 && table.bytes().all(|byte| byte.is_ascii_uppercase());
             return valid.then(|| Self::Table(code.to_owned()));
@@ -1076,8 +1076,10 @@ impl CitationParts {
         act_at: usize,
         grammar: &CitationGrammar,
     ) -> Option<Self> {
-        let (head, mut act) = match decennial_before(fields, act_at) {
-            Some(table) => (act_at - 1, table),
+        let before =
+            decennial_before(fields, act_at).or_else(|| register_before_its_table(fields, act_at));
+        let (head, mut act) = match before {
+            Some(act) => (act_at - 1, act),
             None => (act_at, act_field(fields[act_at])?),
         };
         let parish_at = (head > 2).then(|| head - 1);
@@ -1347,6 +1349,22 @@ fn decennial_before(fields: &[&str], act_at: usize) -> Option<Act> {
         return None;
     }
     Act::decennial_of(one_kind(fields[act_at])?)
+}
+
+/// A register followed by its own table, `M - TM - 1706-1723`: the
+/// marriages bound with the table of the marriages, read as the register,
+/// like `M+TM`. The table code is at `act_at` and names one kind the
+/// register just before it holds, after the locality's first field at
+/// least; `TD` is the decennial tables (`decennial_before`).
+fn register_before_its_table(fields: &[&str], act_at: usize) -> Option<Act> {
+    let register_at = act_at.checked_sub(1).filter(|at| *at >= 2)?;
+    let code = match Act::from_code(fields[act_at])? {
+        Act::Table(code) if code != DECENNIAL => code,
+        _ => return None,
+    };
+    let kind = one_kind(code.strip_prefix("T")?)?;
+    let register = Act::from_code(fields[register_at])?;
+    register.kinds().contains(&kind).then_some(register)
 }
 
 /// The Gregorian first year of a period field: `1877`, `1702-1703`, `an XII`,
@@ -2349,6 +2367,36 @@ mod tests {
         assert_eq!(citation.act, Act::Register(vec![ActKind::Birth]));
         // Neither an act nor a series: no citation.
         assert_eq!(parse("AD99 - Exampleville - Cadastre - 1830"), None);
+    }
+
+    #[test]
+    fn a_register_followed_by_its_table_is_the_register() {
+        let citation = parse(
+            "AD99 - Exampleville - M - TM - 1706-1723 - 9 Mi 999 R 999 - acte 210 - vue 283g/1085",
+        )
+        .expect("a register with its table");
+        assert_eq!(citation.act, Act::Register(vec![ActKind::Marriage]));
+        assert_eq!(
+            (citation.locality.as_str(), citation.parish.as_deref()),
+            ("Exampleville", None)
+        );
+        assert_eq!(citation.period.as_deref(), Some("1706-1723"));
+        assert_eq!(
+            citation.call_number,
+            Some(CallNumber::new("9 Mi 999 R 999"))
+        );
+        let parish = parse("AD99 - Exampleville - Saint-Exemple - BMS - TB - 1750")
+            .expect("with its parish");
+        assert_eq!(
+            parish.act,
+            Act::Register(vec![ActKind::Baptism, ActKind::Marriage, ActKind::Burial])
+        );
+        assert_eq!(parish.parish.as_deref(), Some("Saint-Exemple"));
+        // A table of a kind the register does not hold stays a table, after
+        // a parish.
+        let table = parse("AD99 - Exampleville - N - TM - 1750").expect("a table");
+        assert_eq!(table.act, Act::Table("TM".to_owned()));
+        assert_eq!(table.parish.as_deref(), Some("N"));
     }
 
     #[test]
