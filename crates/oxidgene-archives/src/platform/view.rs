@@ -25,8 +25,10 @@ use crate::{ArchiveTarget, ArchiveView, Renumbering};
 /// but starts before it, is a volume the portal merged with earlier years
 /// since the citation was numbered: the cited views are moved by the images
 /// added before them (a cited view 38 of 184 for 1832-1851 is view 155 of
-/// the 301 of 1818-1851). Otherwise they are kept; [`view_target`] says
-/// either way that the numbering differs.
+/// the 301 of 1818-1851). Otherwise they are kept, unless the register
+/// counts a few images fewer (within a tenth) and they fall beyond its
+/// last: they are then counted from its end. [`view_target`] says either
+/// way that the numbering differs.
 pub(crate) fn cited_views(
     citation: &CitationParts,
     image_count: usize,
@@ -41,14 +43,35 @@ pub(crate) fn cited_views(
             side: view.side,
         })
         .collect();
-    if views
-        .iter()
-        .all(|view| view.view >= 1 && usize::from(view.view) <= image_count)
-    {
+    let within = |views: &[CitedView]| {
         views
-    } else {
-        Vec::new()
+            .iter()
+            .all(|view| view.view >= 1 && usize::from(view.view) <= image_count)
+    };
+    if within(&views) {
+        return views;
     }
+    // A register counting a few images fewer than cited (within a tenth),
+    // the cited view beyond its last: the images it lost came before the
+    // view, which is counted from the end (view 69 of 69 is 67 of 67).
+    let lost = citation
+        .view_count
+        .zip(u16::try_from(image_count).ok())
+        .filter(|(cited, count)| count < cited && cited - count <= (cited / 10).max(1))
+        .map(|(cited, count)| cited - count);
+    if let Some(lost) = lost {
+        let from_end: Vec<CitedView> = views
+            .iter()
+            .map(|view| CitedView {
+                view: view.view.saturating_sub(lost),
+                side: view.side,
+            })
+            .collect();
+        if within(&from_end) {
+            return from_end;
+        }
+    }
+    Vec::new()
 }
 
 /// The images a register holds before the cited part of it: the difference
@@ -143,6 +166,25 @@ mod tests {
         assert_eq!(cited_views(&cited, 13, None).len(), 2);
         assert_eq!(cited_views(&cited, 6, None).len(), 2);
         assert!(cited_views(&cited, 5, None).is_empty());
+    }
+
+    /// A register that lost a few images since the citation: a view cited
+    /// beyond its last is counted from its end.
+    #[test]
+    fn counts_a_view_beyond_a_register_a_few_images_short_from_its_end() {
+        let last = citation("AD44 - Exampleville - (aucun) - M - 1685-1724 - vue 69g/69");
+        let numbers = |count: usize| -> Vec<u16> {
+            cited_views(&last, count, None)
+                .iter()
+                .map(|view| view.view)
+                .collect()
+        };
+        assert_eq!(numbers(67), [67]);
+        // A view within the register keeps its number.
+        let within = citation("AD44 - Exampleville - (aucun) - M - 1685-1724 - vue 12g/69");
+        assert_eq!(cited_views(&within, 67, None)[0].view, 12);
+        // Many images fewer: another register, no view.
+        assert!(numbers(50).is_empty());
     }
 
     /// A view 0 built by hand opens no view rather than reaching an
