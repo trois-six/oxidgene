@@ -676,7 +676,8 @@ lists a record.
 
 - Each record shows its name and dates, and one line per changed field or
   list element: its value in the base, in OxidGene and on Geneanet, the
-  side that changed it marked; the record says the editor and date of its
+  side that changed it marked, and a note rendered with its line breaks
+  and characters as the person page shows it; the record says the editor and date of its
   newest entry in Geneanet's history, and is marked when OxidGene changed
   it again while the review was open.
 - A conflict line has two choices, **Keep OxidGene** and **Keep Geneanet**;

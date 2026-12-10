@@ -25,6 +25,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "note bodies are sanitized by ammonia (oxidgene_db::html) when stored",
     ),
     (
+        "pages/geneanet_settings.rs",
+        "note_html_for_display(&value)",
+        "a Geneanet review's notes, every side sanitized by ammonia (oxidgene_db::html) as stored",
+    ),
+    (
         "components/pedigree_chart/lineage.rs",
         "\"{title}\"",
         "svg_title, which escapes with escape_xml",

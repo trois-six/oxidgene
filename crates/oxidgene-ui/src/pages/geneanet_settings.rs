@@ -27,6 +27,7 @@ use crate::geneanet::{
     GeneanetBridge, GeneanetFailure, SyncWindowEvent, WindowStrings, use_geneanet_bridge,
 };
 use crate::i18n::{I18n, use_i18n};
+use crate::utils::note_html_for_display;
 
 /// What the section shows.
 #[derive(Clone, PartialEq)]
@@ -965,16 +966,20 @@ fn LineReview(
             .insert(path.clone(), side);
     };
     let mut keep_geneanet = keep.clone();
-    let empty = String::from("—");
+    let note = matches!(line.field.as_str(), "notes" | "note");
     rsx! {
         tr { class: if conflict { "geneanet-sync-line-conflict" } else { "" },
             td { {field_label(&i18n, &line.field)} }
-            td { {line.base.clone().unwrap_or_else(|| empty.clone())} }
-            td { class: if line.kind == GeneanetChangeKind::ToGeneanet { "geneanet-sync-changed" } else { "" },
-                {line.oxidgene.clone().unwrap_or_else(|| empty.clone())}
+            ValueCell { value: line.base.clone(), note, changed: false }
+            ValueCell {
+                value: line.oxidgene.clone(),
+                note,
+                changed: line.kind == GeneanetChangeKind::ToGeneanet,
             }
-            td { class: if line.kind == GeneanetChangeKind::ToOxidgene { "geneanet-sync-changed" } else { "" },
-                {line.geneanet.clone().unwrap_or_else(|| empty.clone())}
+            ValueCell {
+                value: line.geneanet.clone(),
+                note,
+                changed: line.kind == GeneanetChangeKind::ToOxidgene,
             }
             td {
                 if conflict {
@@ -993,6 +998,30 @@ fn LineReview(
                 }
             }
         }
+    }
+}
+
+/// One side's value of a review line, `changed` on the side that changed;
+/// a note rendered as the person page renders it.
+///
+/// Every note value of a review is in the form OxidGene stores, sanitized
+/// on the way in (docs/geneanet-sync.md §7.5), whichever side it comes from.
+#[component]
+fn ValueCell(value: Option<String>, note: bool, changed: bool) -> Element {
+    let class = if changed { "geneanet-sync-changed" } else { "" };
+    match value {
+        Some(value) if note => rsx! {
+            td {
+                class,
+                dangerous_inner_html: note_html_for_display(&value),
+            }
+        },
+        Some(value) => rsx! {
+            td { class, {value} }
+        },
+        None => rsx! {
+            td { class, "—" }
+        },
     }
 }
 
