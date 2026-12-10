@@ -36,7 +36,7 @@ use serde::Deserialize;
 
 use super::locality::{LocalityStyle, forms};
 use super::markup::{self, fold};
-use super::select::{Candidate, narrow};
+use super::select::{Candidate, describe, narrow};
 use super::view::{cited_views, view_target};
 use super::{
     Access, BoxFuture, Licence, Platform, PortalEndpoint, Query, is_https_origin, refuse_series,
@@ -579,7 +579,8 @@ async fn resolve(
     if found.anywhere {
         localities = vec![""];
     }
-    let matches = match narrow(&found.candidates, citation, &localities).as_slice() {
+    let kept = narrow(&found.candidates, citation, &localities);
+    let matches = match kept.as_slice() {
         // The register: its cited views where its sheets of thumbnails
         // number them, otherwise its locality's lots or its own sheets,
         // behind the licence the reader passes first.
@@ -608,12 +609,25 @@ async fn resolve(
         .locality
         .as_deref()
         .map_or_else(|| settings.entry(), |locality| settings.lots(locality));
+    // The lots left, or the first ones found when none is left, described
+    // for the reader.
+    let listed: Vec<&Candidate<Lot>> = if kept.is_empty() {
+        found.candidates.iter().take(LISTED).collect()
+    } else {
+        kept.into_iter().take(LISTED).collect()
+    };
     Ok(ArchiveTarget::Results {
         url,
         matches: Some(matches),
-        candidates: Vec::new(),
+        candidates: listed
+            .into_iter()
+            .map(|lot| describe(lot, citation, None))
+            .collect(),
     })
 }
+
+/// The lots an unresolved result describes at most.
+const LISTED: usize = 10;
 
 /// The cited views of a lot of `images` images — shifted where the lot
 /// holds earlier years than the citation counted (§7) —, each the viewer's address

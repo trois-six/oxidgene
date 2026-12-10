@@ -154,7 +154,12 @@ pub(super) fn lots(page: &str) -> Vec<Lot> {
                 id,
                 period: format!("{first}-{last}"),
                 act: strip_tags(cells.get(start + 2)?),
-                images: first_number(&strip_tags(cells.get(start + 3)?)),
+                // The count alone in its cell, its thousands set apart by
+                // a no-break space the cell's text reads as a space
+                // (`1 128`).
+                images: first_number(
+                    &strip_tags(cells.get(start + 3)?).replace(char::is_whitespace, ""),
+                ),
             })
         })
         .collect()

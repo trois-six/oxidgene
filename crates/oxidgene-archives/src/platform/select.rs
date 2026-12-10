@@ -14,23 +14,32 @@
 //! 2. narrows them by the citation's parts, in order: call number, act kind,
 //!    parish, period, the act or matricule number within the numbers a
 //!    register spans, image count, then, among registers carrying the cited
-//!    call number, the period written exactly as cited (`1696` among
-//!    `1695-1696 (janvier)` and `1696`, a year being otherwise read as the
-//!    act's rather than the register's), stopping at the first that leaves
+//!    call number — or, for a citation without one, among registers all
+//!    showing one call number (`Mairie`) —, the period written exactly as
+//!    cited (`1696` among `1695-1696 (janvier)` and `1696`, a year being
+//!    otherwise read as the act's rather than the register's), stopping at
+//!    the first that leaves
 //!    exactly one. A part the citation lacks is skipped, and so is one that
 //!    would leave none, since a portal may write a parish or a period
 //!    differently.
 //!    The call number is the exception: a cited call number that no
-//!    candidate carries means the register may not be among them, and the
+//!    candidate carries, while they show theirs, means the register may not
+//!    be among them, and the
 //!    answer is the results rather than a guess — unless exactly one
 //!    candidate both covers the cited year and has the cited image count,
 //!    strong evidence of a call number the portal writes otherwise. Several
 //!    candidates carrying the cited call number are parts of one register,
 //!    each dated by where it starts: the cited number is tried before the
 //!    period among them.
+//!    Where the portal shows no call number at all, the register the cited
+//!    period overlaps whose image count is nearest the cited one (within a
+//!    tenth) is chosen first, a period spanning several registers included.
 //! 3. refuses the one candidate left when its period does not hold the
-//!    cited register period and its image count is another: a register
-//!    sharing the cited call number, returned in place of the cited one.
+//!    cited register period and its image count is another, beyond a few
+//!    images: a register sharing the cited call number, returned in place
+//!    of the cited one. The others are then narrowed once more without it,
+//!    their one row left kept unless it is refused too (a row showing the
+//!    cited parish beside the cited register showing none).
 //!
 //! The period helpers read the period texts portals display, segments,
 //! act codes, notes and Republican years included.
@@ -98,13 +107,22 @@ pub(crate) fn narrow<'c, T>(
     citation: &CitationParts,
     localities: &[&str],
 ) -> Vec<&'c Candidate<T>> {
-    let kept = narrow_by_parts(candidates, citation, localities);
-    if let [only] = kept.as_slice()
-        && another_register(only, citation)
-    {
-        return Vec::new();
+    let kept = narrow_by_parts(candidates, citation, localities, None);
+    let [only] = kept.as_slice() else {
+        return kept;
+    };
+    if !another_register(only, citation) {
+        return kept;
     }
-    kept
+    // The parts chose another register than the cited one (a row showing
+    // the cited parish beside the cited register showing none): the others
+    // are narrowed once more without it, whose one row left must not be
+    // another either.
+    let again = narrow_by_parts(candidates, citation, localities, Some(only));
+    match again.as_slice() {
+        [other] if !another_register(other, citation) => again,
+        _ => Vec::new(),
+    }
 }
 
 /// Whether the one register the citation's parts left shows both a period
@@ -123,10 +141,19 @@ fn another_register<T>(candidate: &Candidate<T>, citation: &CitationParts) -> bo
     let holds = period_spans(period)
         .into_iter()
         .any(|span| span.0 <= cited.0 && cited.1 <= span.1);
-    let other_count = citation
-        .view_count
-        .is_some_and(|count| candidate.images.is_some_and(|images| images != count));
+    let other_count = citation.view_count.is_some_and(|count| {
+        candidate
+            .images
+            .is_some_and(|images| !near_count(images, count))
+    });
     !holds && other_count
+}
+
+/// Whether a register's image count is the cited one but for a few images a
+/// portal added or removed since the citation was written: within a tenth
+/// of it (429 for a cited 425, 194 for 195).
+fn near_count(images: u16, count: u16) -> bool {
+    images.abs_diff(count) <= (count / 10).max(1)
 }
 
 /// The cited period's bounds, `yyyymmdd`, when it is a register's own
@@ -144,9 +171,11 @@ fn cited_span(citation: &CitationParts) -> Option<(u32, u32)> {
         .filter(|&(first, last)| !(first % 10_000 == 101 && last == first + 1130))
 }
 
-/// [`narrow`] by the citation's parts, before the check that the one
-/// register left is not another.
-fn narrow_by_parts<'c, T>(
+/// The candidates of the cited locality ([`select`], step 1): those whose
+/// locality, folded, is one of the accepted forms or a name the place
+/// dictionary knows for it, failing any those of a commune renamed since
+/// the citation; every candidate for a series cited without a locality.
+pub(crate) fn of_cited_locality<'c, T>(
     candidates: &'c [Candidate<T>],
     citation: &CitationParts,
     localities: &[&str],
@@ -158,7 +187,7 @@ fn narrow_by_parts<'c, T>(
     let others = OtherNames::new(citation, localities);
     // A name the place dictionary knows for the cited locality is the
     // cited locality.
-    let mut kept: Vec<&Candidate<T>> = candidates
+    let kept: Vec<&Candidate<T>> = candidates
         .iter()
         .filter(|candidate| {
             anywhere
@@ -168,7 +197,23 @@ fn narrow_by_parts<'c, T>(
         })
         .collect();
     if kept.is_empty() && !anywhere {
-        kept = renamed_locality(candidates, citation, &others);
+        renamed_locality(candidates, citation, &others)
+    } else {
+        kept
+    }
+}
+
+/// [`narrow`] by the citation's parts, before the check that the one
+/// register left is not another, without the `refused` one.
+fn narrow_by_parts<'c, T>(
+    candidates: &'c [Candidate<T>],
+    citation: &CitationParts,
+    localities: &[&str],
+    refused: Option<&Candidate<T>>,
+) -> Vec<&'c Candidate<T>> {
+    let mut kept = of_cited_locality(candidates, citation, localities);
+    if let Some(refused) = refused {
+        kept.retain(|candidate| !std::ptr::eq(*candidate, refused));
     }
     if let [only] = kept.as_slice()
         && contradicts(only, citation)
@@ -179,8 +224,20 @@ fn narrow_by_parts<'c, T>(
         return kept;
     }
 
+    // A portal showing no call number at all cannot carry the cited one:
+    // among the registers the cited period overlaps, the image count then
+    // tells the cited one, a period spanning several of them included
+    // (`1677-1689` for `1677-1682`, `1679` and `1683-1689`).
+    let shown = kept.iter().any(|candidate| candidate.call_number.is_some());
+    if citation.call_number.is_some()
+        && !shown
+        && let Some(counted) = counted_within_period(&kept, citation)
+    {
+        return vec![counted];
+    }
+
     let mut parts_of_register = false;
-    if let Some(call_number) = &citation.call_number {
+    if let Some(call_number) = citation.call_number.as_ref().filter(|_| shown) {
         // The rows carrying the most of the cited call numbers: a register
         // cited by its microfilm's, shared by several, and its own.
         let carried = |candidate: &Candidate<T>| {
@@ -205,6 +262,12 @@ fn narrow_by_parts<'c, T>(
         }
     }
 
+    // Rows sharing one call number the citation does not give (`Mairie`)
+    // are the parts of one register as well.
+    if citation.call_number.is_none() {
+        parts_of_register = shares_call_number(&kept);
+    }
+
     for criterion in criteria(citation, parts_of_register).iter().flatten() {
         let matching: Vec<&Candidate<T>> = kept
             .iter()
@@ -218,6 +281,82 @@ fn narrow_by_parts<'c, T>(
         }
     }
     nearest_image_count(kept, citation)
+}
+
+/// The one register whose period overlaps the cited one and whose image
+/// count is nearest the cited view count, within a tenth of it; `None` when
+/// the citation gives neither, or two registers are as near.
+fn counted_within_period<'c, T>(
+    kept: &[&'c Candidate<T>],
+    citation: &CitationParts,
+) -> Option<&'c Candidate<T>> {
+    let count = citation.view_count?;
+    let cited: Vec<(u32, u32)> = period_spans(citation.period.as_deref()?);
+    let within: Vec<(&Candidate<T>, u16)> = kept
+        .iter()
+        .copied()
+        .filter(|candidate| {
+            candidate.period.as_deref().is_some_and(|period| {
+                period_spans(period).iter().any(|span| {
+                    cited
+                        .iter()
+                        .any(|cited| span.0 <= cited.1 && cited.0 <= span.1)
+                })
+            })
+        })
+        .filter_map(|candidate| {
+            let images = candidate.images?;
+            near_count(images, count).then(|| (candidate, images.abs_diff(count)))
+        })
+        .collect();
+    let nearest = within.iter().map(|(_, distance)| *distance).min()?;
+    match within
+        .iter()
+        .filter(|(_, distance)| *distance == nearest)
+        .collect::<Vec<_>>()
+        .as_slice()
+    {
+        [(only, _)] => Some(*only),
+        _ => None,
+    }
+}
+
+/// Whether every row shows the same call number.
+fn shares_call_number<T>(kept: &[&Candidate<T>]) -> bool {
+    let mut call_numbers = kept
+        .iter()
+        .map(|candidate| candidate.call_number.as_deref());
+    call_numbers
+        .next()
+        .flatten()
+        .is_some_and(|first| call_numbers.all(|other| other == Some(first)))
+}
+
+/// The one register several rows the citation cannot tell apart are, when
+/// the portal shows them all alike, part for part, and alike in what the
+/// adapter reads besides (`same`, such as a table's range of surnames): one
+/// register listed twice. `None` when any part tells two rows apart.
+pub(crate) fn listed_twice<'c, T, K: PartialEq>(
+    kept: &[&'c Candidate<T>],
+    same: impl Fn(&T) -> K,
+) -> Option<&'c Candidate<T>> {
+    let shown = |candidate: &Candidate<T>| {
+        (
+            candidate.locality.clone(),
+            candidate.call_number.clone(),
+            candidate.act.clone(),
+            candidate.parish.clone(),
+            candidate.period.clone(),
+            candidate.images,
+            candidate.numbers,
+        )
+    };
+    let (first, rest) = kept.split_first()?;
+    (!rest.is_empty()
+        && rest.iter().all(|other| {
+            shown(other) == shown(first) && same(&other.payload) == same(&first.payload)
+        }))
+    .then_some(*first)
 }
 
 /// What a candidate shows and its verdict on each part of the citation, for
@@ -1113,6 +1252,127 @@ mod tests {
             ),
             Selection::Many(101)
         );
+    }
+
+    #[test]
+    fn rows_sharing_a_call_number_the_citation_lacks_are_parts_of_one_register() {
+        // A register kept by the town hall, `Mairie` on both rows: the cited
+        // period, written as one row's, names it.
+        let candidates = [
+            candidate(
+                "Exampleville",
+                "Mairie",
+                "BMS",
+                "1715-1716 (janvier)",
+                13,
+                1,
+            ),
+            candidate("Exampleville", "Mairie", "BMS", "1716", 13, 2),
+        ];
+        assert_eq!(
+            chosen(
+                &candidates,
+                "AB12 - Exampleville - Saint-Exemple - BMS - 1716 - Mairie - vue 3g/13"
+            ),
+            Selection::Many(102)
+        );
+        // Rows of other call numbers are not parts of one register: the year
+        // stays the act's.
+        let apart = [
+            candidate(
+                "Exampleville",
+                "Mairie 1",
+                "BMS",
+                "1715-1716 (janvier)",
+                13,
+                1,
+            ),
+            candidate("Exampleville", "Mairie 2", "BMS", "1716", 13, 2),
+        ];
+        assert_eq!(
+            chosen(
+                &apart,
+                "AB12 - Exampleville - Saint-Exemple - BMS - 1716 - vue 3g/13"
+            ),
+            Selection::Many(2)
+        );
+    }
+
+    #[test]
+    fn without_call_numbers_on_the_portal_the_image_count_names_the_register_of_the_period() {
+        // The portal shows no call number; the cited period spans three of
+        // its registers, told apart by their image counts.
+        let candidates = [
+            candidate("Exampleville", "", "BMS", "1669-1676", 176, 1),
+            candidate("Exampleville", "", "BMS", "1677-1682", 194, 2),
+            candidate("Exampleville", "", "BMS", "1679-1679", 36, 3),
+            candidate("Exampleville", "", "BMS", "1683-1689", 497, 4),
+        ];
+        let title = |views: &str| {
+            format!("AB12 - Exampleville - Saint-Exemple - BMS - 1677-1689 - 5MI999 - vue {views}")
+        };
+        assert_eq!(chosen(&candidates, &title("76g/497")), Selection::Many(104));
+        // One image fewer on the portal than cited.
+        assert_eq!(
+            chosen(&candidates, &title("170g/195")),
+            Selection::Many(102)
+        );
+        // No count near the cited one: the year decides, and the register it
+        // leaves, holding neither the cited period nor its count, is refused.
+        assert_eq!(chosen(&candidates, &title("10g/300")), Selection::Many(0));
+    }
+
+    #[test]
+    fn a_register_refused_as_another_gives_way_to_the_cited_one() {
+        // The row showing the cited parish is another register; the cited
+        // one shows no parish.
+        let mut with_parish = candidate("Exampleville", "", "BMS", "1762-1775", 108, 1);
+        with_parish.parish = Some("Notre-Dame".to_owned());
+        let rows = [
+            with_parish,
+            candidate("Exampleville", "", "BMS", "1775-1792", 138, 2),
+        ];
+        assert_eq!(
+            chosen(
+                &rows,
+                "AB12 - Exampleville - Notre-Dame - B - 1775-1792 - vue 9d/138"
+            ),
+            Selection::Many(102)
+        );
+        // No other register is the cited one either: nothing.
+        let mut with_parish = candidate("Exampleville", "", "BMS", "1762-1775", 108, 1);
+        with_parish.parish = Some("Notre-Dame".to_owned());
+        let rows = [
+            with_parish,
+            candidate("Exampleville", "", "BMS", "1793-1802", 90, 2),
+        ];
+        assert_eq!(
+            chosen(
+                &rows,
+                "AB12 - Exampleville - Notre-Dame - B - 1775-1792 - vue 9d/138"
+            ),
+            Selection::Many(0)
+        );
+    }
+
+    #[test]
+    fn a_register_listed_twice_alike_is_one() {
+        let twice = [
+            candidate("Exampleville", "3E99/1", "BMS", "1678", 23, 1),
+            candidate("Exampleville", "3E99/1", "BMS", "1678", 23, 2),
+        ];
+        let kept: Vec<&Candidate<u8>> = twice.iter().collect();
+        assert_eq!(listed_twice(&kept, |_| ()).map(|row| row.payload), Some(1));
+        // What the adapter reads besides tells them apart.
+        assert_eq!(listed_twice(&kept, |payload| *payload), None);
+        // Any part shown otherwise, too.
+        let apart = [
+            candidate("Exampleville", "3E99/1", "BMS", "1678", 23, 1),
+            candidate("Exampleville", "3E99/1", "BMS", "1678", 24, 2),
+        ];
+        let kept: Vec<&Candidate<u8>> = apart.iter().collect();
+        assert_eq!(listed_twice(&kept, |_| ()), None);
+        assert_eq!(listed_twice(&kept[..1], |_| ()), None);
     }
 
     #[test]

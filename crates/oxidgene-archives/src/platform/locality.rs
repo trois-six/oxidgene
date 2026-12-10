@@ -7,7 +7,7 @@
 use serde::Deserialize;
 
 use super::markup::fold;
-use crate::citation::CitationParts;
+use crate::citation::{Act, CitationParts};
 
 /// How a portal writes a locality: the setting `locality_style` of the
 /// adapters that search by locality label.
@@ -300,6 +300,9 @@ pub(crate) struct OtherNames {
     cited: Vec<String>,
     known: Vec<String>,
     shortened: Option<String>,
+    /// The cited locality is an office of a series (a recruitment bureau),
+    /// which a portal may name after the towns of a merger.
+    office: bool,
 }
 
 impl OtherNames {
@@ -330,6 +333,7 @@ impl OtherNames {
             cited,
             known,
             shortened,
+            office: matches!(citation.act, Act::Series(_)),
         }
     }
 
@@ -347,12 +351,21 @@ impl OtherNames {
         if self.shortened.as_ref() == Some(&folded) {
             return Some(Renamed::Shortened);
         }
-        self.cited
+        let extended = self
+            .cited
             .iter()
             .chain(&self.known)
             .chain(&self.shortened)
-            .any(|base| extends(name, base))
-            .then_some(Renamed::Extended)
+            .any(|base| extends(name, base));
+        // An office named after the towns of a merger, the cited one the
+        // last word: `Bureau de Brest-Châteaulin` for `Châteaulin`.
+        let joined = self.office
+            && self.cited.iter().any(|base| {
+                folded
+                    .strip_suffix(base.as_str())
+                    .is_some_and(|before| before.ends_with(' '))
+            });
+        (extended || joined).then_some(Renamed::Extended)
     }
 
     /// Whether a portal's name is one the place dictionary knows for the
@@ -683,6 +696,23 @@ mod tests {
         .unwrap();
         citation.alternate_localities = alternates.iter().map(|name| (*name).to_owned()).collect();
         citation
+    }
+
+    #[test]
+    fn an_office_named_after_a_merger_stands_for_each_of_its_towns() {
+        let mut citation = parts("Exampleville", &[]);
+        citation.act = Act::Series(crate::citation::Series::from_code("RM").unwrap());
+        let others = OtherNames::new(&citation, &[&citation.locality]);
+        assert_eq!(
+            others.renamed("Bureau de Autreville-Exampleville"),
+            Some(Renamed::Extended)
+        );
+        assert_eq!(others.renamed("Bureau de Exampleville-Autreville"), None);
+        assert_eq!(others.renamed("Bureau de Examplevilleneuve"), None);
+        // A commune is no office: a compound name is another place.
+        let commune = parts("Exampleville", &[]);
+        let others = OtherNames::new(&commune, &[&commune.locality]);
+        assert_eq!(others.renamed("Saint-Exampleville"), None);
     }
 
     #[test]

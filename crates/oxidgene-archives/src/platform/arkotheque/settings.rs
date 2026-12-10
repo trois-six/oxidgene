@@ -498,6 +498,25 @@ impl Settings {
         query
     }
 
+    /// These settings searching the whole cited period rather than its
+    /// first year, where the period filter is a slider that does not already
+    /// and the citation's period spans years: `None` otherwise.
+    pub(super) fn spanning(&self, citation: &CitationParts) -> Option<Self> {
+        let period = self.fields.period.as_ref()?;
+        let slider = period.mode.unwrap_or(Mode::Slider) == Mode::Slider;
+        let spans = period_ranges(citation.period.as_deref()?)
+            .first()
+            .is_some_and(|(first, last)| first < last);
+        if period.span || period.keyed || period.end.is_some() || !slider || !spans {
+            return None;
+        }
+        let mut wide = self.clone();
+        if let Some(period) = &mut wide.fields.period {
+            period.span = true;
+        }
+        Some(wide)
+    }
+
     /// The filters of the unfiltered search's first `size` rows: what the
     /// search page shows before the reader filters it.
     #[cfg(any(test, feature = "live"))]

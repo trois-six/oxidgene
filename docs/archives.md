@@ -773,14 +773,22 @@ Resolution:
    registers of half a month). Rows still tied go to the one whose image
    count is nearest the cited one, within a tenth of it (a portal's
    register gaining a few images since the citation). A cited call number
-   that no row carries ends the selection with the results, unless exactly
-   one row covers the cited year with the cited image count; a lone row
+   that no row carries, while the rows show theirs, ends the selection with
+   the results, unless exactly one row covers the cited year with the cited
+   image count; rows showing no call number at all (the Côtes-d'Armor's
+   lots) leave it aside, the row the cited period overlaps whose image
+   count is nearest the cited one, within a tenth, being chosen first — a
+   period spanning several rows (`1677-1689` for `1677-1682`, `1679` and
+   `1683-1689`) included; a lone row
    showing both another call number and another image count than the cited
    ones is no match either (a citation of an older digitisation), nor is
    the one row left whose period does not hold the cited register period
-   and whose image count is another (a parish's yearly registers sharing
+   and whose image count is another, beyond a few images (a parish's yearly registers sharing
    one call number, the cited year's missing from the results and the
-   previous one, ending in its January, returned alone).
+   previous one, ending in its January, returned alone); the other rows
+   are then narrowed once more without it, and their one row left, unless
+   refused in turn, is the cited register (a row showing the cited parish
+   chosen over the cited register, which shows none).
    A table split into ranges of surnames (`cells.names`) is first narrowed
    to the rows whose range holds a cited surname, from its first surname to
    its last, both included: the first, among the cited couple's partners,
@@ -803,7 +811,26 @@ Resolution:
    parts of some 600 entries, `04/01/1918 (n° d'ordre 601)` to
    `15/01/1918 (n° d'ordre 1201)`): among them the cited number is tried
    before the period, which would keep the part a register's first year
-   dates rather than the one holding the entry.
+   dates rather than the one holding the entry; last, the period written
+   exactly as cited singles one out (`1696` among `1695-1696 (janvier)` and
+   `1696` under one call number), a year being otherwise read as the act's
+   rather than the register's. Rows of a citation without a call number
+   that all show one (`Mairie`, a register kept by the town hall) are such
+   parts too. Rows alike in every part shown, and in what the adapter reads
+   besides (the record's title, its localities, a range of surnames), are
+   one register the engine lists twice (the Loire-Atlantique's `3 E 56 / 1`
+   of one year): the first is opened.
+   A citation of a microfilm the portal now serves as the numbered parts
+   of one digitisation (the Yvelines' `4E 1995 5Mi 335 TER [1112990/1]`
+   and `4E 1996 5Mi 335 TER [1112990/2]` for a cited `5MI335TER` of 394
+   views) leaves no row: the engine is then searched once more over the
+   whole cited period (a slider of its first and last years), and the
+   parts carrying the cited call number whose periods meet the cited one
+   are read in order. When exactly one run of consecutive parts counts the
+   cited images exactly (245 and 149), the cited views are counted across
+   it: the part holding the first is opened on them (view 300 is the
+   second part's 55), with `renumbering` (§7). No run, or several, leave
+   the results.
    Act cells written as codes must hold every cited kind;
    words the search already filtered are left to the engine. A period cell
    may hold several segments (`1598-1613 , 1656-1667`,
@@ -1094,7 +1121,7 @@ department on a portal two archives share). The `portal` settings are:
 | `page` | The search page's name in the menu where it differs from the search's (`listerecensement` for `recensement`); default `search`. |
 | `fonds` | A finding aid whose page holds the form: the search runs within it, `<prefix>/fonds/<fonds>/<search>/n:<node>`. |
 | `layout` | The results' layout, a path segment before the node, where the default layout is not the one the settings read: `Tableau`, `tableau`, `tabulaire`, `etatcivil_tableau` (named by the portal's own layout tabs; a wrong name answers no row). |
-| `fields` | Names of the form inputs: the optional `locality` (a commune, or the recruitment or registration bureau of a series; none for a series searched by year alone), `act`, `year_from` and `year_to` (both or neither), or `year`, a single year's input (an exact year, a select of census years, checkboxes of years `RECH_date[]`); `number`, the input of an index of persons that takes the cited matricule; `surname`, the input of an index of persons that takes the cited person's surname (`Rech_nom`), declared only by a collection of series whose rows name their person (`columns.person`); `call_number`, the input taking the cited call number (`RECH_cote`), on a portal whose search by locality alone answers too slowly for its largest communes; and `year_margin`, years searched on either side of the cited one by `year_from` and `year_to` (default 0). |
+| `fields` | Names of the form inputs: the optional `locality` (a commune, or the recruitment or registration bureau of a series; none for a series searched by year alone), `act`, `year_from` and `year_to` (both or neither), or `year`, a single year's input (an exact year, a select of census years, checkboxes of years `RECH_date[]`); `number`, the input of an index of persons that takes the cited matricule; `surname`, the input of an index of persons that takes the cited person's surname (`Rech_nom`), declared only by a collection of series whose rows name their person (`columns.person`); `call_number`, the input taking the cited call number (`RECH_cote`), on a portal whose search by locality alone answers too slowly for its largest communes; `parish`, the input taking the cited parish (`RECH_paroisse`), sent only once more after a search whose registers fill more than a page; and `year_margin`, years searched on either side of the cited one by `year_from` and `year_to` (default 0). |
 | `localities` | For a locality input taking a fixed list — the checkboxes of a form's recruitment subdivisions —, each value with the names citations give it: `{"Subdivision de Exampleville": ["Exampleville"]}`. The cited locality is sent as the value it or its name matches (case, accents and punctuation ignored), and a locality none names is not sent at all, every value then searched. Default none: the input takes the cited locality as written. |
 | `params` | Inputs sent with every search, with their values: `{"RECH_departement": "Exampledept"}`, `{"RECH_typeregistre": "registre paroissial"}`, `{"RECH_images": "1"}` (digitised registers only). |
 | `acts` | Map from document code to the act filter, omitted where the form has none. A string is the value of the `act` input, which a name ending in `[]` makes a checkbox list: a combined act repeats it once per kind (`RECH_acte[]=B&RECH_acte[]=M`), publications of banns as marriages, and a value two kinds share (`naissance|baptême`, `NB`, `Baptême ou naissance`) is sent once. Values are the form's own labels or globs (`bapt*`). An object gives inputs of its own, with their values: `{"RECH_doc": "EC", "RECH_acte2": "*aissanc*"}`; a combined act without its own entry is then searched by its first kind. Every kind the collection holds needs one, a series included, unless the form has no act filter. |
@@ -1102,7 +1129,7 @@ department on a portal two archives share). The `portal` settings are:
 
 Resolution:
 
-1. `GET <prefix>/resultats/<search>[/<layout>]/n:<node>?<locality input>=<locality>&<act filter>&<params>&<years>&<number input>=<number>&<call-number input>=<call number>&type=<search>` — or `<prefix>/fonds/<fonds>/<search>/n:<node>?…` within a finding aid — the address a form submission reaches through a redirect from `<prefix>/recherche/…`. Values are the readable names and labels; no key is needed. `results_url` is this address. The locality is a **substring** match on most searches (`Exampleville` also returns `Exampleville-lès-Bois`). When the answer holds no register of the cited locality and no row names it — a commune the portal lists under another name, `Exampleville` for a cited `Exampleville-sous-Bois` — the search is sent once more with the other name §5.1 gives (*Other names of the locality*): a name the place dictionary knows for it, else the cited name without its qualifier, whose substring match lists every name extending it; that search's address is then `results_url` of what follows. The years are an interval test, both inputs the cited year (widened by `year_margin` on a portal whose index dates a register `mars - décembre 1672` by other years), or the single `year` input; a citation without a year omits them. Only an index of persons with a `number` input receives the cited matricule, which finds the person's row, and only a collection with a `call_number` input the cited call number, as written: the Gironde's search of `Bordeaux` for a year's deaths lists the registers of every section of the city and outlasts the portal's own gateway (`504 Gateway Time-out`), while the same search with the call number answers its one register in a second. A search by call number that answers no row — a call number the portal writes otherwise, or the original's where it shows its copy's — is sent once more without it. An index of persons whose settings name a `surname` input is sent the cited person's surname (§5.1, `CitationParts::person`) only where the other parts cannot single out the person's row: with the first search when the citation gives no matricule or the form takes none — a class lists every person of its bureau —, and otherwise once more after the search by matricule, when its rows are more than a page, or several none of whose persons is the cited one alone (step 4): the matricule a class's register shares with its volunteers' registers, by arm. That search's address is then `results_url` of what follows; `results_url` built without a request carries the surname where the first search would. The given names are never sent: they are compared on the rows. Each of these runs at most once. The portal otherwise learns the locality, the act, the collection's own inputs and the year, nothing else of the citation. Portals that answer with a redirect to `…/tableau/<finding aid>/n:<node>` are followed on their origin.
+1. `GET <prefix>/resultats/<search>[/<layout>]/n:<node>?<locality input>=<locality>&<act filter>&<params>&<years>&<number input>=<number>&<call-number input>=<call number>&type=<search>` — or `<prefix>/fonds/<fonds>/<search>/n:<node>?…` within a finding aid — the address a form submission reaches through a redirect from `<prefix>/recherche/…`. Values are the readable names and labels; no key is needed. `results_url` is this address. The locality is a **substring** match on most searches (`Exampleville` also returns `Exampleville-lès-Bois`). When the answer holds no register of the cited locality and no row names it — a commune the portal lists under another name, `Exampleville` for a cited `Exampleville-sous-Bois` — the search is sent once more with the other name §5.1 gives (*Other names of the locality*): a name the place dictionary knows for it, else the cited name without its qualifier, whose substring match lists every name extending it; that search's address is then `results_url` of what follows. The years are an interval test, both inputs the cited year (widened by `year_margin` on a portal whose index dates a register `mars - décembre 1672` by other years), or the single `year` input; a citation without a year omits them. Only an index of persons with a `number` input receives the cited matricule, which finds the person's row, and only a collection with a `call_number` input the cited call number, as written: the Gironde's search of `Bordeaux` for a year's deaths lists the registers of every section of the city and outlasts the portal's own gateway (`504 Gateway Time-out`), while the same search with the call number answers its one register in a second. A search by call number that answers no row — a call number the portal writes otherwise, or the original's where it shows its copy's — is sent once more without it. A search answering more registers than its page shows — a city's registers of one year, its parishes' together: 78 for `Poitiers` in 1775 at the Vienne archives, 20 a page — is sent once more with the cited parish where the settings name a `parish` input and the citation a parish; its registers are kept unless there are none (a parish the portal writes otherwise), and its address is then `results_url` of what follows. An index of persons whose settings name a `surname` input is sent the cited person's surname (§5.1, `CitationParts::person`) only where the other parts cannot single out the person's row: with the first search when the citation gives no matricule or the form takes none — a class lists every person of its bureau —, and otherwise once more after the search by matricule, when its rows are more than a page, or several none of whose persons is the cited one alone (step 4): the matricule a class's register shares with its volunteers' registers, by arm. That search's address is then `results_url` of what follows; `results_url` built without a request carries the surname where the first search would. The given names are never sent: they are compared on the rows. Each of these runs at most once. The portal otherwise learns the locality, the act, the collection's own inputs, the year and, on that second search, the parish, nothing else of the citation. Portals that answer with a redirect to `…/tableau/<finding aid>/n:<node>` are followed on their origin.
 2. The answer is a Ligeo page when it holds `div#arc_liste_update`, or `div#arc_fonds_notice` within a finding aid. Any other body is an anti-bot challenge when it bears the signature of Anubis or of the F5 pages (`ResolveError::Challenged`, §5.2: not drift), and a changed shape otherwise. The count is in `p.nb_reponses > span` or `span.arc_nbr_reponses`. The results are a table whose header row (`tr.entete`) names the columns of its rows (`tr.pair`, `tr.impair`), a list of notices (`tr.arc_pair`, `tr.arc_impair` of `div#linear_liste`, or `li.arc_notice` in a finding aid) whose items carry their labels (`<strong class="arc_libelle_strong">Commune : </strong>…`), or nothing (no match). A column the settings name that a table lacks is a changed shape; a notice shows only the items it has. More answers than rows read (pages of 5 to 50 rows) gives `Results` with the count rather than a guess.
 3. Each row gives:
    - its **places**, every one its locality cell names, read whole from the `title` of the cell's `div.arc_info` where the portal shortens the cell to fit (`Exampleville (…) / Autreville......`, the communes a registration office serves): a name with the thesaurus qualifier of the places it lies within (`Hameau (Exampleville, Exampledept ; lieu-dit)`, an article written back before the name, `Bourg (Le)`), several places in one cell (`Exampleville (…), Autreville (…)`, or one after another), a place within a commune after it (`Exampleville / Saint-Exemple (paroisse)`, `Exampleville — Ancienne`, `Exampleville -- Rue …`, a city's section `Exampleville -- Section 3`, `EXAMPLEVILLE Hameau`, `Exampleville, paroisse Saint-Exemple`), without bracketed notes (`[aujourd'hui : …]`), the last step of a finding aid's path (`Registres > Exampleville`), an office or district standing for its seat (`Bureau de Exampleville`, `subdivision de …`, `Canton de …`); on a title, the head up to ` : `, `, `, `. `, `.- `, ` - `, ` n°` or a word starting with a digit, after a leading call number (`9 M 99 - Exampleville - 1901`), and its parish (`Exampleville : Saint-Exemple, paroisse de …`, `paroisse de Saint-Exemple.`);
@@ -2226,8 +2253,13 @@ code always does. `RP` is the census series' code, never a register word:
 written as an act it reads the census, while `registres paroissiaux` written
 out stays the parish registers.
 Years read as periods: `1745-1760`, `1745 – 1760`, `1745 à 1760`, a
-Republican year `an XII`, a tilde before them marking them approximate
-(`~1850`) set aside; a full date (`12/03/1752`, `1er mars 1752`) is the
+Republican year `an XII`, a range ending in one or starting with one (`1793-an
+IV`, `an VII-1807`), a tilde before them marking them approximate
+(`~1850`) set aside; the segments right after the register's period that
+hold a period alone continue it, joined by commas (`mariages 1600 ;
+1685-1775` is `1600, 1685-1775`), while a year a spaced dash cuts off joins
+the year before it into one range (`1745 - 1760`); a full date
+(`12/03/1752`, `1er mars 1752`) is the
 act's, used only when nothing else gives a year. A proper name — capitalized
 words with the particles between them, no keyword — is a locality: one a
 preposition introduces after a document word first, then one written as a
@@ -2244,8 +2276,9 @@ table comes before the act kinds of its text, which say what it indexes
 **Decennial tables of one kind.** In an archive that holds each kind's
 decennial tables apart (§3.1, `TDN`, `TDM`, `TDD`), tables cited as `TD`
 are those of the kind given, in order: by the normalized form, a kind
-letter in the field after the period (`TD - 1923-1932 - M`) or the code
-itself (`TDM`); by the words, the one kind of civil act named beside the
+letter in the field after the period (`TD - 1923-1932 - M`) or before it
+(`TD - M - 1923-1932`), or the code itself (`TDM`); by the words, the one
+kind of civil act named beside the
 tables (`tables décennales des mariages`, `table décennale, décès`); by the
 cited event, its kind (a marriage's tables for a marriage). Without a kind,
 they stay `TD`, the tables of every kind, searched together. In any other
@@ -2351,6 +2384,11 @@ spells:
   `Exampleville-Billancourt`, `Exampleville (Department, France)`) —, never
   a part of the place after a dash, a comma or a slash (`EXAMPLEVILLE -
   Section A`).
+- **An office named after a merger.** For a series, whose locality is an
+  office (a recruitment bureau), a name whose last word is the cited one
+  (`Bureau de Brest-Châteaulin` for `Châteaulin`, the two bureaux merged):
+  it extends the cited name as above. A commune is never so read
+  (`Saint-Exampleville` is another place).
 
 A name the dictionary knows is the cited locality: its rows are selected as
 the cited name's. A shortened or extending name may as well be another
@@ -2406,6 +2444,11 @@ by the citation's page as further fields (`cited_text`):
 The parish field may be left out when the act code is followed by its
 period: `<code> - <locality> - <act> - <period> - <free…>`, such as
 `AD75 - Paris 11e - N - 1917 - 11N 999 - acte 1894 - vue 11d/31`.
+The registers one microfilm holds may follow one another, each act code
+with its period, `<act> - <period> - <act> - <period> - <free…>`, such as
+`AD99 - Exampleville - MB - 1860-1876 - N - 1877-1887 - 9 Mi 999 - vue 95g/666`:
+they are read as one register of every kind they name, over all their
+periods.
 
 A series of records other than acts (§3.1) is named in words where the
 parish and the act would stand, and its fields vary more, as genealogists
@@ -2435,10 +2478,10 @@ overrides of the archive its code names (§3.1).
 |---|---|
 | `code` | First field: capitals and digits, matched against `citation_codes`. |
 | `locality` | Fields up to the parish field, or up to the act when the parish is left out; may itself contain ` - `. For a series, the fields before the series, without a period field or a `no_parish` value that ends them; possibly none, when the series field may name its place after a preposition, its name capitalized (`Cimetière parisien de Exampleville`, `Cimetière d'Exampleville`). A military series' locality is its recruitment bureau; a cemetery register's, its cemetery. |
-| `parish` | The field before the act, unless it is a `no_parish` value (`(aucun)`) or the act is the third field. A series has none. |
-| `act` | The document kind. An act code: `N`, `B`, `M`, `D`, `S`, `P` (publications of banns, filed and searched with the marriages), and their combinations such as `BMS`, `NMD` or `NPMD`, each letter once; `T` followed by one to four capitals is a table code (`TB`, `TM`, `TS`, `TN`, `TD`, `TDM`), kept as written, and `TD` followed after its period by a field of one civil act's letter (`TD - 1923-1932 - M`) is that kind's decennial tables (`TDM`), which an archive filing them together reads as `TD` (§3.1); a series code `RP`, `RM`, `CM`, `TSA` or `RI` (§3.1), which `TSA` is rather than a table code. It is searched from the fourth field on, and an act code followed by a period wins over an earlier one that is not; failing a dated one there, a third field that is an act code followed by a period is the act of a citation without its parish. Without an act code, the first field after the code that names a series: by its code, or in words — folded (case, accents and punctuation ignored), the field contains every word of one of the series' phrases, in any order, a word also matching its plural in `s` or `x`. The built-in French phrases are `RP`, `recensement`, `liste nominative`, `dénombrement` (`RP`); `registre matricule`, `matricule militaire` (`RM`); `conscrit`, `conscription`, `contingent`, `tirage sort`, `garde nationale mobile` (`CM`); `table succession`, `succession absence` (`TSA`); `registre journalier`, `registre inhumation`, `cimetière` (`RI`); a field naming two series is the first one's in the order `TSA`, `RM`, `CM`, `RP`, `RI`. An archive's `citation.series` adds phrases. |
-| `year` | The first year of the period field: `1877`, `1702-1703`, a full date (`05/03/1871-28/03/1871`, `26 juillet 1849-1er février 1850`), or a Republican year `an XII` (Roman or Arabic numerals, an I to an XIV, as in `an XI-an XII` or `an XI-XII`) converted to the Gregorian year of its 1 Vendémiaire; a note in parentheses after the period is left aside (`1931 (A-H, collection communale)`), and so is a word marking it approximate before it (`env 1792-1952`, `env.`, `environ`, `vers`, `circa`, `ca`, `c.`, `~1850`, the French vocabulary's `approximate` words), the period then being its years alone. For a series, the period field is the one after the series, or else the one before it, or else a period in parentheses within a free field (`Bureau de Exampleville n° 1 à 1586 (1870)`); years within the series' own name (`des classes 1859 à 1940`) are not its period. A military series' year is its class. Without any of these, the period the call number writes by the archive's `call_number_periods` (§3.1), its first year the year. |
-| `period` | The period field as written, kept to match portals that list registers by period text, its days and months included. A field that reads as no period leaves both empty and stays a free field. |
+| `parish` | The field before the act (before `TD` for decennial tables whose kind precedes their period), unless it is a `no_parish` value (`(aucun)`) or the act is the third field. A series has none. |
+| `act` | The document kind. An act code: `N`, `B`, `M`, `D`, `S`, `P` (publications of banns, filed and searched with the marriages), and their combinations such as `BMS`, `NMD` or `NPMD`, each letter once; `T` followed by one to four capitals is a table code (`TB`, `TM`, `TS`, `TN`, `TD`, `TDM`), kept as written, and `TD` with a field of one civil act's letter, after its period (`TD - 1923-1932 - M`) or between them (`TD - M - 1923-1932`), is that kind's decennial tables (`TDM`), which an archive filing them together reads as `TD` (§3.1); a register cited with its tables, its codes and a table code or the word `tables` joined by `+` (`BMS+Tables`, `NMD+TD`), is the register of the kinds its codes name; a series code `RP`, `RM`, `CM`, `TSA` or `RI` (§3.1), which `TSA` is rather than a table code. It is searched from the fourth field on, and an act code followed by a period wins over an earlier one that is not; failing a dated one there, a third field that is an act code followed by a period is the act of a citation without its parish. Registers following one another, each dated (`MB - 1860-1876 - N - 1877-1887`), are read from the first of them, the locality keeping at least one field: one register holding every kind they name in the order written (`MBN`), its period theirs. Without an act code, the first field after the code that names a series: by its code, or in words — folded (case, accents and punctuation ignored), the field contains every word of one of the series' phrases, in any order, a word also matching its plural in `s` or `x`. The built-in French phrases are `RP`, `recensement`, `liste nominative`, `dénombrement` (`RP`); `registre matricule`, `matricule militaire` (`RM`); `conscrit`, `conscription`, `contingent`, `tirage sort`, `garde nationale mobile` (`CM`); `table succession`, `succession absence` (`TSA`); `registre journalier`, `registre inhumation`, `cimetière` (`RI`); a field naming two series is the first one's in the order `TSA`, `RM`, `CM`, `RP`, `RI`. An archive's `citation.series` adds phrases. |
+| `year` | The first year of the period field: `1877`, `1702-1703`, several periods separated by commas or semicolons (`1793-an III, an VII-1807`, `1600 ; 1685-1775`), the first one's, a full date (`05/03/1871-28/03/1871`, `26 juillet 1849-1er février 1850`), or a Republican year `an XII` (Roman or Arabic numerals, an I to an XIV, as in `an XI-an XII` or `an XI-XII`) converted to the Gregorian year of its 1 Vendémiaire; a note in parentheses after the period is left aside (`1931 (A-H, collection communale)`), and so are the months written after either bound of a range (`1676 (décembre)-1677`, `1704-1705(janvier)`), and so is a word marking it approximate before it (`env 1792-1952`, `env.`, `environ`, `vers`, `circa`, `ca`, `c.`, `~1850`, the French vocabulary's `approximate` words), the period then being its years alone. For a series, the period field is the one after the series, or else the one before it, or else a period in parentheses within a free field (`Bureau de Exampleville n° 1 à 1586 (1870)`); years within the series' own name (`des classes 1859 à 1940`) are not its period. A military series' year is its class. Without any of these, the period the call number writes by the archive's `call_number_periods` (§3.1), its first year the year. |
+| `period` | The period field as written, kept to match portals that list registers by period text, its days and months included; for registers following one another, their periods joined by commas (`1860-1876, 1877-1887`), each a segment selection reads (§4.3). A field that reads as no period leaves both empty and stays a free field. |
 | `call_number` | The free fields shaped like a call number — letters, digits and ` /._-`, at least one digit and one capital, no lowercase word of three letters or more (`1 Mi 456` is one, `acte 26` is not), except a deposit of capitals of one to three letters, one lowercase word of four letters or more and digits (`E dépôt 12`) —, several of them (a register's microfilm's and its original's, `5MI999BIS - 4E 9927`) kept together, joined by the field separator, each compared on its own. A call number is compared without spaces or case, or by its runs of letters and of numbers, numbers without leading zeros: `3E73/14` matches `3 E 73 / 14`, `4E212/45` matches `4 E 212 45`, and `9 R 1` matches `9R0001`. One ending with a range of numbers (`5 Mi 9_374-376`, the microfilms of several years) matches one it holds or that holds it. A portal's text joining several call numbers (`4E 9927 / 5Mi 999 BIS [9999999/2]`: the original's, the microfilm's, an internal reference) matches each of them; a slash before a bare number (`9 E 250 / 1`) belongs to the call number. A cited call number joining two with a slash, each with a letter and a digit — a digitization's and the original register's, `9NUM/8E99` — also matches a portal's text that is either alone (`9 NUM`, `8 E 99`). |
 | `number` | The first free field that is an act, matricule or entry number: `acte 31`, `matricule 1268`, `n° 12`, `ordre 945`, `n° d'ordre 945`, or a bare number of up to seven digits (`348`). Selection compares it with the numbers a register spans (§4.3, step 3); it is sent to a portal only by an index of persons searched by matricule, to find the person's row (§4.5). |
 | `views`, `view_count` | The last field, introduced by a `view_words` word: `vue <n>[d|g]/<count>`, a range `vue <n>[d|g]-<m>[d|g]/<count>` of at most ten views for an act spanning several, such as `vue 5d-6g/13`, or a view without its count; or written bare, `579/833`, right after a number field. Each view keeps its side (`d` right, `g` left); in a range the sides apply to its ends. A malformed range, or a view beyond the cited count, leaves both empty. |
@@ -2581,12 +2624,13 @@ catalogue template filled with the call number and views. `renumbering` is
 left out of the serialized target when absent.
 
 **For a library caller.** `candidates` lists, for a `Results` of several
-registers, those the citation left (Arkothèque only so far): what each
-shows and its verdict on each part of the citation, so that a tool can tell
-why a result stayed ambiguous — two copies of a register, a combined volume
-beside a single kind, a cited call number carried by neither. Where none
-matched it lists the first ten rows the search returned instead. It is
-empty elsewhere and never serialized. `original` and `licence` are for a tool built on
+registers, those the citation left (Arkothèque and Visualys; Ligeo lists
+the first ten rows of its answer, read before its own narrowing by place and
+parish): what each shows and its verdict on each part of the citation, so
+that a tool can tell why a result stayed ambiguous — two copies of a
+register, a combined volume beside a single kind, a cited call number
+carried by neither. Where none matched it lists the first ten rows the
+search returned instead. It is empty elsewhere and never serialized. `original` and `licence` are for a tool built on
 the crate that downloads the views a reader may read, the owner's own
 inventory of a tree's cited acts for instance; OxidGene never requests an
 original, and neither the REST nor the GraphQL target carries them, nor

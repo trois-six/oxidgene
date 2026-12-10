@@ -1839,6 +1839,70 @@ fn reads_an_approximate_period_s_years() {
 }
 
 #[test]
+fn reads_a_period_written_in_several_segments_or_ending_in_a_republican_year() {
+    let registry = registry();
+    for (text, parts, period) in [
+        // The segments after the period that hold a period alone continue it.
+        (
+            "AD99 - Exampleville - Registres paroissiaux (Avant 1793) - Registre de mariages 1600 ; 1685-1775 - 3 E 999/4/1 - vue 65d/140",
+            at(AD99)
+                .act("M")
+                .locality("Exampleville")
+                .year(1600)
+                .call("3 E 999/4/1")
+                .views("65d")
+                .of(140),
+            "1600, 1685-1775",
+        ),
+        (
+            "AD99, Exampleville, publications de mariages 1793-an III, an VII-1807, vue 19",
+            at(AD99)
+                .act("P")
+                .locality("Exampleville")
+                .year(1793)
+                .views("19"),
+            "1793-an III, an VII-1807",
+        ),
+        // A year glued to the Republican year's word, in any case.
+        (
+            "AD99 - Exampleville - Etat civil - Registre de décès 1793-An IV - 4 E 999/6 - vue 10g/28",
+            at(AD99)
+                .act("D")
+                .locality("Exampleville")
+                .year(1793)
+                .call("4 E 999/6")
+                .views("10g")
+                .of(28),
+            "1793-An IV",
+        ),
+        // A lone year after the register's period is its too, but a year
+        // after a view is not.
+        (
+            "AD99, Exampleville, naissances 1872 ; 1875, vue 45",
+            at(AD99)
+                .act("N")
+                .locality("Exampleville")
+                .year(1872)
+                .views("45"),
+            "1872, 1875",
+        ),
+        (
+            "AD99, Exampleville, naissances 1872, vue 45, 1873",
+            at(AD99)
+                .act("N")
+                .locality("Exampleville")
+                .year(1872)
+                .views("45"),
+            "1872",
+        ),
+    ] {
+        let recognition = registry.recognize(&title(text), None, None).unwrap();
+        assert_eq!(Parts::from(&recognition), parts, "{text}");
+        assert_eq!(recognition.found.period.as_deref(), Some(period), "{text}");
+    }
+}
+
+#[test]
 fn reads_a_section_of_a_city_s_registers_as_its_parish() {
     let cases = [
         (
@@ -2387,4 +2451,21 @@ fn a_cited_couple_rides_with_the_parts_husband_first() {
         .map(|named| named.surname.as_str())
         .collect();
     assert_eq!(named, surnames);
+}
+
+#[test]
+fn every_call_number_of_a_free_text_is_kept_worded_ones_too() {
+    // A microfilm's call number, then the portal's own, written in words.
+    let registry = registry();
+    let found = recognized(
+        &registry,
+        &title(
+            "AD99 - Exampleville - D - (22 septembre 1793-19 janvier 1794) - 5 MI 9999 - collection communale 3007 - vue 293g/323",
+        ),
+    );
+    assert_eq!(
+        found.call_number.as_deref(),
+        Some("5 MI 9999 - collection communale 3007")
+    );
+    assert_eq!(found.view_count, Some(323));
 }

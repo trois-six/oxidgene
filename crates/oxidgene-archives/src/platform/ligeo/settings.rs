@@ -99,6 +99,12 @@ pub(super) struct Fields {
     /// too slowly for its largest communes (a city's registers by section).
     #[serde(default)]
     pub(super) call_number: Option<String>,
+    /// The parish input (`RECH_paroisse`), which takes the cited parish
+    /// only where the search without it answers more registers than its
+    /// page shows: a city's registers of one year, its parishes' together
+    /// (Archive Portals §4.5, step 1).
+    #[serde(default)]
+    pub(super) parish: Option<String>,
     /// Years searched on either side of the cited one in `year_from` and
     /// `year_to`, for a portal whose index dates a register by other years
     /// than its title shows (`mars - décembre 1672` not found for 1672).
@@ -118,6 +124,7 @@ impl Fields {
             &self.number,
             &self.surname,
             &self.call_number,
+            &self.parish,
         ]
         .into_iter()
         .flatten()
@@ -449,11 +456,12 @@ impl Settings {
     /// The filters of a search, shared by the request and the results page:
     /// the locality, the act, the collection's own inputs, the year, an
     /// index's matricule number, the cited person's surname when `named`,
-    /// and the cited call number where the form takes one. Nothing else of
-    /// the citation leaves the application: never the given names, which
-    /// are compared on the rows. The locality is the portal's text match,
-    /// and the year is the portal's test: both are re-checked on the rows.
-    pub(super) fn filters(&self, citation: &CitationParts, named: bool) -> Query {
+    /// the cited parish when `parish` and the form takes one, and the cited
+    /// call number where the form takes one. Nothing else of the citation
+    /// leaves the application: never the given names, which are compared on
+    /// the rows. The locality, the parish and the year are the portal's
+    /// tests: all are re-checked on the rows.
+    pub(super) fn filters(&self, citation: &CitationParts, named: bool, parish: bool) -> Query {
         let mut query = Query::new();
         if let Some(input) = &self.fields.locality
             && let Some(value) = self.locality_value(&citation.locality)
@@ -488,6 +496,9 @@ impl Settings {
             (named, &self.fields.surname, &citation.person)
         {
             query.push(input, surname.as_str());
+        }
+        if let (true, Some(input), Some(cited)) = (parish, &self.fields.parish, &citation.parish) {
+            query.push(input, cited.as_str());
         }
         if let (Some(name), Some(call_number)) = (&self.fields.call_number, &citation.call_number) {
             query.push(name, call_number.as_str());

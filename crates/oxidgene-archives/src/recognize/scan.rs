@@ -5,7 +5,7 @@
 
 use crate::catalog::{Archive, Level};
 use crate::citation::{
-    Act, ActKind, CallNumber, CitedView, ordinal, republican_numeral, republican_start,
+    Act, ActKind, CallNumber, CitedView, SEPARATOR, ordinal, republican_numeral, republican_start,
 };
 use crate::vocabulary::{Family, Meaning, fold};
 
@@ -36,7 +36,9 @@ pub(super) struct Facts {
     /// Act codes (`BMS`), tables and series.
     pub documents: Vec<Act>,
     pub families: Vec<Family>,
-    /// A period written with a document, or a range of years.
+    /// A period written with a document, or a range of years, and the
+    /// periods the segments right after it hold alone (`mariages 1600 ;
+    /// 1685-1775`), joined by commas: `1600, 1685-1775`.
     pub period: Option<(String, u16)>,
     pub years: Vec<(String, u16)>,
     /// The years of full dates, the act's rather than the register's.
@@ -126,19 +128,38 @@ impl Scanner<'_> {
     pub fn read(&self, segments: &[Segment]) -> Facts {
         let mut facts = Facts::default();
         let mut index = 0;
+        // Whether the segment just read ended with the register's period,
+        // which a segment holding a period alone continues.
+        let mut period_ends = false;
         while let Some(segment) = segments.get(index) {
+            if period_ends
+                && let Some(more) = self.whole_period(segment)
+                && let Some((period, _)) = &mut facts.period
+            {
+                period.push_str(", ");
+                period.push_str(&more);
+                index += 1;
+                continue;
+            }
             match self.district_across(segment, segments.get(index + 1)) {
                 Some(joined) => {
-                    self.segment(&joined, &mut facts);
+                    period_ends = self.segment(&joined, &mut facts);
                     index += 2;
                 }
                 None => {
-                    self.segment(segment, &mut facts);
+                    period_ends = self.segment(segment, &mut facts);
                     index += 1;
                 }
             }
         }
         facts
+    }
+
+    /// The period a segment holds alone, as written: `1685-1775`.
+    fn whole_period(&self, segment: &Segment) -> Option<String> {
+        self.approximate_period_at(segment, 0)
+            .filter(|(_, _, taken, _)| *taken == segment.tokens.len())
+            .map(|(text, ..)| text)
     }
 
     /// `Paris (11e)`: a segment ending with a city cited by its districts,
@@ -178,27 +199,40 @@ impl Scanner<'_> {
         (!mention.bare || end == segment.tokens.len()).then_some(end)
     }
 
-    fn segment(&self, segment: &Segment, facts: &mut Facts) {
+    /// Reads one segment, returning whether it ended with the register's
+    /// period.
+    fn segment(&self, segment: &Segment, facts: &mut Facts) -> bool {
         let tokens = &segment.tokens;
         if tokens.len() == 1
             && let Some(views) = self.bare_views(&tokens[0].raw)
         {
             facts.views.get_or_insert(views);
-            return;
+            return false;
         }
         if self.is_call_number(segment, facts) {
-            facts.shaped_call_number.get_or_insert(segment.whole());
-            return;
+            // Every call number the text gives, as the normalized form
+            // joins them: a microfilm's and the original's.
+            let whole = segment.whole();
+            match &mut facts.shaped_call_number {
+                Some(joined) => {
+                    joined.push_str(SEPARATOR);
+                    joined.push_str(&whole);
+                }
+                None => facts.shaped_call_number = Some(whole),
+            }
+            return false;
         }
         let mut reading = Reading {
             context: Context::None,
             other_number: false,
             after_folio: false,
+            period_ends: false,
         };
         let mut at = 0;
         while at < tokens.len() {
             at = self.step(segment, at, &mut reading, facts).max(at + 1);
         }
+        reading.period_ends
     }
 
     /// A segment shaped like a call number (`4E 1234`, `GG 45`, `6 M 123`)
@@ -211,7 +245,7 @@ impl Scanner<'_> {
     fn is_call_number(&self, segment: &Segment, facts: &Facts) -> bool {
         let text = segment.whole();
         let first = &segment.tokens[0];
-        CallNumber::is_shaped(&text)
+        (CallNumber::is_shaped(&text) || CallNumber::is_worded(&text))
             && first.year().is_none()
             && self.code_at(segment, 0).is_none()
             && act_code(&first.raw).is_none()
@@ -292,7 +326,8 @@ impl Scanner<'_> {
             return at + taken;
         }
         if let Some((text, year, taken, range)) = self.approximate_period_at(segment, at) {
-            Self::period(text, year, range, reading, facts);
+            let register_s = Self::period(text, year, range, reading, facts);
+            reading.period_ends = register_s && at + taken == tokens.len();
             return at + taken;
         }
         if let Some(act) = act_code(&token.raw) {
@@ -326,12 +361,18 @@ impl Scanner<'_> {
     }
 
     /// A period read: the register's when written with a document or as
-    /// a range, a year alone otherwise.
-    fn period(text: String, year: u16, range: bool, reading: &Reading, facts: &mut Facts) {
+    /// a range, a year alone otherwise. Whether it became the register's,
+    /// the first such period of the text.
+    fn period(text: String, year: u16, range: bool, reading: &Reading, facts: &mut Facts) -> bool {
         if reading.context == Context::Document || range {
-            facts.period.get_or_insert((text, year));
+            if facts.period.is_some() {
+                return false;
+            }
+            facts.period = Some((text, year));
+            true
         } else {
             facts.years.push((text, year));
+            false
         }
     }
 
@@ -734,15 +775,28 @@ impl Scanner<'_> {
     }
 
     /// A period from token `at`: `1745-1760`, `1745 à 1760`, `an XII`,
-    /// `an XI-XII`, or a year alone. Its text, first year, tokens taken, and
-    /// whether it is a range.
+    /// `an XI-XII`, `an VII-1807`, `1793-an IV`, or a year alone. Its text,
+    /// first year, tokens taken, and whether it is a range.
     fn period_at(&self, segment: &Segment, at: usize) -> Option<Period> {
         let token = &segment.tokens[at];
         if let Some((first, last)) = token.raw.split_once(['-', '–'])
-            && let (Some(start), Some(end)) = (year(first), year(last))
-            && start <= end
+            && let Some(start) = year(first)
         {
-            return Some((token.raw.clone(), start, 1, true));
+            if let Some(end) = year(last) {
+                return (start <= end).then(|| (token.raw.clone(), start, 1, true));
+            }
+            // `1793-an IV`: the Republican year's word glued to the year
+            // before it, its numeral the next token.
+            let republican = Segment {
+                tokens: std::iter::once(Token::new(last))
+                    .chain(segment.tokens.get(at + 1).cloned())
+                    .collect(),
+            };
+            if let Some((_, end, 2, _)) = self.republican_at(&republican, 0)
+                && start <= end
+            {
+                return Some((segment.text(at, at + 2), start, 2, true));
+            }
         }
         match token.year() {
             Some(start) => Some(self.joined_period(segment, at, start).unwrap_or((
@@ -805,7 +859,10 @@ impl Scanner<'_> {
             None => (numeral.raw.as_str(), None),
         };
         let start = republican_start(republican_numeral(first)?)?;
-        if let Some(last) = last {
+        // `an XI-XII`, or `an VII-1807` ending with a Gregorian year.
+        if let Some(last) = last
+            && year(last).is_none_or(|end| end < start)
+        {
             republican_numeral(last.trim_start_matches("an "))?;
         }
         Some((
@@ -903,6 +960,8 @@ struct Reading {
     other_number: bool,
     /// A folio was just read, which a recto or verso may follow.
     after_folio: bool,
+    /// The register's period was the last thing read.
+    period_ends: bool,
 }
 
 /// An act code written in capitals: `BMS`, `NMD`, `N`, `TD`. A series code

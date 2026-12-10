@@ -281,9 +281,20 @@ fn several_registers_give_the_filtered_results_unless_the_citation_tells_them_ap
     let (target, fetch) = embedded("AD01 - Exampleville - (aucun) - B - 1700", AIN_SEVERAL);
     assert_eq!(matches(&target), Some(3));
     assert_eq!(fetch.requests().len(), 1);
-    let Ok(ArchiveTarget::Results { url, .. }) = &target else {
+    let Ok(ArchiveTarget::Results {
+        url, candidates, ..
+    }) = &target
+    else {
         unreachable!("results");
     };
+    // The rows are described for the reader, each with its verdict on the
+    // citation's parts.
+    assert!(!candidates.is_empty());
+    assert!(
+        candidates
+            .iter()
+            .all(|candidate| candidate.agreement.iter().any(|part| part.part == "year"))
+    );
     assert_eq!(
         url,
         &format!(
@@ -370,6 +381,57 @@ fn a_paginated_answer_is_not_guessed_from_its_first_page() {
         AIN_PAGINATED,
     );
     assert_eq!(matches(&target), Some(59));
+}
+
+/// A city's registers of one year, its parishes' together, fill more than
+/// a page: a form that takes a parish is searched once more with the cited
+/// one, whose registers are kept unless there are none.
+#[test]
+fn a_paginated_answer_is_searched_again_with_the_cited_parish() {
+    let registry = ArchiveRegistry::embedded();
+    let archive = registry.archive("AD01").unwrap();
+    let with_parish = collection_with(|portal| portal["fields"]["parish"] = "RECH_paroisse".into());
+    let resolve_in = |collection: &Collection, title: &str, fetch: &Fixtures| {
+        let citation = registry.parse(title).expect("a normalized citation");
+        block_on(Ligeo.resolve(archive, collection, &citation, fetch))
+    };
+    let parish = "AD01 - Exampleville - Saint-Exemple - B - 1700 - vue 3/77";
+
+    let mut fetch = Fixtures::new(AIN_PAGINATED);
+    fetch.answers = vec![("RECH_paroisse=", AIN_SEVERAL)];
+    let target = resolve_in(&with_parish, parish, &fetch).unwrap();
+    assert_eq!(viewed(&target), "vtaexample0001");
+    let requests = fetch.requests();
+    assert_eq!(requests.len(), 2, "{requests:?}");
+    assert!(!requests[0].contains("RECH_paroisse"));
+    assert!(
+        requests[1].contains("&RECH_paroisse=Saint-Exemple&"),
+        "{}",
+        requests[1]
+    );
+
+    // The parish written otherwise by the portal finds nothing: the first
+    // answer stands.
+    let mut fetch = Fixtures::new(AIN_PAGINATED);
+    fetch.answers = vec![("RECH_paroisse=", AIN_NONE)];
+    assert_eq!(matches(&resolve_in(&with_parish, parish, &fetch)), Some(59));
+    assert_eq!(fetch.requests().len(), 2);
+
+    // No parish cited, no parish input, or one page: one search.
+    for (collection, title, search) in [
+        (
+            &with_parish,
+            "AD01 - Exampleville - (aucun) - B - 1700 - vue 3/77",
+            AIN_PAGINATED,
+        ),
+        (&collection_with(|_| {}), parish, AIN_PAGINATED),
+        (&with_parish, parish, AIN_SEVERAL),
+    ] {
+        let fetch = Fixtures::new(search);
+        let target = resolve_in(collection, title, &fetch);
+        assert!(target.is_ok(), "{title}: {target:?}");
+        assert_eq!(fetch.requests().len(), 1, "{title}");
+    }
 }
 
 #[test]

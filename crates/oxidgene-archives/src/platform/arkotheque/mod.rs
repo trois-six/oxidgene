@@ -22,19 +22,23 @@ mod settings;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeMap;
+
 use oxidgene_core::types::split_surname_particle;
 
 use super::iiif::image_info;
 use super::licence::{DeclaredLicence, LicenceSource};
 use super::locality::{self, OtherNames};
 use super::markup::{fold, letters};
-use super::select::{Candidate, Selection, describe, narrow, period_ranges, select};
+use super::select::{
+    Candidate, Selection, describe, listed_twice, narrow, of_cited_locality, period_ranges, select,
+};
 use super::view::{cited_views, view_target};
 use super::{BoxFuture, Platform, PortalEndpoint, Query};
 use crate::catalog::{Archive, CatalogError, Collection, Display};
-use crate::citation::CitationParts;
+use crate::citation::{CitationParts, CitedView};
 use crate::transport::{FetchError, PortalFetch};
-use crate::{ArchiveImage, ArchiveTarget, ArchiveView, OriginalImage, ResolveError};
+use crate::{ArchiveImage, ArchiveTarget, ArchiveView, OriginalImage, Renumbering, ResolveError};
 use page::Register;
 use settings::{Keys, Settings};
 
@@ -409,12 +413,42 @@ async fn resolve(
         },
         None => results(matches),
     };
+    // The rows of a search over the whole cited period, read only for a
+    // microfilm the portal now serves in parts.
+    let spanned: Vec<Candidate<Register>>;
+    let mut split = None;
     let row = match select(rows, citation, &localities) {
         Selection::One(row) => row,
+        // A register the portal lists twice, alike in every part it shows
+        // (Loire-Atlantique's `3 E 56 / 1` of one year, twice): either row.
         Selection::Many(matches) => {
-            return Ok(listing(results(matches), rows, citation, &localities));
+            match listed_twice(&narrow(rows, citation, &localities), |register| {
+                (
+                    register.viewer.is_some(),
+                    register.localities.clone(),
+                    register.title.clone(),
+                    register.names.clone(),
+                )
+            }) {
+                Some(row) => row,
+                None => {
+                    spanned = match settings.spanning(citation) {
+                        Some(wide) => search(&wide, citation, &keys, MAX_PAGES, fetch).await?,
+                        None => Vec::new(),
+                    };
+                    match microfilm_part(&spanned, citation, &localities) {
+                        Some((row, part)) => {
+                            split = Some(part);
+                            row
+                        }
+                        None => return Ok(listing(results(matches), rows, citation, &localities)),
+                    }
+                }
+            }
         }
     };
+    let cited_count = citation.view_count;
+    let citation = split.as_ref().map_or(citation, |part| &part.citation);
     let record = &row.payload.record;
     // A register listed without images cannot be opened on a view.
     let Some(viewer) = row.payload.viewer.as_deref() else {
@@ -463,7 +497,7 @@ async fn resolve(
     }
     let declared =
         declared.and_then(|text| DeclaredLicence::declared(LicenceSource::ViewerAnswer, &text));
-    Ok(view_target(
+    let mut target = view_target(
         archive,
         citation,
         row.call_number.as_deref(),
@@ -471,7 +505,134 @@ async fn resolve(
         settings.view_url(record, &anchor(0)),
         views,
     )
-    .declaring(declared))
+    .declaring(declared);
+    // The views of a part are not the microfilm's numbers: the reader is
+    // told the numbering changed.
+    if let (Some(part), Some(cited_count), ArchiveTarget::View { renumbering, .. }) =
+        (&split, cited_count, &mut target)
+    {
+        *renumbering = Some(Renumbering {
+            cited_count,
+            shifted_by: part.offset,
+        });
+    }
+    Ok(target)
+}
+
+/// The part of a microfilm the cited views fall in, with the citation as
+/// that part numbers them.
+struct MicrofilmPart {
+    citation: CitationParts,
+    /// The images of the microfilm before the part.
+    offset: u16,
+}
+
+/// A cited microfilm the portal now serves as consecutive parts of one
+/// digitisation, numbered within it (`4E 1995 5Mi 335 TER [1112990/1]`,
+/// `4E 1996 5Mi 335 TER [1112990/2]`): the parts whose images, in order,
+/// count the cited view count exactly and whose periods meet the cited one,
+/// carrying the cited call number where the citation gives one. Exactly one
+/// run of parts must so add up; the cited views are then counted within it,
+/// and the part holding the first is opened on them. Rows of other
+/// localities, and parts that are not numbered, never take part.
+fn microfilm_part<'r>(
+    rows: &'r [Candidate<Register>],
+    citation: &CitationParts,
+    localities: &[&str],
+) -> Option<(&'r Candidate<Register>, MicrofilmPart)> {
+    let count = citation.view_count?;
+    let first = citation.views.first()?.view;
+    let cited = period_ranges(citation.period.as_deref()?);
+    let meets = |row: &Candidate<Register>| {
+        row.period.as_deref().is_some_and(|period| {
+            period_ranges(period).iter().any(|span| {
+                cited
+                    .iter()
+                    .any(|cited| span.0 <= cited.1 && cited.0 <= span.1)
+            })
+        })
+    };
+    let carries = |row: &Candidate<Register>| {
+        citation.call_number.as_ref().is_none_or(|cited| {
+            row.call_number
+                .as_deref()
+                .is_some_and(|written| cited.matches(written))
+        })
+    };
+    let mut digitisations: BTreeMap<&str, BTreeMap<u32, &Candidate<Register>>> = BTreeMap::new();
+    for row in of_cited_locality(rows, citation, localities) {
+        let Some((digitisation, part)) = row.call_number.as_deref().and_then(numbered_part) else {
+            continue;
+        };
+        if row.images.is_some() && row.payload.viewer.is_some() && meets(row) && carries(row) {
+            digitisations
+                .entry(digitisation)
+                .or_default()
+                .entry(part)
+                .or_insert(row);
+        }
+    }
+    let mut runs = Vec::new();
+    for parts in digitisations.values() {
+        let parts: Vec<(u32, &Candidate<Register>)> =
+            parts.iter().map(|(part, row)| (*part, *row)).collect();
+        for start in 0..parts.len() {
+            let mut total: u32 = 0;
+            for end in start..parts.len() {
+                if end > start && parts[end].0 != parts[end - 1].0 + 1 {
+                    break;
+                }
+                total += u32::from(parts[end].1.images.unwrap_or_default());
+                if total == u32::from(count) {
+                    runs.push(parts[start..=end].to_vec());
+                }
+                if total >= u32::from(count) {
+                    break;
+                }
+            }
+        }
+    }
+    let [run] = runs.as_slice() else {
+        return None;
+    };
+    let mut offset: u16 = 0;
+    for &(_, row) in run {
+        let images = row.images.unwrap_or_default();
+        if first <= offset + images {
+            let views = citation
+                .views
+                .iter()
+                .filter(|view| view.view > offset && view.view <= offset + images)
+                .map(|view| CitedView {
+                    view: view.view - offset,
+                    side: view.side,
+                })
+                .collect();
+            let citation = CitationParts {
+                views,
+                view_count: Some(images),
+                ..citation.clone()
+            };
+            return Some((row, MicrofilmPart { citation, offset }));
+        }
+        offset += images;
+    }
+    None
+}
+
+/// The digitisation and part number a call number ends with, in brackets:
+/// `1112990` and `2` for `4E 1996 5Mi 335 TER [1112990/2]`.
+fn numbered_part(call_number: &str) -> Option<(&str, u32)> {
+    let inside = call_number
+        .trim_end()
+        .strip_suffix(']')?
+        .rsplit_once('[')?
+        .1;
+    let (digitisation, part) = inside.split_once('/')?;
+    let digitisation = digitisation.trim();
+    (!digitisation.is_empty() && digitisation.bytes().all(|byte| byte.is_ascii_digit()))
+        .then_some(())?;
+    Some((digitisation, part.trim().parse().ok()?))
 }
 
 /// A `Results` target with the registers it left described (§5.2): those the

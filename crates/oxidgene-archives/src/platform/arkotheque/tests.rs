@@ -1893,3 +1893,73 @@ fn the_results_page_names_no_content() {
     let url = Arkotheque.results_url(collections[0], &citation).unwrap();
     assert!(!url.contains("contenuIds"), "{url}");
 }
+
+/// A numbered part of a digitisation, as the Yvelines' rows show it.
+fn part(call_number: &str, period: &str, images: u16) -> Candidate<Register> {
+    Candidate {
+        locality: Some("Exampleville".to_owned()),
+        call_number: Some(call_number.to_owned()),
+        act: Some("BMS".to_owned()),
+        parish: None,
+        period: Some(period.to_owned()),
+        images: Some(images),
+        numbers: None,
+        payload: Register {
+            record: format!("arko_fiche_{images}"),
+            viewer: Some(format!("/_recherche-api/visionneuse-infos/{images}")),
+            localities: vec!["Exampleville".to_owned()],
+            title: None,
+            names: None,
+        },
+    }
+}
+
+fn microfilm_cited(title: &str) -> CitationParts {
+    CitationParts::parse(title, &crate::citation::CitationGrammar::default()).unwrap()
+}
+
+/// A microfilm since served as the parts of one digitisation: its views
+/// are counted across the parts adding up to its image count.
+#[test]
+fn a_microfilm_served_in_parts_opens_the_part_holding_the_cited_view() {
+    let rows = [
+        part("4E 901 5Mi 99 TER [123456/1]", "1717 - 1744", 245),
+        part("4E 902 5Mi 99 TER [123456/2]", "1745 - 1765", 149),
+        part("4E 902 5Mi 99 TER [123456/3]", "1745 - 1765", 114),
+        part("4E 903 5Mi 99 TER [123456/4]", "1766 - 1792", 316),
+    ];
+    let localities = ["Exampleville"];
+    let citation =
+        microfilm_cited("AB78 - Exampleville - (aucun) - B - 1717-1757 - 5MI99TER - vue 300g/394");
+    let (row, part) = microfilm_part(&rows, &citation, &localities).expect("a part");
+    assert_eq!(row.images, Some(149));
+    assert_eq!(part.offset, 245);
+    assert_eq!(part.citation.views[0].view, 55);
+    assert_eq!(part.citation.view_count, Some(149));
+
+    // The second microfilm of the reel: the third and fourth parts.
+    let citation =
+        microfilm_cited("AB78 - Exampleville - (aucun) - B - 1757-1792 - 5MI99TER - vue 120d/430");
+    let (row, part) = microfilm_part(&rows, &citation, &localities).expect("a part");
+    assert_eq!(row.images, Some(316));
+    assert_eq!(part.citation.views[0].view, 6);
+
+    // No run of parts adds up to the cited count: nothing is guessed.
+    let citation =
+        microfilm_cited("AB78 - Exampleville - (aucun) - B - 1717-1757 - 5MI99TER - vue 300g/400");
+    assert!(microfilm_part(&rows, &citation, &localities).is_none());
+    // Another call number than the parts': none of them.
+    let citation =
+        microfilm_cited("AB78 - Exampleville - (aucun) - B - 1717-1757 - 5MI98 - vue 300g/394");
+    assert!(microfilm_part(&rows, &citation, &localities).is_none());
+}
+
+#[test]
+fn reads_the_digitisation_and_part_a_call_number_ends_with() {
+    assert_eq!(
+        numbered_part("4E 902 5Mi 99 TER [123456/2]"),
+        Some(("123456", 2))
+    );
+    assert_eq!(numbered_part("4E 4607 [Extrait]"), None);
+    assert_eq!(numbered_part("4E 902"), None);
+}

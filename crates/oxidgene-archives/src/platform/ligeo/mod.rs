@@ -25,7 +25,7 @@ mod tests;
 use super::iiif::{PICTURE_BOUND, THUMBNAIL_MIN_WIDTH, image_info};
 use super::locality::{self, OtherNames};
 use super::markup::fold;
-use super::select::{Candidate, Selection, parish_key, select};
+use super::select::{Candidate, Selection, describe, parish_key, select};
 use super::view::{cited_views, view_target};
 use super::{BoxFuture, Platform, PortalEndpoint};
 use crate::catalog::{Archive, CatalogError, Collection, Display};
@@ -63,7 +63,7 @@ impl Platform for Ligeo {
     fn results_url(&self, collection: &Collection, citation: &CitationParts) -> Option<String> {
         let settings = Settings::read(collection).ok()?;
         let named = settings.names_first(citation);
-        let path = settings.results_path(&settings.filters(citation, named));
+        let path = settings.results_path(&settings.filters(citation, named, false));
         Some(format!("{}{path}", settings.origin))
     }
 
@@ -150,6 +150,10 @@ fn original(settings: &Settings, canvas: &page::Canvas) -> Option<OriginalImage>
     })
 }
 
+/// The rows of an answer the citation does not settle that are described
+/// for its reader, the first ones of the page (Archive Portals §4.3).
+const LISTED: usize = 10;
+
 async fn resolve(
     archive: &Archive,
     collection: &Collection,
@@ -161,12 +165,17 @@ async fn resolve(
     let results = |matches| ArchiveTarget::Results {
         url: format!("{}{path}", settings.origin),
         matches: Some(matches),
-        candidates: Vec::new(),
+        candidates: found
+            .rows
+            .iter()
+            .take(LISTED)
+            .map(|row| describe(row, citation, None))
+            .collect(),
     };
 
     // More answers than rows: the portal paginates, and the cited register
     // may be on a page not read.
-    if found.total.is_some_and(|total| total > found.rows.len()) {
+    if paginated(&found) {
         return Ok(results(found.total.unwrap_or_default()));
     }
     let row = match choose(&found.rows, citation, &settings) {
@@ -218,39 +227,48 @@ async fn resolve(
 /// The search's path and answer. A cited call number the portal writes
 /// otherwise finds nothing: the search by the other parts then runs, once.
 /// A portal listing the cited locality under another name finds no register
-/// of it: the search for that name then runs, once. An index of persons
-/// whose rows the other parts leave several, or more than a page, is
-/// searched once more with the cited person's surname, unless it went with
-/// the first search (Archive Portals §4.5, step 1).
+/// of it: the search for that name then runs, once. More registers than the
+/// page shows, on a form that takes a parish, are searched once more with
+/// the cited parish, whose registers are kept unless there are none. An
+/// index of persons whose rows the other parts leave several, or more than
+/// a page, is searched once more with the cited person's surname, unless it
+/// went with the first search (Archive Portals §4.5, step 1).
 async fn search(
     settings: &Settings,
     citation: &CitationParts,
     fetch: &dyn PortalFetch,
 ) -> Result<(String, page::Found), ResolveError> {
     let named = settings.names_first(citation);
-    let (mut path, mut found) = run(settings, citation, named, fetch).await?;
+    let mut parish = false;
+    let (mut path, mut found) = run(settings, citation, named, parish, fetch).await?;
     let mut searched = citation.clone();
     if found.rows.is_empty()
         && settings.fields.call_number.is_some()
         && citation.call_number.is_some()
     {
         searched.call_number = None;
-        (path, found) = run(settings, &searched, named, fetch).await?;
+        (path, found) = run(settings, &searched, named, parish, fetch).await?;
     }
     if let Some(locality) = search_again(&found, citation, settings) {
         let renamed = CitationParts {
             locality,
             ..searched.clone()
         };
-        let (again, answer) = run(settings, &renamed, named, fetch).await?;
+        let (again, answer) = run(settings, &renamed, named, parish, fetch).await?;
         if !answer.rows.is_empty() {
             (path, found, searched) = (again, answer, renamed);
+        }
+    }
+    if paginated(&found) && settings.fields.parish.is_some() && searched.parish.is_some() {
+        let (again, answer) = run(settings, &searched, named, true, fetch).await?;
+        if !answer.rows.is_empty() {
+            (path, found, parish) = (again, answer, true);
         }
     }
     if named || !settings.names(&searched) || singles_out(&found, citation, settings) {
         return Ok((path, found));
     }
-    let (again, answer) = run(settings, &searched, true, fetch).await?;
+    let (again, answer) = run(settings, &searched, true, parish, fetch).await?;
     Ok(if answer.rows.is_empty() {
         (path, found)
     } else {
@@ -258,22 +276,29 @@ async fn search(
     })
 }
 
-/// One search of `citation`, with the cited person's surname when `named`.
+/// One search of `citation`, with the cited person's surname when `named`
+/// and the cited parish when `parish`.
 async fn run(
     settings: &Settings,
     citation: &CitationParts,
     named: bool,
+    parish: bool,
     fetch: &dyn PortalFetch,
 ) -> Result<(String, page::Found), ResolveError> {
-    let path = settings.results_path(&settings.filters(citation, named));
+    let path = settings.results_path(&settings.filters(citation, named, parish));
     let found = page::results(&fetch.get(&path).await?, &settings.columns)?;
     Ok((path, found))
+}
+
+/// Whether the portal counts more answers than the page shows.
+fn paginated(found: &page::Found) -> bool {
+    found.total.is_some_and(|total| total > found.rows.len())
 }
 
 /// Whether an answer leaves nothing a surname could narrow: all on its
 /// page, with one row at most, none to open, or one chosen.
 fn singles_out(found: &page::Found, citation: &CitationParts, settings: &Settings) -> bool {
-    !found.total.is_some_and(|total| total > found.rows.len())
+    !paginated(found)
         && (found.rows.len() <= 1
             || !found.rows.iter().any(|row| row.payload.register.is_some())
             || matches!(choose(&found.rows, citation, settings), Selection::One(_)))

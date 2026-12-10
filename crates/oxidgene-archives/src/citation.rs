@@ -458,7 +458,11 @@ impl CallNumber {
     /// `3 E 12 - 1`).
     pub fn alternatives(&self) -> Vec<&str> {
         let pieces: Vec<&str> = self.0.split(SEPARATOR).map(str::trim).collect();
-        if pieces.len() > 1 && pieces.iter().all(|piece| Self::is_shaped(piece)) {
+        if pieces.len() > 1
+            && pieces
+                .iter()
+                .all(|piece| Self::is_shaped(piece) || Self::is_worded(piece))
+        {
             pieces
         } else {
             vec![self.0.as_str()]
@@ -486,12 +490,11 @@ impl CallNumber {
         self.alternatives()
             .into_iter()
             .filter(|mine| {
-                written
+                written.iter().any(|theirs| {
+                    Self::same_register(mine, theirs) || Self::juxtaposed(mine, theirs)
+                }) || Self::slashed(mine)
                     .iter()
-                    .any(|theirs| Self::same_register(mine, theirs))
-                    || Self::slashed(mine)
-                        .iter()
-                        .any(|piece| Self::same_register(piece, other.trim()))
+                    .any(|piece| Self::same_register(piece, other.trim()))
             })
             .count()
     }
@@ -532,6 +535,31 @@ impl CallNumber {
         }
     }
 
+    /// Whether a portal's text writes `mine` among other call numbers set
+    /// side by side without a separator (`4E 1927 5Mi 825 BIS`, the
+    /// original's then the microfilm's): its tokens run within the text's,
+    /// from the text's start or from a number right after a number (where
+    /// one call number ends and the next begins, `1927` then `5`), up to the
+    /// text's end or to a number followed by letters (the next one's `5 Mi`).
+    /// A cited call number missing its leading part (`E 217/2` for `3 E 217
+    /// / 2`) is not written there.
+    fn juxtaposed(mine: &str, theirs: &str) -> bool {
+        let (upper_mine, upper_theirs) = (mine.to_uppercase(), theirs.to_uppercase());
+        let (mine, theirs) = (Self::tokens(&upper_mine), Self::tokens(&upper_theirs));
+        let number = |token: &str| token.starts_with(|c: char| c.is_ascii_digit());
+        if mine.len() < 2 || mine.len() >= theirs.len() {
+            return false;
+        }
+        (0..=theirs.len() - mine.len()).any(|at| {
+            let end = at + mine.len();
+            theirs[at..end] == mine[..]
+                && (at == 0 || (number(mine[0]) && number(theirs[at - 1])))
+                && (end == theirs.len()
+                    || (number(theirs[end])
+                        && theirs.get(end + 1).is_some_and(|next| !number(next))))
+        })
+    }
+
     /// Whether two single call numbers name the same register.
     fn same_register(mine: &str, theirs: &str) -> bool {
         let (upper_mine, upper_theirs) = (mine.to_uppercase(), theirs.to_uppercase());
@@ -539,12 +567,30 @@ impl CallNumber {
             (Self::folded(mine).collect(), Self::folded(theirs).collect());
         mine == theirs
             || Self::tokens(&upper_mine) == Self::tokens(&upper_theirs)
+            || Self::words_joined(&upper_mine) == Self::words_joined(&upper_theirs)
             || Self::numbered(&mine)
                 .zip(Self::numbered(&theirs))
                 .is_some_and(|((prefix, first, last), (other_prefix, from, to))| {
                     prefix == other_prefix
                         && ((first <= from && to <= last) || (from <= first && last <= to))
                 })
+    }
+
+    /// The [`tokens`](Self::tokens) of a call number with its runs of
+    /// letters read together, whatever separates them: `1Mi-EC 92` is `1
+    /// MIEC 92`, as `1MIEC92` is. Numbers stay apart.
+    fn words_joined(upper: &str) -> Vec<String> {
+        let mut joined: Vec<String> = Vec::new();
+        for token in Self::tokens(upper) {
+            let letters = !token.starts_with(|c: char| c.is_ascii_digit());
+            match joined.last_mut() {
+                Some(last) if letters && !last.starts_with(|c: char| c.is_ascii_digit()) => {
+                    last.push_str(token);
+                }
+                _ => joined.push(token.to_owned()),
+            }
+        }
+        joined
     }
 
     /// A folded call number ending with a number or a range of numbers after
@@ -570,6 +616,24 @@ impl CallNumber {
         text.chars()
             .filter(|c| !c.is_whitespace())
             .flat_map(char::to_uppercase)
+    }
+
+    /// Whether a piece is a call number written in words before its number,
+    /// as a portal may give one (`collection communale 3007`): words then
+    /// a number of three digits or more, none of them a number word
+    /// (`acte 26`, `vue 12`).
+    pub(crate) fn is_worded(piece: &str) -> bool {
+        let words: Vec<&str> = piece.split_whitespace().collect();
+        let Some((number, words)) = words.split_last() else {
+            return false;
+        };
+        number.len() >= 3
+            && number.bytes().all(|byte| byte.is_ascii_digit())
+            && words.len() >= 2
+            && words
+                .iter()
+                .all(|word| word.chars().all(char::is_alphabetic))
+            && number_of(piece).is_none()
     }
 
     /// Whether a free field is shaped like a call number: letters and digits
@@ -967,7 +1031,7 @@ impl Tail {
         let call_numbers: Vec<&str> = rest
             .iter()
             .copied()
-            .filter(|field| CallNumber::is_shaped(field))
+            .filter(|field| CallNumber::is_shaped(field) || CallNumber::is_worded(field))
             .collect();
         Self {
             call_number: (!call_numbers.is_empty())
@@ -1002,14 +1066,22 @@ impl CitationParts {
 
     /// `<code> - <locality> - <parish> - <act> - <period> - <free…>`, or
     /// without the parish, `<code> - <locality> - <act> - <period> - <free…>`.
+    /// Decennial tables of one kind write it before their period, `TD - D -
+    /// 1893-1902`, or after, `TD - 1923-1932 - M`; a register may be followed
+    /// by the other registers of its microfilm, each act code with its period
+    /// (`MB - 1860-1876 - N - 1877-1887`).
     fn parse_act(
         code: &str,
         fields: &[&str],
         act_at: usize,
         grammar: &CitationGrammar,
     ) -> Option<Self> {
-        let parish_at = (act_at > 2).then(|| act_at - 1);
-        let locality = fields[1..parish_at.unwrap_or(act_at)].join(SEPARATOR);
+        let (head, mut act) = match decennial_before(fields, act_at) {
+            Some(table) => (act_at - 1, table),
+            None => (act_at, act_field(fields[act_at])?),
+        };
+        let parish_at = (head > 2).then(|| head - 1);
+        let locality = fields[1..parish_at.unwrap_or(head)].join(SEPARATOR);
         if locality.is_empty() || grammar.is_no_parish(&locality) {
             return None;
         }
@@ -1017,18 +1089,30 @@ impl CitationParts {
             .map(|at| fields[at])
             .filter(|parish| !parish.is_empty() && !grammar.is_no_parish(parish))
             .map(str::to_owned);
-        let mut act = Act::from_code(fields[act_at])?;
 
         let mut rest = &fields[act_at + 1..];
-        let mut period = None;
+        let mut periods = Vec::new();
         let mut year = None;
         if let Some((field, first_year)) = rest
             .first()
             .and_then(|field| Some((*field, period_start(field)?)))
         {
-            period = Some(exact_period(field).to_owned());
+            periods.push(exact_period(field));
             year = Some(first_year);
             rest = &rest[1..];
+        }
+        // The other registers of the microfilm, `N - 1877-1887` after `MB -
+        // 1860-1876`: one register of every kind they hold, over all their
+        // periods, which selection reads segment by segment.
+        while !periods.is_empty()
+            && let Act::Register(kinds) = &mut act
+            && let [next, next_period, after @ ..] = rest
+            && let Some(Act::Register(more)) = act_field(next)
+            && period_start(next_period).is_some()
+        {
+            add_kinds(kinds, more);
+            periods.push(exact_period(next_period));
+            rest = after;
         }
         // Decennial tables followed by the kind they index, `TD - 1923-1932
         // - M`: the tables of that kind, which an archive filing them all
@@ -1036,16 +1120,13 @@ impl CitationParts {
         if act == Act::decennial()
             && let Some(table) = rest
                 .first()
-                .and_then(|field| {
-                    let mut letters = field.chars();
-                    let kind = ActKind::from_letter(letters.next()?)?;
-                    letters.next().is_none().then_some(kind)
-                })
+                .and_then(|field| one_kind(field))
                 .and_then(Act::decennial_of)
         {
             act = table;
             rest = &rest[1..];
         }
+        let period = (!periods.is_empty()).then(|| periods.join(", "));
         let tail = Tail::read(rest, grammar);
         Some(Self {
             code: code.to_owned(),
@@ -1186,43 +1267,131 @@ pub fn code_of(title: &str) -> Option<&str> {
 /// over an earlier one that is not. A citation leaving the parish out
 /// (`AD75 - Paris 11e - N - 1917`) writes its act third, followed by a
 /// period, which is read when no later field is a dated act code.
+///
+/// Several registers on one microfilm are cited one after another, each
+/// act code followed by its period (`MB - 1860-1876 - N - 1877-1887`): the
+/// act field is the first of them, so the dated registers before the one
+/// found are read back, the locality keeping at least one field.
 fn find_act(fields: &[&str]) -> Option<usize> {
     let dated = |at: usize| {
         fields
             .get(at + 1)
             .is_some_and(|next| period_start(next).is_some())
     };
+    let is_act = |at: usize| {
+        fields
+            .get(at)
+            .is_some_and(|field| act_field(field).is_some())
+    };
+    let is_register = |at: usize| matches!(act_field(fields[at]), Some(Act::Register(_)));
     let mut first = None;
-    for (at, field) in fields.iter().enumerate().skip(3) {
-        if Act::from_code(field).is_none() {
+    for at in 3..fields.len() {
+        if !is_act(at) {
             continue;
         }
         if dated(at) {
+            let mut at = at;
+            while at >= 4 && is_register(at) && is_register(at - 2) && dated(at - 2) {
+                at -= 2;
+            }
             return Some(at);
         }
         first.get_or_insert(at);
     }
-    let without_parish = fields
-        .get(2)
-        .is_some_and(|field| Act::from_code(field).is_some())
-        && dated(2);
+    let without_parish = is_act(2) && dated(2);
     if without_parish { Some(2) } else { first }
+}
+
+/// The document kind an act field names: an act code, or a register cited
+/// with its tables, the codes and the word joined by `+` (`BMS+Tables`,
+/// `NMD+TD`), which is the register of every kind its codes name.
+fn act_field(field: &str) -> Option<Act> {
+    if let Some(act) = Act::from_code(field) {
+        return Some(act);
+    }
+    let mut kinds: Vec<ActKind> = Vec::new();
+    for piece in field.split('+').map(str::trim) {
+        match Act::from_code(piece) {
+            Some(Act::Register(more)) => add_kinds(&mut kinds, more),
+            Some(Act::Table(_)) => {}
+            _ if matches!(fold_words(piece).as_str(), "table" | "tables") => {}
+            _ => return None,
+        }
+    }
+    (!kinds.is_empty()).then_some(Act::Register(kinds))
+}
+
+/// Adds to a register's kinds those of another it does not hold yet, in
+/// the order written: `MB` and `N` hold `MBN`.
+fn add_kinds(kinds: &mut Vec<ActKind>, more: Vec<ActKind>) {
+    for kind in more {
+        if !kinds.contains(&kind) {
+            kinds.push(kind);
+        }
+    }
+}
+
+/// The one kind of act a field of a single letter names: `M`.
+fn one_kind(field: &str) -> Option<ActKind> {
+    let mut letters = field.chars();
+    let kind = ActKind::from_letter(letters.next()?)?;
+    letters.next().is_none().then_some(kind)
+}
+
+/// The decennial tables of one kind written before their period, `TD - D -
+/// 1893-1902`, the kind's letter at `act_at` and `TD` just before it, after
+/// the locality's first field at least.
+fn decennial_before(fields: &[&str], act_at: usize) -> Option<Act> {
+    let tables_at = act_at.checked_sub(1).filter(|at| *at >= 2)?;
+    if Act::from_code(fields[tables_at])? != Act::decennial() {
+        return None;
+    }
+    Act::decennial_of(one_kind(fields[act_at])?)
 }
 
 /// The Gregorian first year of a period field: `1877`, `1702-1703`, `an XII`,
 /// `an XI-an XII`, `an XI-XII`, a note in parentheses after it left aside
-/// (`1931 (A-H, collection communale)`).
+/// (`1931 (A-H, collection communale)`), or several such periods separated
+/// by commas or semicolons (`1793-an III, an VII-1807`, `1600 ; 1685-1775`),
+/// the first one's.
 fn period_start(field: &str) -> Option<u16> {
-    let field = exact_period(field);
-    let field = field
+    let mut segments = without_note(exact_period(field)).split([',', ';']);
+    let start = segment_start(segments.next()?)?;
+    segments
+        .all(|segment| segment_start(segment).is_some())
+        .then_some(start)
+}
+
+/// A period without the note in parentheses after it: `1931` for `1931
+/// (A-H, collection communale)`.
+fn without_note(field: &str) -> &str {
+    field
         .trim_end()
         .strip_suffix(')')
         .and_then(|rest| rest.rsplit_once(" ("))
         .map(|(period, _)| period.trim())
         .filter(|period| !period.is_empty())
-        .unwrap_or(field);
+        .unwrap_or(field)
+}
+
+/// One bound of a range without the months written after it in
+/// parentheses, with or without a space: `1676` for `1676 (décembre)` and
+/// `1705` for `1705(janvier)`.
+fn bound(text: &str) -> &str {
+    let text = text.trim();
+    text.strip_suffix(')')
+        .and_then(|rest| rest.rsplit_once('('))
+        .map(|(year, _)| year.trim_end())
+        .filter(|year| !year.is_empty())
+        .unwrap_or(text)
+}
+
+/// The Gregorian first year of one period: a year or a range of two.
+fn segment_start(segment: &str) -> Option<u16> {
+    let field = without_note(segment.trim());
+    // Each bound may carry its months in parentheses: `1676 (décembre)-1677`.
     let (first, last) = match field.split_once('-') {
-        Some((first, last)) => (first.trim(), Some(last.trim())),
+        Some((first, last)) => (bound(first), Some(bound(last))),
         None => (field, None),
     };
     let start = year_of(first)?;
@@ -1515,6 +1684,29 @@ mod tests {
         assert_eq!(call_number.matched("4E 9928"), 0);
         // Fields that are not each a call number stay one.
         assert_eq!(CallNumber::new("3 E 12 - 1").alternatives(), ["3 E 12 - 1"]);
+        // A portal's call number in words is one of them.
+        let worded = CallNumber::new("5 MI 9999 - collection communale 3007");
+        assert_eq!(
+            worded.alternatives(),
+            ["5 MI 9999", "collection communale 3007"]
+        );
+        assert!(worded.matches("collection communale 3007"));
+        let citation = parse(
+            "AD99 - Exampleville - (aucun) - D - 1794 - 5 MI 9999 - collection communale 3007 - acte 12 - vue 293g/323",
+        )
+        .expect("a normalized citation");
+        assert_eq!(
+            citation
+                .call_number
+                .map(|call_number| call_number.as_str().to_owned()),
+            Some("5 MI 9999 - collection communale 3007".to_owned())
+        );
+        assert_eq!(citation.number, Some(12));
+        assert!(!worded.matches("collection communale 3008"));
+        assert_eq!(
+            CallNumber::new("5 MI 9999 - acte 260").alternatives(),
+            ["5 MI 9999 - acte 260"]
+        );
     }
 
     #[test]
@@ -1533,6 +1725,36 @@ mod tests {
     }
 
     #[test]
+    fn finds_a_call_number_set_beside_another_without_a_separator() {
+        // The original's and the microfilm's, then an internal reference.
+        let written = "4E 1927 5Mi 825 BIS [1134369/2]";
+        let cited = CallNumber::new("5MI825BIS - 4E 1927");
+        assert_eq!(cited.matched(written), 2);
+        assert_eq!(cited.matched("4E 1926 5Mi 825 BIS [1134369/1]"), 1);
+        assert!(CallNumber::new("5MI 821").matches("4E 1732 5Mi 821 [1134366/2]"));
+        assert!(CallNumber::new("4E 1732").matches("4E 1732 5Mi 821 [1134366/2]"));
+        assert_eq!(
+            CallNumber::new("5MI 399 - 4E 2105").matched("4E 2105 5Mi 399 [1118061/1]"),
+            2
+        );
+        // A part of a call number is not one: its leading series missing,
+        // its last number, or its first numbers.
+        assert!(!CallNumber::new("E217/2").matches("3 E 217 / 2"));
+        assert!(!CallNumber::new("217/2").matches("3 E 217 / 2"));
+        assert!(!CallNumber::new("4E 19").matches("4E 1927 5Mi 825 BIS"));
+        assert!(!CallNumber::new("5Mi 825").matches("4E 1927 5Mi 825 BIS"));
+        assert!(!CallNumber::new("3 E 73").matches("3 E 73 / 1"));
+    }
+
+    #[test]
+    fn letters_split_by_a_hyphen_are_one_word_of_a_call_number() {
+        assert!(CallNumber::new("1MIEC92").matches("1Mi-EC 92"));
+        assert!(CallNumber::new("1 Mi EC 92").matches("1MI-EC92"));
+        assert!(!CallNumber::new("1MIEC92").matches("1Mi-EC 9 2"));
+        assert!(!CallNumber::new("1MIEC92").matches("1Mi-EC 93"));
+    }
+
+    #[test]
     fn reads_the_first_year_of_a_period() {
         for (period, year) in [
             ("1877", 1877),
@@ -1548,6 +1770,13 @@ mod tests {
             ("05/03/1871-28/03/1871", 1871),
             ("26 juillet 1849-1er février 1850", 1849),
             ("1er juillet 1849", 1849),
+            // Months in parentheses after a bound.
+            ("1676 (décembre)-1677", 1676),
+            ("1704-1705(janvier)", 1704),
+            // Several periods, the first one's year.
+            ("1793-an III, an VII-1807", 1793),
+            ("1600 ; 1685-1775", 1600),
+            ("1512-1569 (incomplet), 1597-1673", 1512),
         ] {
             let citation = parse(&format!("AD44 - Exampleville - (aucun) - D - {period}"))
                 .expect("a normalized citation");
@@ -1568,7 +1797,15 @@ mod tests {
             assert_eq!(citation.year, Some(year), "{written}");
             assert_eq!(citation.period.as_deref(), Some(period), "{written}");
         }
-        for period in ["circa", "an XV", "an 0", "1703-1702", "187"] {
+        for period in [
+            "circa",
+            "an XV",
+            "an 0",
+            "1703-1702",
+            "187",
+            "1702, acte 3",
+            "1702,",
+        ] {
             let citation = parse(&format!("AD44 - Exampleville - (aucun) - D - {period}"))
                 .expect("a citation without a period");
             assert_eq!(citation.year, None, "{period}");
@@ -1696,6 +1933,136 @@ mod tests {
             assert_eq!(citation.view_count, None, "{views}");
             assert_eq!(citation.call_number, Some(CallNumber::new("3E1/2")));
         }
+    }
+
+    #[test]
+    fn reads_the_registers_a_microfilm_holds_one_after_another() {
+        let citation = parse(
+            "AD99 - Exampleville - MB - 1860-1876 - N - 1877-1887 - 9 Mi EC 99_18-19 - acte 7 - vue 95g/666",
+        )
+        .expect("a normalized citation");
+        assert_eq!(citation.locality, "Exampleville");
+        assert_eq!(citation.parish, None);
+        assert_eq!(
+            citation.act,
+            Act::Register(vec![ActKind::Marriage, ActKind::Baptism, ActKind::Birth])
+        );
+        assert_eq!(citation.year, Some(1860));
+        assert_eq!(citation.period.as_deref(), Some("1860-1876, 1877-1887"));
+        assert_eq!(
+            citation.call_number,
+            Some(CallNumber::new("9 Mi EC 99_18-19"))
+        );
+        assert_eq!(citation.number, Some(7));
+        assert_eq!(citation.views, [view(95, Some(Side::Left))]);
+        assert_eq!(citation.view_count, Some(666));
+        // Selection reads every register's period.
+        assert_eq!(
+            crate::platform::select::period_ranges("1860-1876, 1877-1887"),
+            [(1860, 1876), (1877, 1887)]
+        );
+    }
+
+    #[test]
+    fn reads_every_register_of_a_microfilm() {
+        for (title, act, period) in [
+            (
+                "AD99 - Exampleville - MD - 1835-1856 - NMD - 1857-1859 - 9 Mi EC 99_14-15 - acte 22 - vue 565d/800",
+                "MDN",
+                "1835-1856, 1857-1859",
+            ),
+            // A register with its tables is the register.
+            (
+                "AD99 - Exampleville - BMS+Tables - 1770-1779 - BMS - 1780-1792 - 9 MI 9999 R2 - vue 66g/251",
+                "BMS",
+                "1770-1779, 1780-1792",
+            ),
+            (
+                "AD99 - Exampleville - B - 1700-1710 - S - 1711-1720 - M - 1721",
+                "BSM",
+                "1700-1710, 1711-1720, 1721",
+            ),
+        ] {
+            let citation = parse(title).expect("a normalized citation");
+            assert_eq!(citation.locality, "Exampleville", "{title}");
+            assert_eq!(citation.parish, None, "{title}");
+            assert_eq!(citation.act.to_string(), act, "{title}");
+            assert_eq!(citation.period.as_deref(), Some(period), "{title}");
+        }
+
+        // The parish before the first register stays the parish.
+        let citation =
+            parse("AD99 - Exampleville - Saint-Exemple - B - 1700-1710 - S - 1711-1720 - 9 E 99")
+                .expect("a normalized citation");
+        assert_eq!(citation.locality, "Exampleville");
+        assert_eq!(citation.parish.as_deref(), Some("Saint-Exemple"));
+        assert_eq!(citation.act.to_string(), "BS");
+        assert_eq!(citation.year, Some(1700));
+        assert_eq!(citation.call_number, Some(CallNumber::new("9 E 99")));
+        // A table or a series after a register is no other register.
+        let citation = parse("AD99 - Exampleville - (aucun) - N - 1877 - TD - 1873-1882").unwrap();
+        assert_eq!(citation.act.to_string(), "N");
+        assert_eq!(citation.period.as_deref(), Some("1877"));
+    }
+
+    #[test]
+    fn reads_a_register_cited_with_its_tables() {
+        for (field, act) in [
+            ("BMS+Tables", Some("BMS")),
+            ("NMD + table", Some("NMD")),
+            ("N+M", Some("NM")),
+            ("NMD+TD", Some("NMD")),
+            ("BMS+Exemple", None),
+            ("Tables+TD", None),
+        ] {
+            assert_eq!(act_field(field).map(|act| act.to_string()).as_deref(), act);
+        }
+    }
+
+    #[test]
+    fn reads_decennial_tables_whose_kind_precedes_their_period() {
+        for title in [
+            "AD99 - Exampleville - TD - D - 1893-1902 - 9Mi 999_014 - vue 494d/718",
+            "AD99 - Exampleville - (aucun) - TD - D - 1893-1902 - 9Mi 999_014 - vue 494d/718",
+        ] {
+            let citation = parse(title).expect("a normalized citation");
+            assert_eq!(citation.locality, "Exampleville", "{title}");
+            assert_eq!(citation.parish, None, "{title}");
+            assert_eq!(citation.act, Act::decennial_of(ActKind::Death).unwrap());
+            assert_eq!(citation.year, Some(1893));
+            assert_eq!(citation.period.as_deref(), Some("1893-1902"));
+            assert_eq!(citation.call_number, Some(CallNumber::new("9Mi 999_014")));
+            assert_eq!(citation.views, [view(494, Some(Side::Right))]);
+            assert_eq!(citation.view_count, Some(718));
+        }
+        // A kind no civil register holds is no table's: `TD` stays the
+        // parish, the burials the act.
+        let citation = parse("AD99 - Exampleville - TD - S - 1700").unwrap();
+        assert_eq!(citation.parish.as_deref(), Some("TD"));
+        assert_eq!(citation.act, Act::Register(vec![ActKind::Burial]));
+    }
+
+    #[test]
+    fn reads_a_period_of_several_segments() {
+        let citation = parse(
+            "AD99 - Exampleville - PM - 1793-an III, an VII-1807 - 9 MI 999/1-B - vue 19d/244",
+        )
+        .expect("a normalized citation");
+        assert_eq!(citation.locality, "Exampleville");
+        assert_eq!(citation.parish, None);
+        assert_eq!(
+            citation.act,
+            Act::Register(vec![ActKind::Publication, ActKind::Marriage])
+        );
+        assert_eq!(citation.year, Some(1793));
+        assert_eq!(citation.period.as_deref(), Some("1793-an III, an VII-1807"));
+        assert_eq!(citation.call_number, Some(CallNumber::new("9 MI 999/1-B")));
+        assert_eq!(citation.views, [view(19, Some(Side::Right))]);
+        assert_eq!(citation.view_count, Some(244));
+        assert_eq!(
+            crate::platform::select::period_ranges("1793-an III, an VII-1807"),
+            [(1793, 1795), (1798, 1807)]
+        );
     }
 
     #[test]

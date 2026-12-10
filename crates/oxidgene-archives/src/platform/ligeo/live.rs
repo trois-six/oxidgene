@@ -371,7 +371,7 @@ async fn search(
     };
     let expected = "the result rows of the first listed locality";
     let answer = fetch
-        .get(&settings.results_path(&settings.filters(&search, false)))
+        .get(&settings.results_path(&settings.filters(&search, false, false)))
         .await
         .map_err(|error| Failure::fetch(step, expected, error))?;
     page::results(&answer, &settings.columns)

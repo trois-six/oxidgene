@@ -18,7 +18,7 @@ pub(super) struct Token {
 }
 
 impl Token {
-    fn new(raw: &str) -> Self {
+    pub fn new(raw: &str) -> Self {
         Self {
             raw: raw.to_owned(),
             words: fold(raw),
@@ -122,14 +122,17 @@ pub(super) fn addresses(text: &str) -> (Vec<String>, String) {
 
 /// The segments of a text.
 pub(super) fn segments(text: &str) -> Vec<Segment> {
+    // Each segment, and whether a spaced dash cut it from the one before.
     let mut segments = Vec::new();
+    let mut after_dash = false;
     let mut current = String::new();
     let chars: Vec<char> = text.chars().collect();
-    let mut flush = |current: &mut String| {
+    let mut flush = |current: &mut String, dash: bool| {
         let tokens = tokens(current);
         if !tokens.is_empty() {
-            segments.push(Segment { tokens });
+            segments.push((Segment { tokens }, after_dash));
         }
+        after_dash = dash;
         current.clear();
     };
     let mut at = 0;
@@ -140,23 +143,26 @@ pub(super) fn segments(text: &str) -> Vec<Segment> {
             && chars[at - 1].is_whitespace()
             && chars.get(at + 1).is_some_and(|next| next.is_whitespace());
         match c {
-            ',' | ';' | '|' | '\n' | '\r' | '(' | ')' | '[' | ']' => flush(&mut current),
-            _ if spaced_dash => flush(&mut current),
+            ',' | ';' | '|' | '\n' | '\r' | '(' | ')' | '[' | ']' => flush(&mut current, false),
+            _ if spaced_dash => flush(&mut current, true),
             _ => current.push(c),
         }
         at += 1;
     }
-    flush(&mut current);
+    flush(&mut current, false);
     merge_split_periods(segments)
 }
 
 /// Joins `1745 - 1760`, which the spaced dash cut in two, back into one
-/// period: a segment holding a year alone after one ending with a year.
-fn merge_split_periods(segments: Vec<Segment>) -> Vec<Segment> {
+/// period: a segment holding a year alone after one ending with a year, the
+/// dash between them. A comma or a semicolon separates two periods
+/// (`1600 ; 1685`).
+fn merge_split_periods(segments: Vec<(Segment, bool)>) -> Vec<Segment> {
     let mut merged: Vec<Segment> = Vec::with_capacity(segments.len());
-    for segment in segments {
+    for (segment, after_dash) in segments {
         let lone_year = segment.tokens.len() == 1 && segment.tokens[0].year().is_some();
-        if lone_year
+        if after_dash
+            && lone_year
             && let Some(previous) = merged.last_mut()
             && let Some(last) = previous.tokens.last()
             && let (Some(first), Some(second)) = (last.year(), segment.tokens[0].year())
@@ -360,6 +366,11 @@ mod tests {
         let segments = segments("BMS 1745 - 1760 - vue 3");
         assert_eq!(raw(&segments[0]), ["BMS", "1745-1760"]);
         assert_eq!(raw(&segments[1]), ["vue", "3"]);
+        // A semicolon or a comma separates two periods.
+        let separated = super::segments("BMS 1600 ; 1685, 1690 - vue 3");
+        assert_eq!(raw(&separated[0]), ["BMS", "1600"]);
+        assert_eq!(raw(&separated[1]), ["1685"]);
+        assert_eq!(raw(&separated[2]), ["1690"]);
     }
 
     #[test]

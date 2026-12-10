@@ -160,6 +160,26 @@ fn births_view(view: u16) -> ArchiveView {
     }
 }
 
+/// `target` without its described candidates, once checked that every
+/// register left is described.
+fn described(target: ArchiveTarget) -> ArchiveTarget {
+    match target {
+        ArchiveTarget::Results {
+            url,
+            matches,
+            candidates,
+        } => {
+            assert_eq!(Some(candidates.len()), matches);
+            ArchiveTarget::Results {
+                url,
+                matches,
+                candidates: Vec::new(),
+            }
+        }
+        other => other,
+    }
+}
+
 #[test]
 fn finds_the_cited_view_through_the_lot_s_sheets() {
     let toggled = format!("{BOURG}&r=1");
@@ -261,7 +281,7 @@ fn opens_only_the_blocks_holding_the_act_that_are_closed() {
     );
     let target = resolve("AD22 - Le Bourg - (aucun) - M", &portal).unwrap();
     assert_eq!(
-        target,
+        described(target),
         ArchiveTarget::Results {
             url: format!("{SITE}{BOURG}"),
             matches: Some(4),
@@ -309,7 +329,7 @@ fn chooses_the_row_of_the_parish_or_the_locality_s_own() {
     );
     let target = resolve("AD22 - Sampleton - (aucun) - B - 1685", &portal).unwrap();
     assert_eq!(
-        target,
+        described(target),
         ArchiveTarget::Results {
             url: ENTRY.to_owned(),
             matches: Some(2),
@@ -323,7 +343,7 @@ fn a_locality_the_list_does_not_name_finds_nothing() {
     let portal = registers(LIST_B, &[]);
     let target = resolve("AD22 - Bourgtown - (aucun) - N - 1795", &portal).unwrap();
     assert_eq!(
-        target,
+        described(target),
         ArchiveTarget::Results {
             url: ENTRY.to_owned(),
             matches: Some(0),
@@ -408,7 +428,7 @@ fn searches_the_military_registers_by_class_and_office() {
     )
     .unwrap();
     assert_eq!(
-        target,
+        described(target),
         ArchiveTarget::Results {
             url: MILITARY_ENTRY.to_owned(),
             matches: Some(2),
@@ -436,7 +456,7 @@ fn searches_the_military_registers_by_class_and_office() {
     let portal = military(MILITARY_NONE);
     let target = resolve("AD22 - Exampleville - Registres matricules - 1900", &portal).unwrap();
     assert_eq!(
-        target,
+        described(target),
         ArchiveTarget::Results {
             url: MILITARY_ENTRY.to_owned(),
             matches: Some(0),
@@ -527,6 +547,9 @@ fn reads_the_lists_and_the_blocks() {
     assert_eq!(lots[0].act, "BMS");
     assert_eq!(lots[0].images, Some(611));
     assert!(page::lots(LOTS_CLOSED).is_empty());
+    // A count of thousands, set apart by a no-break space.
+    let thousands = LOTS_BOTH.replace(">611</TD>", ">1\u{a0}611</TD>");
+    assert_eq!(page::lots(&thousands)[0].images, Some(1611));
 }
 
 #[test]
