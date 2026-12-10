@@ -50,7 +50,7 @@ use oxidgene_ui::geneanet::{
     WindowStrings,
 };
 
-use crate::geneanet_sync::{Said, SyncWindow};
+use crate::geneanet_sync::{Opening, Said, SyncWindow, expired, opening};
 use serde::Deserialize;
 use tracing::{debug, warn};
 
@@ -140,6 +140,8 @@ enum Request {
     ),
     /// Run a step's requests in it.
     RunSync(Vec<GeneanetRequest>),
+    /// Done with it for now: hide it, keeping its session for the next.
+    ParkSync,
 }
 
 /// Requests from the UI, waiting for the event loop to pick them up.
@@ -192,6 +194,12 @@ impl GeneanetCollector for QueueingCollector {
     fn run_sync(&self, requests: Vec<GeneanetRequest>) {
         if let Ok(mut pending) = self.0.lock() {
             pending.push(Request::RunSync(requests));
+        }
+    }
+
+    fn park_sync(&self) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.push(Request::ParkSync);
         }
     }
 }
@@ -397,6 +405,8 @@ pub fn install<T: 'static>(
         for request in queued {
             windows.request(target, request);
         }
+        // A parked window past its delay goes, with its session.
+        windows.expire(std::time::Instant::now());
 
         // The user closed the window. Before signing in that is not an error,
         // and after a successful collection the window is already gone — so
@@ -423,7 +433,8 @@ pub fn install<T: 'static>(
 }
 
 /// The Geneanet windows: the import's login window, or the
-/// synchronisation's, never both.
+/// synchronisation's, never both; the synchronisation's may be parked,
+/// hidden with its session, between two links or syncs.
 struct Windows {
     session: Option<Session>,
     sync: Option<SyncWindow>,
@@ -439,6 +450,15 @@ impl Windows {
     fn request<T: 'static>(&mut self, target: &EventLoopWindowTarget<T>, request: Request) {
         match request {
             Request::Open(events, strings, collect) => {
+                // The import signs in a window of its own: a parked
+                // synchronisation's goes first.
+                if self
+                    .sync
+                    .as_ref()
+                    .is_some_and(|sync| sync.parked_since().is_some())
+                {
+                    drop(self.sync.take());
+                }
                 if self.is_open() {
                     let _ =
                         events.unbounded_send(GeneanetEvent::Failed(GeneanetFailure::AlreadyOpen));
@@ -454,12 +474,28 @@ impl Windows {
                 );
             }
             Request::OpenSync(events, strings, base) => {
-                if self.is_open() {
-                    let _ = events
-                        .unbounded_send(SyncWindowEvent::Failed(GeneanetFailure::AlreadyOpen));
-                    return;
+                let kept = self.sync.as_ref().map(SyncWindow::parked_since);
+                match opening(self.session.is_some(), kept, std::time::Instant::now()) {
+                    Opening::Busy => {
+                        let _ = events
+                            .unbounded_send(SyncWindowEvent::Failed(GeneanetFailure::AlreadyOpen));
+                    }
+                    Opening::Reuse => {
+                        if let Some(sync) = self.sync.as_mut() {
+                            sync.reuse(events, strings, base);
+                        }
+                    }
+                    Opening::New => {
+                        drop(self.sync.take());
+                        self.sync =
+                            open_sync(target, events, strings, base, Arc::clone(&self.inbox));
+                    }
                 }
-                self.sync = open_sync(target, events, strings, base, Arc::clone(&self.inbox));
+            }
+            Request::ParkSync => {
+                if let Some(sync) = self.sync.as_mut() {
+                    sync.park();
+                }
             }
             Request::RunSync(requests) => {
                 if let Some(sync) = self.sync.as_mut() {
@@ -478,6 +514,18 @@ impl Windows {
                         events.unbounded_send(GeneanetEvent::Failed(GeneanetFailure::WindowClosed));
                 }
             },
+        }
+    }
+
+    /// Drops a parked synchronisation window past its delay.
+    fn expire(&mut self, now: std::time::Instant) {
+        if self
+            .sync
+            .as_ref()
+            .and_then(SyncWindow::parked_since)
+            .is_some_and(|parked| expired(parked, now))
+        {
+            drop(self.sync.take());
         }
     }
 

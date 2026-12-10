@@ -92,7 +92,7 @@ Liez avec un export récent de votre arbre. Un import Geneanet ou GeneWeb enregi
 
 ### Synchroniser
 
-Cliquez sur **Synchroniser** et reconnectez-vous dans la fenêtre. Elle lit ce qui a changé sur Geneanet depuis la dernière fois — l’historique de l’arbre, puis chaque fiche qu’il cite, puis les médias — avec une ligne indiquant où elle en est ; fermez la fenêtre pour arrêter. La **Revue** liste ensuite les personnes et familles modifiées, sous trois filtres :
+Cliquez sur **Synchroniser**. La première fois qu’OxidGene tourne, connectez-vous dans la fenêtre ; ensuite, la fenêtre reste connectée, cachée, jusqu’à ce que vous quittiez OxidGene, déliiez l’arbre ou la laissiez sans usage pendant 30 minutes, et ne se montre que si Geneanet vous demande de vous reconnecter. Rien de la session n’est écrit sur le disque. Elle lit ce qui a changé sur Geneanet depuis la dernière fois — l’historique de l’arbre, puis chaque fiche qu’il cite, puis les médias — avec une ligne indiquant où elle en est ; fermez la fenêtre pour arrêter. La **Revue** liste ensuite les personnes et familles modifiées, sous trois filtres :
 
 - **Conflits** : les fiches modifiées différemment des deux côtés, et les suppressions, fusions et nouvelles personnes à confirmer. Choisissez **Garder OxidGene** ou **Garder Geneanet**, ligne par ligne ou pour toute la fiche, ou **Reporter** à la prochaine synchronisation.
 - **Vers OxidGene** : ce qui a changé sur Geneanet, appliqué à l’arbre.

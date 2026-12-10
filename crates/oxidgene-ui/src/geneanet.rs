@@ -194,6 +194,12 @@ pub trait GeneanetCollector: Send + Sync {
     /// [`Self::open_sync`], each answered by a [`SyncWindowEvent::Answer`].
     fn run_sync(&self, requests: Vec<oxidgene_contract::geneanet_sync::GeneanetRequest>);
 
+    /// Ends a link's or a sync's use of the window: it is hidden, its
+    /// session kept in memory for the next [`Self::open_sync`], which shows
+    /// it only to sign in again; it goes on quitting, after a delay without
+    /// use, or on [`Self::close`] (docs/geneanet-sync.md §11.2).
+    fn park_sync(&self);
+
     /// Opens the window and reports progress on `events` until it sends a
     /// terminal event ([`GeneanetEvent::Collected`],
     /// [`GeneanetEvent::Cancelled`] or [`GeneanetEvent::Failed`]).
@@ -218,11 +224,13 @@ pub trait GeneanetCollector: Send + Sync {
     /// finishes rather than closing it after collection.
     fn fetch(&self, urls: Vec<String>, events: UnboundedSender<GeneanetEvent>);
 
-    /// Closes the window.
+    /// Closes the window, the synchronisation's parked one included, with
+    /// its session.
     ///
     /// It is deliberately *not* closed when collection ends — the import
     /// fetches through the same session — so the wizard says when it is done
-    /// with it: the import finished, or the modal was dismissed.
+    /// with it: the import finished, or the modal was dismissed. Unlinking
+    /// closes the synchronisation's.
     fn close(&self);
 }
 
@@ -266,6 +274,10 @@ impl GeneanetBridge {
 
     pub fn run_sync(&self, requests: Vec<oxidgene_contract::geneanet_sync::GeneanetRequest>) {
         self.0.run_sync(requests);
+    }
+
+    pub fn park_sync(&self) {
+        self.0.park_sync();
     }
 }
 

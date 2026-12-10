@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-09T19:00:04Z }
+generated: { by: human:maintainer, at: 2026-12-10T06:24:02Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -710,9 +710,19 @@ Geneanet's article 4 quoted in the user's language.
 ### 11.2 Privacy
 
 Nothing leaves the user's machine but the requests of the window, which
-carry the user's own data to their own account. The window's session is
-destroyed when it closes, as the import's is. Logs name no person, key,
-base or Geneanet identifier (`cross-cutting.md`).
+carry the user's own data to their own account. The window is incognito:
+its session is never written to disk. A link or a sync over, the window is
+hidden rather than closed, its session kept in memory for the next link or
+sync, so that the user signs in once per run of OxidGene: the next one
+takes the same window, which checks hidden on the media manager whether it
+is still signed in, and shows itself only to sign in again; once on the
+tree it is the status panel as a new window is. The window and its session
+go when OxidGene quits, on Unlink, when the user closes it, when the
+import opens its own window, and after 30 minutes hidden without a link or
+sync (`PARKED_FOR`): long enough to chain a link, its matching and a few
+syncs, short enough that a session signed in with "remember me", which
+Geneanet keeps valid for months, does not stay usable in memory all day.
+Logs name no person, key, base or Geneanet identifier (`cross-cutting.md`).
 
 ### 11.3 History
 

@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-09T17:47:35Z }
+generated: { by: human:maintainer, at: 2026-12-10T06:35:50Z }
 ---
 
 
@@ -651,7 +651,13 @@ The card names the Geneanet tree, says when the last synchronisation ended
 and how many changes wait to be sent, and offers:
 
 - **Synchronise**: opens the window, then the review below; **Open the
-  review** shows again a review held since the last **Synchronise**.
+  review** shows again a review held since the last **Synchronise**. The
+  window a link or a sync used is hidden with its session, not closed, and
+  the next one takes it, shown only to sign in again: the user signs in once
+  per run of OxidGene ([Geneanet Synchronisation §11.2](geneanet-sync.md)).
+  From the click to the end of the link or the sync, the window's opening
+  and the sign-in included, the button shows a spinner and every button of
+  the card is disabled, so that a second click starts nothing.
 - **Write each change on Geneanet** (planned, phase 3): the record-writes switch, off by
   default, with Geneanet's article 4 quoted beside it in the user's
   language. Off, the changes for Geneanet wait for **Replace my Geneanet

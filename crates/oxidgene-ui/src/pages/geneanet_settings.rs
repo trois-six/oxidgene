@@ -23,7 +23,9 @@ use crate::api::{
 };
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::person_picker::PersonPicker;
-use crate::geneanet::{GeneanetBridge, SyncWindowEvent, WindowStrings, use_geneanet_bridge};
+use crate::geneanet::{
+    GeneanetBridge, GeneanetFailure, SyncWindowEvent, WindowStrings, use_geneanet_bridge,
+};
 use crate::i18n::{I18n, use_i18n};
 
 /// What the section shows.
@@ -54,6 +56,7 @@ pub(crate) fn GeneanetSection(tree_id: Uuid) -> Element {
     let bridge = use_geneanet_bridge();
     let view = use_signal(|| View::Status);
     let progress = use_signal(|| None::<Progress>);
+    let running = use_signal(|| false);
     let error = use_signal(|| None::<String>);
     let mut refresh = use_signal(|| 0u32);
     let status = crate::ui_observability::use_ui_resource("geneanet_sync_status", move || {
@@ -79,6 +82,7 @@ pub(crate) fn GeneanetSection(tree_id: Uuid) -> Element {
         bridge,
         view,
         progress,
+        running,
         error,
         status: known,
     };
@@ -120,6 +124,9 @@ struct Tools {
     bridge: GeneanetBridge,
     view: Signal<View>,
     progress: Signal<Option<Progress>>,
+    /// A link or a sync runs, from the click to its end: the window opening
+    /// and the sign-in included, before any progress is known.
+    running: Signal<bool>,
     error: Signal<Option<String>>,
     /// The status last known ([`GeneanetSection`]).
     status: Signal<Option<GeneanetStatus>>,
@@ -238,12 +245,28 @@ async fn converse(
     }
 }
 
-/// Ends a conversation: the window closes, the progress line goes, and a
-/// failure is said.
+/// Starts a conversation, unless one runs: the buttons are busy from now.
+fn begin(tools: &Tools) -> bool {
+    let (mut running, mut error) = (tools.running, tools.error);
+    if running() {
+        return false;
+    }
+    running.set(true);
+    error.set(None);
+    true
+}
+
+/// Ends a conversation: the window is parked, hidden with its session for
+/// the next link or sync, the progress line goes, and a failure is said.
+/// A window refused to it ([`GeneanetFailure::AlreadyOpen`]) is another
+/// conversation's or the import's, which it leaves alone.
 fn finish(tools: &Tools, i18n: &I18n, outcome: Result<(), &'static str>) {
-    let (mut progress, mut error) = (tools.progress, tools.error);
-    tools.bridge.close();
+    let (mut progress, mut error, mut running) = (tools.progress, tools.error, tools.running);
+    if outcome != Err(GeneanetFailure::AlreadyOpen.i18n_key()) {
+        tools.bridge.park_sync();
+    }
     progress.set(None);
+    running.set(false);
     if let Err(key) = outcome {
         error.set(Some(i18n.t(key)));
     }
@@ -262,9 +285,12 @@ async fn pick_export(i18n: &I18n) -> Option<(String, Vec<u8>)> {
 
 /// The link, up to its matching (docs/geneanet-sync.md §5, steps 1-3).
 async fn link(api: ApiClient, tools: Tools, i18n: I18n) {
-    let (mut view, mut error) = (tools.view, tools.error);
-    error.set(None);
+    let (mut view, mut running) = (tools.view, tools.running);
+    if !begin(&tools) {
+        return;
+    }
     let Some((file_name, bytes)) = pick_export(&i18n).await else {
+        running.set(false);
         return;
     };
     let outcome = async {
@@ -297,8 +323,10 @@ async fn link(api: ApiClient, tools: Tools, i18n: I18n) {
 
 /// A sync, up to its review (docs/geneanet-sync.md §6.1, steps 1-4).
 async fn synchronise(api: ApiClient, tools: Tools, i18n: I18n, base: String) {
-    let (mut view, mut error) = (tools.view, tools.error);
-    error.set(None);
+    let mut view = tools.view;
+    if !begin(&tools) {
+        return;
+    }
     let outcome = async {
         let (mut rx, read, _) =
             open_window(&tools.bridge, window_strings(&i18n), Some(base)).await?;
@@ -332,7 +360,8 @@ fn encode(bytes: &[u8]) -> String {
 fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
-    let busy = tools.progress.read().is_some();
+    let running = (tools.running)();
+    let busy = running || tools.progress.read().is_some();
     if !status.linked {
         let tools = tools.clone();
         return rsx! {
@@ -340,12 +369,11 @@ fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>
                 h3 { class: "settings-card-title", {i18n.t("geneanet_sync.not_linked_title")} }
                 p { class: "settings-card-desc", {i18n.t("geneanet_sync.not_linked_desc")} }
                 p { class: "settings-card-desc", {i18n.t("geneanet_sync.not_linked_window")} }
-                button {
-                    class: "btn btn-primary",
-                    r#type: "button",
+                BusyButton {
+                    label: i18n.t("geneanet_sync.link"),
+                    busy: running,
                     disabled: busy,
-                    onclick: move |_| { spawn(link(api.clone(), tools.clone(), i18n)); },
-                    {i18n.t("geneanet_sync.link")}
+                    onclick: move |()| { spawn(link(api.clone(), tools.clone(), i18n)); },
                 }
             }
         };
@@ -359,18 +387,18 @@ fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>
     let review_held = status.review;
     let api_review = api.clone();
     let tools_review = tools.clone();
+    let tree_id = tools.tree_id;
     rsx! {
         div { class: "settings-card",
             h3 { class: "settings-card-title", {i18n.t_args("geneanet_sync.linked_title", &[("base", &base)])} }
             p { class: "settings-card-desc", {i18n.t_args("geneanet_sync.last_sync", &[("date", &synced)])} }
             p { class: "settings-card-desc", {i18n.t_args("geneanet_sync.waiting", &[("count", &waiting)])} }
             div { class: "geneanet-sync-actions",
-                button {
-                    class: "btn btn-primary",
-                    r#type: "button",
+                BusyButton {
+                    label: i18n.t("geneanet_sync.synchronise"),
+                    busy: running,
                     disabled: busy,
-                    onclick: move |_| { spawn(synchronise(api.clone(), tools.clone(), i18n, base.clone())); },
-                    {i18n.t("geneanet_sync.synchronise")}
+                    onclick: move |()| { spawn(synchronise(api.clone(), tools.clone(), i18n, base.clone())); },
                 }
                 if review_held {
                     button {
@@ -389,7 +417,7 @@ fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>
                         {i18n.t("geneanet_sync.open_review")}
                     }
                 }
-                UnlinkButton { tree_id: tools.tree_id, disabled: busy, on_changed }
+                UnlinkButton { tree_id, disabled: busy, on_changed }
             }
         }
     }
@@ -400,6 +428,7 @@ fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>
 fn UnlinkButton(tree_id: Uuid, disabled: bool, on_changed: EventHandler<()>) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
+    let bridge = use_geneanet_bridge();
     let mut confirming = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
     let mut working = use_signal(|| false);
@@ -419,11 +448,15 @@ fn UnlinkButton(tree_id: Uuid, disabled: bool, on_changed: EventHandler<()>) -> 
                 error: error(),
                 busy: working(),
                 on_confirm: move |_| {
-                    let api = api.clone();
+                    let (api, bridge) = (api.clone(), bridge.clone());
                     working.set(true);
                     spawn(async move {
                         match api.unlink_geneanet(tree_id).await {
                             Ok(()) => {
+                                // The parked window's session goes with the link.
+                                if let Some(bridge) = &bridge {
+                                    bridge.close();
+                                }
                                 confirming.set(false);
                                 on_changed.call(());
                             }

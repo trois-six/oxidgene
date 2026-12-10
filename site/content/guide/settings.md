@@ -92,7 +92,7 @@ Link with a fresh export of your tree. A Geneanet or GeneWeb import records each
 
 ### Synchronise
 
-Click **Synchronise** and sign in again in the window. It reads what changed on Geneanet since the last time — the tree's history, then each record it names, then the media — with a line saying how far it is; you can close the window to stop. Then the **Review** lists the persons and families that changed, under three filters:
+Click **Synchronise**. The first time OxidGene runs, sign in in the window; after that, the window stays signed in, hidden, until you quit OxidGene, unlink, or leave it unused for 30 minutes, and it shows itself only if Geneanet asks you to sign in again. Nothing of the session is written to disk. It reads what changed on Geneanet since the last time — the tree's history, then each record it names, then the media — with a line saying how far it is; you can close the window to stop. Then the **Review** lists the persons and families that changed, under three filters:
 
 - **Conflicts**: records changed differently on both sides, and deletions, merges and new persons to confirm. Choose **Keep OxidGene** or **Keep Geneanet**, line by line or for the whole record, or **Postpone** it to the next synchronisation.
 - **To OxidGene**: what changed on Geneanet, applied to the tree.
