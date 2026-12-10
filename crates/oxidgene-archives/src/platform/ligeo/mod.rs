@@ -242,10 +242,7 @@ async fn search(
     let mut parish = false;
     let (mut path, mut found) = run(settings, citation, named, parish, fetch).await?;
     let mut searched = citation.clone();
-    if found.rows.is_empty()
-        && settings.fields.call_number.is_some()
-        && citation.call_number.is_some()
-    {
+    if lacks_call_number(&found, citation, settings) {
         searched.call_number = None;
         (path, found) = run(settings, &searched, named, parish, fetch).await?;
     }
@@ -259,13 +256,13 @@ async fn search(
             (path, found, searched) = (again, answer, renamed);
         }
     }
-    if paginated(&found) && settings.fields.parish.is_some() && searched.parish.is_some() {
+    if wants_parish(&found, &searched, settings) {
         let (again, answer) = run(settings, &searched, named, true, fetch).await?;
         if !answer.rows.is_empty() {
             (path, found, parish) = (again, answer, true);
         }
     }
-    if named || !settings.names(&searched) || singles_out(&found, citation, settings) {
+    if !wants_surname(named, &found, &searched, citation, settings) {
         return Ok((path, found));
     }
     let (again, answer) = run(settings, &searched, true, parish, fetch).await?;
@@ -288,6 +285,30 @@ async fn run(
     let path = settings.results_path(&settings.filters(citation, named, parish));
     let found = page::results(&fetch.get(&path).await?, &settings.columns)?;
     Ok((path, found))
+}
+
+/// Whether nothing answered a cited call number the form takes: the portal
+/// may write it otherwise, and the other parts are searched without it.
+fn lacks_call_number(found: &page::Found, citation: &CitationParts, settings: &Settings) -> bool {
+    found.rows.is_empty() && settings.fields.call_number.is_some() && citation.call_number.is_some()
+}
+
+/// Whether more registers than the page shows are searched once more with
+/// the cited parish, on a form that takes one.
+fn wants_parish(found: &page::Found, searched: &CitationParts, settings: &Settings) -> bool {
+    paginated(found) && settings.fields.parish.is_some() && searched.parish.is_some()
+}
+
+/// Whether an index of persons is searched once more with the cited
+/// person's surname: not done yet, and the answer leaves several rows.
+fn wants_surname(
+    named: bool,
+    found: &page::Found,
+    searched: &CitationParts,
+    citation: &CitationParts,
+    settings: &Settings,
+) -> bool {
+    !named && settings.names(searched) && !singles_out(found, citation, settings)
 }
 
 /// Whether the portal counts more answers than the page shows.

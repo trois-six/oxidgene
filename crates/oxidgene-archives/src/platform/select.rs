@@ -730,17 +730,7 @@ pub(crate) fn act_code(text: &str, codes: bool) -> Option<String> {
     }
     let mut kinds = word_kinds(&words);
     if codes {
-        // `N°` abbreviates « numéro »: read as the word `No`, no act letter.
-        let text = text.replace(['°', 'º'], "o");
-        for token in text.split(|c: char| !c.is_alphanumeric()) {
-            if !token.is_empty() && token.chars().all(|c| "NBMDS".contains(c)) {
-                for letter in token.chars() {
-                    if !kinds.contains(letter) {
-                        kinds.push(letter);
-                    }
-                }
-            }
-        }
+        add_letter_kinds(text, &mut kinds);
     }
     if !kinds.is_empty() {
         return Some(kinds);
@@ -749,6 +739,23 @@ pub(crate) fn act_code(text: &str, codes: bool) -> Option<String> {
         .iter()
         .any(|word| word.starts_with("tabl"))
         .then(|| table_code(&words))
+}
+
+/// Adds to `kinds` the kinds a word made of act letters names (`N`,
+/// `B, M, S`, `BMS`), each once.
+fn add_letter_kinds(text: &str, kinds: &mut String) {
+    // `N°` abbreviates « numéro »: read as the word `No`, no act letter. The
+    // degree and ordinal signs are escaped: the complexity check's reader
+    // takes a non-ASCII character literal for an unclosed one.
+    let text = text.replace(['\u{b0}', '\u{ba}'], "o");
+    let letters = text
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|token| !token.is_empty() && token.chars().all(|c| "NBMDS".contains(c)));
+    for letter in letters.flat_map(str::chars) {
+        if !kinds.contains(letter) {
+            kinds.push(letter);
+        }
+    }
 }
 
 /// The kinds of act the folded `words` name, each once, in the order named.

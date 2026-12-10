@@ -386,15 +386,7 @@ async fn resolve(
     // A locality the portal lists under another name: one more search, of
     // one page, for that name (Archive Portals §4.3, step 2).
     let again = match search_again(&settings, citation, &rows, &localities) {
-        Some(locality) => {
-            let renamed = CitationParts {
-                locality,
-                ..citation.clone()
-            };
-            let rows = search(&settings, &renamed, &keys, 1, fetch).await?;
-            Some((settings.results_page(&renamed, &keys), rows))
-                .filter(|(_, rows)| !rows.is_empty())
-        }
+        Some(locality) => search_renamed(&settings, citation, locality, &keys, fetch).await?,
         None => None,
     };
     let rows = of_person(
@@ -413,37 +405,16 @@ async fn resolve(
         },
         None => results(matches),
     };
-    // The rows of a search over the whole cited period, read only for a
-    // microfilm the portal now serves in parts.
-    let spanned: Vec<Candidate<Register>>;
-    let mut split = None;
-    let row = match select(rows, citation, &localities) {
-        Selection::One(row) => row,
-        // A register the portal lists twice, alike in every part it shows
-        // (Loire-Atlantique's `3 E 56 / 1` of one year, twice): either row.
+    let chosen;
+    let (row, split) = match select(rows, citation, &localities) {
+        Selection::One(row) => (row, None),
         Selection::Many(matches) => {
-            match listed_twice(&narrow(rows, citation, &localities), |register| {
-                (
-                    register.viewer.is_some(),
-                    register.localities.clone(),
-                    register.title.clone(),
-                    register.names.clone(),
-                )
-            }) {
-                Some(row) => row,
-                None => {
-                    spanned = match settings.spanning(citation) {
-                        Some(wide) => search(&wide, citation, &keys, MAX_PAGES, fetch).await?,
-                        None => Vec::new(),
-                    };
-                    match microfilm_part(&spanned, citation, &localities) {
-                        Some((row, part)) => {
-                            split = Some(part);
-                            row
-                        }
-                        None => return Ok(listing(results(matches), rows, citation, &localities)),
-                    }
+            match one_of_many(&settings, citation, &keys, rows, &localities, fetch).await? {
+                Some((row, part)) => {
+                    chosen = row;
+                    (&chosen, part)
                 }
+                None => return Ok(listing(results(matches), rows, citation, &localities)),
             }
         }
     };
@@ -477,27 +448,18 @@ async fn resolve(
     };
 
     let cited = cited_views(citation, image_count, row.period.as_deref());
-    let mut views = Vec::with_capacity(cited.len());
-    for view in cited {
-        let source = sources.get(usize::from(view.view) - 1);
-        let image = match (archive.display, source) {
-            (Display::Iiif, Some(source)) => Some(image(&settings, source, fetch).await?),
-            (Display::Iiif, None) => return Err(unexpected("no image list for an iiif archive")),
-            (Display::Portal, _) => None,
-        };
-        views.push(ArchiveView {
-            view: view.view,
-            url: settings.view_url(record, &anchor(view.view - 1)),
-            ark: source
-                .and_then(|source| source.ark.as_ref())
-                .map(|ark| format!("{}{ark}", settings.origin)),
-            image,
-            original: source.map(|source| original(&settings, source)),
-        });
-    }
+    let views = archive_views(
+        archive,
+        &settings,
+        &cited,
+        &sources,
+        |view| settings.view_url(record, &anchor(view - 1)),
+        fetch,
+    )
+    .await?;
     let declared =
         declared.and_then(|text| DeclaredLicence::declared(LicenceSource::ViewerAnswer, &text));
-    let mut target = view_target(
+    let target = view_target(
         archive,
         citation,
         row.call_number.as_deref(),
@@ -506,17 +468,106 @@ async fn resolve(
         views,
     )
     .declaring(declared);
-    // The views of a part are not the microfilm's numbers: the reader is
-    // told the numbering changed.
+    Ok(renumbered(target, split.as_ref(), cited_count))
+}
+
+/// The views of a part are not the microfilm's numbers: the reader is told
+/// the numbering changed.
+fn renumbered(
+    mut target: ArchiveTarget,
+    part: Option<&MicrofilmPart>,
+    cited_count: Option<u16>,
+) -> ArchiveTarget {
     if let (Some(part), Some(cited_count), ArchiveTarget::View { renumbering, .. }) =
-        (&split, cited_count, &mut target)
+        (part, cited_count, &mut target)
     {
         *renumbering = Some(Renumbering {
             cited_count,
             shifted_by: part.offset,
         });
     }
-    Ok(target)
+    target
+}
+
+/// The register among several rows a citation selected, if one stands for
+/// them: a register the portal lists twice, alike in every part it shows
+/// (Loire-Atlantique's `3 E 56 / 1` of one year, twice), either row; or the
+/// part of a microfilm the portal now serves in parts, found among the rows
+/// of a search over the whole cited period, with the citation as that part
+/// numbers its views.
+async fn one_of_many(
+    settings: &Settings,
+    citation: &CitationParts,
+    keys: &Keys,
+    rows: &[Candidate<Register>],
+    localities: &[&str],
+    fetch: &dyn PortalFetch,
+) -> Result<Option<(Candidate<Register>, Option<MicrofilmPart>)>, ResolveError> {
+    let twice = listed_twice(&narrow(rows, citation, localities), |register| {
+        (
+            register.viewer.is_some(),
+            register.localities.clone(),
+            register.title.clone(),
+            register.names.clone(),
+        )
+    });
+    if let Some(row) = twice {
+        return Ok(Some((row.clone(), None)));
+    }
+    let Some(wide) = settings.spanning(citation) else {
+        return Ok(None);
+    };
+    let spanned = search(&wide, citation, keys, MAX_PAGES, fetch).await?;
+    Ok(microfilm_part(&spanned, citation, localities).map(|(row, part)| (row.clone(), Some(part))))
+}
+
+/// One search, of one page, of the citation with its locality `renamed`:
+/// its results page and rows, unless it lists none.
+async fn search_renamed(
+    settings: &Settings,
+    citation: &CitationParts,
+    renamed: String,
+    keys: &Keys,
+    fetch: &dyn PortalFetch,
+) -> Result<Option<(String, Vec<Candidate<Register>>)>, ResolveError> {
+    let renamed = CitationParts {
+        locality: renamed,
+        ..citation.clone()
+    };
+    let rows = search(settings, &renamed, keys, 1, fetch).await?;
+    Ok((!rows.is_empty()).then(|| (settings.results_page(&renamed, keys), rows)))
+}
+
+/// The views of the `cited` images, each at the viewer address `url` gives
+/// its number: with its image on an IIIF archive, its ARK and its original
+/// where the image list (`sources`) names them.
+async fn archive_views(
+    archive: &Archive,
+    settings: &Settings,
+    cited: &[CitedView],
+    sources: &[page::Source],
+    url: impl Fn(u16) -> String,
+    fetch: &dyn PortalFetch,
+) -> Result<Vec<ArchiveView>, ResolveError> {
+    let mut views = Vec::with_capacity(cited.len());
+    for view in cited {
+        let source = sources.get(usize::from(view.view) - 1);
+        let image = match (archive.display, source) {
+            (Display::Iiif, Some(source)) => Some(image(settings, source, fetch).await?),
+            (Display::Iiif, None) => return Err(unexpected("no image list for an iiif archive")),
+            (Display::Portal, _) => None,
+        };
+        views.push(ArchiveView {
+            view: view.view,
+            url: url(view.view),
+            ark: source
+                .and_then(|source| source.ark.as_ref())
+                .map(|ark| format!("{}{ark}", settings.origin)),
+            image,
+            original: source.map(|source| original(settings, source)),
+        });
+    }
+    Ok(views)
 }
 
 /// The part of a microfilm the cited views fall in, with the citation as
@@ -543,6 +594,24 @@ fn microfilm_part<'r>(
     let count = citation.view_count?;
     let first = citation.views.first()?.view;
     let cited = period_ranges(citation.period.as_deref()?);
+    let digitisations = numbered_parts(rows, citation, localities, &cited);
+    let runs = runs_counting(&digitisations, count);
+    let [run] = runs.as_slice() else {
+        return None;
+    };
+    part_holding(run, citation, first)
+}
+
+/// The rows of the cited locality that are numbered parts of a
+/// digitisation, with images, a viewer and a period meeting the `cited`
+/// one, carrying the cited call number where the citation gives one; by
+/// digitisation, then part number.
+fn numbered_parts<'r>(
+    rows: &'r [Candidate<Register>],
+    citation: &CitationParts,
+    localities: &[&str],
+    cited: &[(u16, u16)],
+) -> BTreeMap<&'r str, BTreeMap<u32, &'r Candidate<Register>>> {
     let meets = |row: &Candidate<Register>| {
         row.period.as_deref().is_some_and(|period| {
             period_ranges(period).iter().any(|span| {
@@ -572,6 +641,15 @@ fn microfilm_part<'r>(
                 .or_insert(row);
         }
     }
+    digitisations
+}
+
+/// The runs of consecutive parts of one digitisation whose images, in
+/// order, count `count` exactly.
+fn runs_counting<'r>(
+    digitisations: &BTreeMap<&str, BTreeMap<u32, &'r Candidate<Register>>>,
+    count: u16,
+) -> Vec<Vec<(u32, &'r Candidate<Register>)>> {
     let mut runs = Vec::new();
     for parts in digitisations.values() {
         let parts: Vec<(u32, &Candidate<Register>)> =
@@ -592,9 +670,16 @@ fn microfilm_part<'r>(
             }
         }
     }
-    let [run] = runs.as_slice() else {
-        return None;
-    };
+    runs
+}
+
+/// The part of `run` holding the `first` cited view, with the citation as
+/// that part numbers its views.
+fn part_holding<'r>(
+    run: &[(u32, &'r Candidate<Register>)],
+    citation: &CitationParts,
+    first: u16,
+) -> Option<(&'r Candidate<Register>, MicrofilmPart)> {
     let mut offset: u16 = 0;
     for &(_, row) in run {
         let images = row.images.unwrap_or_default();
