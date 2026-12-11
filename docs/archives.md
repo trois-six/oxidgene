@@ -811,7 +811,12 @@ Resolution:
    parts of some 600 entries, `04/01/1918 (n° d'ordre 601)` to
    `15/01/1918 (n° d'ordre 1201)`): among them the cited number is tried
    before the period, which would keep the part a register's first year
-   dates rather than the one holding the entry; last, the period written
+   dates rather than the one holding the entry, except for an act numbered
+   just past a part's range and cited on the last of the part's views with
+   its image count (`acte 2294 - vue 31g/31` for the 31 images of
+   `1991-2291`, the next part being `2291-2352`): a part numbered up to the
+   next one's first act holds the next part's first acts on its last page, and
+   that part is kept; last, the period written
    exactly as cited singles one out (`1696` among `1695-1696 (janvier)` and
    `1696` under one call number), a year being otherwise read as the act's
    rather than the register's. Rows of a citation without a call number

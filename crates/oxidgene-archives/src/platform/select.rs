@@ -268,6 +268,10 @@ fn narrow_by_parts<'c, T>(
         parts_of_register = shares_call_number(&kept);
     }
 
+    if let Some(part) = on_last_page(&kept, citation, parts_of_register) {
+        return vec![part];
+    }
+
     for criterion in criteria(citation, parts_of_register).iter().flatten() {
         let matching: Vec<&Candidate<T>> = kept
             .iter()
@@ -281,6 +285,47 @@ fn narrow_by_parts<'c, T>(
         }
     }
     nearest_image_count(kept, citation)
+}
+
+/// The part of a register whose last page holds an act numbered just past
+/// the part's range: a portal numbering its parts from each one's first act
+/// to the next one's (`1991-2291`, then `2291-2352`) leaves the first acts
+/// of the next part on that page. The act is cited on the last view of the
+/// part counting the cited images (`acte 2294 - vue 31g/31`, of 31 images),
+/// its number within the next part's range, whose first number is the
+/// part's last; `None` unless the rows are `parts_of_register` and exactly
+/// one part so holds it.
+fn on_last_page<'c, T>(
+    kept: &[&'c Candidate<T>],
+    citation: &CitationParts,
+    parts_of_register: bool,
+) -> Option<&'c Candidate<T>> {
+    parts_of_register.then_some(())?;
+    let number = citation.number?;
+    let count = citation.view_count?;
+    if citation.views.iter().any(|view| view.view != count) || citation.views.is_empty() {
+        return None;
+    }
+    let holding: Vec<&Candidate<T>> = kept
+        .iter()
+        .copied()
+        .filter(|part| {
+            let Some((_, last)) = part.numbers else {
+                return false;
+            };
+            part.images == Some(count)
+                && last < number
+                && kept.iter().any(|next| {
+                    next.numbers.is_some_and(|(first, end)| {
+                        first == last && (first..=end).contains(&number)
+                    })
+                })
+        })
+        .collect();
+    match holding.as_slice() {
+        [only] => Some(*only),
+        _ => None,
+    }
 }
 
 /// The one register whose period overlaps the cited one and whose image
@@ -1183,6 +1228,35 @@ mod tests {
             Selection::One(candidate) => Selection::Many(usize::from(candidate.payload) + 100),
             Selection::Many(count) => Selection::Many(count),
         }
+    }
+
+    #[test]
+    fn an_act_just_past_a_part_s_range_is_on_its_last_page() {
+        let mut candidates = [
+            candidate("Exampleville 4e", "9D 999", "Décès", "1927", 31, 1),
+            candidate("Exampleville 4e", "9D 999", "Décès", "1927", 31, 2),
+            candidate("Exampleville 4e", "9D 999", "Décès", "1927", 7, 3),
+        ];
+        candidates[0].numbers = Some((1691, 1991));
+        candidates[1].numbers = Some((1991, 2291));
+        candidates[2].numbers = Some((2291, 2352));
+        let title = |rest: &str| format!("AB12 - Exampleville 4e - D - 1927 - 9D 999 - {rest}");
+        // Cited on the last of the 31 views of the part before the one its
+        // number falls in.
+        assert_eq!(
+            chosen(&candidates, &title("acte 2294 - vue 31g/31")),
+            Selection::Many(102)
+        );
+        // Elsewhere than on the last view, or with the next part's count,
+        // the number decides as before.
+        assert_eq!(
+            chosen(&candidates, &title("acte 2294 - vue 3g/7")),
+            Selection::Many(103)
+        );
+        assert_eq!(
+            chosen(&candidates, &title("acte 2294 - vue 20g/31")),
+            Selection::Many(103)
+        );
     }
 
     #[test]
