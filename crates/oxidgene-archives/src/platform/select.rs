@@ -50,6 +50,8 @@ use crate::citation::{
 };
 
 use crate::{Agreement, RegisterCandidate};
+use oxidgene_core::calendar::to_jdn;
+use oxidgene_core::enums::Calendar;
 
 use super::locality::OtherNames;
 use super::markup::fold;
@@ -284,7 +286,63 @@ fn narrow_by_parts<'c, T>(
             _ => kept = matching,
         }
     }
-    nearest_image_count(kept, citation)
+    dated_part(&kept, citation, parts_of_register)
+        .map_or_else(|| nearest_image_count(kept, citation), |part| vec![part])
+}
+
+/// The part of a register the cited event's day falls in, among parts
+/// dated by the day each starts (`20 août 1912 (acte n° 856)`, then
+/// `21 octobre 1912 (acte n° 992)`), when nothing else told them apart — a
+/// portal's act numbers may be wrong: the last part starting on or before
+/// the event, the next one starting more than a week after it, an act
+/// being drawn up within days of what it records. `None` unless the rows
+/// are `parts_of_register`, all with the cited image count, every one
+/// dated, and the event dated to the day.
+fn dated_part<'c, T>(
+    kept: &[&'c Candidate<T>],
+    citation: &CitationParts,
+    parts_of_register: bool,
+) -> Option<&'c Candidate<T>> {
+    parts_of_register.then_some(())?;
+    let (year, month, day) = citation.event_date?;
+    let count = citation.view_count?;
+    let event = to_jdn(Calendar::Gregorian, i32::from(year), month, day)?;
+    let mut starts = kept
+        .iter()
+        .map(|part| {
+            let start = start_day(part.period.as_deref()?)?;
+            (part.images == Some(count)).then_some((start, *part))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    starts.sort_by_key(|(start, _)| *start);
+    let at = starts.iter().rposition(|(start, _)| *start <= event)?;
+    let clear = starts
+        .get(at + 1)
+        .is_none_or(|(next, _)| event + DRAWN_UP_WITHIN < *next);
+    clear.then_some(starts[at].1)
+}
+
+/// The days within which an act is drawn up after the event it records,
+/// at most.
+const DRAWN_UP_WITHIN: i64 = 7;
+
+/// The Julian day a period starts on, when it opens with a full date:
+/// `20 août 1912 (acte n° 856)`, `13/01/1912 (n° d'ordre 1201)`.
+fn start_day(period: &str) -> Option<i64> {
+    let bytes = period.as_bytes();
+    let at = (0..bytes.len().saturating_sub(3)).find(|&at| {
+        bytes[at..at + 4].iter().all(u8::is_ascii_digit)
+            && (at == 0 || !bytes[at - 1].is_ascii_digit())
+            && bytes.get(at + 4).is_none_or(|next| !next.is_ascii_digit())
+    })?;
+    let year: i32 = period[at..at + 4].parse().ok()?;
+    let (month, day) = day_before(&period[..at])?;
+    to_jdn(
+        Calendar::Gregorian,
+        year,
+        u8::try_from(month).ok()?,
+        u8::try_from(day?).ok()?,
+    )
 }
 
 /// The part of a register whose last page holds an act numbered just past
@@ -1228,6 +1286,55 @@ mod tests {
             Selection::One(candidate) => Selection::Many(usize::from(candidate.payload) + 100),
             Selection::Many(count) => Selection::Many(count),
         }
+    }
+
+    #[test]
+    fn the_event_s_day_tells_parts_apart_their_numbers_do_not() {
+        let mut candidates = [
+            candidate(
+                "Exampleville 9e",
+                "9N 999",
+                "Naissances",
+                "20 août 1912 (acte n° 856)",
+                31,
+                1,
+            ),
+            candidate(
+                "Exampleville 9e",
+                "9N 999",
+                "Naissances",
+                "21 octobre 1912 (acte n° 992)",
+                31,
+                2,
+            ),
+        ];
+        candidates[0].numbers = Some((856, 992));
+        candidates[1].numbers = Some((992, 1170));
+        let pick = |date: Option<(u16, u8, u8)>| {
+            let mut citation = CitationParts::parse(
+                "AB12 - Exampleville 9e - N - 1912 - 9N 999 - acte 847 - vue 6d/31",
+                &CitationGrammar::default(),
+            )
+            .unwrap();
+            citation.event_date = date;
+            match select(&candidates, &citation, &[&citation.locality]) {
+                Selection::One(candidate) => Some(candidate.payload),
+                Selection::Many(_) => None,
+            }
+        };
+        // Act 847 lies in neither part's numbers: the day decides.
+        assert_eq!(pick(Some((1912, 8, 27))), Some(1));
+        assert_eq!(pick(Some((1912, 11, 3))), Some(2));
+        // Without the day, a week or less before the next part, or before
+        // the first: nothing is guessed.
+        assert_eq!(pick(None), None);
+        assert_eq!(pick(Some((1912, 10, 16))), None);
+        assert_eq!(pick(Some((1912, 8, 2))), None);
+        assert_eq!(
+            start_day("13/01/1912 (n° d'ordre 1201)"),
+            to_jdn(Calendar::Gregorian, 1912, 1, 13)
+        );
+        assert_eq!(start_day("1912"), None);
     }
 
     #[test]

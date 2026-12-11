@@ -125,6 +125,7 @@ async fn registers(
     let expected = "the registers of the first listed locality";
     let settings = settings(collection, step)?;
     let citation = CitationParts {
+        event_date: None,
         code: String::new(),
         locality: locality.to_owned(),
         parish: None,

@@ -960,6 +960,13 @@ pub struct CitationParts {
     /// surnames, whose marriages may be listed under the husband's alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub couple: Vec<CitedPerson>,
+    /// The day of the event the citation is attached to, as year, month
+    /// and day, when the tree dates it exactly (Archive Portals §5.1).
+    /// Context like [`Self::person`], never sent to a portal: it tells
+    /// apart the parts of one register dated by where each starts, when
+    /// their act numbers do not ([`crate::platform::select`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub event_date: Option<(u16, u8, u8)>,
 }
 
 impl CitationParts {
@@ -1141,6 +1148,7 @@ impl CitationParts {
         let period = (!periods.is_empty()).then(|| periods.join(", "));
         let tail = Tail::read(rest, grammar);
         Some(Self {
+            event_date: None,
             code: code.to_owned(),
             locality,
             parish,
@@ -1195,6 +1203,7 @@ impl CitationParts {
             locality = place_in(fields[at]).unwrap_or_default().to_owned();
         }
         Some(Self {
+            event_date: None,
             code: code.to_owned(),
             locality,
             parish: None,

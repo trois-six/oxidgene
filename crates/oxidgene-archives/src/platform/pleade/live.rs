@@ -130,6 +130,7 @@ async fn registers(
     let expected = "the registers of the first listed locality";
     let fail = |error| Failure::from_error(step, expected, &error);
     let citation = CitationParts {
+        event_date: None,
         code: String::new(),
         locality: locality.to_owned(),
         parish: None,

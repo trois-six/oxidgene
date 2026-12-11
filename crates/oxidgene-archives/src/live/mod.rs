@@ -588,6 +588,7 @@ fn choose<'r>(
 fn citation_of(archive: &Archive, act: &Act, register: &Register, uncounted: u16) -> CitationParts {
     let year = register.year();
     CitationParts {
+        event_date: None,
         code: archive.citation_codes[0].clone(),
         locality: register.locality.clone(),
         parish: None,

@@ -30,7 +30,7 @@ mod scan;
 
 use std::collections::BTreeMap;
 
-use oxidgene_core::enums::{EventType, SpouseRole};
+use oxidgene_core::enums::{DateQualifier, EventType, SpouseRole};
 use oxidgene_core::types::{Citation, Event, FamilySpouse, PersonName, Source};
 use serde::{Deserialize, Serialize};
 
@@ -57,10 +57,47 @@ pub struct HeldAt {
 pub struct CitedEvent {
     pub event_type: EventType,
     pub year: Option<u16>,
+    /// Its day, as year, month and day, when the tree dates it exactly.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date: Option<(u16, u8, u8)>,
     /// The place's name as the tree writes it: `Exampleville, Sarthe, France`.
     pub place: Option<String>,
     /// The authority that recorded it: a parish, a registry office.
     pub agency: Option<String>,
+}
+
+/// The day an event is dated to, when the tree dates it exactly to the day
+/// ([`CitedEvent::exact_day`]).
+fn exact_day(event: &Event) -> Option<(u16, u8, u8)> {
+    let sorted = event.date_sort.map(|date| date.to_string());
+    CitedEvent::exact_day(
+        event.date_value.as_deref(),
+        event.date_qualifier,
+        sorted.as_deref(),
+    )
+}
+
+impl CitedEvent {
+    /// The day a date gives, as year, month and day, when it is exact to
+    /// the day: an exact qualifier, a day written before the month
+    /// (`27 AUG 1912`), and its sort date as displayed, `YYYY-MM-DD`.
+    pub fn exact_day(
+        written: Option<&str>,
+        qualifier: DateQualifier,
+        sorted: Option<&str>,
+    ) -> Option<(u16, u8, u8)> {
+        let first = written?.split_whitespace().next()?;
+        let written_day = first.len() <= 2 && first.bytes().all(|byte| byte.is_ascii_digit());
+        if qualifier != DateQualifier::Exact || !written_day {
+            return None;
+        }
+        let mut parts = sorted?.split('-');
+        Some((
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+            parts.next()?.parse().ok()?,
+        ))
+    }
 }
 
 /// Everything a citation of a source says about where its register is.
@@ -113,6 +150,7 @@ impl CitationEvidence {
         self.event = Some(CitedEvent {
             event_type: event.event_type,
             year: event.year().and_then(|year| u16::try_from(year).ok()),
+            date: exact_day(event),
             place: place.map(str::to_owned),
             agency: event.agency.clone(),
         });
@@ -320,6 +358,9 @@ pub struct Recognition<'r> {
     /// The partners of the family the citation is attached to, carried to
     /// the parts as context ([`CitationParts::couple`]).
     pub couple: Vec<CitedPerson>,
+    /// The day of the event the citation is attached to, carried to the
+    /// parts as context ([`CitationParts::event_date`]).
+    pub event_date: Option<(u16, u8, u8)>,
 }
 
 impl Recognition<'_> {
@@ -337,6 +378,7 @@ impl Recognition<'_> {
     /// not completed the citation. `None` without a document kind.
     pub fn search(&self) -> Option<CitationParts> {
         Some(CitationParts {
+            event_date: self.event_date,
             code: self.archive.citation_codes[0].clone(),
             locality: self.found.locality.clone().unwrap_or_default(),
             parish: self.found.parish.clone(),
@@ -595,6 +637,7 @@ impl ArchiveRegistry {
             confirmed_locality,
             alternate_localities,
             person: evidence.person.clone(),
+            event_date: evidence.event.as_ref().and_then(|event| event.date),
             couple: evidence.couple.clone(),
         })
     }

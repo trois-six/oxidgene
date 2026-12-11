@@ -352,6 +352,7 @@ async fn search(
 ) -> Result<page::Found, Failure> {
     let step = Step::Discovery;
     let search = CitationParts {
+        event_date: None,
         code: String::new(),
         locality: locality.to_owned(),
         parish: None,

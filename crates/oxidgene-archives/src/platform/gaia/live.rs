@@ -139,6 +139,7 @@ async fn registers_at(
     let step = Step::Discovery;
     let expected = "the registers of the first listed locality";
     let citation = CitationParts {
+        event_date: None,
         code: String::new(),
         locality: locality.to_owned(),
         parish: None,

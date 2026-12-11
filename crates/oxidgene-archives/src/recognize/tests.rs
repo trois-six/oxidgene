@@ -681,6 +681,7 @@ fn reads_the_normalized_form_exactly_as_the_strict_grammar() {
 
 fn birth(year: u16, place: &str) -> CitedEvent {
     CitedEvent {
+        date: None,
         event_type: EventType::Birth,
         year: Some(year),
         place: Some(place.to_owned()),
@@ -700,6 +701,7 @@ fn held(name: &str, call_number: Option<&str>) -> HeldAt {
 fn reads_structured_records_and_the_cited_event() {
     let registry = registry();
     let event = |event_type, year, place: &str| CitedEvent {
+        date: None,
         event_type,
         year,
         place: Some(place.to_owned()),
@@ -999,6 +1001,7 @@ fn refuses_what_names_no_catalogued_register() {
             CitationEvidence {
                 repositories: vec![held("AD99", None)],
                 event: Some(CitedEvent {
+                    date: None,
                     event_type: EventType::Occupation,
                     year: Some(1890),
                     place: Some("Exampleville".to_owned()),
@@ -1012,6 +1015,7 @@ fn refuses_what_names_no_catalogued_register() {
         (
             CitationEvidence {
                 event: Some(CitedEvent {
+                    date: None,
                     event_type: EventType::Occupation,
                     year: None,
                     place: Some("Exampleville, Exampleshire".to_owned()),
@@ -1352,6 +1356,7 @@ fn the_place_dictionary_reads_the_events_place_only_when_the_words_name_no_local
 
 fn death(year: u16, place: &str) -> CitedEvent {
     CitedEvent {
+        date: None,
         event_type: EventType::Death,
         year: Some(year),
         place: Some(place.to_owned()),
@@ -1531,6 +1536,7 @@ fn archives_of_the_embedded_catalogue_are_named_as_genealogists_write_them() {
     );
     let evidence = CitationEvidence {
         event: Some(CitedEvent {
+            date: None,
             event_type: EventType::Baptism,
             year: Some(1702),
             place: Some("Exampleville, 72181, Sarthe, Pays de la Loire, France".to_owned()),
@@ -2051,6 +2057,7 @@ fn reads_the_decennial_tables_of_one_kind() {
     // The cited event gives the kind the citation leaves out.
     let marriage = CitationEvidence {
         event: Some(CitedEvent {
+            date: None,
             event_type: EventType::Marriage,
             year: Some(1925),
             place: Some("Paris".to_owned()),
@@ -2064,6 +2071,7 @@ fn reads_the_decennial_tables_of_one_kind() {
     );
     let words = CitationEvidence {
         event: Some(CitedEvent {
+            date: None,
             event_type: EventType::Death,
             year: Some(1925),
             place: Some("Paris".to_owned()),
@@ -2468,4 +2476,20 @@ fn every_call_number_of_a_free_text_is_kept_worded_ones_too() {
         Some("5 MI 9999 - collection communale 3007")
     );
     assert_eq!(found.view_count, Some(323));
+}
+
+#[test]
+fn an_event_dated_to_the_day_gives_its_day() {
+    use oxidgene_core::enums::DateQualifier;
+    let day = |written: &str, qualifier, sorted: &str| {
+        CitedEvent::exact_day(Some(written), qualifier, Some(sorted))
+    };
+    assert_eq!(
+        day("27 AUG 1912", DateQualifier::Exact, "1912-08-27"),
+        Some((1912, 8, 27))
+    );
+    // A month or a year alone, or an approximate day: none.
+    assert_eq!(day("AUG 1912", DateQualifier::Exact, "1912-08-01"), None);
+    assert_eq!(day("1912", DateQualifier::Exact, "1912-01-01"), None);
+    assert_eq!(day("27 AUG 1912", DateQualifier::About, "1912-08-27"), None);
 }

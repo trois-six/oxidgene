@@ -73,6 +73,7 @@ async fn registers(
     let settings = settings(collection, step)?;
     let expected = "the lots of the first listed locality";
     let citation = CitationParts {
+        event_date: None,
         code: String::new(),
         locality: locality.to_owned(),
         parish: None,

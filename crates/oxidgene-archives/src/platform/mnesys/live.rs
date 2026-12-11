@@ -144,6 +144,7 @@ async fn listed_by_rows(
 /// The search a citation of `locality` and `act` without a year would send.
 fn citation_of(locality: String, act: &Act) -> CitationParts {
     CitationParts {
+        event_date: None,
         code: String::new(),
         locality,
         parish: None,

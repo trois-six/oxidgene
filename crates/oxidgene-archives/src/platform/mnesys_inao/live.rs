@@ -22,6 +22,7 @@ fn settings(collection: &Collection, step: Step) -> Result<Settings, Failure> {
 
 fn citation(locality: &str, act: &Act) -> CitationParts {
     CitationParts {
+        event_date: None,
         code: String::new(),
         locality: locality.to_owned(),
         parish: None,

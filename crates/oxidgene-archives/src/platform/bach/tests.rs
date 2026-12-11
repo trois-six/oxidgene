@@ -182,6 +182,7 @@ fn cite(
     count: Option<u16>,
 ) -> CitationParts {
     CitationParts {
+        event_date: None,
         code: "AD99".to_owned(),
         locality: locality.to_owned(),
         parish: None,

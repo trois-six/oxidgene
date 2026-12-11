@@ -681,7 +681,7 @@ impl<'r> Resolver<'r> {
     }
 
     fn cached(&self, citation: &CitationParts) -> Option<ArchiveTarget> {
-        self.cache.lock().ok()?.get(citation).cloned()
+        self.cache.lock().ok()?.get(&cache_key(citation)).cloned()
     }
 
     fn remember(&self, citation: &CitationParts, target: &ArchiveTarget) {
@@ -689,8 +689,18 @@ impl<'r> Resolver<'r> {
             if cache.len() >= CACHE_CAPACITY {
                 cache.clear();
             }
-            cache.insert(citation.clone(), target.clone());
+            cache.insert(cache_key(citation), target.clone());
         }
+    }
+}
+
+/// A citation as the cache keys it: without the event's day, which only
+/// tells apart the parts of a register, so that the events citing one
+/// title, the same act on the same view, share their register.
+fn cache_key(citation: &CitationParts) -> CitationParts {
+    CitationParts {
+        event_date: None,
+        ..citation.clone()
     }
 }
 

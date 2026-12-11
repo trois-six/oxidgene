@@ -122,6 +122,7 @@ async fn registers(
     let settings = settings(collection, step)?;
     let key = key(fetch, step).await?;
     let search = CitationParts {
+        event_date: None,
         code: String::new(),
         locality: locality.to_owned(),
         parish: None,

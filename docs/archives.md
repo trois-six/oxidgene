@@ -820,7 +820,12 @@ Resolution:
    that part is kept; last, the period written
    exactly as cited singles one out (`1696` among `1695-1696 (janvier)` and
    `1696` under one call number), a year being otherwise read as the act's
-   rather than the register's. Rows of a citation without a call number
+   rather than the register's. When none of these tells the parts apart
+   (`acte 847` among parts the portal says start at acts 856 and 992, the
+   first holding it on its sixth view), the cited event's day (§5.1) keeps
+   the last part starting on or before it, all of them with the cited image
+   count and the next starting more than a week after it, an act being
+   drawn up within days of what it records. Rows of a citation without a call number
    that all show one (`Mairie`, a register kept by the town hall) are such
    parts too. Rows alike in every part shown, and in what the adapter reads
    besides (the record's title, its localities, a range of surnames), are
@@ -2533,6 +2538,15 @@ tables split into ranges of surnames, which compare them with their rows
 and send nothing of them (§4.3, step 5). A marriage's decennial tables
 cited from the family's marriage event therefore open on the husband's
 range, or the wife's where no range holds his surname.
+
+The day of the event the citation is attached to is context as well,
+`CitationParts::event_date`, from `CitationEvidence::with_event` when the
+tree dates the event exactly to the day (`27 AUG 1912`, an exact qualifier;
+`CitedEvent::exact_day`). It is never sent to a portal and never read for
+a part: it tells apart the parts of one register, each dated by the day it
+starts, when nothing else has (§4.3, step 5), and the resolver's cache
+keys a citation without it, the events citing one title, one act on one
+view, sharing their register.
 
 The document kind also gives the kind of record attaching a view proposes
 (§6.4), `CitationParts::category`.
