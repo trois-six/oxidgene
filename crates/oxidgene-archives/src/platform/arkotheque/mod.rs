@@ -503,7 +503,8 @@ async fn one_of_many(
     localities: &[&str],
     fetch: &dyn PortalFetch,
 ) -> Result<Option<(Candidate<Register>, Option<MicrofilmPart>)>, ResolveError> {
-    let twice = listed_twice(&narrow(rows, citation, localities), |register| {
+    let kept = narrow(rows, citation, localities);
+    let twice = listed_twice(&kept, |register| {
         (
             register.viewer.is_some(),
             register.localities.clone(),
@@ -511,7 +512,7 @@ async fn one_of_many(
             register.names.clone(),
         )
     });
-    if let Some(row) = twice {
+    if let Some(row) = twice.or_else(|| own_commune(&kept)) {
         return Ok(Some((row.clone(), None)));
     }
     let Some(wide) = settings.spanning(citation) else {
@@ -519,6 +520,35 @@ async fn one_of_many(
     };
     let spanned = search(&wide, citation, keys, MAX_PAGES, fetch).await?;
     Ok(microfilm_part(&spanned, citation, localities).map(|(row, part)| (row.clone(), Some(part))))
+}
+
+/// The commune's own register among rows the citation cannot tell apart,
+/// the others being those of communes merged into it: a row naming, besides
+/// its commune, a former commune of it, written `Ost (Ayzac-Ost)`, is that
+/// former commune's register (Hautes-Pyrénées' `2 E 3/80`, one call number
+/// for the registers of Ayzac-Ost and of Ost). The one row naming none is
+/// the commune's own, which a citation naming the commune alone means;
+/// `None` unless exactly one row names none and every other names one.
+fn own_commune<'c>(kept: &[&'c Candidate<Register>]) -> Option<&'c Candidate<Register>> {
+    let merged = |row: &Candidate<Register>| {
+        let commune = row.locality.as_deref().map(fold).unwrap_or_default();
+        row.payload.localities.iter().any(|name| {
+            former_commune_of(name).is_some_and(|of| !commune.is_empty() && fold(of) == commune)
+        })
+    };
+    let (own, others): (Vec<&Candidate<Register>>, Vec<&Candidate<Register>>) =
+        kept.iter().copied().partition(|row| !merged(row));
+    match (own.as_slice(), others.is_empty()) {
+        ([only], false) => Some(*only),
+        _ => None,
+    }
+}
+
+/// The commune a former commune's name places it in: `Ayzac-Ost` for
+/// `Ost (Ayzac-Ost)`.
+fn former_commune_of(name: &str) -> Option<&str> {
+    let (former, of) = name.trim().strip_suffix(')')?.rsplit_once('(')?;
+    (!former.trim().is_empty() && !of.trim().is_empty()).then(|| of.trim())
 }
 
 /// One search, of one page, of the citation with its locality `renamed`:

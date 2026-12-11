@@ -1963,3 +1963,35 @@ fn reads_the_digitisation_and_part_a_call_number_ends_with() {
     assert_eq!(numbered_part("4E 4607 [Extrait]"), None);
     assert_eq!(numbered_part("4E 902"), None);
 }
+
+/// A call number holding the registers of a commune and of a former
+/// commune merged into it, listed as two rows: the commune's own is the one
+/// naming no former commune.
+#[test]
+fn the_commune_s_own_register_wins_over_a_merged_commune_s() {
+    let own = part("2 E 9/99", "1818", 3);
+    let mut merged = part("2 E 9/99", "1818", 3);
+    merged.payload.record = "arko_fiche_merged".to_owned();
+    merged
+        .payload
+        .localities
+        .push("Hameau (Exampleville)".to_owned());
+    let rows = [merged.clone(), own.clone()];
+    let kept: Vec<&Candidate<Register>> = rows.iter().collect();
+    assert_eq!(
+        own_commune(&kept).map(|row| row.payload.record.as_str()),
+        Some(own.payload.record.as_str())
+    );
+    // Two rows of the commune alone, or a former commune of another one:
+    // nothing is guessed.
+    let rows = [own.clone(), own.clone()];
+    let kept: Vec<&Candidate<Register>> = rows.iter().collect();
+    assert!(own_commune(&kept).is_none());
+    let mut elsewhere = merged;
+    elsewhere.payload.localities[1] = "Hameau (Otherville)".to_owned();
+    let rows = [elsewhere, own];
+    let kept: Vec<&Candidate<Register>> = rows.iter().collect();
+    assert!(own_commune(&kept).is_none());
+    assert_eq!(former_commune_of("Ost (Ayzac-Ost)"), Some("Ayzac-Ost"));
+    assert_eq!(former_commune_of("Exampleville"), None);
+}

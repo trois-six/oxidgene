@@ -819,7 +819,12 @@ Resolution:
    parts too. Rows alike in every part shown, and in what the adapter reads
    besides (the record's title, its localities, a range of surnames), are
    one register the engine lists twice (the Loire-Atlantique's `3 E 56 / 1`
-   of one year): the first is opened.
+   of one year): the first is opened. Rows of which all but one name,
+   besides their commune, a former commune of it written `Ost
+   (Ayzac-Ost)` are the registers of communes merged into it, under one
+   call number (the Hautes-Pyrénées' `2 E 3/80`, Ayzac-Ost's and Ost's):
+   the one naming none is the commune's own, which a citation naming the
+   commune alone means, and is opened.
    A citation of a microfilm the portal now serves as the numbered parts
    of one digitisation (the Yvelines' `4E 1995 5Mi 335 TER [1112990/1]`
    and `4E 1996 5Mi 335 TER [1112990/2]` for a cited `5MI335TER` of 394
