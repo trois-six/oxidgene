@@ -535,6 +535,64 @@ fn civil_status_filters_by_document_type_and_act_and_reads_a_shared_call_number(
 }
 
 #[test]
+fn a_register_filed_under_no_act_is_searched_without_the_act_filter() {
+    // The Ardèche civil status with its act as an input of its own and the
+    // document type a parameter, as the Val-d'Oise files them.
+    let registry = ArchiveRegistry::embedded();
+    let archive = registry.archive("AD07").unwrap();
+    let mut collection = archive
+        .collections
+        .iter()
+        .find(|collection| collection.id == "civil-status")
+        .unwrap()
+        .clone();
+    collection.portal["fields"]["act"] = "RECH_acte2".into();
+    collection.portal["params"] = serde_json::json!({"RECH_doc": "EC"});
+    for (act, value) in [
+        ("N", "*aissanc*"),
+        ("M", "*ariage*"),
+        ("P", "*ublication*"),
+        ("D", "*écès"),
+    ] {
+        collection.portal["acts"][act] = value.into();
+    }
+    let resolve_in = |title: &str, fetch: &Fixtures| {
+        let citation = registry.parse(title).expect("a normalized citation");
+        block_on(Ligeo.resolve(archive, &collection, &citation, fetch))
+    };
+    // The search for births shows other call numbers than the cited one;
+    // without the act filter, the portal lists the cited register too.
+    let filtered: &'static str = Box::leak(
+        ARDECHE_CIVIL
+            .replace("NC 99002", "NC 99009")
+            .into_boxed_str(),
+    );
+    let title = "AD07 - Exampleville - (aucun) - N - 1880 - NC 99002";
+    let mut fetch = Fixtures::new(ARDECHE_CIVIL);
+    fetch.answers = vec![("RECH_acte2=", filtered)];
+    let target = resolve_in(title, &fetch).unwrap();
+    assert_eq!(viewed(&target), "vtaexample0032");
+    let requests = fetch.requests();
+    assert_eq!(requests.len(), 2, "{requests:?}");
+    assert!(requests[0].contains("RECH_acte2="));
+    assert!(!requests[1].contains("RECH_acte2="), "{}", requests[1]);
+    assert!(requests[1].contains("RECH_doc=EC"), "{}", requests[1]);
+
+    // The cited call number found at once: one search; found nowhere: the
+    // first answer stands.
+    let fetch = Fixtures::new(ARDECHE_CIVIL);
+    assert!(resolve_in(title, &fetch).is_ok());
+    assert_eq!(fetch.requests().len(), 1);
+    let fetch = Fixtures::new(ARDECHE_CIVIL);
+    let target = resolve_in(
+        "AD07 - Exampleville - (aucun) - N - 1880 - NC 99999",
+        &fetch,
+    );
+    assert_eq!(matches(&target), Some(2));
+    assert_eq!(fetch.requests().len(), 2);
+}
+
+#[test]
 fn decennial_tables_of_the_civil_status_are_a_document_type() {
     let (target, fetch) = embedded("AD07 - Exampleville - (aucun) - TD - 1880", ARDECHE_CIVIL);
     // One table per act kind, which the cited act does not tell apart.

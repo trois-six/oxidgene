@@ -14,6 +14,12 @@ impl Query {
         self.0.push((name.into(), value.into()));
         self
     }
+
+    /// Without the values of the input `name`.
+    pub(crate) fn without(&mut self, name: &str) -> &mut Self {
+        self.0.retain(|(input, _)| input != name);
+        self
+    }
 }
 
 impl std::fmt::Display for Query {

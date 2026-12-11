@@ -246,6 +246,7 @@ async fn search(
         searched.call_number = None;
         (path, found) = run(settings, &searched, named, parish, fetch).await?;
     }
+    (path, found) = any_act(settings, &searched, named, (path, found), fetch).await?;
     if let Some(locality) = search_again(&found, citation, settings) {
         let renamed = CitationParts {
             locality,
@@ -285,6 +286,43 @@ async fn run(
     let path = settings.results_path(&settings.filters(citation, named, parish));
     let found = page::results(&fetch.get(&path).await?, &settings.columns)?;
     Ok((path, found))
+}
+
+/// The rows of the search without its act filter, when those found show
+/// call numbers but not the cited one and they carry it: a portal may file a register
+/// under no kind of act (the Val-d'Oise's `E-DEPOT 6 E2`, which a search
+/// for baptisms leaves out); else the search `found`.
+async fn any_act(
+    settings: &Settings,
+    citation: &CitationParts,
+    named: bool,
+    found: (String, page::Found),
+    fetch: &dyn PortalFetch,
+) -> Result<(String, page::Found), ResolveError> {
+    let (Some(act), Some(cited)) = (&settings.fields.act, &citation.call_number) else {
+        return Ok(found);
+    };
+    let carries = |answer: &page::Found| {
+        answer.rows.iter().any(|row| {
+            row.call_number
+                .as_deref()
+                .is_some_and(|written| cited.matches(written))
+        })
+    };
+    // A portal showing no call number cannot carry the cited one.
+    let shown = found.1.rows.iter().any(|row| row.call_number.is_some());
+    if !shown || carries(&found.1) {
+        return Ok(found);
+    }
+    let mut query = settings.filters(citation, named, false);
+    query.without(act);
+    let path = settings.results_path(&query);
+    let answer = page::results(&fetch.get(&path).await?, &settings.columns)?;
+    Ok(if carries(&answer) {
+        (path, answer)
+    } else {
+        found
+    })
 }
 
 /// Whether nothing answered a cited call number the form takes: the portal
