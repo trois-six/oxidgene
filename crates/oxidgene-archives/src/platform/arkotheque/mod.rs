@@ -385,10 +385,8 @@ async fn resolve(
     let localities: Vec<&str> = localities.iter().map(String::as_str).collect();
     // A locality the portal lists under another name: one more search, of
     // one page, for that name (Archive Portals §4.3, step 2).
-    let again = match search_again(&settings, citation, &rows, &localities) {
-        Some(locality) => search_renamed(&settings, citation, locality, &keys, fetch).await?,
-        None => None,
-    };
+    let names = search_again(&settings, citation, &rows, &localities);
+    let again = first_found(&settings, citation, names, &keys, fetch).await?;
     let rows = of_person(
         match &again {
             Some((_, rows)) => rows,
@@ -549,6 +547,23 @@ fn own_commune<'c>(kept: &[&'c Candidate<Register>]) -> Option<&'c Candidate<Reg
 fn former_commune_of(name: &str) -> Option<&str> {
     let (former, of) = name.trim().strip_suffix(')')?.rsplit_once('(')?;
     (!former.trim().is_empty() && !of.trim().is_empty()).then(|| of.trim())
+}
+
+/// The first of the `names` whose search, of one page, lists rows: its
+/// results page and rows ([`search_renamed`]).
+async fn first_found(
+    settings: &Settings,
+    citation: &CitationParts,
+    names: Vec<String>,
+    keys: &Keys,
+    fetch: &dyn PortalFetch,
+) -> Result<Option<(String, Vec<Candidate<Register>>)>, ResolveError> {
+    for name in names {
+        if let Some(found) = search_renamed(settings, citation, name, keys, fetch).await? {
+            return Ok(Some(found));
+        }
+    }
+    Ok(None)
 }
 
 /// One search, of one page, of the citation with its locality `renamed`:
@@ -811,21 +826,24 @@ fn original(settings: &Settings, source: &page::Source) -> OriginalImage {
 /// for the cited locality hold no register of it and name it nowhere: a
 /// name the place dictionary knows for it, or the cited name without its
 /// qualifier, whose text match finds every name extending it
-/// ([`locality::search_again`]). `None` for a collection whose rows show no
-/// locality or whose locality filter takes listed values.
+/// ([`locality::search_again`]), then, for a parish cited with two
+/// communes, the second one (`Artigues` for `Sère-ez-Angles et Artigues`,
+/// the first having been renamed since): the names to search in turn, until
+/// one finds rows. None for a collection whose rows show no locality or
+/// whose locality filter takes listed values.
 fn search_again(
     settings: &Settings,
     citation: &CitationParts,
     rows: &[Candidate<Register>],
     localities: &[&str],
-) -> Option<String> {
+) -> Vec<String> {
     let text = settings
         .fields
         .locality
         .as_ref()
         .is_some_and(|filter| !filter.keyed);
     if !text || localities.is_empty() || citation.locality.is_empty() {
-        return None;
+        return Vec::new();
     }
     let wanted: Vec<String> = localities.iter().map(|locality| fold(locality)).collect();
     let others = OtherNames::new(citation, localities);
@@ -835,9 +853,12 @@ fn search_again(
             .is_some_and(|locality| wanted.contains(&fold(locality)) || others.is_known(locality))
     });
     if named || !matches!(select(rows, citation, localities), Selection::Many(0)) {
-        return None;
+        return Vec::new();
     }
-    locality::search_again(citation)
+    let second = locality::two_communes(&citation.locality).map(|(_, second)| second.to_owned());
+    let mut names: Vec<String> = locality::search_again(citation).into_iter().collect();
+    names.extend(second.filter(|second| !names.contains(second)));
+    names
 }
 
 /// The image of one view, for a `display: "iiif"` archive: its size from the

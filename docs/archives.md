@@ -2418,7 +2418,11 @@ shortened one, then names extending. A portal matching the locality as text
 names it nowhere is searched once more, with the first known name the
 cited one's text does not hold, else the shortened name, whose text match
 finds every name extending it: one more request at most, and none when the
-cited name finds its locality.
+cited name finds its locality. A parish cited with its two communes joined
+by `et` (`Sère-ez-Angles et Artigues`) is each one's: either commune is a
+known name, and when the first finds no row, Arkothèque searches the second
+as well (`Artigues`, the first renamed `Sère-Lanso` since), two more
+requests at most.
 
 **What becomes a link.** A citation is recognized once a catalogued archive
 with an adapter is designated; one designated by a repository alone must also

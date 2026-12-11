@@ -278,6 +278,14 @@ pub(crate) fn shortened(locality: &str) -> Option<&str> {
     None
 }
 
+/// The two communes of a parish cited with both, joined by `et`:
+/// `Saint-Savin` and `Balagnas` for `Saint-Savin et Balagnas`.
+pub(crate) fn two_communes(locality: &str) -> Option<(&str, &str)> {
+    let (first, second) = locality.split_once(" et ")?;
+    let (first, second) = (first.trim(), second.trim());
+    (!first.is_empty() && !second.is_empty() && !second.contains(" et ")).then_some((first, second))
+}
+
 /// How a portal's name stands for the cited locality under another name.
 /// The order is the order of preference.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -320,7 +328,14 @@ impl OtherNames {
             .collect();
         cited.dedup();
         let mut known: Vec<String> = Vec::new();
-        for name in &citation.alternate_localities {
+        // Each commune of a parish cited with two is the cited locality.
+        let communes = two_communes(&citation.locality).map(|(first, second)| [first, second]);
+        for name in citation
+            .alternate_localities
+            .iter()
+            .map(String::as_str)
+            .chain(communes.into_iter().flatten())
+        {
             for form in forms(name) {
                 let form = fold(&form);
                 if !form.is_empty() && !cited.contains(&form) && !known.contains(&form) {
@@ -663,6 +678,25 @@ mod tests {
         assert_eq!(name_start("Saint Exemple", 30), "Saint");
         assert_eq!(name_start("L\u{2019}Isle", 30), "Isle");
         assert_eq!(name_start("Exampleville-sur-Mer", 7), "Example");
+    }
+
+    #[test]
+    fn a_parish_of_two_communes_is_each_one_s() {
+        assert_eq!(
+            two_communes("Saint-Exemple et Exampleville"),
+            Some(("Saint-Exemple", "Exampleville"))
+        );
+        assert_eq!(two_communes("Exampleville"), None);
+        assert_eq!(two_communes("Exampleville et "), None);
+        let citation = CitationParts::parse(
+            "AB12 - Bourg-ez-Exemple et Exampleville - (aucun) - BMS - 1768",
+            &crate::citation::CitationGrammar::default(),
+        )
+        .unwrap();
+        let others = OtherNames::new(&citation, &[&citation.locality]);
+        assert!(others.is_known("Exampleville"));
+        assert!(others.is_known("Bourg-ez-Exemple"));
+        assert!(!others.is_known("Autreville"));
     }
 
     #[test]
