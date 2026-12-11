@@ -240,8 +240,10 @@ pub(crate) fn matching_labels<'l>(labels: &'l [String], forms: &[&str]) -> Vec<&
 /// The words, folded, that open the qualifier a commune's name may have
 /// gained or lost when it was renamed: `-sur-Seine`, `-sous-Bois`,
 /// `-en-Vexin`, `-lès-Exemple`, `-la-Forêt`, `-d'Exemple`.
-const QUALIFIER_WORDS: [&str; 15] = [
-    "sur", "sous", "en", "les", "lez", "pres", "de", "du", "des", "d", "la", "le", "l", "aux", "au",
+const QUALIFIER_WORDS: [&str; 16] = [
+    "sur", "sous", "en", "les", "lez", "pres", "de", "du", "des", "d", "la", "le", "l", "aux",
+    "au", // A parish's two communes, `Saint-Savin et Balagnas`: the first.
+    "et",
 ];
 
 /// The locality without the qualifier closing its name, as a portal may
@@ -674,6 +676,8 @@ mod tests {
             ("Bourg-la-Forêt", Some("Bourg")),
             ("La Ville-aux-Bois", Some("La Ville")),
             ("Les Examples-sous-Bois", Some("Les Examples")),
+            // A parish of two communes: the first.
+            ("Saint-Exemple et Exampleville", Some("Saint-Exemple")),
             // A folded name, its hyphens become spaces.
             ("exampleville sous bois", Some("exampleville")),
             // No qualifier: a compound name, a leading article, a name

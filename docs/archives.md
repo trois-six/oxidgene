@@ -743,7 +743,8 @@ Resolution:
    is the locality's (§5.1, *Other names of the locality*). When no row
    bears either, a commune renamed since the citation is kept: rows whose
    locality is the cited one without its qualifier (`Exampleville-sous-Bois`
-   become `Exampleville`) or extends it, its shortened form or a known name
+   become `Exampleville`, and the first commune of a parish cited with two,
+   `Saint-Savin` for `Saint-Savin et Balagnas`) or extends it, its shortened form or a known name
    at a word of its name (`Exampleville` become `Exampleville-en-Plaine`,
    `Exampleville-sur-Mer` become `Exampleville-Billancourt`), each agreeing
    with every part of the citation it shows — the image count excepted for
