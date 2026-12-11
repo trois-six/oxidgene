@@ -2480,7 +2480,9 @@ except the code, the locality and the act; the locality is empty only for a
 series cited without one. A title with neither an act code nor a series is
 not a citation, and a title with an act code is read as an act whatever its
 other fields say. `ArchiveRegistry::parse` reads a title with the grammar
-overrides of the archive its code names (§3.1).
+overrides of the archive its code names (§3.1). The fields are separated by
+` - `, and also by a dash spaced on one side only before the views
+(`acte 2294- vue 31g/31`), a space left out there.
 
 | Part | Read from |
 |---|---|

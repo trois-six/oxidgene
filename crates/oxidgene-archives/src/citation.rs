@@ -1047,7 +1047,7 @@ impl CitationParts {
     /// Reads a normalized source title, or `None` for any other title: an
     /// act code wins, and a title without one may name a series in words.
     pub fn parse(title: &str, grammar: &CitationGrammar) -> Option<Self> {
-        let fields: Vec<&str> = title.split(SEPARATOR).map(str::trim).collect();
+        let fields = fields_of(title, grammar);
         let code = code_of(title)?;
         let mut parts = find_act(&fields)
             .and_then(|act_at| Self::parse_act(code, &fields, act_at, grammar))
@@ -1215,6 +1215,33 @@ impl CitationParts {
     pub fn category(&self) -> Option<DocumentCategory> {
         self.act.category(self.year)
     }
+}
+
+/// The fields of a title, separated by ` - `, and by a dash spaced on one
+/// side only before the views (`acte 2294- vue 31g/31`, `acte 2294 -vue
+/// 31g/31`): a space left out there would hide the act's number and its
+/// views alike.
+fn fields_of<'t>(title: &'t str, grammar: &CitationGrammar) -> Vec<&'t str> {
+    let mut fields = Vec::new();
+    for field in title.split(SEPARATOR).map(str::trim) {
+        match before_views(field, grammar) {
+            Some((before, views)) => fields.extend([before, views]),
+            None => fields.push(field),
+        }
+    }
+    fields
+}
+
+/// A field split at a dash spaced on one side, when what follows cites the
+/// views: `acte 2294` and `vue 31g/31` for `acte 2294- vue 31g/31`.
+fn before_views<'f>(field: &'f str, grammar: &CitationGrammar) -> Option<(&'f str, &'f str)> {
+    field.match_indices('-').find_map(|(at, _)| {
+        let (before, after) = (&field[..at], &field[at + 1..]);
+        let spaced = before.ends_with(' ') != after.starts_with(' ');
+        let (before, after) = (before.trim(), after.trim());
+        (spaced && !before.is_empty() && grammar.view_spec(after).is_some())
+            .then_some((before, after))
+    })
 }
 
 /// An act, matricule or entry number: `acte 26`, `matricule 1268`, `n° 12`,
@@ -2377,6 +2404,26 @@ mod tests {
         assert_eq!(citation.act, Act::Register(vec![ActKind::Birth]));
         // Neither an act nor a series: no citation.
         assert_eq!(parse("AD99 - Exampleville - Cadastre - 1830"), None);
+    }
+
+    #[test]
+    fn a_dash_missing_a_space_still_separates_the_views() {
+        for title in [
+            "AD99 - Exampleville 4e - D - 1927 - 9D 999 - acte 2294- vue 31g/31",
+            "AD99 - Exampleville 4e - D - 1927 - 9D 999 - acte 2294 -vue 31g/31",
+        ] {
+            let citation = parse(title).expect("a citation");
+            assert_eq!(
+                (citation.number, citation.views.clone(), citation.view_count),
+                (Some(2294), vec![view(31, Some(Side::Left))], Some(31)),
+                "{title}"
+            );
+            assert_eq!(
+                citation.call_number,
+                Some(CallNumber::new("9D 999")),
+                "{title}"
+            );
+        }
     }
 
     #[test]
