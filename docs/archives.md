@@ -2307,7 +2307,10 @@ locality written as one of the archive's other names (`citation.localities`)
 becomes the name its portal knows it by.
 A citation without a year takes the period its call number writes, by the
 archive's `call_number_periods` (`1904` for `XXX_RJ19041904_01`,
-`1917-1918` for `XXX_RJ19171918_04`, whose year is 1917).
+`1917-1918` for `XXX_RJ19171918_04`, whose year is 1917), and so does a
+citation whose year falls outside that period (`1917` with
+`XXX_RJ19111912_04`): the call number is copied from the portal, the year
+written by hand, and the register chosen must still carry the call number.
 
 **Vocabularies.** One JSON document per language under `assets/citations/`,
 embedded at build time like the catalogue; adding a language is a data

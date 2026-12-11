@@ -1052,14 +1052,24 @@ impl CitationParts {
         let mut parts = find_act(&fields)
             .and_then(|act_at| Self::parse_act(code, &fields, act_at, grammar))
             .or_else(|| Self::parse_series(code, &fields, grammar))?;
-        if parts.year.is_none()
-            && let Some((period, year)) = parts
-                .call_number
-                .as_ref()
-                .and_then(|call_number| grammar.call_number_period(call_number.as_str()))
+        // The period the call number writes, for a citation without a year
+        // or whose year falls outside it: the call number is copied from the
+        // portal, the year written by hand (`1917` for a register of
+        // 1911-1912). The register chosen must still carry the call number.
+        if let Some((period, first)) = parts
+            .call_number
+            .as_ref()
+            .and_then(|call_number| grammar.call_number_period(call_number.as_str()))
         {
-            parts.year = Some(year);
-            parts.period = Some(period);
+            let last = period
+                .rsplit('-')
+                .next()
+                .and_then(|year| year.parse().ok())
+                .unwrap_or(first);
+            if parts.year.is_none_or(|year| year < first || year > last) {
+                parts.year = Some(first);
+                parts.period = Some(period);
+            }
         }
         Some(parts)
     }
@@ -2542,6 +2552,14 @@ mod tests {
         let (_, _, year, period, ..) =
             parts("AD99 - Exampleville - C - XXX_RJ19171918_04 - ordre 1500 - vue 9/31");
         assert_eq!((year, period), (Some(1917), s("1917-1918")));
+        // A year the call number contradicts gives way to its period; one
+        // within it is kept.
+        let (_, _, year, period, ..) =
+            parts("AD99 - Exampleville - C - 1917 - XXX_RJ19111912_04 - ordre 1537 - vue 17/31");
+        assert_eq!((year, period), (Some(1911), s("1911-1912")));
+        let (_, _, year, period, ..) =
+            parts("AD99 - Exampleville - C - 1912 - XXX_RJ19111912_04 - ordre 1537 - vue 17/31");
+        assert_eq!((year, period), (Some(1912), s("1912")));
         // The series in words, and the number after `n° d'ordre`.
         for title in [
             "AD99 - Exampleville - Registres journaliers d'inhumation - XXX_RJ19041904_01 - n° d'ordre 945 - vue 18/31",
