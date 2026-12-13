@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-10T06:24:02Z }
+generated: { by: human:maintainer, at: 2026-12-13T10:21:14Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -649,7 +649,9 @@ from its pending writes.
 
 Without record writes, and for a tree that has no Geneanet counterpart yet,
 OxidGene writes the merged tree as a file that Geneanet's "Remplacer
-l'arbre" takes[^geneanet-help-update] and the user sends it themselves in
+l'arbre" takes[^geneanet-help-update] — the tree's GeneWeb export
+([API Contract, GeneWeb export](api.md#geneweb-export)), read whole with
+nothing left out — and the user sends it themselves in
 the window, replacing the account's only tree (§2); Geneanet keeps the media and their links across a
 replacement[^geneanet-help-update]. The file keeps every person's GeneWeb
 key so that the links of the media, which Geneanet keys by it, still find

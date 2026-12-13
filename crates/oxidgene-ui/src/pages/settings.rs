@@ -63,11 +63,81 @@ impl ExportJobView {
     }
 }
 
+/// The file an export writes, by the format the API names it with.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ExportKind {
+    /// A `.ged`, written for a destination program.
+    Gedcom,
+    /// A GEDZIP, standard GEDCOM 7.0 with the media.
+    Gedzip,
+    /// A GeneWeb `.gw`, without the media.
+    Geneweb,
+}
+
+impl ExportKind {
+    /// The kind a format names; a `.ged` for any other.
+    fn of(format: &str) -> Self {
+        match format {
+            "gedzip" => Self::Gedzip,
+            "geneweb" => Self::Geneweb,
+            _ => Self::Gedcom,
+        }
+    }
+
+    /// The format the API names it with.
+    const fn format(self) -> &'static str {
+        match self {
+            Self::Gedcom => "gedcom",
+            Self::Gedzip => "gedzip",
+            Self::Geneweb => "geneweb",
+        }
+    }
+
+    /// The extension of its file.
+    const fn extension(self) -> &'static str {
+        match self {
+            Self::Gedcom => "ged",
+            Self::Gedzip => "gdz",
+            Self::Geneweb => "gw",
+        }
+    }
+
+    /// The format's own name, untranslated.
+    const fn label(self) -> &'static str {
+        match self {
+            Self::Gedcom => "GEDCOM",
+            Self::Gedzip => "GEDZIP",
+            Self::Geneweb => "GeneWeb",
+        }
+    }
+
+    /// The keys of its download button, its title and its description.
+    const fn keys(self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Self::Gedcom => (
+                "settings.download_ged",
+                "settings.gedcom_title",
+                "settings.gedcom_desc",
+            ),
+            Self::Gedzip => (
+                "settings.download_gedzip",
+                "settings.gedzip_title",
+                "settings.gedzip_desc",
+            ),
+            Self::Geneweb => (
+                "settings.download_geneweb",
+                "settings.geneweb_title",
+                "settings.geneweb_desc",
+            ),
+        }
+    }
+}
+
 /// The export button's label: what the export is doing while it runs,
 /// else what it downloads.
 fn export_button_label(
     i18n: &I18n,
-    is_gedzip: bool,
+    kind: ExportKind,
     loading: bool,
     job: Option<&ExportJobView>,
 ) -> String {
@@ -75,10 +145,8 @@ fn export_button_label(
         "settings.export_cancelling"
     } else if loading {
         "common.exporting"
-    } else if is_gedzip {
-        "settings.download_gedzip"
     } else {
-        "settings.download_ged"
+        kind.keys().0
     };
     i18n.t(key)
 }
@@ -410,11 +478,8 @@ async fn save_export(
     i18n: &I18n,
     _target: SaveTarget,
 ) -> ExportOutcome {
-    let (filter, extension) = if export.format == "gedcom" {
-        ("GEDCOM", "ged")
-    } else {
-        ("GEDZIP", "gdz")
-    };
+    let kind = ExportKind::of(&export.format);
+    let (filter, extension) = (kind.label(), kind.extension());
     let Some(file) = rfd::AsyncFileDialog::new()
         .set_title(i18n.t("gedcom.save_file"))
         .set_file_name(file_name)
@@ -520,7 +585,7 @@ fn kept_export_label(i18n: &I18n, export: &DownloadableExport) -> String {
         Some(size) => i18n.t_args(
             "settings.export_available_file",
             &[
-                ("format", &export.format.to_uppercase()),
+                ("format", ExportKind::of(&export.format).label()),
                 (
                     "size",
                     &crate::utils::human_size(u64::try_from(size).unwrap_or(0)),
@@ -574,7 +639,7 @@ pub fn Settings(tree_id: String) -> Element {
             return;
         };
         let api = api_export.clone();
-        let is_gedzip = export_format() == "gedzip";
+        let kind = ExportKind::of(&export_format());
         let Some(scope) = export_scope().target() else {
             let key = if export_scope().depth_error() {
                 "settings.export_scope_depth_invalid"
@@ -586,15 +651,14 @@ pub fn Settings(tree_id: String) -> Element {
         };
         // The destination is a plain GEDCOM's, the media a GEDZIP's.
         let choices = ArchiveChoices {
-            format: if is_gedzip { "gedzip" } else { "gedcom" }.to_string(),
-            destination: (!is_gedzip).then(&*export_destination),
+            format: kind.format().to_string(),
+            destination: (kind == ExportKind::Gedcom).then(&*export_destination),
             include_notes_and_sources: export_notes_and_sources(),
-            include_media: is_gedzip && export_media(),
+            include_media: kind == ExportKind::Gedzip && export_media(),
             scope,
             privacy: export_privacy(),
         };
-        let extension = if is_gedzip { "gdz" } else { "ged" };
-        let file_name = format!("{base_name}.{extension}");
+        let file_name = format!("{base_name}.{}", kind.extension());
         export_loading.set(true);
         export_error.set(None);
         export_success.set(None);
@@ -602,7 +666,7 @@ pub fn Settings(tree_id: String) -> Element {
         export_job.set(None);
         // Opened during the click, before any network await.
         let target = save_target(&file_name);
-        let action = UiAction::Export(if is_gedzip { "gedzip" } else { "gedcom" });
+        let action = UiAction::Export(kind.format());
         spawn(trace_ui_action(action, async move {
             let signals = ExportSignals {
                 job: export_job,
@@ -637,12 +701,11 @@ pub fn Settings(tree_id: String) -> Element {
         }
         let api = api_again.clone();
         export_loading.set(true);
-        let gedcom = export.format == "gedcom";
-        let extension = if gedcom { "ged" } else { "gdz" };
-        let file_name = format!("{again_base_name}.{extension}");
+        let kind = ExportKind::of(&export.format);
+        let file_name = format!("{again_base_name}.{}", kind.extension());
         // Opened during the click, before any network await.
         let target = save_target(&file_name);
-        let action = UiAction::Export(if gedcom { "gedcom" } else { "gedzip" });
+        let action = UiAction::Export(kind.format());
         spawn(trace_ui_action(action, async move {
             match save_export(&api, &export, &file_name, &i18n, target).await {
                 Ok(Some(message)) => export_success.set(Some(message)),
@@ -1316,24 +1379,16 @@ fn ExportSection(
 ) -> Element {
     let i18n = use_i18n();
     let api = use_context::<ApiClient>();
-    let is_gedzip = format() == "gedzip";
+    let kind = ExportKind::of(&format());
     // Without the list (still loading, or unreachable), the default alone.
     let listed = use_ui_resource("export_destinations", move || {
         let api = api.clone();
         async move { api.export_destinations().await.unwrap_or_default() }
     });
     let destinations = listed_or_default(listed.read().clone());
-    let button_label = export_button_label(&i18n, is_gedzip, loading, job.as_ref());
-    let format_title = if is_gedzip {
-        i18n.t("settings.gedzip_title")
-    } else {
-        i18n.t("settings.gedcom_title")
-    };
-    let format_desc = if is_gedzip {
-        i18n.t("settings.gedzip_desc")
-    } else {
-        i18n.t("settings.gedcom_desc")
-    };
+    let button_label = export_button_label(&i18n, kind, loading, job.as_ref());
+    let (_, title_key, desc_key) = kind.keys();
+    let (format_title, format_desc) = (i18n.t(title_key), i18n.t(desc_key));
     rsx! {
         div { class: "settings-section",
             div { class: "settings-section-eyebrow", {i18n.t("common.export")} }
@@ -1358,6 +1413,7 @@ fn ExportSection(
                         oninput: move |e: Event<FormData>| format.set(e.value()),
                         option { value: "gedcom", {i18n.t("settings.export_format_gedcom")} }
                         option { value: "gedzip", {i18n.t("settings.export_format_gedzip")} }
+                        option { value: "geneweb", {i18n.t("settings.export_format_geneweb")} }
                     }
                     if let (Some(running), Ok(tid)) = (job.as_ref().filter(|j| can_cancel(&j.phase)), tree_id.parse::<Uuid>()) {
                         CancelJobButton { kind: JobKind::Export, tree_id: tid, job_id: running.job_id }
@@ -1369,7 +1425,7 @@ fn ExportSection(
                         "{button_label}"
                     }
                 }
-                if !is_gedzip {
+                if kind == ExportKind::Gedcom {
                     DestinationPicker { destination, destinations: destinations.clone() }
                 }
                 if let Some(tid) = tree_id.parse::<Uuid>().ok() {
@@ -1380,9 +1436,9 @@ fn ExportSection(
                     label: i18n.t("settings.export_notes_and_sources"),
                     description: Some(i18n.t("settings.export_notes_and_sources_desc")),
                     on_change: move |checked: bool| notes_and_sources.set(checked),
-                    first: is_gedzip,
+                    first: kind != ExportKind::Gedcom,
                 }
-                if is_gedzip {
+                if kind == ExportKind::Gedzip {
                     SettingsCheck {
                         checked: media(),
                         label: i18n.t("settings.export_media"),

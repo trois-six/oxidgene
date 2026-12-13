@@ -88,6 +88,11 @@ pub async fn download(
             "application/x-gedcom",
             "attachment; filename=\"export.ged\"",
         )
+    } else if artifact_key.ends_with(".gw") {
+        (
+            "text/plain; charset=utf-8",
+            "attachment; filename=\"export.gw\"",
+        )
     } else {
         ("application/zip", "attachment; filename=\"export.gdz\"")
     };

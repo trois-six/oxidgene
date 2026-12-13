@@ -70,7 +70,7 @@ Les autres outils d’un arbre (anomalies, lieux non localisés, doublons, conve
 
 ## Exporter l’arbre
 
-Téléchargez l’arbre en GEDCOM ou en GEDZIP, choisissez le logiciel de destination et les options, et renseignez l’émetteur. Voir [Import et export](@/guide/import-export.fr.md).
+Téléchargez l’arbre en GEDCOM, en GEDZIP ou en GeneWeb, choisissez le logiciel de destination et les options, et renseignez l’émetteur. Voir [Import et export](@/guide/import-export.fr.md).
 
 ## Geneanet (bureau)
 

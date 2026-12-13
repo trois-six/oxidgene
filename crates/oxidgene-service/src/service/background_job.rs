@@ -1389,7 +1389,9 @@ impl BackgroundJobWorker {
         let payload = export_payload_of(job)?;
         let scope = payload.scope.clone();
         let privacy = self.export_privacy(job, &payload).await?;
-        let reading = gedcom::export_reading(&self.profiles, job.tree_id, scratch.path()).await?;
+        let reading = self
+            .export_reading(format, job.tree_id, scratch.path())
+            .await?;
         let paging = gedcom::ExportPaging::new(reading);
         let plan = self
             .with_heartbeat(
@@ -1412,7 +1414,7 @@ impl BackgroundJobWorker {
             .path()
             .join(format!("artifact.{}", format.extension()));
         let exported = Box::pin(self.write_export(
-            job.id,
+            job,
             format,
             scratch.path(),
             std::sync::Arc::new(plan),
@@ -1465,27 +1467,50 @@ impl BackgroundJobWorker {
         .await
     }
 
-    /// Writes the file of the export `plan` describes, of `format`, at
-    /// `artifact_path`: the tree read a page of rows at a time while the
-    /// file is written; a GEDZIP's media then streamed from the store one at
-    /// a time through a file of `scratch`, reporting the progress and
-    /// stopping at a cancellation between two media.
+    /// How export `format` of tree `tree_id` reads the tree: a `.gw`, which
+    /// places each person by the families they belong to, whole; the others
+    /// as the tree's size says, by pages through `scratch` past it.
+    async fn export_reading(
+        &self,
+        format: ExportFormat,
+        tree_id: Uuid,
+        scratch: &Path,
+    ) -> Result<gedcom::ExportReading, OxidGeneError> {
+        match format {
+            ExportFormat::Geneweb => Ok(gedcom::ExportReading::Whole),
+            ExportFormat::Gedcom | ExportFormat::Gedzip => {
+                gedcom::export_reading(&self.profiles, tree_id, scratch).await
+            }
+        }
+    }
+
+    /// Writes the file of the export `plan` of `job` describes, of
+    /// `format`, at `artifact_path`: the tree read a page of rows at a time
+    /// while the file is written, or a `.gw` from the tree read whole; a
+    /// GEDZIP's media then streamed from the store one at a time through a
+    /// file of `scratch`, reporting the progress and stopping at a
+    /// cancellation between two media.
     async fn write_export(
         &self,
-        job_id: Uuid,
+        job: &BackgroundJob,
         format: ExportFormat,
         scratch: &Path,
         plan: std::sync::Arc<gedcom::ExportPlan>,
         artifact_path: &Path,
         cancel: &CancelToken,
     ) -> Result<gedcom::Exported, OxidGeneError> {
+        let job_id = job.id;
+        if format == ExportFormat::Geneweb {
+            let written = gedcom::write_geneweb_export(&self.db, job.tree_id, plan, artifact_path);
+            return self.with_heartbeat(job_id, "writing", written).await;
+        }
         let path = artifact_path.to_path_buf();
         let output = match format {
             ExportFormat::Gedzip => gedcom::ExportOutput::Gedzip {
                 path,
                 spill: scratch.join("gedcom.ged"),
             },
-            ExportFormat::Gedcom => gedcom::ExportOutput::Ged { path },
+            ExportFormat::Gedcom | ExportFormat::Geneweb => gedcom::ExportOutput::Ged { path },
         };
         let mut exported = self
             .with_heartbeat(job_id, "writing", gedcom::write_export(plan, output))
@@ -2283,6 +2308,8 @@ pub enum ExportFormat {
     Gedcom,
     /// A GEDZIP archive, standard GEDCOM 7.0 with the media.
     Gedzip,
+    /// A GeneWeb `.gw` file, without the media.
+    Geneweb,
 }
 
 impl ExportFormat {
@@ -2291,8 +2318,8 @@ impl ExportFormat {
     ///
     /// # Errors
     ///
-    /// [`OxidGeneError::Validation`] for any other name than `gedcom` and
-    /// `gedzip`.
+    /// [`OxidGeneError::Validation`] for any other name than `gedcom`,
+    /// `gedzip` and `geneweb`.
     pub fn parse(format: Option<&str>) -> Result<Self, OxidGeneError> {
         Self::of(format.unwrap_or("gedzip"))
     }
@@ -2301,8 +2328,9 @@ impl ExportFormat {
         match format {
             "gedcom" => Ok(Self::Gedcom),
             "gedzip" => Ok(Self::Gedzip),
+            "geneweb" => Ok(Self::Geneweb),
             _ => Err(OxidGeneError::Validation(format!(
-                "`{format}` is not an export format: `gedcom` or `gedzip`"
+                "`{format}` is not an export format: `gedcom`, `gedzip` or `geneweb`"
             ))),
         }
     }
@@ -2313,6 +2341,7 @@ impl ExportFormat {
         match self {
             Self::Gedcom => "gedcom",
             Self::Gedzip => "gedzip",
+            Self::Geneweb => "geneweb",
         }
     }
 
@@ -2322,6 +2351,7 @@ impl ExportFormat {
         match self {
             Self::Gedcom => "ged",
             Self::Gedzip => "gdz",
+            Self::Geneweb => "gw",
         }
     }
 }
@@ -2363,10 +2393,18 @@ pub async fn start_export_job(
     choices: ArchiveChoices,
     scope: Option<&TagTarget>,
 ) -> Result<Uuid, OxidGeneError> {
-    if destination.is_some() && format == ExportFormat::Gedzip {
-        return Err(OxidGeneError::Validation(
-            "a GEDZIP is standard GEDCOM 7.0 and takes no destination".to_string(),
-        ));
+    match format {
+        ExportFormat::Gedzip if destination.is_some() => {
+            return Err(OxidGeneError::Validation(
+                "a GEDZIP is standard GEDCOM 7.0 and takes no destination".to_string(),
+            ));
+        }
+        ExportFormat::Geneweb if destination.is_some() => {
+            return Err(OxidGeneError::Validation(
+                "a GeneWeb file is no GEDCOM and takes no destination".to_string(),
+            ));
+        }
+        _ => {}
     }
     gedcom::export_choices(destination, None, None)?;
     TreeRepo::get(db, tree_id).await?;
@@ -2381,8 +2419,12 @@ pub async fn start_export_job(
         privacy,
     } = choices;
     // A `.ged` keeps its media's references: leaving the media out is a
-    // GEDZIP's choice.
-    let include_media = include_media || format == ExportFormat::Gedcom;
+    // GEDZIP's choice. A `.gw` holds none.
+    let include_media = match format {
+        ExportFormat::Gedcom => true,
+        ExportFormat::Gedzip => include_media,
+        ExportFormat::Geneweb => false,
+    };
     let payload = ExportJobPayload {
         destination: destination.map(str::to_owned),
         scope: scope.cloned(),

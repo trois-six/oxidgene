@@ -12,7 +12,7 @@ OxidGene lit les fichiers produits par les autres logiciels et sites de généal
 |---|---|---|
 | GEDCOM | `.ged` | La généalogie, sous forme de texte. Les photos et documents n’y figurent que par le chemin de leur fichier ; les fichiers eux-mêmes n’y sont pas. |
 | GEDZIP | `.gdz` | Un fichier GEDCOM 7.0 et les fichiers de médias auxquels il renvoie, réunis dans une seule archive. |
-| GeneWeb | `.gw` | La généalogie telle que l’exportent GeneWeb et Geneanet. |
+| GeneWeb | `.gw` | La généalogie telle que l’exportent et l’importent GeneWeb et Geneanet, sans photos ni documents. |
 
 Si le logiciel que vous quittez sait écrire un GEDZIP, choisissez-le : c’est le seul format de fichier qui apporte vos photos et documents avec la généalogie.
 
@@ -74,10 +74,10 @@ La démarche complète est décrite pas à pas dans [Récupérer un arbre Genean
 L’export se trouve dans les paramètres de l’arbre.
 
 1. Ouvrez les **Paramètres** de l’arbre, puis **Exporter l’arbre** dans le menu de gauche.
-2. Choisissez le format : **GEDCOM (.ged)** ou **GEDZIP (.gdz)**.
+2. Choisissez le format : **GEDCOM (.ged)**, **GEDZIP (.gdz)** ou **GeneWeb (.gw)**.
 3. Pour un GEDCOM, choisissez le **Logiciel de destination** (voir plus bas).
 4. Réglez les options.
-5. Cliquez sur **Télécharger .ged** ou **Télécharger .gdz**, puis choisissez où enregistrer le fichier.
+5. Cliquez sur **Télécharger .ged**, **Télécharger .gdz** ou **Télécharger .gw**, puis choisissez où enregistrer le fichier.
 
 Le message **Export terminé avec succès.** confirme l’export, et chaque export est consigné dans l’historique de l’arbre.
 
@@ -93,7 +93,7 @@ Un fichier GEDCOM est écrit pour le logiciel ou le site qui le lira. La liste *
 
 Après un export destiné à un logiciel nommé, OxidGene indique ce qui s’est perdu en route : soit « Écrit pour … sans rien perdre. », soit une ou deux listes à déplier, comme **3 limites de … dépassées** et **12 modifications ont perdu de l’information pour …**, qui citent chaque fiche concernée.
 
-Le choix de la destination ne vaut que pour cet export ; il n’est pas conservé. Un GEDZIP n’a pas de destination : il contient toujours du GEDCOM 7.0 standard.
+Le choix de la destination ne vaut que pour cet export ; il n’est pas conservé. Un GEDZIP n’a pas de destination : il contient toujours du GEDCOM 7.0 standard. Un fichier GeneWeb non plus (voir plus bas).
 
 ### Options d’export
 
@@ -121,7 +121,15 @@ La carte **Émetteur** indique de qui proviennent les fichiers exportés : **Nom
 
 ### Télécharger à nouveau un export
 
-Un fichier exporté, GEDCOM comme GEDZIP, est conservé une heure après sa création. Pendant cette heure, la section d’export indique son format, sa taille et jusqu’à quand il reste disponible, avec un bouton **Télécharger à nouveau** : servez-vous-en si l’enregistrement a échoué ou s’il vous faut une seconde copie, sans exporter de nouveau l’arbre. Passé ce délai, exportez de nouveau l’arbre. Sur un arbre partagé, un fichier n’est proposé qu’au membre qui l’a créé : il contient ce qu’il voit.
+Un fichier exporté, quel que soit son format, est conservé une heure après sa création. Pendant cette heure, la section d’export indique son format, sa taille et jusqu’à quand il reste disponible, avec un bouton **Télécharger à nouveau** : servez-vous-en si l’enregistrement a échoué ou s’il vous faut une seconde copie, sans exporter de nouveau l’arbre. Passé ce délai, exportez de nouveau l’arbre. Sur un arbre partagé, un fichier n’est proposé qu’au membre qui l’a créé : il contient ce qu’il voit.
+
+### Un fichier GeneWeb
+
+Un fichier GeneWeb (`.gw`) est ce qu’importe GeneWeb, et ce que prend Geneanet pour remplacer votre arbre. Il contient les personnes, leurs noms et surnoms, titres, professions, les événements avec leurs dates, lieux, causes, sources, notes et témoins, les familles avec leurs enfants, les parents adoptifs et nourriciers, les parrains et marraines, les notes et les sources — mais ni photos ni documents.
+
+GeneWeb distingue les personnes par leur nom, leur prénom et un numéro pour les homonymes. Une personne importée de Geneanet ou d’un fichier GeneWeb garde le numéro qu’elle y avait, tant que son nom n’a pas changé depuis, pour que GeneWeb et Geneanet la reconnaissent et que Geneanet retrouve les photos qui lui sont liées. Toute autre personne prend son nom avec le premier numéro qu’aucune autre personne du fichier n’a.
+
+Ce qu’un fichier GeneWeb ne peut pas contenir est listé dans les avertissements de l’export, chaque sorte une fois avec son nombre : types de noms (nom marié, nom religieux…), titres et suffixes des noms, enfants d’un autre lit, âges aux événements, descriptions des événements.
 
 ### Ce que voient les autres logiciels
 

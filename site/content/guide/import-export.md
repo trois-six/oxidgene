@@ -12,7 +12,7 @@ OxidGene reads the files other genealogy programs and websites produce, and writ
 |---|---|---|
 | GEDCOM | `.ged` | The genealogy as text. Photos and documents are only named by their file path; the files themselves are not inside. |
 | GEDZIP | `.gdz` | A GEDCOM 7.0 file and the media files it refers to, in one archive. |
-| GeneWeb | `.gw` | The genealogy as GeneWeb and Geneanet export it. |
+| GeneWeb | `.gw` | The genealogy as GeneWeb and Geneanet export and import it, without photos or documents. |
 
 When the program you are leaving can write a GEDZIP, prefer it: it is the only file format that brings your photos and documents along with the genealogy.
 
@@ -74,10 +74,10 @@ The whole procedure is described step by step in [Bring a Geneanet tree with its
 Exports are in the tree's settings.
 
 1. Open the tree's **Settings**, then **Export Tree** in the left menu.
-2. Choose the format: **GEDCOM (.ged)** or **GEDZIP (.gdz)**.
+2. Choose the format: **GEDCOM (.ged)**, **GEDZIP (.gdz)** or **GeneWeb (.gw)**.
 3. For a GEDCOM, choose the **Destination program** (see below).
 4. Set the options.
-5. Click **Download .ged** or **Download .gdz**, and choose where to save the file.
+5. Click **Download .ged**, **Download .gdz** or **Download .gw**, and choose where to save the file.
 
 The message **Export completed successfully.** confirms the export, and every export is recorded in the tree's history.
 
@@ -93,7 +93,7 @@ A GEDCOM file is written for the program or website that will read it. The **Des
 
 After an export for a named program, OxidGene tells you what was lost on the way: either “Written for … without losing anything.”, or one or two lists you can unfold, such as **3 limits of … exceeded** and **12 changes lost information for …**, naming each record concerned.
 
-The choice of destination applies to that export only; it is not saved. A GEDZIP has no destination: it always contains standard GEDCOM 7.0.
+The choice of destination applies to that export only; it is not saved. A GEDZIP has no destination: it always contains standard GEDCOM 7.0. Nor has a GeneWeb file (see below).
 
 ### Export options
 
@@ -121,7 +121,15 @@ The **Submitter** card says who the exported files come from: **Name**, **Email*
 
 ### Download an export again
 
-An exported file, a GEDCOM as a GEDZIP, is kept for one hour after it is created. During that hour, the export section shows its format, its size and until when it is available, with a **Download again** button: use it if the save failed or if you need a second copy, without exporting the tree again. After the hour, export the tree again. On a shared tree, a file is offered only to the member who made it: it holds what they see.
+An exported file, whatever its format, is kept for one hour after it is created. During that hour, the export section shows its format, its size and until when it is available, with a **Download again** button: use it if the save failed or if you need a second copy, without exporting the tree again. After the hour, export the tree again. On a shared tree, a file is offered only to the member who made it: it holds what they see.
+
+### A GeneWeb file
+
+A GeneWeb file (`.gw`) is what GeneWeb imports, and what Geneanet takes to replace your tree. It holds the persons, their names and nicknames, titles, occupations, events with their dates, places, causes, sources, notes and witnesses, families with their children, adoptive and foster parents, godparents, notes and sources — but no photos or documents.
+
+GeneWeb tells persons apart by their surname, first name and a number for homonyms. A person imported from Geneanet or from a GeneWeb file keeps the number they had there, as long as their name has not changed since, so that GeneWeb and Geneanet recognise them, and Geneanet still finds the photos linked to them. Every other person takes their name with the first number no one else of the file has.
+
+What a GeneWeb file cannot hold is listed in the export's warnings, each kind once with its count: name types (married, religious…), titles and suffixes of names, step children, ages at events, descriptions of events.
 
 ### What other programs see
 

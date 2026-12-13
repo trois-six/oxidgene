@@ -1668,9 +1668,10 @@ impl TreeMutation {
 
     /// Queue a durable export, REST's `POST …/export-jobs`: a GEDZIP
     /// (`format: "gedzip"`, the default), a GEDCOM 7.0 `gedcom.ged` and the
-    /// media it references, or a `.ged` (`format: "gedcom"`) written for
+    /// media it references, a `.ged` (`format: "gedcom"`) written for
     /// `destination`, whose `exportJobStatus` gives what writing for it lost
-    /// (`report`). The file is downloaded through the URL exposed by
+    /// (`report`), or a GeneWeb `.gw` (`format: "geneweb"`), each person
+    /// under their GeneWeb key, without media. The file is downloaded through the URL exposed by
     /// `exportJobStatus` once the worker completes it, and the export is
     /// recorded in the tree's audit log. A tree already running a job
     /// answers CONFLICT. Pass `includeNotesAndSources: false` to leave the
@@ -1691,7 +1692,9 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
-        #[graphql(desc = "`gedzip` (default), a GEDZIP archive, or `gedcom`, a `.ged`.")]
+        #[graphql(
+            desc = "`gedzip` (default), a GEDZIP archive, `gedcom`, a `.ged`, or `geneweb`, a GeneWeb `.gw`."
+        )]
         format: Option<String>,
         #[graphql(
             desc = "The program a `.ged` is written for: an export destination's id; standard GEDCOM 5.5.1 by default. A GEDZIP takes none."

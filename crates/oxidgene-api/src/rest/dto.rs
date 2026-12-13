@@ -476,7 +476,8 @@ impl StartExportJobQuery {
     ///
     /// # Errors
     ///
-    /// A validation error for a format other than `gedcom` and `gedzip`.
+    /// A validation error for a format other than `gedcom`, `gedzip` and
+    /// `geneweb`.
     pub fn format(
         &self,
     ) -> Result<oxidgene_service::service::background_job::ExportFormat, oxidgene_core::OxidGeneError>

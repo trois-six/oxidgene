@@ -3942,6 +3942,82 @@ async fn test_geneweb_import() {
     assert_eq!(persons["edges"].as_array().unwrap().len(), 3);
 }
 
+/// A tree written as a GeneWeb `.gw` file over REST: downloaded as one,
+/// every person under the key the import recorded, a homonym's occurrence
+/// included, and a destination refused.
+#[tokio::test]
+async fn test_geneweb_export_job_keeps_the_imported_keys() {
+    let db = setup_db().await;
+    let app = common::app_on(db.clone());
+    let worker = common::worker_on(&db);
+    let tree_id = create_tree_via_api(&app).await;
+    let gw = concat!(
+        "encoding: utf-8\n",
+        "\n",
+        "fam Doe Jean.3 1980 #bp Springfield + Smith Jeanne\n",
+        "beg\n",
+        "- h Pierre 2007\n",
+        "end\n",
+    );
+    let job = common::import_job(
+        &app,
+        &worker,
+        &tree_id,
+        "format=geneweb&filename=family.gw",
+        gw.as_bytes().to_vec(),
+    )
+    .await;
+    assert_eq!(job["phase"], "completed", "{job}");
+
+    let (status, refused) = send(
+        &app,
+        Method::POST,
+        &format!("/api/v1/trees/{tree_id}/export-jobs?format=geneweb&destination=gramps"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{refused}");
+
+    let (status, started) = send(
+        &app,
+        Method::POST,
+        &format!("/api/v1/trees/{tree_id}/export-jobs?format=geneweb"),
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::ACCEPTED, "{started}");
+    let job_id = started["job_id"].as_str().expect("job id");
+    assert!(worker.run_once().await.expect("run export job"));
+    let (_, completed) = send(
+        &app,
+        Method::GET,
+        &format!("/api/v1/trees/{tree_id}/export-jobs/{job_id}"),
+        None,
+    )
+    .await;
+    assert_eq!(completed["phase"], "completed", "{completed}");
+    let response = app
+        .clone()
+        .oneshot(
+            Request::builder()
+                .uri(completed["download_url"].as_str().expect("download URL"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()["content-disposition"],
+        "attachment; filename=\"export.gw\""
+    );
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    let text = String::from_utf8(bytes.to_vec()).expect("UTF-8");
+    assert!(text.starts_with("encoding: utf-8\ngwplus\n"), "{text}");
+    assert!(text.contains("Doe Jean.3"), "{text}");
+    assert!(text.contains("#birt 1980 #p Springfield"), "{text}");
+}
+
 /// A `.gw` file is ISO-8859-1 unless it opts into UTF-8, so the import job
 /// takes raw bytes; this is the regression test that nothing decodes them as
 /// UTF-8 along the way.

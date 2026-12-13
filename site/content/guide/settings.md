@@ -70,7 +70,7 @@ The other tools of a tree (anomalies, places not located, duplicates, date conve
 
 ## Export Tree
 
-Download the tree as GEDCOM or GEDZIP, choose the destination program and the options, and set the submitter. See [Import and export](@/guide/import-export.md#export-a-tree).
+Download the tree as GEDCOM, GEDZIP or GeneWeb, choose the destination program and the options, and set the submitter. See [Import and export](@/guide/import-export.md#export-a-tree).
 
 ## Geneanet (desktop)
 

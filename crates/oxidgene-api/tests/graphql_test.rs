@@ -3489,6 +3489,81 @@ async fn test_graphql_export_gedzip() {
     assert!(data(&response)["downloadableExport"].is_null());
 }
 
+/// A tree written as a GeneWeb `.gw` file over GraphQL, as over REST: the
+/// file of the job, a destination refused.
+#[tokio::test]
+async fn test_graphql_export_geneweb() {
+    let db = setup_db().await;
+    let app = common::app_on(db.clone());
+    let worker = common::worker_on(&db);
+    let response = graphql(
+        app.clone(),
+        r#"mutation { createTree(input: { name: "GQL GeneWeb Export" }) { id } }"#,
+        None,
+    )
+    .await;
+    let tree_id = data(&response)["createTree"]["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let gw = "encoding: utf-8\n\nfam Doe Jean.3 + Smith Jeanne\n";
+    let job = common::import_job(
+        &app,
+        &worker,
+        &tree_id,
+        "format=geneweb&filename=family.gw",
+        gw.as_bytes().to_vec(),
+    )
+    .await;
+    assert_eq!(job["phase"], "completed", "{job}");
+
+    let refused = graphql(
+        app.clone(),
+        &format!(
+            r#"mutation {{ startExportJob(treeId: "{tree_id}", format: "geneweb", destination: "gramps") {{ jobId }} }}"#
+        ),
+        None,
+    )
+    .await;
+    assert!(refused["errors"].is_array(), "{refused}");
+
+    let response = graphql(
+        app.clone(),
+        &format!(
+            r#"mutation {{ startExportJob(treeId: "{tree_id}", format: "geneweb") {{ jobId }} }}"#
+        ),
+        None,
+    )
+    .await;
+    let job_id = data(&response)["startExportJob"]["jobId"].as_str().unwrap();
+    assert!(worker.run_once().await.unwrap());
+    let response = graphql(
+        app.clone(),
+        &format!(
+            r#"{{ exportJobStatus(treeId: "{tree_id}", jobId: "{job_id}") {{ phase downloadUrl }} }}"#
+        ),
+        None,
+    )
+    .await;
+    let result = &data(&response)["exportJobStatus"];
+    assert_eq!(result["phase"], "completed");
+    let response = app
+        .oneshot(
+            axum::http::Request::builder()
+                .uri(result["downloadUrl"].as_str().expect("a download"))
+                .body(axum::body::Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    let bytes = http_body_util::BodyExt::collect(response.into_body())
+        .await
+        .unwrap()
+        .to_bytes();
+    let text = String::from_utf8(bytes.to_vec()).expect("UTF-8");
+    assert!(text.contains("fam Doe Jean.3 + Smith Jeanne"), "{text}");
+}
+
 #[tokio::test]
 async fn test_graphql_file_import_job() {
     let db = setup_db().await;

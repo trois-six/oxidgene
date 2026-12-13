@@ -82,7 +82,8 @@ pub struct DownloadableExport {
         )
     )]
     pub job_id: Uuid,
-    /// The file's format: `gedcom` (a `.ged`) or `gedzip`.
+    /// The file's format: `gedcom` (a `.ged`), `gedzip` or `geneweb` (a
+    /// `.gw`).
     pub format: String,
     /// Where to download the archive, until `expires_at`.
     pub download_url: String,

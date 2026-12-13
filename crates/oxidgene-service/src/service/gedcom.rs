@@ -6,6 +6,7 @@
 //! output of the GEDCOM, GEDZIP and GeneWeb readers alike.
 
 mod export_cut;
+mod export_geneweb;
 mod export_pages;
 mod export_plan;
 mod export_privacy;
@@ -984,6 +985,61 @@ pub async fn write_export(
     output: ExportOutput,
 ) -> Result<Exported, OxidGeneError> {
     export_write::write(plan, output).await
+}
+
+/// Write the export `plan` of tree `tree_id`, read whole
+/// ([`ExportReading::Whole`]), as a GeneWeb `.gw` file at `path`: each
+/// person under the GeneWeb key an import recorded for them while their
+/// name still folds to it, else under their name with the lowest free
+/// occurrence (`export_geneweb`).
+///
+/// # Errors
+///
+/// What reading the recorded keys or writing the file answers.
+pub async fn write_geneweb_export(
+    db: &DatabaseConnection,
+    tree_id: Uuid,
+    plan: Arc<ExportPlan>,
+    path: &Path,
+) -> Result<Exported, OxidGeneError> {
+    let recorded = export_geneweb::recorded_keys(db, tree_id).await?;
+    let path = path.to_path_buf();
+    let span = tracing::info_span!("export.serialize", export.format = "geneweb");
+    super::blocking::run(span, move || {
+        export_geneweb::write_file(&plan, &recorded, &path)
+    })
+    .await?
+}
+
+/// Tree `tree_id` written whole as a GeneWeb `.gw` file, held in memory:
+/// every person, family, event, note and source, nothing left out for
+/// privacy — the file a Geneanet push sends (docs/geneanet-sync.md §9.2) —
+/// each person under the key an import recorded for them while their name
+/// still folds to it, else under their name with the lowest free
+/// occurrence.
+///
+/// # Errors
+///
+/// [`OxidGeneError::NotFound`] for no such tree; what reading it answers.
+pub async fn geneweb_file(
+    db: &DatabaseConnection,
+    tree_id: Uuid,
+) -> Result<oxidgene_gedcom::geneweb::GenewebExport, OxidGeneError> {
+    let choices = export_choices(None, Some(true), Some(false))?;
+    let paging = ExportPaging::new(ExportReading::Whole);
+    let plan = plan_export(
+        db,
+        tree_id,
+        choices,
+        None,
+        false,
+        ExportPrivacy::default(),
+        paging,
+    )
+    .await?;
+    let recorded = export_geneweb::recorded_keys(db, tree_id).await?;
+    let span = tracing::info_span!("export.serialize", export.format = "geneweb");
+    super::blocking::run(span, move || export_geneweb::write(&plan, &recorded)).await
 }
 
 /// The archive file of a GEDZIP export being written: boxed, as it holds

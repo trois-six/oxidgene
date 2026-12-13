@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-10T06:35:50Z }
+generated: { by: human:maintainer, at: 2026-12-13T10:20:44Z }
 ---
 
 
@@ -468,12 +468,13 @@ restore at its top.
 ## 10. Section: Export
 
 A card with the format's name and description, a format select and the
-download button. Two formats:
+download button. Three formats:
 
 | Format | Extension | Writes | Description |
 |---|---|---|---|
 | GEDCOM | `.ged` | GEDCOM text written for the chosen destination program, its media referenced by their producers' paths | Genealogy exchange format, written for the program that will import it. |
 | GEDCOM 7.0 (GEDZIP) | `.gdz` | A ZIP archive: a standard GEDCOM 7.0 `gedcom.ged`, as GEDZIP requires, and the media files OxidGene holds | Recent exchange format bundling the media into one archive, read by software supporting GEDCOM 7.0. Ideal for full backups or sharing with attachments. A medium OxidGene holds no file for, which only a path outside the archive names, cannot be a GEDCOM `OBJE` there: the archive keeps it, with its path and links, as an OxidGene extension that other software ignores and an OxidGene import restores ([API Contract §4](api.md#gedzip)). It takes no destination. |
+| GeneWeb | `.gw` | A GeneWeb file, UTF-8, in GeneWeb's extended syntax (`gwplus`), without the media: each person under their GeneWeb key, every event in a `pevt` or `fevt` block with its date, place, cause, source, note and witnesses | GeneWeb file that GeneWeb and Geneanet import. A person keeps the key an import recorded for them (a Geneanet or `.gw` import) while their primary name still folds to it; any other person takes their name with the lowest occurrence no other person of the file holds. The export's warnings count what a `.gw` cannot hold (name types, prefixes and suffixes, step children, ages, event descriptions but an occupation's and a title's, places, sources and witnesses of titles). It takes no destination. |
 
 ### Destination program (GEDCOM only)
 
@@ -493,8 +494,8 @@ chosen destination does (`export_destination.desc.<id>`); a program whose
 profile is still to be verified against its latest version
 (`to_be_verified`) adds a warning hint saying so. Until the list has loaded,
 or if it cannot be read, the select offers the default alone. The choice
-applies to the next export only and is not stored; a GEDZIP has no
-destination and the select is not shown for it.
+applies to the next export only and is not stored; a GEDZIP and a GeneWeb
+file have no destination and the select is not shown for them.
 
 After a `.ged` export to a program is saved, the section reports what
 writing for it lost, under the success message:
@@ -513,7 +514,8 @@ goes away when another export starts.
 
 ### Export options (toggles)
 
-Checkboxes under the destination (under the format row for a GEDZIP). Each
+Checkboxes under the destination (under the format row for a GEDZIP or a
+GeneWeb file). Each
 applies to the next export only: none is stored, on the tree or elsewhere,
 and a reload restores the defaults. The section shows only the options of
 the chosen format.
@@ -522,7 +524,7 @@ the chosen format.
 |---|---|
 | Include notes and sources | On by default. When disabled, the export leaves out every note (of a person, a family, an event, a source, a repository or a medium), every source with its citations, and every repository, which only sources reach. Nothing written points at a record left out, so the file still imports cleanly. A medium's own description stays: it describes the medium, it is not a note |
 | Include media (GEDZIP only) | On by default: the archive carries the photos and documents. When disabled, the archive holds `gedcom.ged` alone, and that GEDCOM has no `OBJE` record, no link to one and no identification (vignette) — not even a `FILE` reference to a file left behind, which an import would keep as a medium without its bytes. A plain GEDCOM never carries file bytes and always writes its media's references, so the option is not shown for it |
-| Leave out contemporary and private persons | Off by default; both builds, both formats. When enabled, the persons hidden by the default privacy, their own privacy and the contemporary-person rule of §8 are written as the display of hidden persons says ([Privacy §8](privacy.md#8-exports)): placeholders without names, dates, events, notes, sources or media, with initials, or not at all |
+| Leave out contemporary and private persons | Off by default; both builds, every format. When enabled, the persons hidden by the default privacy, their own privacy and the contemporary-person rule of §8 are written as the display of hidden persons says ([Privacy §8](privacy.md#8-exports)): placeholders without names, dates, events, notes, sources or media, with initials, or not at all |
 | Leave out excluded persons | Web build that authenticates its viewers only, off by default: the persons excluded from sharing (§8, Exclusions) are written as plain placeholders, or not at all when hidden persons are hidden. An export by anyone but the owner always leaves them out, ticked or not |
 | Apply visitors' privacy rules | Web build that authenticates its viewers only, shown to a viewer whose `viewer_access` holds `export`, off by default: the tree is written as a visitor would see it — contemporary, private and excluded persons left out as the display of hidden persons says, and no confidential note ([Privacy §8](privacy.md#8-exports)) |
 
@@ -547,7 +549,7 @@ the whole tree. The export's audit entry records its format and, when it is
 limited, its scope.
 
 Export is triggered by the download button beside the format select
-("Download .ged" or "Download .gdz").
+("Download .ged", "Download .gdz" or "Download .gw").
 
 ### Submitter
 
@@ -561,8 +563,8 @@ I?** (§7), else to `Not Provided`; the email and address are written only when
 set. An import fills those that are empty from the file's submitter, never
 overwriting one.
 
-Every export, a `.ged` as a GEDZIP, is written by a server job
-(`POST /export-jobs?format=gedcom|gedzip`, [API Contract](api.md)) and uses
+Every export, a `.ged`, a GEDZIP or a `.gw`, is written by a server job
+(`POST /export-jobs?format=gedcom|gedzip|geneweb`, [API Contract](api.md)) and uses
 the shared download transport described in [Common UI](ui-common.md). On
 browsers with a file-system save picker, the destination is requested
 immediately on click, before starting the export job; cancelling starts
@@ -592,7 +594,8 @@ archive is saved as usual.
 The server keeps a completed export for one hour, however often it is
 downloaded ([API Contract](api.md)). For that hour the section describes the
 file — its format, its size, and when it stops being available ("GEDZIP
-file of 2.4 MB, available until …", "GEDCOM file of …" for a `.ged`) — beside
+file of 2.4 MB, available until …", "GEDCOM file of …" for a `.ged`,
+"GeneWeb file of …" for a `.gw`) — beside
 a **Download again** button, which saves the same file again, under the
 extension of its format — through a new save picker or dialog — without
 writing another export; a lost or failed save needs no new job. The
