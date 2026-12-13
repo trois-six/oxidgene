@@ -41,6 +41,12 @@ use tracing::warn;
 /// themselves (unverified live, docs/geneanet-sync.md §12).
 pub const LINK_TREE_URL: &str = "https://gw.geneanet.org/my-tree/operations/export";
 
+/// Where the user replaces their tree with a file ("Remplacer l'arbre",
+/// docs/geneanet-sync.md §9.2): the tree's operations, beside the export
+/// a link reads. When the page is elsewhere, the user finds it from there
+/// themselves (unverified live, docs/geneanet-sync.md §12).
+pub const REPLACE_TREE_URL: &str = "https://gw.geneanet.org/my-tree/operations/import";
+
 /// The media manager, where the media collection runs, and where a parked
 /// window checks that its session is still signed in: its probe says so.
 const MEDIA_URL: &str = "https://www.geneanet.org/media/manager";
@@ -163,6 +169,11 @@ pub struct SyncWindow {
     /// Hidden while a reused window checks its session: shown only if
     /// Geneanet asks to sign in again.
     hidden: bool,
+    /// Shown, parked, as a browser on a page the user acts on themselves:
+    /// it never expires while shown.
+    browsing: bool,
+    /// The page a browsed window not yet signed in goes to once it is.
+    browse_to: Option<&'static str>,
 }
 
 impl SyncWindow {
@@ -189,6 +200,8 @@ impl SyncWindow {
             fetches: HashMap::new(),
             parked: None,
             hidden: false,
+            browsing: false,
+            browse_to: None,
         }
     }
 
@@ -225,11 +238,33 @@ impl SyncWindow {
         self.strings = strings;
         self.base = base;
         self.parked = None;
+        self.browsing = false;
+        self.browse_to = None;
         self.hidden = true;
         self.signed_in = false;
         self.ready = false;
         self.send(SyncWindowEvent::Opened);
         self.go(Host::Www);
+    }
+
+    /// Shows the window, parked, as a browser on the page where Geneanet
+    /// replaces the tree with a file, for the user to send it themselves:
+    /// it keeps its session and says nothing to anyone; a window not yet
+    /// signed in goes there once signed in.
+    pub fn browse_replacement(&mut self) {
+        self.park();
+        self.browsing = true;
+        if self.signed_in {
+            self.navigate(REPLACE_TREE_URL);
+        } else {
+            self.browse_to = Some(REPLACE_TREE_URL);
+        }
+        self.show_browser();
+    }
+
+    /// Whether the user browses the window, parked and shown.
+    pub fn browsing(&self) -> bool {
+        self.browsing
     }
 
     /// Shows the window as a browser: a reused window's session is signed
@@ -250,9 +285,16 @@ impl SyncWindow {
         self.send(SyncWindowEvent::Cancelled);
     }
 
-    /// Takes what a script said; a parked window says nothing to anyone.
+    /// Takes what a script said; a parked window says nothing to anyone,
+    /// and a browsed one goes, once signed in, where it was sent.
     pub fn said(&mut self, said: Said) {
         if self.parked.is_some() {
+            if let Said::Page { signed_in: true } = said
+                && let Some(url) = self.browse_to.take()
+            {
+                self.signed_in = true;
+                self.navigate(url);
+            }
             return;
         }
         match said {
@@ -396,13 +438,21 @@ impl SyncWindow {
         };
         self.host = host;
         self.loading = true;
-        if self.webview.load_url(&url).is_err() {
+        if !self.navigate(&url) {
+            self.send(SyncWindowEvent::Failed(GeneanetFailure::WindowClosed));
+        }
+    }
+
+    /// Loads `url` in the window; whether it could.
+    fn navigate(&self, url: &str) -> bool {
+        let moved = self.webview.load_url(url).is_ok();
+        if !moved {
             warn!(
                 error = "window_navigation",
                 "could not move the Geneanet window"
             );
-            self.send(SyncWindowEvent::Failed(GeneanetFailure::WindowClosed));
         }
+        moved
     }
 
     fn status(&self, message: &str) {

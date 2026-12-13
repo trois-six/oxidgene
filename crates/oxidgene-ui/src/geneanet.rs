@@ -200,6 +200,14 @@ pub trait GeneanetCollector: Send + Sync {
     /// use, or on [`Self::close`] (docs/geneanet-sync.md §11.2).
     fn park_sync(&self);
 
+    /// Shows the synchronisation's window as a browser on the page of the
+    /// user's tree where Geneanet replaces it with a file, for the user to
+    /// send the file OxidGene wrote themselves (docs/geneanet-sync.md
+    /// §9.2): the parked window, signed in, when there is one, else a new
+    /// one, which goes there once the user signed in. It keeps its session
+    /// while shown, and the next [`Self::open_sync`] takes it.
+    fn open_replacement(&self, strings: WindowStrings);
+
     /// Opens the window and reports progress on `events` until it sends a
     /// terminal event ([`GeneanetEvent::Collected`],
     /// [`GeneanetEvent::Cancelled`] or [`GeneanetEvent::Failed`]).
@@ -278,6 +286,10 @@ impl GeneanetBridge {
 
     pub fn park_sync(&self) {
         self.0.park_sync();
+    }
+
+    pub fn open_replacement(&self, strings: WindowStrings) {
+        self.0.open_replacement(strings);
     }
 }
 

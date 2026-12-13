@@ -306,6 +306,7 @@ impl Builder<'_> {
                 synced_at: None,
                 record_writes: false,
                 place_format: None,
+                replaced_at: None,
             },
         )
         .await

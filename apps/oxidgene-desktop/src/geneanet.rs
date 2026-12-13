@@ -142,6 +142,8 @@ enum Request {
     RunSync(Vec<GeneanetRequest>),
     /// Done with it for now: hide it, keeping its session for the next.
     ParkSync,
+    /// Show it as a browser on the page where Geneanet replaces the tree.
+    OpenReplacement(WindowStrings),
 }
 
 /// Requests from the UI, waiting for the event loop to pick them up.
@@ -200,6 +202,12 @@ impl GeneanetCollector for QueueingCollector {
     fn park_sync(&self) {
         if let Ok(mut pending) = self.0.lock() {
             pending.push(Request::ParkSync);
+        }
+    }
+
+    fn open_replacement(&self, strings: WindowStrings) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.push(Request::OpenReplacement(strings));
         }
     }
 }
@@ -497,6 +505,7 @@ impl Windows {
                     sync.park();
                 }
             }
+            Request::OpenReplacement(strings) => self.open_replacement(target, strings),
             Request::RunSync(requests) => {
                 if let Some(sync) = self.sync.as_mut() {
                     sync.run(requests);
@@ -517,14 +526,41 @@ impl Windows {
         }
     }
 
-    /// Drops a parked synchronisation window past its delay.
+    /// Shows the synchronisation's window on the page where Geneanet
+    /// replaces the tree: the parked one, else a new one, signed in first.
+    /// Neither a link or a sync using the window nor the import's window
+    /// gives way to it.
+    fn open_replacement<T: 'static>(
+        &mut self,
+        target: &EventLoopWindowTarget<T>,
+        strings: WindowStrings,
+    ) {
+        if self.session.is_some() {
+            return;
+        }
+        match self.sync.as_mut() {
+            Some(sync) if sync.parked_since().is_some() => sync.browse_replacement(),
+            Some(_) => {}
+            None => {
+                // Nobody listens to a window the user browses.
+                let (events, _) = futures_channel::mpsc::unbounded();
+                self.sync = open_sync(target, events, strings, None, Arc::clone(&self.inbox));
+                if let Some(sync) = self.sync.as_mut() {
+                    sync.browse_replacement();
+                }
+            }
+        }
+    }
+
+    /// Drops a parked synchronisation window past its delay, unless the
+    /// user browses it.
     fn expire(&mut self, now: std::time::Instant) {
-        if self
-            .sync
-            .as_ref()
-            .and_then(SyncWindow::parked_since)
-            .is_some_and(|parked| expired(parked, now))
-        {
+        if self.sync.as_ref().is_some_and(|sync| {
+            !sync.browsing()
+                && sync
+                    .parked_since()
+                    .is_some_and(|parked| expired(parked, now))
+        }) {
             drop(self.sync.take());
         }
     }

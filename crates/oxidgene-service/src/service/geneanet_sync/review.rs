@@ -185,6 +185,21 @@ impl Review {
         }
     }
 
+    /// Whether the review lists nothing for OxidGene: no record changed on
+    /// Geneanet or needing a choice, no rename and no media change — what a
+    /// replacement of the Geneanet tree would otherwise lose
+    /// (docs/geneanet-sync.md §9.2).
+    pub(super) fn leaves_nothing_for_oxidgene(&self) -> bool {
+        self.media.is_empty()
+            && self.renames.is_empty()
+            && self.items.iter().filter(|item| item.shown()).all(|item| {
+                !item.needs_choice()
+                    && !item
+                        .changes_shown()
+                        .any(|change| change.kind == ChangeKind::TakeRemote)
+            })
+    }
+
     /// Merges every record either side names.
     pub(super) async fn build(
         db: &DatabaseConnection,

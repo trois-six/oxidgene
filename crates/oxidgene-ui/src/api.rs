@@ -63,10 +63,10 @@ pub use oxidgene_contract::geneanet::{
 pub use oxidgene_contract::geneanet_sync::{
     GeneanetAnswer, GeneanetAnswers, GeneanetApply, GeneanetChangeKind, GeneanetFieldChoice,
     GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart, GeneanetManualMatch,
-    GeneanetMediaChange, GeneanetMediaChangeKind, GeneanetReceipt, GeneanetRecordChange,
-    GeneanetRecordKind, GeneanetRequest, GeneanetRequestKind, GeneanetResolution, GeneanetReview,
-    GeneanetReviewLine, GeneanetReviewRecord, GeneanetSide, GeneanetStatus, GeneanetStep,
-    GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,
+    GeneanetMediaChange, GeneanetMediaChangeKind, GeneanetPush, GeneanetReceipt,
+    GeneanetRecordChange, GeneanetRecordKind, GeneanetRequest, GeneanetRequestKind,
+    GeneanetResolution, GeneanetReview, GeneanetReviewLine, GeneanetReviewRecord, GeneanetSide,
+    GeneanetStatus, GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,
 };
 pub use oxidgene_contract::import::{GeneanetImportSummary, ImportSummary, IsolatedPerson};
 pub use oxidgene_contract::job::{
@@ -1837,6 +1837,15 @@ impl ApiClient {
             .send_write("DELETE", path, self.client.delete(&url))
             .await?;
         Ok(status.as_u16())
+    }
+
+    /// Send a DELETE request and parse its JSON answer.
+    async fn delete_json<T: serde::de::DeserializeOwned>(&self, path: &str) -> Result<T, ApiError> {
+        let url = self.url(path);
+        let (_, bytes) = self
+            .send_write("DELETE", path, self.client.delete(&url))
+            .await?;
+        Ok(Self::deserialize(&bytes)?)
     }
 
     async fn delete_no_content(&self, path: &str) -> Result<(), ApiError> {
@@ -4140,6 +4149,22 @@ impl ApiClient {
             choices,
         )
         .await
+    }
+
+    /// The file that replaces the Geneanet tree, or why there is none;
+    /// marks the replacement pending.
+    pub async fn start_geneanet_push(&self, tree_id: Uuid) -> Result<GeneanetPush, ApiError> {
+        self.post(
+            &format!("/api/v1/trees/{tree_id}/geneanet/sync/push"),
+            &serde_json::json!({}),
+        )
+        .await
+    }
+
+    /// Cancels the pending replacement of the Geneanet tree.
+    pub async fn cancel_geneanet_push(&self, tree_id: Uuid) -> Result<GeneanetStatus, ApiError> {
+        self.delete_json(&format!("/api/v1/trees/{tree_id}/geneanet/sync/push"))
+            .await
     }
 
     /// The programs a GEDCOM export can be written for: the standard

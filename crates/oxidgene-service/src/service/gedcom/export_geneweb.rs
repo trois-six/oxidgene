@@ -15,7 +15,9 @@ use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use oxidgene_core::OxidGeneError;
-use oxidgene_core::types::PersonName;
+use oxidgene_core::types::{
+    Citation, Event, EventWitness, Family, FamilyChild, FamilySpouse, Note, Person, PersonName,
+};
 use oxidgene_db::repo::{GeneanetRecord, GeneanetRepo};
 use oxidgene_gedcom::export::ExportRecords;
 use oxidgene_gedcom::geneweb::{GenewebExport, GwKey, export_geneweb, geneweb_name};
@@ -111,12 +113,18 @@ pub(super) fn keys(
 }
 
 /// The `.gw` file of export `plan`, read whole, `recorded` each person's
-/// imported key.
-pub(super) fn write(plan: &ExportPlan, recorded: &HashMap<Uuid, RemoteKey>) -> GenewebExport {
+/// imported key, without the persons `left_out`.
+pub(super) fn write(
+    plan: &ExportPlan,
+    recorded: &HashMap<Uuid, RemoteKey>,
+    left_out: &HashSet<Uuid>,
+) -> GenewebExport {
     let Some((rows, _)) = &plan.whole else {
         return GenewebExport::default();
     };
     let records = rows.export_records().chosen(plan.choices);
+    let kept = Kept::of(&records, left_out);
+    let records = kept.as_ref().map_or(records, |kept| kept.records(&records));
     let keys = keys(&records, recorded);
     let mut exported = export_geneweb(&records, &keys);
     let mut warnings = plan.warnings.clone();
@@ -125,13 +133,125 @@ pub(super) fn write(plan: &ExportPlan, recorded: &HashMap<Uuid, RemoteKey>) -> G
     exported
 }
 
+/// The records of an export without some persons: theirs gone with them —
+/// names, events, testimonies, notes, citations and places in families —,
+/// and a family left with no one gone too.
+struct Kept {
+    persons: Vec<Person>,
+    person_names: Vec<PersonName>,
+    families: Vec<Family>,
+    family_spouses: Vec<FamilySpouse>,
+    family_children: Vec<FamilyChild>,
+    events: Vec<Event>,
+    event_witnesses: Vec<EventWitness>,
+    citations: Vec<Citation>,
+    notes: Vec<Note>,
+}
+
+impl Kept {
+    /// `records` without the persons `left_out`; `None` when none is.
+    fn of(records: &ExportRecords<'_>, left_out: &HashSet<Uuid>) -> Option<Self> {
+        if !records.persons.iter().any(|p| left_out.contains(&p.id)) {
+            return None;
+        }
+        let out = |id: Option<Uuid>| id.is_some_and(|id| left_out.contains(&id));
+        let family_spouses: Vec<FamilySpouse> = records
+            .family_spouses
+            .iter()
+            .filter(|row| !left_out.contains(&row.person_id))
+            .cloned()
+            .collect();
+        let family_children: Vec<FamilyChild> = records
+            .family_children
+            .iter()
+            .filter(|row| !left_out.contains(&row.person_id))
+            .cloned()
+            .collect();
+        let peopled: HashSet<Uuid> = family_spouses
+            .iter()
+            .map(|row| row.family_id)
+            .chain(family_children.iter().map(|row| row.family_id))
+            .collect();
+        let gone_family = |id: Option<Uuid>| id.is_some_and(|id| !peopled.contains(&id));
+        let events: Vec<Event> = records
+            .events
+            .iter()
+            .filter(|e| !out(e.person_id) && !gone_family(e.family_id))
+            .cloned()
+            .collect();
+        let event_ids: HashSet<Uuid> = events.iter().map(|e| e.id).collect();
+        let gone_event = |id: Option<Uuid>| id.is_some_and(|id| !event_ids.contains(&id));
+        Some(Self {
+            persons: records
+                .persons
+                .iter()
+                .filter(|p| !left_out.contains(&p.id))
+                .cloned()
+                .collect(),
+            person_names: records
+                .person_names
+                .iter()
+                .filter(|n| !left_out.contains(&n.person_id))
+                .cloned()
+                .collect(),
+            families: records
+                .families
+                .iter()
+                .filter(|f| peopled.contains(&f.id))
+                .cloned()
+                .collect(),
+            event_witnesses: records
+                .event_witnesses
+                .iter()
+                .filter(|w| !left_out.contains(&w.person_id) && event_ids.contains(&w.event_id))
+                .cloned()
+                .collect(),
+            citations: records
+                .citations
+                .iter()
+                .filter(|c| {
+                    !out(c.person_id) && !gone_family(c.family_id) && !gone_event(c.event_id)
+                })
+                .cloned()
+                .collect(),
+            notes: records
+                .notes
+                .iter()
+                .filter(|n| {
+                    !out(n.person_id) && !gone_family(n.family_id) && !gone_event(n.event_id)
+                })
+                .cloned()
+                .collect(),
+            family_spouses,
+            family_children,
+            events,
+        })
+    }
+
+    /// `records` with these in place of what they hold.
+    fn records<'a>(&'a self, records: &ExportRecords<'a>) -> ExportRecords<'a> {
+        ExportRecords {
+            persons: &self.persons,
+            person_names: &self.person_names,
+            families: &self.families,
+            family_spouses: &self.family_spouses,
+            family_children: &self.family_children,
+            events: &self.events,
+            event_witnesses: &self.event_witnesses,
+            citations: &self.citations,
+            notes: &self.notes,
+            ..*records
+        }
+    }
+}
+
 /// Writes the `.gw` file of export `plan` at `path`.
 pub(super) fn write_file(
     plan: &ExportPlan,
     recorded: &HashMap<Uuid, RemoteKey>,
     path: &Path,
 ) -> Result<Exported, OxidGeneError> {
-    let exported = write(plan, recorded);
+    let exported = write(plan, recorded, &HashSet::new());
     std::fs::write(path, exported.text.as_bytes())?;
     Ok(Exported {
         streamed: false,

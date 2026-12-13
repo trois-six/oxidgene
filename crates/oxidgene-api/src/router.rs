@@ -638,6 +638,10 @@ pub fn build_router(state: AppState) -> Router {
             get(geneanet_sync::review),
         )
         .route("/{tree_id}/geneanet/sync/apply", post(geneanet_sync::apply))
+        .route(
+            "/{tree_id}/geneanet/sync/push",
+            post(geneanet_sync::start_push).delete(geneanet_sync::cancel_push),
+        )
         .layer(DefaultBodyLimit::max(GENEANET_BODY_LIMIT))
         .route(
             "/{tree_id}/geneanet/sync/answers",

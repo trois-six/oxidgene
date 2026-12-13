@@ -204,6 +204,10 @@ pub struct GeneanetLink {
     pub record_writes: bool,
     /// Geneanet's place format for the tree.
     pub place_format: Option<String>,
+    /// When OxidGene handed the user the file that replaces the Geneanet
+    /// tree, until the link after the replacement (docs/geneanet-sync.md
+    /// §9.2).
+    pub replaced_at: Option<DateTime<Utc>>,
 }
 
 impl GeneanetLink {
@@ -218,6 +222,7 @@ impl GeneanetLink {
             synced_at: model.synced_at,
             record_writes: model.record_writes,
             place_format: model.place_format,
+            replaced_at: model.replaced_at,
         }
     }
 }
@@ -389,6 +394,7 @@ impl GeneanetRepo {
             synced_at: Set(link.synced_at),
             record_writes: Set(link.record_writes),
             place_format: Set(link.place_format.clone()),
+            replaced_at: Set(link.replaced_at),
         };
         geneanet_link::Entity::insert(model)
             .on_conflict(
@@ -403,9 +409,37 @@ impl GeneanetRepo {
                         Column::SyncedAt,
                         Column::RecordWrites,
                         Column::PlaceFormat,
+                        Column::ReplacedAt,
                     ])
                     .to_owned(),
             )
+            .exec(db)
+            .await
+            .map(drop)
+            .map_err(db_err)
+    }
+
+    /// Mark tree `tree_id`'s Geneanet tree as being replaced since `at`, or
+    /// no longer (`None`).
+    pub async fn set_replaced(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+        at: Option<DateTime<Utc>>,
+    ) -> Result<(), OxidGeneError> {
+        geneanet_link::Entity::update_many()
+            .col_expr(geneanet_link::Column::ReplacedAt, Expr::value(at))
+            .filter(geneanet_link::Column::TreeId.eq(tree_id))
+            .exec(db)
+            .await
+            .map(drop)
+            .map_err(db_err)
+    }
+
+    /// Delete every base row of tree `tree_id`: a replaced Geneanet tree
+    /// agrees on nothing the old base says.
+    pub async fn clear_base(db: &impl ConnectionTrait, tree_id: Uuid) -> Result<(), OxidGeneError> {
+        geneanet_base::Entity::delete_many()
+            .filter(geneanet_base::Column::TreeId.eq(tree_id))
             .exec(db)
             .await
             .map(drop)

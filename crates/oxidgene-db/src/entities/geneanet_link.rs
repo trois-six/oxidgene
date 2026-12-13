@@ -24,6 +24,9 @@ pub struct Model {
     pub synced_at: Option<DateTimeUtc>,
     pub record_writes: bool,
     pub place_format: Option<String>,
+    /// When OxidGene handed the user the file that replaces the Geneanet
+    /// tree, until the link after the replacement; `None` otherwise.
+    pub replaced_at: Option<DateTimeUtc>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

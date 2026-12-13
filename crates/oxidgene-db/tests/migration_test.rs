@@ -201,7 +201,7 @@ async fn assert_tables_and_columns(db: &DatabaseConnection) {
         ),
         (
             "geneanet_link",
-            "tree_id, base, editing_cursor_at, editing_cursor_count, media_cursor_at, media_cursor_count, local_cursor, synced_at, record_writes, place_format",
+            "tree_id, base, editing_cursor_at, editing_cursor_count, media_cursor_at, media_cursor_count, local_cursor, synced_at, record_writes, place_format, replaced_at",
         ),
         (
             "geneanet_identity",

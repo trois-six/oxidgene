@@ -1012,11 +1012,12 @@ pub async fn write_geneweb_export(
 }
 
 /// Tree `tree_id` written whole as a GeneWeb `.gw` file, held in memory:
-/// every person, family, event, note and source, nothing left out for
-/// privacy — the file a Geneanet push sends (docs/geneanet-sync.md §9.2) —
-/// each person under the key an import recorded for them while their name
-/// still folds to it, else under their name with the lowest free
-/// occurrence.
+/// every person but those `left_out`, with every family, event, note and
+/// source, nothing left out for privacy — the file a Geneanet push sends
+/// (docs/geneanet-sync.md §9.2), without the persons left out of the
+/// synchronisation — each person under the key an import recorded for them
+/// while their name still folds to it, else under their name with the
+/// lowest free occurrence.
 ///
 /// # Errors
 ///
@@ -1024,6 +1025,7 @@ pub async fn write_geneweb_export(
 pub async fn geneweb_file(
     db: &DatabaseConnection,
     tree_id: Uuid,
+    left_out: std::collections::HashSet<Uuid>,
 ) -> Result<oxidgene_gedcom::geneweb::GenewebExport, OxidGeneError> {
     let choices = export_choices(None, Some(true), Some(false))?;
     let paging = ExportPaging::new(ExportReading::Whole);
@@ -1039,7 +1041,10 @@ pub async fn geneweb_file(
     .await?;
     let recorded = export_geneweb::recorded_keys(db, tree_id).await?;
     let span = tracing::info_span!("export.serialize", export.format = "geneweb");
-    super::blocking::run(span, move || export_geneweb::write(&plan, &recorded)).await
+    super::blocking::run(span, move || {
+        export_geneweb::write(&plan, &recorded, &left_out)
+    })
+    .await
 }
 
 /// The archive file of a GEDZIP export being written: boxed, as it holds

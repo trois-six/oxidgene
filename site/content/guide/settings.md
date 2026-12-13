@@ -96,11 +96,22 @@ Click **Synchronise**. The first time OxidGene runs, sign in in the window; afte
 
 - **Conflicts**: records changed differently on both sides, and deletions, merges and new persons to confirm. Choose **Keep OxidGene** or **Keep Geneanet**, line by line or for the whole record, or **Postpone** it to the next synchronisation.
 - **To OxidGene**: what changed on Geneanet, applied to the tree.
-- **To Geneanet**: what you changed in OxidGene. This version does not write to Geneanet yet: these changes wait, and are listed again at each synchronisation.
+- **To Geneanet**: what you changed in OxidGene. This version does not write them to Geneanet one by one yet: these changes wait, and are listed again at each synchronisation, until you [replace your Geneanet tree](#replace-your-geneanet-tree).
 
 Each line shows the value before, in OxidGene and on Geneanet. **Keep OxidGene for all** and **Keep Geneanet for all** settle every record of the filter shown. New photos, links, identification boxes and transcripts from Geneanet are listed under **Media**. **Apply** becomes available once every conflict is settled or postponed; it writes Geneanet's changes into the tree and ends on a receipt. If you changed the tree while the review was open, nothing is applied and the review shows the records concerned again.
 
 Every change a synchronisation writes is recorded in the tree's [History](#history) as an import, so that a person's history shows what came from Geneanet and a restore can undo it.
+
+### Replace your Geneanet tree
+
+To send your OxidGene changes all at once, you can replace your Geneanet tree with this one. It is an exceptional step: it replaces your account's only tree. Every person keeps their GeneWeb key, so Geneanet should keep the links of your photos and documents, but this has not been verified yet, and the following may be lost: the links to Geneanet's indexed archives (registers, transcriptions, monuments), the links of persons renamed since the import, and anything Geneanet holds that a GeneWeb file cannot. Try it first on a Geneanet account whose tree you can afford to replace.
+
+1. Click **Synchronise** and **Apply** what changed on Geneanet: the replacement would lose it. **Replace my Geneanet tree** appears once a review lists nothing for OxidGene, in the review and on the card.
+2. Click **Replace my Geneanet tree**, read the warning and confirm. Save the file OxidGene writes (`<your tree>.gw`); the card lists what the file could not hold.
+3. In the Geneanet window, which opens on your tree's operations, choose « Remplacer l'arbre » and send the file. If the window is not on that page, open it from your tree.
+4. Once Geneanet has rebuilt your tree, download a fresh GeneWeb export of it and click **Link again after the replacement**. OxidGene finds every person again by their key and starts afresh from the export: the next synchronisation lists, under **To Geneanet**, only what Geneanet changed when it read the file.
+
+Until you link again, the tree does not synchronise. If you did not send the file, click **Cancel the replacement**.
 
 ## Application settings
 

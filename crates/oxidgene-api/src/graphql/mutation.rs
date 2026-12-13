@@ -1910,6 +1910,44 @@ impl TreeMutation {
         .await
     }
 
+    /// The file that replaces tree `treeId`'s Geneanet tree, as
+    /// `POST /trees/{treeId}/geneanet/sync/push` does.
+    async fn start_geneanet_push(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+    ) -> Result<oxidgene_contract::geneanet_sync::GeneanetPush> {
+        boxed(async move {
+            let tree_id = live_tree(ctx, &tree_id).await?;
+            Ok(oxidgene_service::service::geneanet_sync::start_push(
+                db_from_ctx(ctx),
+                super::types::geneanet_sync_from_ctx(ctx),
+                tree_id,
+            )
+            .await?)
+        })
+        .await
+    }
+
+    /// Cancel the pending replacement of tree `treeId`'s Geneanet tree, as
+    /// `DELETE /trees/{treeId}/geneanet/sync/push` does.
+    async fn cancel_geneanet_push(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+    ) -> Result<oxidgene_contract::geneanet_sync::GeneanetStatus> {
+        boxed(async move {
+            let tree_id = live_tree(ctx, &tree_id).await?;
+            Ok(oxidgene_service::service::geneanet_sync::cancel_push(
+                db_from_ctx(ctx),
+                super::types::geneanet_sync_from_ctx(ctx),
+                tree_id,
+            )
+            .await?)
+        })
+        .await
+    }
+
     // ── Geneanet import wizard ───────────────────────────────────────
 
     /// Queue a Geneanet tree import with the media of a saved session sent

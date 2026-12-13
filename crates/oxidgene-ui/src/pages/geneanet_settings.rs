@@ -58,6 +58,7 @@ pub(crate) fn GeneanetSection(tree_id: Uuid) -> Element {
     let view = use_signal(|| View::Status);
     let progress = use_signal(|| None::<Progress>);
     let running = use_signal(|| false);
+    let push_warnings = use_signal(Vec::<String>::new);
     let error = use_signal(|| None::<String>);
     let mut refresh = use_signal(|| 0u32);
     let status = crate::ui_observability::use_ui_resource("geneanet_sync_status", move || {
@@ -84,6 +85,7 @@ pub(crate) fn GeneanetSection(tree_id: Uuid) -> Element {
         view,
         progress,
         running,
+        push_warnings,
         error,
         status: known,
     };
@@ -128,6 +130,8 @@ struct Tools {
     /// A link or a sync runs, from the click to its end: the window opening
     /// and the sign-in included, before any progress is known.
     running: Signal<bool>,
+    /// What the file replacing the Geneanet tree could not hold.
+    push_warnings: Signal<Vec<String>>,
     error: Signal<Option<String>>,
     /// The status last known ([`GeneanetSection`]).
     status: Signal<Option<GeneanetStatus>>,
@@ -167,6 +171,8 @@ fn failure_key(failure: GeneanetSyncFailure) -> &'static str {
         GeneanetSyncFailure::WrongTree => "geneanet_sync.failure_wrong_tree",
         GeneanetSyncFailure::LinkedElsewhere => "geneanet_sync.failure_linked_elsewhere",
         GeneanetSyncFailure::NoSession => "geneanet_sync.failure_no_session",
+        GeneanetSyncFailure::ReviewPending => "geneanet_sync.failure_review_pending",
+        GeneanetSyncFailure::ReplacementPending => "geneanet_sync.failure_replacement_pending",
     }
 }
 
@@ -350,6 +356,65 @@ async fn synchronise(api: ApiClient, tools: Tools, i18n: I18n, base: String) {
     }
 }
 
+/// The replacement of the Geneanet tree (docs/geneanet-sync.md §9.2): the
+/// file, saved where the user chooses, then Geneanet's page for them to send
+/// it. Saving nothing cancels it.
+async fn replace(api: ApiClient, tools: Tools, i18n: I18n) {
+    let (mut view, mut status, mut warnings) = (tools.view, tools.status, tools.push_warnings);
+    let (mut running, mut error) = (tools.running, tools.error);
+    if !begin(&tools) {
+        return;
+    }
+    let outcome: Result<Option<Vec<String>>, &'static str> = async {
+        let push = api
+            .start_geneanet_push(tools.tree_id)
+            .await
+            .map_err(|_| "geneanet_sync.failure_server")?;
+        if let Some(failure) = push.failure {
+            return Err(failure_key(failure));
+        }
+        let (Some(gw), Some(name)) = (push.gw, push.file_name) else {
+            return Err("geneanet_sync.failure_server");
+        };
+        let saved = match rfd::AsyncFileDialog::new()
+            .add_filter("GeneWeb", &["gw"])
+            .set_file_name(&name)
+            .set_title(i18n.t("geneanet_sync.replace_save"))
+            .save_file()
+            .await
+        {
+            Some(file) => file
+                .write(gw.as_bytes())
+                .await
+                .map_err(|_| "geneanet_sync.replace_save_failed")
+                .map(|()| true),
+            None => Ok(false),
+        };
+        if saved != Ok(true) {
+            // No file to send: nothing is being replaced.
+            api.cancel_geneanet_push(tools.tree_id)
+                .await
+                .map_err(|_| "geneanet_sync.failure_server")?;
+            return saved.map(|_| None);
+        }
+        Ok(Some(push.warnings))
+    }
+    .await;
+    running.set(false);
+    match outcome {
+        Ok(Some(list)) => {
+            warnings.set(list);
+            tools.bridge.open_replacement(window_strings(&i18n));
+        }
+        Ok(None) => {}
+        Err(key) => error.set(Some(i18n.t(key))),
+    }
+    if let Ok(read) = api.geneanet_sync_status(tools.tree_id).await {
+        status.set(Some(read));
+    }
+    view.set(View::Status);
+}
+
 fn encode(bytes: &[u8]) -> String {
     use base64::Engine as _;
     base64::engine::general_purpose::STANDARD.encode(bytes)
@@ -379,6 +444,11 @@ fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>
             }
         };
     }
+    if let Some(since) = status.replaced_at {
+        return rsx! {
+            ReplacingCard { tools, since, on_changed }
+        };
+    }
     let base = status.base.clone().unwrap_or_default();
     let synced = status.synced_at.map_or_else(
         || i18n.t("geneanet_sync.never_synced"),
@@ -388,6 +458,7 @@ fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>
     let review_held = status.review;
     let api_review = api.clone();
     let tools_review = tools.clone();
+    let tools_replace = tools.clone();
     let tree_id = tools.tree_id;
     rsx! {
         div { class: "settings-card",
@@ -417,6 +488,110 @@ fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>
                         },
                         {i18n.t("geneanet_sync.open_review")}
                     }
+                }
+                if status.can_replace {
+                    ReplaceButton { tools: tools_replace, disabled: busy }
+                }
+                UnlinkButton { tree_id, disabled: busy, on_changed }
+            }
+        }
+    }
+}
+
+/// "Replace my Geneanet tree", behind a confirmation that says what the
+/// replacement puts at risk (docs/geneanet-sync.md §9.2).
+#[component]
+fn ReplaceButton(tools: Tools, disabled: bool) -> Element {
+    let i18n = use_i18n();
+    let api = use_context::<ApiClient>();
+    let mut confirming = use_signal(|| false);
+    rsx! {
+        button {
+            class: "btn btn-outline btn-danger-outline",
+            r#type: "button",
+            disabled,
+            onclick: move |_| confirming.set(true),
+            {i18n.t("geneanet_sync.replace")}
+        }
+        if confirming() {
+            ConfirmDialog {
+                title: i18n.t("geneanet_sync.replace"),
+                message: i18n.t("geneanet_sync.replace_confirm"),
+                confirm_label: i18n.t("geneanet_sync.replace"),
+                on_confirm: move |_| {
+                    confirming.set(false);
+                    spawn(replace(api.clone(), tools.clone(), i18n));
+                },
+                on_cancel: move |_| confirming.set(false),
+            }
+        }
+    }
+}
+
+/// The Geneanet tree being replaced: what to do on Geneanet, what the file
+/// could not hold, and the link after the replacement or its cancellation.
+#[component]
+fn ReplacingCard(
+    tools: Tools,
+    since: chrono::DateTime<chrono::Utc>,
+    on_changed: EventHandler<()>,
+) -> Element {
+    let i18n = use_i18n();
+    let api = use_context::<ApiClient>();
+    let running = (tools.running)();
+    let busy = running || tools.progress.read().is_some();
+    let date = crate::components::history_diff::format_timestamp(&i18n, since);
+    let warnings = (tools.push_warnings)();
+    let (tools_link, tools_page) = (tools.clone(), tools.clone());
+    let api_link = api.clone();
+    let tree_id = tools.tree_id;
+    let cancel = move |_| {
+        let api = api.clone();
+        let (mut status, mut error, mut warnings) =
+            (tools.status, tools.error, tools.push_warnings);
+        spawn(async move {
+            match api.cancel_geneanet_push(tree_id).await {
+                Ok(read) => {
+                    warnings.set(Vec::new());
+                    status.set(Some(read));
+                    on_changed.call(());
+                }
+                Err(_) => error.set(Some(i18n.t("geneanet_sync.failure_server"))),
+            }
+        });
+    };
+    rsx! {
+        div { class: "settings-card",
+            h3 { class: "settings-card-title", {i18n.t("geneanet_sync.replacing_title")} }
+            p { class: "settings-card-desc", {i18n.t_args("geneanet_sync.replacing_desc", &[("date", &date)])} }
+            if !warnings.is_empty() {
+                h4 { class: "geneanet-sync-subtitle", {i18n.t("geneanet_sync.replace_warnings")} }
+                ul { class: "geneanet-sync-counts",
+                    for warning in warnings {
+                        li { "{warning}" }
+                    }
+                }
+            }
+            div { class: "geneanet-sync-actions",
+                BusyButton {
+                    label: i18n.t("geneanet_sync.relink"),
+                    busy: running,
+                    disabled: busy,
+                    onclick: move |()| { spawn(link(api_link.clone(), tools_link.clone(), i18n)); },
+                }
+                button {
+                    class: "btn btn-outline",
+                    r#type: "button",
+                    disabled: busy,
+                    onclick: move |_| tools_page.bridge.open_replacement(window_strings(&i18n)),
+                    {i18n.t("geneanet_sync.open_replace_page")}
+                }
+                button {
+                    class: "btn btn-outline",
+                    r#type: "button",
+                    disabled: busy,
+                    onclick: cancel,
+                    {i18n.t("geneanet_sync.cancel_replace")}
                 }
                 UnlinkButton { tree_id, disabled: busy, on_changed }
             }
@@ -743,6 +918,8 @@ fn ReviewCard(tools: Tools, review: GeneanetReview, on_changed: EventHandler<()>
             working.set(false);
         });
     };
+    let replaceable = replaceable(&review);
+    let tools_replace = tools.clone();
     let tabs = [
         (Filter::Conflicts, "geneanet_sync.filter_conflicts"),
         (Filter::ToOxidgene, "geneanet_sync.filter_to_oxidgene"),
@@ -805,9 +982,23 @@ fn ReviewCard(tools: Tools, review: GeneanetReview, on_changed: EventHandler<()>
                     onclick: move |_| { let mut view = tools.view; view.set(View::Status); },
                     {i18n.t("geneanet_sync.later")}
                 }
+                if replaceable {
+                    ReplaceButton { tools: tools_replace, disabled: working() }
+                }
             }
         }
     }
+}
+
+/// Whether `review` lists nothing for OxidGene: the Geneanet tree can then
+/// be replaced without losing a change of Geneanet's (docs/geneanet-sync.md
+/// §9.2).
+fn replaceable(review: &GeneanetReview) -> bool {
+    review.media.is_empty()
+        && review
+            .records
+            .iter()
+            .all(|r| !r.needs_choice && !r.to_oxidgene)
 }
 
 /// A step's primary button, which shows a spinner and takes no click while

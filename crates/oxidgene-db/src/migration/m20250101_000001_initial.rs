@@ -916,6 +916,7 @@ enum GeneanetLink {
     SyncedAt,
     RecordWrites,
     PlaceFormat,
+    ReplacedAt,
 }
 
 #[derive(DeriveIden, Clone, Copy)]
@@ -2669,6 +2670,7 @@ async fn create_geneanet(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
                 .col(timestamp_with_time_zone_null(GeneanetLink::SyncedAt))
                 .col(boolean(GeneanetLink::RecordWrites).default(false))
                 .col(string_null(GeneanetLink::PlaceFormat))
+                .col(timestamp_with_time_zone_null(GeneanetLink::ReplacedAt))
                 .foreign_key(
                     ForeignKey::create()
                         .name("fk_geneanet_link_tree")

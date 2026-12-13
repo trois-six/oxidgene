@@ -137,6 +137,13 @@ pub enum GeneanetSyncFailure {
     /// No link or sync is under way: the server restarted, or another one
     /// replaced it.
     NoSession,
+    /// The Geneanet tree cannot be replaced yet: no review is held from a
+    /// sync, or the one held lists changes for OxidGene, which the
+    /// replacement would lose (docs/geneanet-sync.md §9.2).
+    ReviewPending,
+    /// The Geneanet tree is being replaced: the tree is linked again after
+    /// the replacement, or the replacement cancelled, before it syncs.
+    ReplacementPending,
 }
 
 /// The next requests of a link or a sync, or its end.
@@ -177,6 +184,34 @@ pub struct GeneanetStatus {
     pub waiting: u32,
     /// Whether a review is held, to show again until the next sync.
     pub review: bool,
+    /// Whether the Geneanet tree can be replaced now: a review is held
+    /// that lists nothing for OxidGene, and no replacement is pending
+    /// (docs/geneanet-sync.md §9.2).
+    pub can_replace: bool,
+    /// When OxidGene handed the user the file replacing the Geneanet tree,
+    /// until the link after the replacement or its cancellation.
+    pub replaced_at: Option<DateTime<Utc>>,
+}
+
+/// The file that replaces the Geneanet tree, or why there is none
+/// (docs/geneanet-sync.md §9.2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetPush")
+)]
+pub struct GeneanetPush {
+    /// The tree as a GeneWeb `.gw` file, each person under their GeneWeb
+    /// key, for the user to send with Geneanet's "Remplacer l'arbre";
+    /// `None` when refused.
+    pub gw: Option<String>,
+    /// The name to save it under.
+    pub file_name: Option<String>,
+    /// What the file could not hold, one line each.
+    pub warnings: Vec<String>,
+    /// Why there is no file.
+    pub failure: Option<GeneanetSyncFailure>,
 }
 
 /// What starts a link: the Geneanet tree's GeneWeb export and what the

@@ -64,6 +64,9 @@ pub(super) struct LinkSession {
     place_format: Option<String>,
     conversation: Conversation<Ask>,
     matching: Option<Matching>,
+    /// Whether the tree is linked again after its Geneanet tree was
+    /// replaced (docs/geneanet-sync.md §9.2).
+    relink: bool,
 }
 
 /// What the matching found.
@@ -80,6 +83,7 @@ impl LinkSession {
     pub(super) async fn start(
         tree_id: Uuid,
         start: GeneanetLinkStart,
+        relink: bool,
     ) -> Result<(Self, GeneanetStep), OxidGeneError> {
         use base64::Engine as _;
         let bytes = base64::engine::general_purpose::STANDARD
@@ -121,6 +125,7 @@ impl LinkSession {
             place_format: None,
             conversation: Conversation::default(),
             matching: None,
+            relink,
         };
         for feed in [HistoryFeed::Editing, HistoryFeed::Media] {
             session.ask_page(feed, 0);
@@ -435,6 +440,11 @@ impl LinkSession {
     /// import or an earlier link agreed on, with the export's record beside
     /// it as Geneanet's state to review, or else the export's record —, and
     /// the cursors.
+    ///
+    /// Linked again after a replacement of the Geneanet tree (§9.2), the
+    /// tree first loses the synchronisation's state as an unlink drops it,
+    /// and its whole base: the replaced tree agrees on nothing the old base
+    /// says, and every pair takes the export's record.
     pub(super) async fn confirm(
         &self,
         viewer: &ViewerContext,
@@ -448,20 +458,32 @@ impl LinkSession {
             ));
         };
         let txn = begin_tree_write(context.db, tree_id).await?;
-        if GeneanetRepo::link(&txn, tree_id).await?.is_some() {
+        let replaced = GeneanetRepo::link(&txn, tree_id)
+            .await?
+            .map(|link| link.replaced_at.is_some());
+        if replaced != self.relink.then_some(true) {
             return Err(OxidGeneError::Conflict(
-                "the tree is already linked to a Geneanet tree".to_owned(),
+                if self.relink {
+                    "the tree's Geneanet tree is no longer being replaced"
+                } else {
+                    "the tree is already linked to a Geneanet tree"
+                }
+                .to_owned(),
             ));
         }
         // Another tree linked to the same account while this matching was
         // read: an account's one tree is linked to one tree at a time.
         if GeneanetRepo::link_of_base(&txn, &self.base)
             .await?
-            .is_some()
+            .is_some_and(|other| other.tree_id != tree_id)
         {
             return Err(OxidGeneError::Conflict(
                 "the Geneanet tree is already linked to another tree".to_owned(),
             ));
+        }
+        if self.relink {
+            GeneanetRepo::unlink(&txn, tree_id).await?;
+            GeneanetRepo::clear_base(&txn, tree_id).await?;
         }
         let tree = TreeRecords::load(&txn, tree_id).await?;
         let pending = self
@@ -794,6 +816,7 @@ impl LinkSession {
                 synced_at: None,
                 record_writes: false,
                 place_format: self.place_format.clone(),
+                replaced_at: None,
             },
         )
         .await

@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-13T10:20:44Z }
+generated: { by: human:maintainer, at: 2026-12-13T11:56:09Z }
 ---
 
 
@@ -613,10 +613,10 @@ an upgrade) is described without its size.
 ## 10b. Section: Geneanet (desktop only)
 
 > Specified with the synchronisation it drives,
-> [Geneanet Synchronisation](geneanet-sync.md). Phase 1 delivers the
-> sections below but **Write each change on Geneanet** and **Replace my
-> Geneanet tree**, which are planned with phases 3 and 2: until then the
-> changes for Geneanet are listed as waiting.
+> [Geneanet Synchronisation](geneanet-sync.md). Phases 1 and 2 deliver the
+> sections below but **Write each change on Geneanet**, planned with phase
+> 3: until then the changes for Geneanet wait, or are sent by replacing the
+> Geneanet tree.
 
 The desktop lists **Geneanet** (`geneanet`) in the Export group, after
 Export tree, to whom may import into the tree. The web build shows neither
@@ -663,11 +663,31 @@ and how many changes wait to be sent, and offers:
   the card is disabled, so that a second click starts nothing.
 - **Write each change on Geneanet** (planned, phase 3): the record-writes switch, off by
   default, with Geneanet's article 4 quoted beside it in the user's
-  language. Off, the changes for Geneanet wait for **Replace my Geneanet
-  tree** (planned, phase 2), which writes the file of [Geneanet Synchronisation
-  §9.2](geneanet-sync.md) and explains how to send it.
+  language. Off, the changes for Geneanet wait, or go by **Replace my
+  Geneanet tree**.
+- **Replace my Geneanet tree**, an outline danger button shown once a
+  review is held that lists nothing for OxidGene (the status's
+  `can_replace`), here and in the review: the replacement of [Geneanet
+  Synchronisation §9.2](geneanet-sync.md). A confirmation says that the
+  file replaces the account's only tree, that the GeneWeb keys are kept so
+  that the media links should follow, that this is not yet verified, and
+  what may be lost: the links to Geneanet's indexed archives, those of the
+  persons renamed since the import, and whatever a GeneWeb file cannot
+  hold. Confirmed, it writes the file, which the user saves (saving nothing
+  cancels it), and shows the Geneanet window as a browser on the page where
+  Geneanet replaces the tree.
 - **Unlink**, behind a confirmation that says nothing is deleted on either
   side.
+
+### Being replaced
+
+While the replacement is pending, the card says since when, what to do on
+Geneanet — choose « Remplacer l'arbre », send the file, then download a
+fresh GeneWeb export once Geneanet has rebuilt the tree —, that the tree
+does not synchronise meanwhile, and what the file could not hold, when the
+page still has it. It offers **Link again after the replacement** (the link
+of **Not linked**, to the fresh export, with the same spinner), **Open the
+Geneanet page**, **Cancel the replacement** and **Unlink**.
 
 ### Review
 
@@ -694,7 +714,9 @@ Below the records, the media changes from Geneanet (new media, new or
 removed links, boxes moved, transcripts changed), each of which can be
 postponed, and the count of links to Geneanet's indexed records, which stay
 there. **Apply** is enabled once every conflict, deletion, merge and
-created person is settled or postponed; **Later** leaves the review. Apply
+created person is settled or postponed; **Later** leaves the review;
+**Replace my Geneanet tree** follows them when the review lists nothing
+for OxidGene. Apply
 writes Geneanet's changes into the tree and ends on a receipt: what changed
 in OxidGene, what waits for Geneanet, what was postponed, and what could not
 be applied. When the tree changed while the review was open, nothing is

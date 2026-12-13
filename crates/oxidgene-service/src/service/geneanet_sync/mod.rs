@@ -32,8 +32,8 @@ use std::sync::Mutex;
 
 use oxidgene_contract::geneanet_sync::{
     GeneanetAnswer, GeneanetApply, GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart,
-    GeneanetReceipt, GeneanetRequest, GeneanetRequestKind, GeneanetReview, GeneanetStatus,
-    GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase,
+    GeneanetPush, GeneanetReceipt, GeneanetRequest, GeneanetRequestKind, GeneanetReview,
+    GeneanetStatus, GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase,
 };
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::error::OxidGeneError;
@@ -108,6 +108,17 @@ impl Sessions {
         self.open.lock().is_ok_and(
             |open| matches!(open.get(&tree_id), Some(Session::Sync(sync)) if sync.review.is_some()),
         )
+    }
+
+    /// Whether a review is held that lists nothing for OxidGene.
+    fn review_settled(&self, tree_id: Uuid) -> bool {
+        self.open.lock().is_ok_and(|open| match open.get(&tree_id) {
+            Some(Session::Sync(sync)) => sync
+                .review
+                .as_ref()
+                .is_some_and(review::Review::leaves_nothing_for_oxidgene),
+            _ => false,
+        })
     }
 }
 
@@ -229,31 +240,44 @@ pub async fn status(
         synced_at: link.synced_at,
         waiting,
         review: sessions.has_review(tree_id),
+        can_replace: link.replaced_at.is_none() && sessions.review_settled(tree_id),
+        replaced_at: link.replaced_at,
     })
 }
 
 /// Starts linking tree `tree_id` to the Geneanet tree `start` names: reads
 /// its export, and asks the window for the starting cursors and the tree's
-/// configuration (docs/geneanet-sync.md §5).
+/// configuration (docs/geneanet-sync.md §5). A tree whose Geneanet tree is
+/// being replaced is linked again, to the same account's tree, after the
+/// replacement (§9.2).
 pub async fn start_link(
     context: &SyncContext<'_>,
     tree_id: Uuid,
     start: GeneanetLinkStart,
 ) -> Result<GeneanetStep, OxidGeneError> {
     TreeRepo::get(context.db, tree_id).await?;
-    if GeneanetRepo::link(context.db, tree_id).await?.is_some() {
-        return Err(OxidGeneError::Conflict(
-            "the tree is already linked to a Geneanet tree".to_owned(),
-        ));
-    }
+    let relink = match GeneanetRepo::link(context.db, tree_id).await? {
+        None => false,
+        Some(link) if link.replaced_at.is_some() => {
+            if link.base != start.base {
+                return Ok(failed(GeneanetSyncFailure::WrongTree));
+            }
+            true
+        }
+        Some(_) => {
+            return Err(OxidGeneError::Conflict(
+                "the tree is already linked to a Geneanet tree".to_owned(),
+            ));
+        }
+    };
     context.sessions.forget(tree_id);
     if GeneanetRepo::link_of_base(context.db, &start.base)
         .await?
-        .is_some()
+        .is_some_and(|other| other.tree_id != tree_id)
     {
         return Ok(failed(GeneanetSyncFailure::LinkedElsewhere));
     }
-    let (session, step) = link::LinkSession::start(tree_id, start).await?;
+    let (session, step) = link::LinkSession::start(tree_id, start, relink).await?;
     context
         .sessions
         .put(tree_id, Session::Link(Box::new(session)));
@@ -319,11 +343,12 @@ pub async fn start_sync(
 ) -> Result<GeneanetStep, OxidGeneError> {
     TreeRepo::get(context.db, tree_id).await?;
     let Some(link) = GeneanetRepo::link(context.db, tree_id).await? else {
-        return Err(OxidGeneError::Conflict(
-            "the tree is not linked to a Geneanet tree".to_owned(),
-        ));
+        return Err(not_linked());
     };
     context.sessions.forget(tree_id);
+    if link.replaced_at.is_some() {
+        return Ok(failed(GeneanetSyncFailure::ReplacementPending));
+    }
     if link.base != base {
         return Ok(failed(GeneanetSyncFailure::WrongTree));
     }
@@ -400,6 +425,76 @@ pub async fn apply(
         context.sessions.put(tree_id, Session::Sync(session));
     }
     result
+}
+
+/// The file that replaces tree `tree_id`'s Geneanet tree
+/// (docs/geneanet-sync.md §9.2): the tree as a GeneWeb `.gw`, every person
+/// under their GeneWeb key, without the persons left out of the
+/// synchronisation. Refused (`review_pending`) unless the review held from
+/// the sync just run lists nothing for OxidGene, which the replacement
+/// would lose; and (`replacement_pending`) while a replacement is pending.
+/// Marks the replacement pending: the tree syncs again once linked again
+/// after it, or the replacement cancelled.
+pub async fn start_push(
+    db: &DatabaseConnection,
+    sessions: &Sessions,
+    tree_id: Uuid,
+) -> Result<GeneanetPush, OxidGeneError> {
+    TreeRepo::get(db, tree_id).await?;
+    let Some(link) = GeneanetRepo::link(db, tree_id).await? else {
+        return Err(not_linked());
+    };
+    let refused = |failure| GeneanetPush {
+        failure: Some(failure),
+        ..GeneanetPush::default()
+    };
+    if link.replaced_at.is_some() {
+        return Ok(refused(GeneanetSyncFailure::ReplacementPending));
+    }
+    if !sessions.review_settled(tree_id) {
+        return Ok(refused(GeneanetSyncFailure::ReviewPending));
+    }
+    let left_out = GeneanetRepo::identities_in_tree(db, tree_id)
+        .await?
+        .into_iter()
+        .filter(|identity| identity.local_only)
+        .filter_map(|identity| match identity.record {
+            oxidgene_db::repo::GeneanetRecord::Person(person) => Some(person),
+            _ => None,
+        })
+        .collect();
+    let exported = crate::service::gedcom::geneweb_file(db, tree_id, left_out).await?;
+    let txn = crate::service::scope::begin_tree_write(db, tree_id).await?;
+    GeneanetRepo::set_replaced(&txn, tree_id, Some(chrono::Utc::now())).await?;
+    crate::service::scope::commit_tx(txn).await?;
+    sessions.forget(tree_id);
+    Ok(GeneanetPush {
+        gw: Some(exported.text),
+        file_name: Some(format!("{}.gw", link.base)),
+        warnings: exported.warnings,
+        failure: None,
+    })
+}
+
+/// Cancels the replacement of tree `tree_id`'s Geneanet tree: the user did
+/// not send the file, and the tree syncs as before.
+pub async fn cancel_push(
+    db: &DatabaseConnection,
+    sessions: &Sessions,
+    tree_id: Uuid,
+) -> Result<GeneanetStatus, OxidGeneError> {
+    TreeRepo::get(db, tree_id).await?;
+    if GeneanetRepo::link(db, tree_id).await?.is_none() {
+        return Err(not_linked());
+    }
+    let txn = crate::service::scope::begin_tree_write(db, tree_id).await?;
+    GeneanetRepo::set_replaced(&txn, tree_id, None).await?;
+    crate::service::scope::commit_tx(txn).await?;
+    status(db, sessions, tree_id).await
+}
+
+fn not_linked() -> OxidGeneError {
+    OxidGeneError::Conflict("the tree is not linked to a Geneanet tree".to_owned())
 }
 
 fn no_session() -> OxidGeneError {

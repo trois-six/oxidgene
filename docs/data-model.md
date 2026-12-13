@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-12-13T10:21:25Z }
+generated: { by: human:maintainer, at: 2026-12-13T11:55:19Z }
 ---
 
 
@@ -835,6 +835,7 @@ agreed on. They have no REST, GraphQL or MCP surface.
 | `synced_at` | DateTime? | When the last sync finished |
 | `record_writes` | bool | Whether record-by-record writes to Geneanet are on; `false` by default |
 | `place_format` | String? | Geneanet's place format for the tree |
+| `replaced_at` | DateTime? | When OxidGene handed the user the file that replaces the Geneanet tree; set until the tree is linked again after the replacement or the replacement is cancelled, the tree syncing meanwhile no more ([Geneanet Synchronisation §9.2](geneanet-sync.md)) |
 
 **`geneanet_identity`** — what names one record of the tree on Geneanet.
 

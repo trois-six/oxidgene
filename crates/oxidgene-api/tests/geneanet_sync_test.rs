@@ -7,7 +7,7 @@
 //!
 //! All data is fictitious.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use axum::Router;
@@ -1606,4 +1606,266 @@ async fn a_link_merges_from_the_records_as_imported() {
     .await;
     assert_eq!(code, StatusCode::NO_CONTENT);
     check(&first_review(&fixture, CHANGED_GW).await);
+}
+
+/// Starts a sync answered by a remote that changed nothing, up to its
+/// review.
+async fn sync_unchanged(fixture: &Fixture) -> Value {
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/start",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
+    fixture.converse(step, &Remote::default()).await;
+    fixture
+        .call(Method::GET, "/geneanet/sync/review", None)
+        .await
+}
+
+/// The Geneanet tree is replaced only once the review of a sync lists
+/// nothing for OxidGene, which the replacement would lose; then the tree
+/// syncs no more until linked again after the replacement, or the
+/// replacement cancelled (docs/geneanet-sync.md §9.2).
+#[tokio::test]
+async fn the_geneanet_tree_is_replaced_only_after_a_review_with_nothing_for_oxidgene() {
+    // A review listing Geneanet's changes refuses the replacement.
+    let changed = Fixture::new().await;
+    changed.import_gw(FAMILY_GW).await;
+    let records = first_review(&changed, CHANGED_GW).await;
+    assert!(
+        records.values().any(|record| record["to_oxidgene"] == true),
+        "{records:?}"
+    );
+    let status = changed.call(Method::GET, "/geneanet/sync", None).await;
+    assert_eq!(status["can_replace"], false, "{status}");
+    let push = changed
+        .call(Method::POST, "/geneanet/sync/push", None)
+        .await;
+    assert_eq!(push["failure"], "review_pending", "{push}");
+    assert!(push["gw"].is_null());
+
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    // A person the reader leaves out of the synchronisation at the link.
+    let kept_local = fixture
+        .call(Method::POST, "/persons", Some(json!({ "sex": "unknown" })))
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fixture
+        .call(
+            Method::POST,
+            &format!("/persons/{kept_local}/names"),
+            Some(json!({
+                "name_type": "birth",
+                "given_names": "person_y",
+                "surname": "BRANCH_Y",
+                "is_primary": true
+            })),
+        )
+        .await;
+    fixture.link(FAMILY_GW, vec![kept_local]).await;
+    // No review held.
+    let push = fixture
+        .call(Method::POST, "/geneanet/sync/push", None)
+        .await;
+    assert_eq!(push["failure"], "review_pending", "{push}");
+    let review = sync_unchanged(&fixture).await;
+    assert!(review["records"].as_array().unwrap().is_empty(), "{review}");
+    let status = fixture.call(Method::GET, "/geneanet/sync", None).await;
+    assert_eq!(status["can_replace"], true, "{status}");
+    assert!(status["replaced_at"].is_null());
+
+    let push = fixture
+        .call(Method::POST, "/geneanet/sync/push", None)
+        .await;
+    assert!(push["failure"].is_null(), "{push}");
+    assert_eq!(push["file_name"], "base_a.gw");
+    let gw = push["gw"].as_str().unwrap();
+    // Every person under the key the import recorded, occurrence 0 unsaid.
+    for key in [
+        "BRANCH_A person_a + BRANCH_B person_b",
+        "person_c.2",
+        "person_d ",
+    ] {
+        assert!(gw.contains(key), "{key} in {gw}");
+    }
+    assert!(!gw.contains("person_y"), "{gw}");
+    let status = fixture.call(Method::GET, "/geneanet/sync", None).await;
+    assert!(status["replaced_at"].is_string(), "{status}");
+    assert_eq!(status["can_replace"], false);
+    assert_eq!(status["review"], false);
+
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/start",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
+    assert_eq!(step["failure"], "replacement_pending", "{step}");
+    let push = fixture
+        .call(Method::POST, "/geneanet/sync/push", None)
+        .await;
+    assert_eq!(push["failure"], "replacement_pending", "{push}");
+
+    let status = fixture
+        .call(Method::DELETE, "/geneanet/sync/push", None)
+        .await;
+    assert!(status["replaced_at"].is_null(), "{status}");
+    assert_eq!(status["linked"], true);
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/start",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
+    assert!(step["failure"].is_null(), "{step}");
+}
+
+/// After the replacement, the tree is linked again to a fresh export: every
+/// person found again by their key — one created in OxidGene by the key
+/// the file gave them, their name, years and parents —, the base rebuilt
+/// from the export, the indexes taken afresh and the cursors at the newest
+/// entries, so that the replacement's own history is not read as
+/// Geneanet's changes (docs/geneanet-sync.md §9.2).
+#[tokio::test]
+async fn a_tree_is_linked_again_after_its_geneanet_tree_is_replaced() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    // A person created in OxidGene since the link.
+    let created = fixture
+        .call(Method::POST, "/persons", Some(json!({ "sex": "unknown" })))
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    fixture
+        .call(
+            Method::POST,
+            &format!("/persons/{created}/names"),
+            Some(json!({
+                "name_type": "birth",
+                "given_names": "person_g",
+                "surname": "BRANCH_A",
+                "is_primary": true
+            })),
+        )
+        .await;
+    let old: HashSet<Uuid> = fixture.bases().await.iter().map(|base| base.id).collect();
+    sync_unchanged(&fixture).await;
+    let push = fixture
+        .call(Method::POST, "/geneanet/sync/push", None)
+        .await;
+    assert!(push["failure"].is_null(), "{push}");
+    let gw = push["gw"].as_str().unwrap().to_owned();
+
+    // Geneanet's export after the replacement: the file sent.
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/link",
+            Some(json!({
+                "gw_base64": base64::engine::general_purpose::STANDARD.encode(&gw),
+                "file_name": "export.gw",
+                "base": "base_a",
+                "sosa_reference": 1,
+            })),
+        )
+        .await;
+    let remote = Remote {
+        editing: vec![edit(2, "2026-03-01T10:00:00+00:00", KEY_A, true)],
+        ..Remote::default()
+    };
+    fixture.converse(step, &remote).await;
+    let proposal = fixture.call(Method::GET, "/geneanet/sync/link", None).await;
+    assert_eq!(proposal["by_identity"], 4, "{proposal}");
+    assert_eq!(proposal["by_key"], 1, "{proposal}");
+    assert!(proposal["remote_unmatched"].as_array().unwrap().is_empty());
+    assert!(proposal["local_unmatched"].as_array().unwrap().is_empty());
+    let status = fixture
+        .call(Method::POST, "/geneanet/sync/link/confirm", Some(json!({})))
+        .await;
+    assert_eq!(status["linked"], true, "{status}");
+    assert!(status["replaced_at"].is_null(), "{status}");
+
+    assert_eq!(fixture.person(KEY_G).await.to_string(), created);
+    let bases = fixture.bases().await;
+    assert_eq!(bases.len(), 6, "{bases:?}");
+    assert!(
+        bases
+            .iter()
+            .all(|base| !old.contains(&base.id) && base.remote_record.is_none() && !base.waiting),
+        "{bases:?}"
+    );
+    let identities = GeneanetRepo::identities_in_tree(&fixture.db, fixture.tree_id())
+        .await
+        .unwrap();
+    assert!(
+        identities
+            .iter()
+            .all(|identity| identity.remote_index.is_none())
+    );
+    let link = GeneanetRepo::link(&fixture.db, fixture.tree_id())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        link.editing_cursor.map(|cursor| cursor.at.to_string()),
+        Some("2026-03-01 10:00:00".to_owned())
+    );
+    assert_eq!(link.local_cursor, None);
+    assert_eq!(link.replaced_at, None);
+
+    // The tree is what Geneanet holds: the next sync finds nothing.
+    let review = sync_unchanged(&fixture).await;
+    assert!(review["records"].as_array().unwrap().is_empty(), "{review}");
+}
+
+/// GraphQL replaces the Geneanet tree and cancels the replacement as REST
+/// does.
+#[tokio::test]
+async fn graphql_replaces_and_cancels_as_rest_does() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let tree = fixture.tree.clone();
+    let push = "mutation($t: ID!) {
+        startGeneanetPush(treeId: $t) { gw fileName warnings failure }
+    }";
+    let data = gql_ok(&fixture.app, push, json!({ "t": tree })).await;
+    assert_eq!(data["startGeneanetPush"]["failure"], "REVIEW_PENDING");
+    sync_unchanged(&fixture).await;
+    let status = "query($t: ID!) { geneanetSyncStatus(treeId: $t) { canReplace replacedAt } }";
+    let data = gql_ok(&fixture.app, status, json!({ "t": tree })).await;
+    assert_eq!(data["geneanetSyncStatus"]["canReplace"], true);
+    let data = gql_ok(&fixture.app, push, json!({ "t": tree })).await;
+    assert!(data["startGeneanetPush"]["failure"].is_null(), "{data}");
+    assert_eq!(data["startGeneanetPush"]["fileName"], "base_a.gw");
+    assert!(
+        data["startGeneanetPush"]["gw"]
+            .as_str()
+            .unwrap()
+            .contains("person_c.2")
+    );
+    let data = gql_ok(
+        &fixture.app,
+        "mutation($t: ID!) { startGeneanetSync(treeId: $t, base: \"base_a\") { failure } }",
+        json!({ "t": tree }),
+    )
+    .await;
+    assert_eq!(data["startGeneanetSync"]["failure"], "REPLACEMENT_PENDING");
+    let data = gql_ok(
+        &fixture.app,
+        "mutation($t: ID!) { cancelGeneanetPush(treeId: $t) { linked replacedAt canReplace } }",
+        json!({ "t": tree }),
+    )
+    .await;
+    assert_eq!(data["cancelGeneanetPush"]["linked"], true);
+    assert!(data["cancelGeneanetPush"]["replacedAt"].is_null());
 }

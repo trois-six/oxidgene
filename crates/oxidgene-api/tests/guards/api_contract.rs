@@ -651,6 +651,16 @@ const PARITY: &[(&str, &str, Twin)] = &[
         Gql(&["Mutation.confirmGeneanetLink"]),
     ),
     (
+        "POST",
+        "/api/v1/trees/{tree_id}/geneanet/sync/push",
+        Gql(&["Mutation.startGeneanetPush"]),
+    ),
+    (
+        "DELETE",
+        "/api/v1/trees/{tree_id}/geneanet/sync/push",
+        Gql(&["Mutation.cancelGeneanetPush"]),
+    ),
+    (
         "GET",
         "/api/v1/trees/{tree_id}/geneanet/sync/review",
         Gql(&["Query.geneanetReview"]),

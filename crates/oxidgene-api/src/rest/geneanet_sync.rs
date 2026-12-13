@@ -11,7 +11,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use oxidgene_contract::geneanet_sync::{
     GeneanetAnswers, GeneanetApply, GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart,
-    GeneanetReceipt, GeneanetReview, GeneanetStatus, GeneanetStep,
+    GeneanetPush, GeneanetReceipt, GeneanetReview, GeneanetStatus, GeneanetStep,
 };
 use oxidgene_service::service::geneanet_sync::{self, SyncContext};
 use serde::Deserialize;
@@ -139,6 +139,31 @@ pub async fn review(
     Path(tree_id): Path<Uuid>,
 ) -> Result<Json<GeneanetReview>, ApiError> {
     Ok(Json(geneanet_sync::review(&state.geneanet_sync, tree_id)?))
+}
+
+/// POST /api/v1/trees/:tree_id/geneanet/sync/push
+///
+/// The file that replaces the Geneanet tree, once a sync's review lists
+/// nothing for OxidGene; marks the replacement pending.
+pub async fn start_push(
+    State(state): State<AppState>,
+    Path(tree_id): Path<Uuid>,
+) -> Result<Json<GeneanetPush>, ApiError> {
+    Ok(Json(
+        geneanet_sync::start_push(&state.db, &state.geneanet_sync, tree_id).await?,
+    ))
+}
+
+/// DELETE /api/v1/trees/:tree_id/geneanet/sync/push
+///
+/// Cancel the pending replacement of the Geneanet tree.
+pub async fn cancel_push(
+    State(state): State<AppState>,
+    Path(tree_id): Path<Uuid>,
+) -> Result<Json<GeneanetStatus>, ApiError> {
+    Ok(Json(
+        geneanet_sync::cancel_push(&state.db, &state.geneanet_sync, tree_id).await?,
+    ))
 }
 
 /// POST /api/v1/trees/:tree_id/geneanet/sync/apply
