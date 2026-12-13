@@ -3173,6 +3173,7 @@ fn event_type_from_gedcom_tag(t: &str) -> Option<EventType> {
         "div" => Some(EventType::Divorce),
         "divf" => Some(EventType::DivorceFiled),
         "enga" => Some(EventType::Engagement),
+        "fact" => Some(EventType::Fact),
         "marb" => Some(EventType::MarriageBann),
         "marc" => Some(EventType::MarriageContract),
         "marl" => Some(EventType::MarriageLicense),

@@ -29,6 +29,10 @@ use uuid::Uuid;
 use crate::ImportResult;
 use crate::import::engine;
 
+pub mod write;
+
+pub use self::write::{GenewebExport, export_geneweb, geneweb_name};
+
 /// Import a GeneWeb `.gw` file into OxidGene domain model entities.
 ///
 /// `input` is the raw file content — see the module docs on why this is bytes

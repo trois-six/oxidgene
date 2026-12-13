@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-12-09T18:58:23Z }
+generated: { by: human:maintainer, at: 2026-12-13T10:21:25Z }
 ---
 
 
@@ -963,6 +963,8 @@ handles dates. They follow these rules:
   `TYPE`, which 7.0 requires: a fixed label naming the type — `Military
   service`, `Civil union`, `Separation`, `Other`, and the labels GeneWeb uses
   (`Funeral`, `SLGC`, `nomen`) — kept in `export.rs`'s `even_type_label`.
+  A `TYPE` naming one of the tags above in any case (`PROB`, `fact`) reads
+  as its type, as a GeneWeb export writes an event GeneWeb has no tag for.
   Neither version defines `MILI` or `SEP`. A description that reads back as
   this very type (`PACS` for a civil union, `Land lease` for `Other`) is
   written as the `TYPE` itself, as other software writes it; any other
