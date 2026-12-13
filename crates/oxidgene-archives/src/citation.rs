@@ -964,7 +964,7 @@ pub struct CitationParts {
     /// and day, when the tree dates it exactly (Archive Portals §5.1).
     /// Context like [`Self::person`], never sent to a portal: it tells
     /// apart the parts of one register dated by where each starts, when
-    /// their act numbers do not ([`crate::platform::select`]).
+    /// their act numbers do not (the register selection).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub event_date: Option<(u16, u8, u8)>,
 }
