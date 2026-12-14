@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Person Edit Modal"
 description: "Modal to create and edit a person in every context, edit a couple, manage media, and delete."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-11-02T13:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-14T20:34:15Z }
 ---
 
 
@@ -458,7 +458,7 @@ Each added event appears as a collapsible block with:
 - **Notes** — multi-line textarea, persisted as a `Note` carrying `event_id`
 - **Source** — free-text input (see §4 — Source), persisted as a `Citation` carrying `event_id`
 - **Cause** — single-line text input, free text. Relevant for death, burial, and other events where a cause is meaningful. Maps to GEDCOM `CAUS` tag. Editable when the event is created and, beside its place, in the saved event's expanded panel; clearing it removes the stored cause.
-- **Age** — single-line text input beside the cause: the age the record gives (GEDCOM `AGE`), typed as GEDCOM writes it — `34` or `34y`, `1y 6m`, `< 1y`, `> 80y`, `CHILD`, `INFANT`, `STILLBORN` (`y` years, `m` months, `w` weeks, `d` days). Checked as it is saved, with a localized message for a value that is not an age; stored in canonical form, cleared when emptied. A family event has no age of its own: there each spouse's age is entered.
+- **Age** — single-line text input beside the cause: the age the record gives (GEDCOM `AGE`), typed as GEDCOM writes it — `34` or `34y`, `1y 6m`, `< 1y`, `> 80y`, `CHILD`, `INFANT`, `STILLBORN` (`y` years, `m` months, `w` weeks, `d` days), with no example drawn inside the field. Checked as it is saved, with a localized message for a value that is not an age; stored in canonical form, cleared when emptied. A family event has no age of its own: there each spouse's age is entered.
 - **More details** — a quiet disclosure link under the notes and source that reveals the rare fields, so the event block does not grow a field per GEDCOM tag. It holds the **Responsible agency** (GEDCOM `AGNC`) and, in a saved event's panel once a source is entered, the **Source reliability** of its citation: *Not assessed* (the default) or one of the five levels, *Unreliable* to *Certain*. It starts open when the event already has an agency or an assessed citation, so nothing stored is hidden.
 - **Calendar** (supplementary, collapsed by default) — same calendar selector
 - **Witnesses** — in a saved event's panel, linked as for the birth (§5). An occupation has none: it is a state, not an act anybody witnessed.
@@ -726,20 +726,25 @@ union's own fields are the first thing open — and before the children block.
 - Will / Probate ⟷ `WILL` / `PROB`
 - Custom event (free label)
 
-An **"+ Add a union event"** button appends a new event block. Each block is collapsible after creation, showing only the event type and date summary when collapsed.
+Every union event, the marriage included, is a row that opens into the full
+event editor of the individual modal: date, place, description, each
+spouse's age, notes and source, its witnesses, and the rare fields under
+**More details**. There is no separate, shorter marriage form, which would
+hide the marriage's notes and source. The form opens with the couple's
+first marriage-like event (marriage, civil union) already open; a union
+without any event opens with the form adding one, set to a marriage. Both
+happen once, when the events are first read, so that a row the user folds
+stays folded.
 
-**Date** — shorthand date field for the main union date (separate from the events list, used for display in the tree and sidebar). Same date qualifier selector as birth/death.
+An **"+ Add a union event"** button shows the form adding one: its type,
+date, place, description, each spouse's age, notes and source.
 
-**Place** — text input with autocomplete.
-
-**Age of {name}** — one field per spouse, the age the marriage record gives
-for them (GEDCOM `HUSB.AGE` / `WIFE.AGE`), typed and checked like an event's
-age. A saved union event's expanded panel shows the same fields beside its
-cause; a union event has no age of its own.
-
-**Note** — free text textarea.
-
-**Source** — free text input.
+**Age of {name}** — one field per spouse, the age the record gives for them
+(GEDCOM `HUSB.AGE` / `WIFE.AGE`), typed and checked like an event's age,
+in the form adding an event and in a saved event's editor; a union event has
+no age of its own. An age field shows no example inside it, which read as a
+value already entered: a value that is not an age is refused with the
+message saying how one is written.
 
 ### Children Block
 

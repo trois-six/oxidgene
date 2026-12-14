@@ -1087,7 +1087,6 @@ pub(crate) fn render_cause_age_fields(
                 TextInput {
                     r#type: "text",
                     value: "{age}",
-                    placeholder: i18n.t("person_form.age_placeholder"),
                     on_input: move |text: String| age.set(text),
                 }
             }
@@ -1332,7 +1331,6 @@ pub(crate) fn render_spouse_age_fields(
                 TextInput {
                     r#type: "text",
                     value: ages.read().get(&person_id).cloned().unwrap_or_default(),
-                    placeholder: i18n.t("person_form.age_placeholder"),
                     on_input: move |text: String| {
                         ages.write().insert(person_id, text);
                     },

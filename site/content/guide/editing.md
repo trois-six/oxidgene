@@ -151,7 +151,7 @@ The person and their events are removed, along with their names, notes and sourc
 Open the couple form with **Edit union** in the tree view's action picker (choose the union first if the person has several), or **Edit couple** on the couple page.
 
 - **Each spouse** has a collapsed block with the same fields as the person form. Open it to change the spouse without leaving the couple.
-- **Union Events**: click **Add union event** and choose the type: marriage, divorce, annulment, engagement, banns, contract, license, settlement, or another event such as a residence. Each event has a date, a place, notes and a source. A saved union event's panel also offers **Age of** each spouse, as the marriage record gives it.
+- **Union Events**: click **Add union event** and choose the type: marriage, divorce, annulment, engagement, banns, contract, license, settlement, or another event such as a residence. Each event has a date, a place, **Age of** each spouse as the record gives it, notes and a source. The form opens with the marriage already open in full; **Edit** opens any other event the same way. A couple without any event opens with the form adding one, set to a marriage.
 - **Children**: click **Add Child** to link an existing person or create one. **Detach** removes a child from this union without deleting them; it is applied only when you save, and **Undo** cancels it.
 - **Privacy** and **Media** work as in the person form.
 

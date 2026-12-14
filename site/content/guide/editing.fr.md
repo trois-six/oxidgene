@@ -151,7 +151,7 @@ La personne et ses événements sont supprimés, ainsi que ses noms, notes et so
 Ouvrez le formulaire du couple avec **Modifier l’union** dans le choix d’actions de la vue arbre (choisissez d’abord l’union si la personne en a plusieurs), ou avec **Modifier le couple** sur la fiche de couple.
 
 - **Chaque conjoint** a un bloc replié avec les mêmes champs que le formulaire de personne. Dépliez-le pour modifier ce conjoint sans quitter le couple.
-- **Événements de l’union** : cliquez sur **Ajouter un événement d’union** et choisissez le type : mariage, divorce, annulation, fiançailles, bans, contrat, licence, convention matrimoniale, ou un autre événement comme une résidence. Chaque événement a une date, un lieu, des notes et une source. Le panneau d’un événement d’union enregistré propose aussi l’**Âge de** chaque conjoint, tel que l’acte de mariage le donne.
+- **Événements de l’union** : cliquez sur **Ajouter un événement d’union** et choisissez le type : mariage, divorce, annulation, fiançailles, bans, contrat, licence, convention matrimoniale, ou un autre événement comme une résidence. Chaque événement a une date, un lieu, l’**Âge de** chaque conjoint tel que l’acte le donne, des notes et une source. Le formulaire s’ouvre avec le mariage déjà déplié en entier ; **Modifier** déplie de la même façon chaque autre événement. Un couple sans aucun événement s’ouvre sur le formulaire d’ajout, réglé sur un mariage.
 - **Enfants** : cliquez sur **Ajouter un enfant** pour lier une personne existante ou en créer une. **Détacher** retire un enfant de cette union sans le supprimer ; ce retrait ne s’applique qu’à l’enregistrement, et **Annuler** le défait.
 - **Confidentialité** et **Médias** fonctionnent comme dans le formulaire de personne.
 

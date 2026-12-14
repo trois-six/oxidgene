@@ -1,6 +1,6 @@
 //! Modal-based couple/family edit form (spec §16).
 //!
-//! Body is divided into: Union (events, date/place/note shorthand),
+//! Body is divided into: Union (its events, each opening into its editor),
 //! Children (with staged detach, applied on Save), Person 1 / Person 2
 //! (collapsible, embedding the full person edit fields). Footer holds
 //! Delete couple (removes the union only — persons remain in the tree)
@@ -18,10 +18,9 @@ use crate::components::empty_state::EmptyState;
 use crate::components::media_gallery::{MediaGallery, MediaOwner};
 use crate::components::modal::Modal;
 use crate::components::person_form::{
-    DeleteSection, EventEditor, EventExtras, EventExtrasPatch, EventOwner, FormSection,
-    NotesSource, PersonForm, create_event_body, render_add_toggle, render_choice_group,
-    render_notes_source_fields, render_spouse_age_fields, save_notes_source, spouse_ages_from_form,
-    typed_spouse_ages, update_event_body,
+    DeleteSection, EventEditor, EventExtras, EventOwner, FormSection, NotesSource, PersonForm,
+    create_event_body, render_add_toggle, render_choice_group, render_notes_source_fields,
+    render_spouse_age_fields, save_notes_source, spouse_ages_from_form,
 };
 use crate::components::place_input::{render_place_input, resolve_place};
 use crate::components::resource_view::{ResourceView, SkeletonShape, retry_of};
@@ -167,7 +166,7 @@ pub fn UnionForm(props: UnionFormProps) -> Element {
             }
         }
     });
-    let marriage = use_marriage_draft(events_resource);
+    use_open_marriage(events_resource, open_union_event, show_add_union_event);
 
     // ── Derived data ──
 
@@ -217,7 +216,6 @@ pub fn UnionForm(props: UnionFormProps) -> Element {
         spouses: spouse_names,
         events: &union_events,
         place_options: &place_options,
-        marriage,
         new_event: new_union_event,
         show_add: show_add_union_event,
         open_event: open_union_event,
@@ -406,7 +404,7 @@ fn couple_title(
     }
 }
 
-/// Whether an event starts a couple: the one the date shorthand edits.
+/// Whether an event starts a couple: the one the form opens with.
 fn is_marriage_like(event_type: EventType) -> bool {
     matches!(
         event_type,
@@ -683,137 +681,36 @@ fn privacy_choice(scope: &FormScope, mut privacy: Signal<Privacy>) -> Element {
     )
 }
 
-/// The marriage shorthand's fields, mapped to the couple's first
-/// marriage-like event.
-#[derive(Clone, Copy)]
-struct MarriageDraft {
-    parts: Signal<DateParts>,
-    place_id: Signal<String>,
-    desc: Signal<String>,
-    /// The age typed for each spouse.
-    ages: Signal<HashMap<Uuid, String>>,
-    event_id: Signal<Option<Uuid>>,
-}
-
-/// The marriage shorthand, seeded once from the couple's events.
-fn use_marriage_draft(events: Resource<Result<Vec<StoredEvent>, ApiError>>) -> MarriageDraft {
-    let mut draft = MarriageDraft {
-        parts: use_signal(DateParts::default),
-        place_id: use_signal(String::new),
-        desc: use_signal(String::new),
-        ages: use_signal(HashMap::new),
-        event_id: use_signal(|| None::<Uuid>),
-    };
-    let mut loaded = use_signal(|| false);
-    // An effect, not a write while rendering; `peek` keeps a reload from
-    // overwriting what the user typed since.
+/// Opens the marriage's full editor once the events are read, or, for a
+/// union without any event yet, the form adding one, set to a marriage.
+/// Once only: the user's own clicks are not undone by a reload.
+fn use_open_marriage(
+    events: Resource<Result<Vec<StoredEvent>, ApiError>>,
+    mut open_event: Signal<Option<Uuid>>,
+    mut show_add: Signal<bool>,
+) {
+    let mut opened = use_signal(|| false);
     use_effect(move || {
         let Some(Ok(events)) = &*events.read() else {
             return;
         };
-        if *loaded.peek() {
+        if *opened.peek() {
             return;
         }
-        if let Some(ev) = events.iter().find(|ev| is_marriage_like(ev.event_type)) {
-            draft.event_id.set(Some(ev.id));
-            draft.parts.set(DateParts::from_fields(
-                ev.calendar,
-                ev.date_qualifier,
-                ev.date_value.as_deref(),
-                ev.date_value2.as_deref(),
-            ));
-            draft
-                .place_id
-                .set(ev.place_id.map(|id| id.to_string()).unwrap_or_default());
-            draft.desc.set(ev.description.clone().unwrap_or_default());
-            draft.ages.set(typed_spouse_ages(&ev.spouse_ages));
+        let union_events: Vec<&StoredEvent> = events
+            .iter()
+            .filter(|ev| is_union_event(ev.event_type))
+            .collect();
+        match union_events
+            .iter()
+            .find(|ev| is_marriage_like(ev.event_type))
+        {
+            Some(marriage) => open_event.set(Some(marriage.id)),
+            None if union_events.is_empty() => show_add.set(true),
+            None => {}
         }
-        loaded.set(true);
+        opened.set(true);
     });
-    draft
-}
-
-impl MarriageDraft {
-    /// Saves the shorthand: updates the marriage event, or creates one.
-    fn save(
-        self,
-        scope: &FormScope,
-        spouses: &[(Uuid, String)],
-    ) -> impl FnMut(Event<MouseData>) + 'static {
-        let scope = scope.clone();
-        let spouses = spouses.to_vec();
-        let mut event_id = self.event_id;
-        move |_| {
-            let scope = scope.clone();
-            let parts = (self.parts)();
-            let place = (self.place_id)();
-            let desc = (self.desc)().trim().to_string();
-            let ages =
-                spouse_ages_from_form(&spouses, &self.ages.read()).map_err(|key| scope.i18n.t(key));
-            let existing_id = event_id();
-            spawn(async move {
-                let saved = match ages {
-                    Ok(ages) => {
-                        save_marriage(&scope, existing_id, &parts, &place, &desc, ages).await
-                    }
-                    Err(error) => Err(error),
-                };
-                if let Some(Some(created)) = scope.writes.settle(saved) {
-                    event_id.set(Some(created));
-                }
-            });
-        }
-    }
-}
-
-/// Writes the marriage shorthand, handing back the event it created, if any.
-async fn save_marriage(
-    scope: &FormScope,
-    existing_id: Option<Uuid>,
-    parts: &DateParts,
-    place: &str,
-    desc: &str,
-    spouse_ages: Vec<SpouseAge>,
-) -> Result<Option<Uuid>, String> {
-    let place_id = scope.event_place(parts, place).await?;
-    let saved = match existing_id {
-        Some(eid) => {
-            let body = update_event_body(
-                Some(EventType::Marriage),
-                parts,
-                place_id,
-                Some(opt_str(desc)),
-                EventExtrasPatch {
-                    spouse_ages: Some(spouse_ages),
-                    ..Default::default()
-                },
-            );
-            scope
-                .api
-                .update_event(scope.tid, eid, &body)
-                .await
-                .map(|_| None)
-        }
-        None => {
-            let body = create_event_body(
-                EventType::Marriage,
-                parts,
-                place_id,
-                EventOwner::Family(scope.fid),
-                opt_str(desc),
-                EventExtras {
-                    spouse_ages,
-                    ..Default::default()
-                },
-            );
-            scope
-                .api
-                .create_event(scope.tid, &body)
-                .await
-                .map(|ev| Some(ev.id))
-        }
-    };
-    saved.map_err(|e| e.message(&scope.i18n))
 }
 
 /// The fields of a union event being added.
@@ -825,6 +722,8 @@ struct NewUnionEvent {
     desc: Signal<String>,
     notes: Signal<String>,
     source: Signal<String>,
+    /// The age typed for each spouse.
+    ages: Signal<HashMap<Uuid, String>>,
 }
 
 fn use_new_union_event() -> NewUnionEvent {
@@ -835,6 +734,7 @@ fn use_new_union_event() -> NewUnionEvent {
         desc: use_signal(String::new),
         notes: use_signal(String::new),
         source: use_signal(String::new),
+        ages: use_signal(HashMap::new),
     }
 }
 
@@ -846,17 +746,27 @@ impl NewUnionEvent {
         self.desc.set(String::new());
         self.notes.set(String::new());
         self.source.set(String::new());
+        self.ages.set(HashMap::new());
     }
 
-    /// Creates the event, with its notes and source.
+    /// Creates the event, with its spouses' ages, notes and source.
     fn create(
         self,
         scope: &FormScope,
+        spouses: &[(Uuid, String)],
         mut show_add: Signal<bool>,
     ) -> impl FnMut(Event<MouseData>) + 'static {
         let scope = scope.clone();
+        let spouses = spouses.to_vec();
         move |_| {
             let scope = scope.clone();
+            let ages = match spouse_ages_from_form(&spouses, &self.ages.read()) {
+                Ok(ages) => ages,
+                Err(key) => {
+                    scope.writes.settle(Err::<(), _>(scope.i18n.t(key)));
+                    return;
+                }
+            };
             let kind = (self.kind)();
             let parts = (self.parts)();
             let place = (self.place)();
@@ -864,7 +774,7 @@ impl NewUnionEvent {
             let notes = (self.notes)().trim().to_string();
             let source = (self.source)();
             spawn(async move {
-                let created = create_union_event(&scope, kind, &parts, &place, &desc).await;
+                let created = create_union_event(&scope, kind, &parts, &place, &desc, ages).await;
                 let Some(event_id) = scope.writes.settle(created) else {
                     return;
                 };
@@ -894,6 +804,7 @@ async fn create_union_event(
     parts: &DateParts,
     place: &str,
     desc: &str,
+    spouse_ages: Vec<SpouseAge>,
 ) -> Result<Uuid, String> {
     let place_id = scope.event_place(parts, place).await?;
     let body = create_event_body(
@@ -902,7 +813,10 @@ async fn create_union_event(
         place_id,
         EventOwner::Family(scope.fid),
         opt_str(desc),
-        EventExtras::default(),
+        EventExtras {
+            spouse_ages,
+            ..Default::default()
+        },
     );
     scope
         .api
@@ -912,15 +826,14 @@ async fn create_union_event(
         .map_err(|e| e.message(&scope.i18n))
 }
 
-/// The union block: the marriage shorthand, the other events, and the form
-/// adding one.
+/// The union block: its events, each opening into its full editor, and the
+/// form adding one.
 struct UnionEventsSection<'a> {
     scope: FormScope,
     /// The couple (person, name), whose ages a family event may give.
     spouses: Vec<(Uuid, String)>,
     events: &'a [StoredEvent],
     place_options: &'a [(String, String)],
-    marriage: MarriageDraft,
     new_event: NewUnionEvent,
     show_add: Signal<bool>,
     open_event: Signal<Option<Uuid>>,
@@ -929,65 +842,17 @@ struct UnionEventsSection<'a> {
 impl UnionEventsSection<'_> {
     fn render(&self) -> Element {
         let i18n = self.scope.i18n;
-        let marriage_id = (self.marriage.event_id)();
         rsx! {
-            if self.events.is_empty() && marriage_id.is_none() {
+            if self.events.is_empty() && !(self.show_add)() {
                 EmptyState {
                     p { {i18n.t("union_form.no_events")} }
                 }
             }
-            // Primary union date/place/note shorthand (mapped to the marriage event).
-            if marriage_id.is_some() || self.events.is_empty() {
-                {self.marriage_shorthand()}
-            }
-            // Other union events (not the primary one)
-            for evt in self.events.iter().filter(|evt| Some(evt.id) != marriage_id) {
+            for evt in self.events.iter() {
                 {self.event_row(evt)}
             }
             if (self.show_add)() {
                 {self.add_form()}
-            }
-        }
-    }
-
-    fn marriage_shorthand(&self) -> Element {
-        let i18n = self.scope.i18n;
-        let MarriageDraft {
-            parts,
-            place_id,
-            mut desc,
-            ages,
-            event_id,
-        } = self.marriage;
-        let save_key = if event_id().is_some() {
-            "union_form.update_marriage"
-        } else {
-            "union_form.save_marriage"
-        };
-        rsx! {
-            div { class: "pf-subform",
-                div { class: "form-group",
-                    label { {i18n.t("person_form.date")} }
-                    DateInput { parts, i18n, on_change: move |()| {} }
-                }
-                {render_place_input(&i18n, self.scope.tid, place_id, self.place_options, || {})}
-                div { class: "form-group",
-                    label { {i18n.t("person_form.description")} }
-                    TextInput {
-                        r#type: "text",
-                        value: "{desc}",
-                        on_input: move |text: String| desc.set(text),
-                    }
-                }
-                div { class: "form-row",
-                    {render_spouse_age_fields(&i18n, &self.spouses, ages)}
-                }
-                button {
-                    class: "pf-confirm-btn",
-                    r#type: "button",
-                    onclick: self.marriage.save(&self.scope, &self.spouses),
-                    {i18n.t(save_key)}
-                }
             }
         }
     }
@@ -1067,6 +932,7 @@ impl UnionEventsSection<'_> {
             mut desc,
             notes,
             source,
+            ages,
         } = self.new_event;
         rsx! {
             div { class: "pf-subform",
@@ -1104,11 +970,14 @@ impl UnionEventsSection<'_> {
                         }
                     }
                 }
+                div { class: "form-row",
+                    {render_spouse_age_fields(&i18n, &self.spouses, ages)}
+                }
                 {render_notes_source_fields(&i18n, self.scope.tid, notes, source, || {})}
                 button {
                     class: "pf-confirm-btn",
                     r#type: "button",
-                    onclick: self.new_event.create(&self.scope, self.show_add),
+                    onclick: self.new_event.create(&self.scope, &self.spouses, self.show_add),
                     {i18n.t("person.create_event")}
                 }
             }
@@ -1239,20 +1108,28 @@ mod tests {
         }
     }
 
-    /// The marriage event id and description the shorthand held at a render.
-    type DraftSeen = (Option<Uuid>, String);
+    /// What the union block held open at each render: the event whose
+    /// editor is open, whether the form adding one is shown, and the event
+    /// the user saw opened, then folded.
+    type OpenSeen = (Option<Uuid>, bool, Option<Uuid>);
 
-    /// Probe of what the marriage shorthand holds after each render.
+    /// Probe of what the union block holds open after each render.
     #[derive(Clone, Default)]
-    struct DraftProbe(std::rc::Rc<std::cell::RefCell<Vec<DraftSeen>>>);
+    struct OpenProbe(std::rc::Rc<std::cell::RefCell<Vec<OpenSeen>>>);
 
-    impl PartialEq for DraftProbe {
+    impl PartialEq for OpenProbe {
         fn eq(&self, other: &Self) -> bool {
             std::rc::Rc::ptr_eq(&self.0, &other.0)
         }
     }
 
-    fn marriage(id: u128, description: &str) -> StoredEvent {
+    #[derive(Props, Clone, PartialEq)]
+    struct OpenHost {
+        probe: OpenProbe,
+        with_marriage: bool,
+    }
+
+    fn marriage(id: u128) -> StoredEvent {
         serde_json::from_value(serde_json::json!({
             "id": Uuid::from_u128(id),
             "tree_id": Uuid::from_u128(1),
@@ -1261,48 +1138,79 @@ mod tests {
             "calendar": oxidgene_core::Calendar::Gregorian,
             "date_value": "12 JUN 1850",
             "family_id": Uuid::from_u128(2),
-            "description": description,
             "created_at": "2026-01-01T00:00:00Z",
             "updated_at": "2026-01-01T00:00:00Z",
         }))
         .unwrap()
     }
 
-    fn draft_host(probe: DraftProbe) -> Element {
-        let events = crate::ui_observability::use_ui_resource("test_events", || async {
-            Ok::<_, ApiError>(vec![marriage(7, "Town hall")])
+    fn open_host(props: OpenHost) -> Element {
+        let with_marriage = props.with_marriage;
+        let events = crate::ui_observability::use_ui_resource("test_events", move || async move {
+            Ok::<_, ApiError>(if with_marriage {
+                vec![marriage(7)]
+            } else {
+                Vec::new()
+            })
         });
-        let draft = use_marriage_draft(events);
-        let (event_id, mut desc) = (draft.event_id, draft.desc);
-        // The user's edit, typed once the draft is seeded, must survive the
-        // renders that follow.
+        let mut open_event = use_signal(|| None::<Uuid>);
+        let show_add = use_signal(|| false);
+        use_open_marriage(events, open_event, show_add);
+        // The user folds the marriage once it opened: no later render may
+        // open it again.
+        let mut folded = use_signal(|| None::<Uuid>);
         use_effect(move || {
-            if event_id().is_some() && *desc.peek() == "Town hall" {
-                desc.set("Edited".to_string());
+            let already = folded.peek().is_some();
+            if let (Some(opened), false) = (open_event(), already) {
+                folded.set(Some(opened));
+                open_event.set(None);
             }
         });
-        probe.0.borrow_mut().push((event_id(), desc()));
+        props
+            .probe
+            .0
+            .borrow_mut()
+            .push((open_event(), show_add(), folded()));
         rsx! {}
     }
 
-    /// The shorthand is seeded from the stored marriage once, by an effect,
-    /// and what the user types afterwards is not overwritten by it.
-    #[tokio::test]
-    async fn the_marriage_draft_is_seeded_once_from_the_stored_events() {
-        let probe = DraftProbe::default();
-        let mut dom = VirtualDom::new_with_props(draft_host, probe.clone());
+    async fn settle(dom: &mut VirtualDom) {
         dom.rebuild_in_place();
         for _ in 0..8 {
             let _ = tokio::time::timeout(std::time::Duration::from_millis(50), dom.wait_for_work())
                 .await;
             dom.render_immediate(&mut dioxus::core::NoOpMutations);
         }
-        let seen = probe.0.borrow();
-        assert_eq!(seen.first(), Some(&(None, String::new())));
+    }
+
+    /// The stored marriage opens into its full editor once, and folding it
+    /// is not undone by the renders that follow.
+    #[tokio::test]
+    async fn the_marriage_opens_once_into_its_full_editor() {
+        let probe = OpenProbe::default();
+        let props = OpenHost {
+            probe: probe.clone(),
+            with_marriage: true,
+        };
+        let mut dom = VirtualDom::new_with_props(open_host, props);
+        settle(&mut dom).await;
         assert_eq!(
-            seen.last(),
-            Some(&(Some(Uuid::from_u128(7)), "Edited".to_string()))
+            probe.0.borrow().last(),
+            Some(&(None, false, Some(Uuid::from_u128(7))))
         );
+    }
+
+    /// A union without any event opens the form adding one.
+    #[tokio::test]
+    async fn a_union_without_events_opens_the_form_adding_one() {
+        let probe = OpenProbe::default();
+        let props = OpenHost {
+            probe: probe.clone(),
+            with_marriage: false,
+        };
+        let mut dom = VirtualDom::new_with_props(open_host, props);
+        settle(&mut dom).await;
+        assert_eq!(probe.0.borrow().last(), Some(&(None, true, None)));
     }
 
     fn child(link: u128, person: u128) -> FamilyChild {
