@@ -164,6 +164,9 @@ pub struct SyncWindow {
     collection: Option<u32>,
     /// The ids of the media being fetched, by address.
     fetches: HashMap<String, u32>,
+    /// When each saisie call and history page was handed to the page, by
+    /// id: its answer logs how long it took, the page's pacing included.
+    sent: HashMap<u32, Instant>,
     /// When the window was hidden for the next link or sync; `None` in use.
     parked: Option<Instant>,
     /// Hidden while a reused window checks its session: shown only if
@@ -198,6 +201,7 @@ impl SyncWindow {
             queued: Vec::new(),
             collection: None,
             fetches: HashMap::new(),
+            sent: HashMap::new(),
             parked: None,
             hidden: false,
             browsing: false,
@@ -221,6 +225,7 @@ impl SyncWindow {
         self.queued.clear();
         self.collection = None;
         self.fetches.clear();
+        self.sent.clear();
     }
 
     /// Takes the parked window for a new link or sync: it goes, hidden, to
@@ -303,12 +308,22 @@ impl SyncWindow {
                 base,
                 sosa_reference,
             } => self.tree(base, sosa_reference),
-            Said::Reply(reply) => self.answer(GeneanetAnswer {
-                id: u32::try_from(reply.id).unwrap_or(u32::MAX),
-                status: reply.status,
-                data: reply.data,
-                error: reply.error,
-            }),
+            Said::Reply(reply) => {
+                let id = u32::try_from(reply.id).unwrap_or(u32::MAX);
+                if let Some(sent) = self.sent.remove(&id) {
+                    tracing::info!(
+                        elapsed_ms = u64::try_from(sent.elapsed().as_millis()).unwrap_or(u64::MAX),
+                        waiting = self.sent.len(),
+                        "a request of the Geneanet window was answered"
+                    );
+                }
+                self.answer(GeneanetAnswer {
+                    id,
+                    status: reply.status,
+                    data: reply.data,
+                    error: reply.error,
+                });
+            }
             Said::Collected(data) => {
                 if let Some(id) = self.collection.take() {
                     self.answer(answer(id, Some(data), None));
@@ -387,6 +402,12 @@ impl SyncWindow {
             .partition(|request| host_of(request) == self.host);
         let mut fetches = Vec::new();
         for request in now {
+            if matches!(
+                request.kind,
+                GeneanetRequestKind::Saisie | GeneanetRequestKind::History
+            ) {
+                self.sent.insert(request.id, Instant::now());
+            }
             match request.kind {
                 GeneanetRequestKind::Saisie => {
                     let body = request.body.as_deref().unwrap_or("");
