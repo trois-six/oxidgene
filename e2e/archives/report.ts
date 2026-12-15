@@ -56,6 +56,7 @@ export interface Signature {
     guard: "challenge" | "block";
     markers: string[];
     unless?: string[];
+    title?: boolean;
 }
 
 const antiBot = JSON.parse(
@@ -66,10 +67,12 @@ const antiBot = JSON.parse(
 // and none of its `unless`, lower-cased, the first match winning.
 export function antiBotPage(html: string): Signature | null {
     const lowered = html.toLowerCase();
+    const title = /<title[^>]*>([\s\S]*?)<\/title/.exec(lowered)?.[1] ?? "";
     return (
-        antiBot.signatures.find(
-            (signature) => signature.markers.every((marker) => lowered.includes(marker)) && !(signature.unless ?? []).some((marker) => lowered.includes(marker)),
-        ) ?? null
+        antiBot.signatures.find((signature) => {
+            const text = signature.title ? title : lowered;
+            return signature.markers.every((marker) => text.includes(marker)) && !(signature.unless ?? []).some((marker) => text.includes(marker));
+        }) ?? null
     );
 }
 

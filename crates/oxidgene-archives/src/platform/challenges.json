@@ -20,7 +20,10 @@
     { "vendor": "bot-mitigation", "guard": "challenge", "markers": ["window.location.href='/redirect_"] },
     { "vendor": "altcha", "guard": "challenge", "markers": ["altcha-widget"], "unless": ["monocle", "binocle", "bn-gallery"] },
     { "vendor": "waf", "guard": "block", "markers": ["attack detected"] },
-    { "vendor": "waf", "guard": "block", "markers": ["access denied"] }
+    { "vendor": "waf", "guard": "block", "markers": ["access denied"] },
+    { "vendor": "waf", "guard": "block", "title": true, "markers": ["blocked"] },
+    { "vendor": "waf", "guard": "block", "title": true, "markers": ["firewall"] },
+    { "vendor": "waf", "guard": "block", "title": true, "markers": ["suspicious"] }
   ],
   "widgets": [
     "cf-turnstile",

@@ -627,7 +627,7 @@ the reader to answer. A new vendor is one entry.
 | F5 (TSPD, ASM) | `bobcmn`, or a `/TSPD/` script with `enable JavaScript` | `Request Rejected`, or `The requested URL was rejected` |
 | Bot-mitigation redirect (Arkothèque) | `bot_mitigation`, or `window.location.href='/redirect_` | — |
 | Altcha | `altcha-widget`, on a page that does not load a Ligeo viewer (Monocle or Binocle) | — |
-| Other WAFs | — | `Attack detected`, `Access Denied` |
+| Other WAFs | — | `Attack detected`, `Access Denied`; or, in the page's title alone, `blocked`, `firewall` or `suspicious` |
 
 A signature marks a check only where it stands in place of the content:
 the portal's pages carry widgets and scripts of their own, so a signature
@@ -639,7 +639,12 @@ the portal's, whatever else it carries. The window's page script and the
 adapters read the same `unless`.
 
 A title marker starts at the opening of the title (`<title>un instant`),
-so a portal's page whose title merely contains those words is none.
+so a portal's page whose title merely contains those words is none. A
+signature marked `title` looks for its markers in the page's `<title>`
+alone: `blocked`, `firewall` and `suspicious` name a firewall's block page
+there and are too common in a portal's own text to be looked for anywhere
+else (the archive image harvester's list, 2026-12-15). The adapters, the
+window's page script and the live checks read `title` alike.
 A signature describes the check's own page, not a page behind it: F5 and
 Cloudflare add their scripts (`/TSPD/…`, `/cdn-cgi/challenge-platform/…`)
 to every page a browser reaches once it has passed, so those addresses alone

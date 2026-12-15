@@ -8,7 +8,8 @@
 // A page is a check or a block when its markup, lower-cased, bears one of
 // the adapters' anti-bot signatures (oxidgene-archives'
 // `platform/challenges.json`, matched as `markup::anti_bot` matches it):
-// every `markers` fragment and no `unless` one, the first match winning. A
+// every `markers` fragment and no `unless` one, in its `<title>` alone for a
+// signature marked `title`, the first match winning. A
 // check is `interactive` when it also shows one of the `widgets`. A page is
 // a server's error page — a gateway's `504 Gateway Time-out` in place of a
 // search the portal took too long to answer — when the navigation's timing
@@ -48,11 +49,12 @@ const classify = () => {
     const root = document.documentElement;
     if (!root) return null;
     const markup = root.outerHTML.toLowerCase();
-    const found = antiBot.signatures.find(
-        signature =>
-            signature.markers.every(marker => markup.includes(marker))
-            && !(signature.unless || []).some(marker => markup.includes(marker)),
-    );
+    const title = (/<title[^>]*>([\s\S]*?)<\/title/.exec(markup) || [])[1] || "";
+    const found = antiBot.signatures.find(signature => {
+        const text = signature.title ? title : markup;
+        return signature.markers.every(marker => text.includes(marker))
+            && !(signature.unless || []).some(marker => text.includes(marker));
+    });
     if (found) {
         return {
             state: found.guard === "block" ? "blocked" : "challenge",

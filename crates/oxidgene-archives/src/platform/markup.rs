@@ -37,6 +37,11 @@ pub struct Signature {
     /// Lower-case fragments that rule the signature out.
     #[serde(default)]
     pub unless: Vec<String>,
+    /// Whether the fragments are looked for in the page's `<title>` alone:
+    /// words too common in a portal's own text (`blocked`, `firewall`)
+    /// that a block page's title says.
+    #[serde(default)]
+    pub title: bool,
 }
 
 impl Signature {
@@ -72,16 +77,29 @@ static ANTI_BOT: LazyLock<Signatures> = LazyLock::new(|| {
 /// The anti-bot page `markup` is, if any: a page or an answer's body.
 pub fn anti_bot(markup: &str) -> Option<&'static Signature> {
     let lowered = markup.to_lowercase();
+    let title = page_title(&lowered).unwrap_or("");
     ANTI_BOT.signatures.iter().find(|signature| {
+        let text = if signature.title {
+            title
+        } else {
+            lowered.as_str()
+        };
         signature
             .markers
             .iter()
-            .all(|marker| lowered.contains(marker.as_str()))
+            .all(|marker| text.contains(marker.as_str()))
             && !signature
                 .unless
                 .iter()
-                .any(|marker| lowered.contains(marker.as_str()))
+                .any(|marker| text.contains(marker.as_str()))
     })
+}
+
+/// The text of a page's first `<title>`, as written.
+fn page_title(markup: &str) -> Option<&str> {
+    let (_, rest) = markup.split_once("<title")?;
+    let (_, rest) = rest.split_once('>')?;
+    rest.split_once("</title").map(|(title, _)| title)
 }
 
 /// Whether `markup` shows a widget asking the reader to answer a check.
@@ -540,8 +558,21 @@ mod tests {
             // Titles that merely start like a check's.
             "<title>Vérification des registres | Archives</title><main>Registres</main>",
             "<title>Un registre de l'état civil</title><main>Registres</main>",
+            // A title-only word in the portal's own text.
+            "<title>Registres</title><main>Pages blocked for maintenance behind our firewall</main>",
         ] {
             assert_eq!(anti_bot(page), None, "{page}");
+        }
+    }
+
+    /// A web application firewall's block page told by its title alone,
+    /// the words too common for the whole page.
+    #[test]
+    fn a_firewall_s_block_page_is_told_by_its_title() {
+        for title in ["Request Blocked", "Website Firewall", "Suspicious activity"] {
+            let page =
+                format!("<html><head><title>{title}</title></head><body>Ref 123</body></html>");
+            assert_eq!(verdict(&page), Some(("waf", Guard::Block)), "{page}");
         }
     }
 

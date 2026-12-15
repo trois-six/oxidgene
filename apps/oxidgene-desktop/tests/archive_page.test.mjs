@@ -93,6 +93,15 @@ test("a widget that appears makes the check interactive", () => {
     assert.deepEqual(run.posted[1], { kind: "page", state: "challenge", vendor: "cloudflare", interactive: true });
 });
 
+test("a firewall's block page is told by its title, not by a portal's own words", () => {
+    const blocked = "<html><head><title>Website Firewall</title></head><body>Ref 123</body></html>";
+    const run = classify(page({ html: blocked, text: "Ref 123" }));
+    assert.deepEqual(run.posted, [{ kind: "page", state: "blocked", vendor: "waf", interactive: false }]);
+    const portal = "<html><head><title>Registres</title></head><body><main>Pages blocked behind our firewall</main></body></html>";
+    const own = classify(page({ html: portal, text: "Pages blocked behind our firewall" }));
+    assert.deepEqual(own.posted, [{ kind: "page", state: "portal" }]);
+});
+
 test("a block is posted once and not checked again", () => {
     const html = "<html><head><title>Attention Required! | Cloudflare</title></head><body><div id=\"cf-error-details\">Sorry, you have been blocked</div></body></html>";
     const run = classify(page({ html, text: "Sorry, you have been blocked" }));
