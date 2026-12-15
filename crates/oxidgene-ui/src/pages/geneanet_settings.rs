@@ -15,11 +15,12 @@ use futures_channel::mpsc::{UnboundedReceiver, unbounded};
 use uuid::Uuid;
 
 use crate::api::{
-    ApiClient, GeneanetAnswers, GeneanetApply, GeneanetChangeKind, GeneanetFieldChoice,
-    GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart, GeneanetManualMatch,
-    GeneanetMediaChange, GeneanetMediaChangeKind, GeneanetRead, GeneanetReceipt,
-    GeneanetRecordChange, GeneanetResolution, GeneanetReview, GeneanetReviewRecord, GeneanetSide,
-    GeneanetStatus, GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,
+    ApiClient, GeneanetAnswer, GeneanetAnswers, GeneanetApply, GeneanetChangeKind,
+    GeneanetFieldChoice, GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart,
+    GeneanetManualMatch, GeneanetMediaChange, GeneanetMediaChangeKind, GeneanetRead,
+    GeneanetReceipt, GeneanetRecordChange, GeneanetRequest, GeneanetRequestKind,
+    GeneanetResolution, GeneanetReview, GeneanetReviewRecord, GeneanetSide, GeneanetStatus,
+    GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,
 };
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::person_picker::PersonPicker;
@@ -220,7 +221,6 @@ async fn converse(
     rx: &mut UnboundedReceiver<SyncWindowEvent>,
     mut step: GeneanetStep,
 ) -> Result<(), &'static str> {
-    use futures_util::StreamExt as _;
     let mut progress = tools.progress;
     loop {
         if let Some(failure) = step.failure {
@@ -234,21 +234,69 @@ async fn converse(
             done: step.done,
             total: step.total,
         }));
-        let wanted = step.requests.len();
-        tools.bridge.run_sync(step.requests);
-        let mut answers = Vec::with_capacity(wanted);
-        while answers.len() < wanted {
-            match rx.next().await {
-                Some(SyncWindowEvent::Answer(answer)) => answers.push(answer),
-                Some(SyncWindowEvent::Failed(failure)) => return Err(failure.i18n_key()),
-                Some(SyncWindowEvent::Cancelled) | None => return Err("geneanet_sync.cancelled"),
-                Some(_) => {}
-            }
-        }
+        let answers = run_step(tools, rx, step.requests).await?;
         step = api
             .answer_geneanet(tools.tree_id, &GeneanetAnswers { answers })
             .await
             .map_err(|_| "geneanet_sync.failure_server")?;
+    }
+}
+
+/// The pause before each saisie call and history page, which the window
+/// sends one at a time (docs/geneanet-sync.md §2, pace). It is kept here
+/// rather than only by the page: a page Geneanet's window shows behind
+/// another has its timers suspended, minutes at a time, and its own pause
+/// then outlasts the request; this one leaves the page nothing to wait.
+const PACE_MS: u32 = 1_000;
+
+/// Runs one step's requests: the media collection and media in one go,
+/// each saisie call and history page alone, a pause before it; their
+/// answers.
+async fn run_step(
+    tools: &Tools,
+    rx: &mut UnboundedReceiver<SyncWindowEvent>,
+    requests: Vec<GeneanetRequest>,
+) -> Result<Vec<GeneanetAnswer>, &'static str> {
+    let wanted = requests.len();
+    let (paced, bulk): (Vec<_>, Vec<_>) = requests.into_iter().partition(|request| {
+        matches!(
+            request.kind,
+            GeneanetRequestKind::Saisie | GeneanetRequestKind::History
+        )
+    });
+    let mut answers = Vec::with_capacity(wanted);
+    if !bulk.is_empty() {
+        tools.bridge.run_sync(bulk);
+    }
+    for request in paced {
+        crate::utils::sleep_ms(PACE_MS).await;
+        let id = request.id;
+        tools.bridge.run_sync(vec![request]);
+        while !answers
+            .iter()
+            .any(|answer: &GeneanetAnswer| answer.id == id)
+        {
+            answers.push(next_answer(rx).await?);
+        }
+    }
+    while answers.len() < wanted {
+        answers.push(next_answer(rx).await?);
+    }
+    Ok(answers)
+}
+
+/// The window's next answer; the error is a message key.
+async fn next_answer(
+    rx: &mut UnboundedReceiver<SyncWindowEvent>,
+) -> Result<GeneanetAnswer, &'static str> {
+    use futures_util::StreamExt as _;
+    loop {
+        match rx.next().await {
+            Some(SyncWindowEvent::Answer(answer)) => return Ok(answer),
+            Some(SyncWindowEvent::Failed(failure)) => return Err(failure.i18n_key()),
+            Some(SyncWindowEvent::Cancelled) | None => return Err("geneanet_sync.cancelled"),
+            Some(_) => {}
+        }
     }
 }
 

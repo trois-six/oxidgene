@@ -70,10 +70,16 @@ web build.
 4. **Pace.** One request at a time, never two in flight, with at least one
    second between two requests, and a sync's reads bounded by what changed
    (§6.2). A whole-tree read happens only at the link (§5) and is the
-   user's GeneWeb export, which they download themselves. The window keeps
-   the pace itself: every script that sends a request waits its turn on a
-   queue the page holds, a second after the previous request ended, so that
-   no way of calling the scripts can send two closer together.
+   user's GeneWeb export, which they download themselves. The application
+   hands the window each saisie call and history page alone, a second after
+   the previous one's answer, with a pause of its own: a page shown behind
+   another window has its timers suspended, minutes at a time (observed
+   2026-12-15), so a pause the page keeps would outlast the requests. The
+   page keeps the pace too, as a guard: every script that sends a request
+   waits its turn on a queue the page holds, a second after the previous
+   request ended, so that no way of calling the scripts can send two closer
+   together; with the application's pause before it, it has nothing left to
+   wait.
 5. **The user is the author.** Writes on Geneanet are made under their
    account and appear in Geneanet's history as theirs. Writes in OxidGene go
    through the ordinary services, with their projections, triggers and

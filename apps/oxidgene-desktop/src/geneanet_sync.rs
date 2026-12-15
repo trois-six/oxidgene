@@ -6,8 +6,10 @@
 //! collection on `www.geneanet.org`, media bytes on Geneanet's hosts — and
 //! hands each answer back to the UI.
 //!
-//! The requests run in the page, on the user's session, paced by the page
-//! itself (one at a time, a second apart: `script::ipc_saisie`). The window
+//! The requests run in the page, on the user's session: the UI hands over
+//! each saisie call and history page alone, a second after the previous
+//! answer, and the page keeps the same pace as a guard
+//! (`script::ipc_saisie`). The window
 //! moves between the two hosts when a step needs the other, and runs the
 //! step once the page has loaded. Nothing here reads, stores or logs a
 //! cookie, a key or an answer.
