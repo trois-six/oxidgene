@@ -64,6 +64,11 @@ impl Platform for Arkotheque {
         "arkotheque"
     }
 
+    /// Its engine's `GET`s are queries of a stateless JSON API (§4.3).
+    fn stateless_gets(&self) -> bool {
+        true
+    }
+
     fn validate(&self, collection: &Collection) -> Result<(), CatalogError> {
         Settings::read(collection).map(drop)
     }

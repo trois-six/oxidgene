@@ -465,6 +465,12 @@ handlers and on the desktop's runtime, while the web build never resolves
 and implements no transport. `get` is provided over `request`, and `page`
 answers `NotAllowed` unless the transport loads pages.
 
+An adapter says whether its portal answers a `GET` from its address alone,
+no session state moving with it (`Platform::stateless_gets`): a client may
+then reuse an answer for the same address within one run, as the archive
+image harvester does. Only Arkothèque's engine, a stateless JSON API, does;
+a wizard's or a session's `GET` moves its state, and is never reused.
+
 Some portals need more than a `GET`: a search form that reads only a
 form-encoded `POST` and a session cookie set by a first request, or a JSON
 API on a second origin that admits the portal's origin only and wants a

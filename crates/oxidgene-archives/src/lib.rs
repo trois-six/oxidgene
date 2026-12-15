@@ -450,6 +450,16 @@ impl ArchiveRegistry {
         (!collections.is_empty()).then_some((archive, collections))
     }
 
+    /// Where the portal of the first of a citation's
+    /// [`candidates`](Self::candidates) answers: the collection a
+    /// resolution tries first, and the portal a client paces and remembers
+    /// it by.
+    pub fn endpoint_for(&self, citation: &CitationParts) -> Option<PortalEndpoint> {
+        let (_, collections) = self.candidates(citation)?;
+        let collection = collections.first()?;
+        self.platform(&collection.platform)?.endpoint(collection)
+    }
+
     /// The reuse licence a reader passes before `url`, an address of the
     /// archive citations of `code` name: that of the collection whose pages
     /// it guards (Archive Portals §6.1). `None` when no licence stands

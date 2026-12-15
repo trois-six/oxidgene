@@ -189,6 +189,15 @@ pub trait Platform: Send + Sync {
         None
     }
 
+    /// Whether the portal answers a `GET` from its address alone, no
+    /// session state changing with it: a client reusing an answer for the
+    /// same address within one run gets what the portal would have sent.
+    /// `false` by default, as a wizard's or a session's `GET` moves its
+    /// state.
+    fn stateless_gets(&self) -> bool {
+        false
+    }
+
     /// Resolves a citation to a target in this collection: `View` when one
     /// register matches, `Results` with the match count otherwise.
     fn resolve<'a>(
@@ -287,6 +296,18 @@ pub(crate) fn is_portal_origin(collection: &Collection, text: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Only the adapters whose portals answer a `GET` from its address
+    /// alone let a client reuse an answer.
+    #[test]
+    fn only_arkotheque_answers_stateless_gets() {
+        let stateless: Vec<&str> = builtin()
+            .iter()
+            .filter(|platform| platform.stateless_gets())
+            .map(|platform| platform.id())
+            .collect();
+        assert_eq!(stateless, ["arkotheque"]);
+    }
 
     #[test]
     fn recognizes_an_https_origin() {

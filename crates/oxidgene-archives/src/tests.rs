@@ -442,6 +442,13 @@ fn a_year_outside_every_period_tries_every_collection_holding_the_act() {
     let birth = citation(&registry, "AD00 - Exampleville - (aucun) - N - 1850");
     let (_, collections) = registry.candidates(&birth).unwrap();
     assert_eq!(collections[0].id, "civil-status");
+    // The portal a client paces is the first candidate's.
+    let first = registry
+        .platform(&collections[0].platform)
+        .unwrap()
+        .endpoint(collections[0]);
+    assert_eq!(registry.endpoint_for(&birth), first);
+    assert!(registry.endpoint_for(&birth).is_some());
 }
 
 #[test]

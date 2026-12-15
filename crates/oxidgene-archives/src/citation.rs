@@ -25,7 +25,7 @@ use std::collections::BTreeMap;
 use std::fmt;
 
 use oxidgene_core::calendar;
-use oxidgene_core::enums::{Calendar, DocumentCategory};
+use oxidgene_core::enums::{Calendar, DocumentCategory, EventType};
 use oxidgene_core::search::fold_words;
 use oxidgene_core::types::PersonName;
 use serde::{Deserialize, Serialize};
@@ -79,6 +79,30 @@ pub enum ActKind {
 }
 
 impl ActKind {
+    /// The kinds of register act that may record an event of
+    /// `event_type`, in no order: what tells a citation whose register
+    /// cannot hold the cited event (a divorce cited to a baptism register).
+    /// A birth or a christening in a birth or baptism register, an
+    /// engagement, a marriage, its banns or licence in a marriage register
+    /// (banns are filed with the marriages), a death, a burial or a
+    /// cremation in a death or burial register; anything else in none.
+    pub fn recording(event_type: EventType) -> &'static [Self] {
+        match event_type {
+            EventType::Birth
+            | EventType::Baptism
+            | EventType::Christening
+            | EventType::AdultChristening => &[Self::Birth, Self::Baptism],
+            EventType::Marriage
+            | EventType::MarriageBann
+            | EventType::MarriageLicense
+            | EventType::Engagement => &[Self::Marriage, Self::Publication],
+            EventType::Death | EventType::Burial | EventType::Cremation => {
+                &[Self::Death, Self::Burial]
+            }
+            _ => &[],
+        }
+    }
+
     const ALL: [Self; 6] = [
         Self::Birth,
         Self::Baptism,
@@ -1664,6 +1688,19 @@ pub(crate) fn view_range(first: CitedView, last: CitedView) -> Option<Vec<CitedV
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The register acts that may record an event: what tells a citation
+    /// whose register cannot hold it.
+    #[test]
+    fn an_event_is_recorded_by_the_acts_of_its_registers() {
+        assert_eq!(
+            ActKind::recording(EventType::Christening),
+            [ActKind::Birth, ActKind::Baptism]
+        );
+        assert!(ActKind::recording(EventType::Engagement).contains(&ActKind::Publication));
+        assert!(ActKind::recording(EventType::Cremation).contains(&ActKind::Burial));
+        assert!(ActKind::recording(EventType::Divorce).is_empty());
+    }
 
     fn parse(title: &str) -> Option<CitationParts> {
         CitationParts::parse(title, &CitationGrammar::default())
