@@ -477,6 +477,47 @@ impl PendingChange {
         self
     }
 
+    /// Names records of `record_type` the write is about to delete that
+    /// only its own first writes could tell, reading their state now, before
+    /// the deletion: the sources and places a sync left unused
+    /// (docs/geneanet-sync.md §7.4).
+    ///
+    /// Only for records the write has not changed yet, whose state now is
+    /// the one they had before it.
+    pub async fn name_deleted(
+        mut self,
+        db: &impl ConnectionTrait,
+        record_type: RecordType,
+        ids: &[Uuid],
+    ) -> Result<Self, OxidGeneError> {
+        let named = match record_type {
+            RecordType::Person => &mut self.change.persons,
+            RecordType::Place => &mut self.change.places,
+            RecordType::Source => &mut self.change.sources,
+            RecordType::Repository => &mut self.change.repositories,
+            RecordType::Tree => return Ok(self),
+        };
+        let new: Vec<Uuid> = ids.iter().copied().filter(|id| named.insert(*id)).collect();
+        if new.is_empty() {
+            return Ok(self);
+        }
+        let mut built = SnapshotRepo::build(db, self.change.tree_id, record_type, &new).await?;
+        AttachmentRepo::fill(db, record_type, &mut built).await?;
+        let built = built.into_iter().map(|b| (b.record_id, b));
+        match self
+            .before
+            .iter_mut()
+            .find(|(kind, ..)| *kind == record_type)
+        {
+            Some((_, named, before)) => {
+                named.extend(new);
+                before.extend(built);
+            }
+            None => self.before.push((record_type, new, built.collect())),
+        }
+        Ok(self)
+    }
+
     /// The links a restore could not bring back.
     fn skipped(mut self, skipped: Vec<SkippedLink>) -> Self {
         self.change.details.skipped = skipped;

@@ -14,12 +14,14 @@
 //! the caller records the change and refreshes the projections of
 //! [`Writer::touched`] in the same transaction.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
+use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::enums::{
     ChildType, DateQualifier, EventType, NameType, Privacy, Sex as LocalSex, SpouseRole,
 };
 use oxidgene_core::error::OxidGeneError;
+use oxidgene_core::history::RecordType;
 use oxidgene_db::repo::{
     CitationRepo, EventDetails, EventDetailsPatch, EventRepo, EventWitnessRepo, FamilyChildRepo,
     FamilyRepo, FamilySpouseRepo, NoteFilter, NoteRepo, PersonNamePieces, PersonNamePiecesPatch,
@@ -36,6 +38,7 @@ use uuid::Uuid;
 
 use super::records::Index;
 use crate::service::event_date;
+use crate::service::history::PendingChange;
 
 /// The persons a record names, by the reference the canonical form gives
 /// them: their key, or `@<uuid>` for a person of the tree no identity
@@ -91,6 +94,11 @@ pub(crate) struct Writer<'a, C> {
     pub(crate) refs: Refs,
     places: HashMap<String, Uuid>,
     sources: HashMap<String, Uuid>,
+    /// The sources cited and the places named by an event before the
+    /// writes, those [`Self::drop_unused`] deletes when the writes left
+    /// nothing using them.
+    cited_before: HashSet<Uuid>,
+    placed_before: HashSet<Uuid>,
     /// The persons whose rows the writes changed, whose projections and
     /// relatives' the caller refreshes.
     pub(crate) touched: BTreeSet<Uuid>,
@@ -120,6 +128,8 @@ impl<'a, C: ConnectionTrait> Writer<'a, C> {
                 .iter()
                 .map(|source| (source.title.clone(), source.id))
                 .collect(),
+            cited_before: records.citations.iter().map(|c| c.source_id).collect(),
+            placed_before: records.events.iter().filter_map(|e| e.place_id).collect(),
             touched: BTreeSet::new(),
             warnings: Vec::new(),
         }
@@ -1064,6 +1074,47 @@ impl<'a, C: ConnectionTrait> Writer<'a, C> {
         )
         .await?;
         Ok(())
+    }
+
+    /// Deletes the sources and the places the writes left unused: a source
+    /// cited before them that nothing uses any more (no citation, note,
+    /// media link, repository or tag), a place an event named before them
+    /// that no event, medium or tag names any more. GeneWeb holds both as
+    /// strings, which a correction or a deletion on Geneanet leaves nowhere
+    /// (§7.4). `pending`, the change history's entry of the writes, keeps
+    /// their last state.
+    pub(crate) async fn drop_unused(
+        &mut self,
+        pending: PendingChange,
+    ) -> Result<PendingChange, OxidGeneError> {
+        let used = SourceRepo::used_in_tree(self.db, self.tree_id).await?;
+        let sources: Vec<Uuid> = sorted_unique(
+            self.cited_before
+                .iter()
+                .copied()
+                .filter(|id| !used.contains(id)),
+        );
+        let used = PlaceRepo::used_in_tree(self.db, self.tree_id).await?;
+        let places: Vec<Uuid> = sorted_unique(
+            self.placed_before
+                .iter()
+                .copied()
+                .filter(|id| !used.contains(id)),
+        );
+        let pending = pending
+            .name_deleted(self.db, RecordType::Source, &sources)
+            .await?
+            .name_deleted(self.db, RecordType::Place, &places)
+            .await?;
+        for source in &sources {
+            SourceRepo::delete(self.db, *source).await?;
+        }
+        for place in &places {
+            PlaceRepo::delete(self.db, *place).await?;
+        }
+        self.sources.retain(|_, id| !sources.contains(id));
+        self.places.retain(|_, id| !places.contains(id));
+        Ok(pending)
     }
 
     /// The place a string names: the tree's of that name, else a new one.

@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-15T11:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-15T14:57:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -597,6 +597,16 @@ as it came. A changed string read from Geneanet becomes:
 - the existing place or citations whose rendering it is, when there is one;
 - otherwise a new place, read by the place dictionary, or a new source named
   by the string, which the review shows as such.
+
+A string corrected or deleted on Geneanet exists nowhere there any more, so
+a write leaves no source or place it made unused: when a sync is applied or
+a tree linked, a source cited before the writes that no citation, note,
+media link, repository or tag uses after them is deleted, and so is a place
+an event named before them that no event, medium or tag names after them.
+The old title of a corrected source and the place and source of an event
+Geneanet deleted go that way. The sync's history entry keeps each one's
+last state, from which a restore re-creates it. A source or a place the
+tree held without using it before the writes stays.
 
 ### 7.5 Notes
 

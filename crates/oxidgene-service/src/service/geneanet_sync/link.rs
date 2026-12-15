@@ -587,7 +587,7 @@ impl LinkSession {
         profiles
             .invalidate_for_mutation(txn, tree_id, &refresh)
             .await?;
-        Ok(pending)
+        writer.drop_unused(pending).await
     }
 
     /// The matching's pairs, with the reader's: export person → tree

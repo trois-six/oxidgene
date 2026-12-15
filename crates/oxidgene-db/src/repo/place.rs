@@ -1,5 +1,7 @@
 //! Repository for `Place` entities (CRUD, search filter).
 
+use std::collections::HashSet;
+
 use chrono::Utc;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::types::{Connection, Place, RecordKind};
@@ -8,7 +10,7 @@ use sea_orm::{ActiveModelTrait, ConnectionTrait, IntoActiveModel, QueryFilter, S
 use uuid::Uuid;
 
 use crate::entities::place::{self, ActiveModel, Column, Entity};
-use crate::entities::{event, media};
+use crate::entities::{event, media, record_tag};
 use crate::repo::batch::in_chunks;
 use crate::repo::db_err;
 use crate::repo::pagination::{PaginationParams, paginate};
@@ -205,6 +207,43 @@ impl PlaceRepo {
             .map_err(db_err)?;
         RecordTagRepo::move_tags(db, tree_id, RecordKind::Place, absorbed, kept).await?;
         Self::delete(db, absorbed).await
+    }
+
+    /// The places of a tree something names: an event, a medium or a tag.
+    pub async fn used_in_tree(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+    ) -> Result<HashSet<Uuid>, OxidGeneError> {
+        use crate::repo::named_in_tree;
+        let mut used = HashSet::new();
+        used.extend(
+            named_in_tree::<event::Entity>(
+                db,
+                event::Column::TreeId,
+                event::Column::PlaceId,
+                tree_id,
+            )
+            .await?,
+        );
+        used.extend(
+            named_in_tree::<media::Entity>(
+                db,
+                media::Column::TreeId,
+                media::Column::PlaceId,
+                tree_id,
+            )
+            .await?,
+        );
+        used.extend(
+            named_in_tree::<record_tag::Entity>(
+                db,
+                record_tag::Column::TreeId,
+                record_tag::Column::PlaceId,
+                tree_id,
+            )
+            .await?,
+        );
+        Ok(used)
     }
 
     /// Hard-delete a place.

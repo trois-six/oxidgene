@@ -48,7 +48,7 @@ use super::records::{Index, TreeRecords, remote_family, remote_person, years_lab
 use super::sync::Read;
 use super::{SYNC_CATEGORY, SyncContext, sync_details};
 use crate::profile::invalidation;
-use crate::service::history::Change;
+use crate::service::history::{Change, PendingChange};
 use crate::service::scope::{begin_tree_write, commit_tx};
 
 /// The three states of a record and their merge.
@@ -344,7 +344,16 @@ impl Review {
         let entity_of = write_plans(&mut writer, &index, &plans, &mut receipt).await?;
         let deleted = deletions(&plans);
         receipt.persons_deleted = u32::try_from(deleted.len()).unwrap_or(u32::MAX);
-        refresh_and_delete(viewer, context, &txn, tree_id, &mut writer, deleted).await?;
+        let pending = refresh_and_delete(
+            viewer,
+            context,
+            &txn,
+            tree_id,
+            &mut writer,
+            deleted,
+            pending,
+        )
+        .await?;
         receipt.warnings.append(&mut writer.warnings);
 
         let state = State {
@@ -481,7 +490,7 @@ async fn prepare_change(
     tree_id: Uuid,
     index: &Index<'_>,
     plans: &[Plan<'_>],
-) -> Result<crate::service::history::PendingChange, OxidGeneError> {
+) -> Result<PendingChange, OxidGeneError> {
     let mut named: BTreeSet<Uuid> = BTreeSet::new();
     let mut families: BTreeSet<Uuid> = BTreeSet::new();
     for plan in plans {
@@ -576,7 +585,9 @@ async fn write_plans<C: ConnectionTrait>(
 }
 
 /// Refreshes the projections of everyone written, then deletes the persons
-/// to delete, merging each one a remote merge merged into the person kept.
+/// to delete, merging each one a remote merge merged into the person kept,
+/// and last the sources and places the writes left unused, named in
+/// `pending`, the change history's entry of the writes, which it returns.
 async fn refresh_and_delete<C: ConnectionTrait>(
     viewer: &ViewerContext,
     context: &SyncContext<'_>,
@@ -584,7 +595,8 @@ async fn refresh_and_delete<C: ConnectionTrait>(
     tree_id: Uuid,
     writer: &mut Writer<'_, C>,
     deleted: Vec<(Uuid, Option<Uuid>)>,
-) -> Result<(), OxidGeneError> {
+    pending: PendingChange,
+) -> Result<PendingChange, OxidGeneError> {
     let touched: Vec<Uuid> = writer.touched.iter().copied().collect();
     let affected = invalidation::affected_persons_of_all(txn, &touched).await?;
     let gone: HashSet<Uuid> = deleted.iter().map(|(person, _)| *person).collect();
@@ -618,7 +630,7 @@ async fn refresh_and_delete<C: ConnectionTrait>(
             .invalidate_for_person_delete(txn, tree_id, person, &affected)
             .await?;
     }
-    Ok(())
+    writer.drop_unused(pending).await
 }
 
 /// Applies the media changes; whether any was postponed.

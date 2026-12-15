@@ -185,6 +185,32 @@ where
         .ok_or(oxidgene_core::OxidGeneError::NotFound { entity, id })
 }
 
+/// The distinct ids column `id` of entity `E` holds among the rows of tree
+/// `tree_id`, read from its `tree_id` column `tree`: the records of one kind
+/// that rows of `E` name, as a whole tree's cleanup reads them.
+pub(crate) async fn named_in_tree<E>(
+    db: &impl sea_orm::ConnectionTrait,
+    tree: E::Column,
+    id: E::Column,
+    tree_id: uuid::Uuid,
+) -> Result<Vec<uuid::Uuid>, oxidgene_core::OxidGeneError>
+where
+    E: sea_orm::EntityTrait,
+{
+    use sea_orm::{ColumnTrait, QueryFilter, QuerySelect};
+    let ids: Vec<Option<uuid::Uuid>> = E::find()
+        .select_only()
+        .column(id)
+        .distinct()
+        .filter(tree.eq(tree_id))
+        .filter(id.is_not_null())
+        .into_tuple()
+        .all(db)
+        .await
+        .map_err(db_err)?;
+    Ok(ids.into_iter().flatten().collect())
+}
+
 /// Refuse a row attached to no record or to several: `targets` are the
 /// owner columns of a `what` — a note, a citation, a media link — of which
 /// exactly one is set (docs/data-model.md). The schema's `CHECK` refuses the

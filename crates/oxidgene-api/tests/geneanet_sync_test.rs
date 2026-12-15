@@ -14,10 +14,11 @@ use axum::Router;
 use axum::http::{Method, StatusCode};
 use base64::Engine as _;
 use oxidgene_api::{AppState, build_router};
+use oxidgene_core::history::RecordType;
 use oxidgene_db::entities::sea_enums::GeneanetBaseKind;
 use oxidgene_db::repo::{
-    GeneanetBase, GeneanetIdentity, GeneanetRecord, GeneanetRepo, MediaLinkRepo, MediaRepo,
-    NoteRepo,
+    GeneanetBase, GeneanetIdentity, GeneanetRecord, GeneanetRepo, HistoryRepo, MediaLinkRepo,
+    MediaRepo, NoteRepo, PlaceRepo, SourceRepo,
 };
 use oxidgene_db::sea_orm::DatabaseConnection;
 use oxidgene_geneanet::key::RemoteKey;
@@ -71,6 +72,16 @@ Second line</br>\n\
 Third line<br />\n\
 See https://example.org/record?a=1&b=2 and <i>more</i><BR>\n\
 end notes\n";
+
+/// [`FAMILY_GW`] with person sources, person a's register page alone and
+/// person b's shared by person c, and births: person c's in town b, person
+/// d's in town a with a source of its own.
+const SOURCED_GW: &str = "encoding: utf-8\n\n\
+fam BRANCH_A person_a.0 #src Register_page_1 +1/5/1925 BRANCH_B person_b.0 #src Register_page_2\n\
+beg\n\
+- h person_c.2 #src Register_page_2 1902 #bp Town_B\n\
+- f person_d.0 1900 #bp Town_A #bs Register_page_3\n\
+end\n";
 
 const KEY_A: &str = "branch a|person a|";
 const KEY_B: &str = "branch b|person b|";
@@ -1744,6 +1755,113 @@ async fn a_person_geneanet_does_not_find_is_listed_and_read_again() {
         link.editing_cursor.map(|c| (c.at.to_string(), c.count)),
         Some(("2026-01-02 10:00:00".to_owned(), 0))
     );
+}
+
+/// What a sync leaves unused goes with it (docs/geneanet-sync.md §7.4): a
+/// source whose string was corrected on Geneanet, a birth's place and
+/// source once Geneanet deleted the birth, each last state kept by the
+/// sync's history entry. A source or a place something else still uses
+/// stays, and so does a source the tree catalogued without citing it.
+#[tokio::test]
+async fn a_sync_leaves_no_source_or_place_it_made_unused() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(SOURCED_GW).await;
+    fixture.link(SOURCED_GW, Vec::new()).await;
+    fixture
+        .call(
+            Method::POST,
+            "/sources",
+            Some(json!({ "title": "Catalogued register" })),
+        )
+        .await;
+    let tree_id = fixture.tree_id();
+    let sources = || async {
+        let mut sources: Vec<(String, Uuid)> = SourceRepo::list_all(&fixture.db, tree_id)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|source| (source.title, source.id))
+            .collect();
+        sources.sort();
+        sources
+    };
+    let places = || async {
+        let mut places: Vec<(String, Uuid)> = PlaceRepo::list_all(&fixture.db, tree_id)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|place| (place.name, place.id))
+            .collect();
+        places.sort();
+        places
+    };
+    let titles = |list: &[(String, Uuid)]| list.iter().map(|(t, _)| t.clone()).collect::<Vec<_>>();
+    let before = sources().await;
+    assert_eq!(
+        titles(&before),
+        [
+            "Catalogued register",
+            "Register page 1",
+            "Register page 2",
+            "Register page 3"
+        ]
+    );
+    let town_a = places().await;
+    assert_eq!(titles(&town_a), ["Town A", "Town B"]);
+
+    let mut remote = fixture.remote().await;
+    remote.person_mut(KEY_A).psources = Some("Register page 1b".to_owned());
+    remote.person_mut(KEY_A).digest = "digest-a2".to_owned();
+    remote.person_mut(KEY_B).psources = Some("Register page 2b".to_owned());
+    remote.person_mut(KEY_B).digest = "digest-b2".to_owned();
+    remote.person_mut(KEY_D).pevents.clear();
+    remote.person_mut(KEY_D).digest = "digest-d2".to_owned();
+    remote.editing = vec![
+        edit(2, "2026-01-02T10:00:02+00:00", KEY_D, true),
+        edit(2, "2026-01-02T10:00:01+00:00", KEY_B, true),
+        edit(2, "2026-01-02T10:00:00+00:00", KEY_A, true),
+        edit(2, "2026-01-01T10:00:00+00:00", KEY_A, true),
+    ];
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/start",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
+    fixture.converse(step, &remote).await;
+    let receipt = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/apply",
+            Some(json!({ "resolutions": [] })),
+        )
+        .await;
+    assert_eq!(receipt["persons_changed"], 3, "{receipt}");
+
+    assert_eq!(
+        titles(&sources().await),
+        [
+            "Catalogued register",
+            "Register page 1b",
+            "Register page 2",
+            "Register page 2b"
+        ]
+    );
+    assert_eq!(titles(&places().await), ["Town B"]);
+    for (record_type, id) in [
+        (RecordType::Source, before[1].1),
+        (RecordType::Source, before[3].1),
+        (RecordType::Place, town_a[0].1),
+    ] {
+        let kept = HistoryRepo::last_stored_state(&fixture.db, record_type, id)
+            .await
+            .unwrap();
+        assert!(
+            kept.is_some(),
+            "the last state of {record_type:?} {id} is kept"
+        );
+    }
 }
 
 /// An import records each record as imported, the base a later link merges

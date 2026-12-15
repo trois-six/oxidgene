@@ -1,5 +1,7 @@
 //! Repository for `Source` entities (CRUD).
 
+use std::collections::HashSet;
+
 use chrono::Utc;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::types::{Connection, KeptEntityKind, RecordKind, Source};
@@ -8,7 +10,7 @@ use sea_orm::{ActiveModelTrait, ConnectionTrait, IntoActiveModel, QueryFilter, S
 use uuid::Uuid;
 
 use crate::entities::source::{self, ActiveModel, Column, Entity};
-use crate::entities::{citation, media_link, note, source_repository};
+use crate::entities::{citation, media_link, note, record_tag, source_repository};
 use crate::repo::batch::in_chunks;
 use crate::repo::pagination::{PaginationParams, paginate};
 use crate::repo::record_tag::RecordTagRepo;
@@ -264,6 +266,62 @@ impl SourceRepo {
             Err(OxidGeneError::NotFound { .. }) => Ok(false),
             Err(e) => Err(e),
         }
+    }
+
+    /// The sources of a tree something uses: a citation, a note, a media
+    /// link, a repository or a tag names them.
+    pub async fn used_in_tree(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+    ) -> Result<HashSet<Uuid>, OxidGeneError> {
+        use crate::repo::named_in_tree;
+        let mut used = HashSet::new();
+        used.extend(
+            named_in_tree::<citation::Entity>(
+                db,
+                citation::Column::TreeId,
+                citation::Column::SourceId,
+                tree_id,
+            )
+            .await?,
+        );
+        used.extend(
+            named_in_tree::<note::Entity>(
+                db,
+                note::Column::TreeId,
+                note::Column::SourceId,
+                tree_id,
+            )
+            .await?,
+        );
+        used.extend(
+            named_in_tree::<media_link::Entity>(
+                db,
+                media_link::Column::TreeId,
+                media_link::Column::SourceId,
+                tree_id,
+            )
+            .await?,
+        );
+        used.extend(
+            named_in_tree::<source_repository::Entity>(
+                db,
+                source_repository::Column::TreeId,
+                source_repository::Column::SourceId,
+                tree_id,
+            )
+            .await?,
+        );
+        used.extend(
+            named_in_tree::<record_tag::Entity>(
+                db,
+                record_tag::Column::TreeId,
+                record_tag::Column::SourceId,
+                tree_id,
+            )
+            .await?,
+        );
+        Ok(used)
     }
 }
 
