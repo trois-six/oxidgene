@@ -1,11 +1,11 @@
 //! Reading the two histories back to their cursors, and the records their
 //! new entries name (docs/geneanet-sync.md §6.2).
 
-use chrono::NaiveDateTime;
+use chrono::{NaiveDate, NaiveDateTime};
 use oxidgene_geneanet::key::RemoteKey;
 use oxidgene_geneanet::sync::history::{
-    Cursor, EditEntry, EditKind, MediaEntry, MediaKind, Page, Scan, Step, cursor_before,
-    group_edits, group_media,
+    Cursor, EditEntry, EditKind, ExportName, MediaEntry, MediaKind, Page, Scan, Step,
+    cursor_before, export_name, group_edits, group_media, link_cursor, since_day,
 };
 use serde_json::json;
 
@@ -432,4 +432,83 @@ fn a_postponed_entry_is_read_again_from_the_cursor_before_it() {
     assert_eq!(scan.finish().entries.len(), 3);
     // Past the end, the stored cursor stands.
     assert_eq!(cursor_before(&entries, 9, stored), stored);
+}
+
+#[test]
+fn an_export_name_gives_its_base_and_day() {
+    let day = NaiveDate::from_ymd_opt(2026, 3, 14).unwrap();
+    let named = |base: &str| {
+        Some(ExportName {
+            base: base.to_owned(),
+            day,
+        })
+    };
+    assert_eq!(export_name("base_a_2026-03-14.gw"), named("base_a"));
+    assert_eq!(export_name("base-a_2026-03-14.GW"), named("base-a"));
+    assert_eq!(export_name("base_a_2026-03-14 (2).gw"), named("base_a"));
+    for other in [
+        "base_a.gw",
+        "base_a_2026-13-14.gw",
+        "_2026-03-14.gw",
+        "base a_2026-03-14.gw",
+        "base_a_2026-03-14.ged",
+        "base_a_2026-03-14 (b).gw",
+        "gw",
+    ] {
+        assert_eq!(export_name(other), None, "{other}");
+    }
+}
+
+#[test]
+fn a_link_reads_again_from_the_day_of_an_older_export() {
+    let (editing, media) = since_day(NaiveDate::from_ymd_opt(2026, 3, 14).unwrap());
+    assert_eq!(
+        editing,
+        Cursor {
+            at: at("2026-03-13 22:00:00"),
+            count: 0
+        }
+    );
+    assert_eq!(
+        media,
+        Cursor {
+            at: at("2026-03-14 00:00:00"),
+            count: 0
+        }
+    );
+
+    let newest = Cursor {
+        at: at("2026-03-15 09:00:00"),
+        count: 2,
+    };
+    assert_eq!(link_cursor(Some(newest), Some(editing)), Some(editing));
+    // An export of the day of the newest entry or later: nothing to read
+    // again before the newest entry.
+    let later = Cursor {
+        at: at("2026-03-16 00:00:00"),
+        count: 0,
+    };
+    assert_eq!(link_cursor(Some(newest), Some(later)), Some(newest));
+    assert_eq!(link_cursor(Some(newest), None), Some(newest));
+    assert_eq!(link_cursor(None, Some(editing)), Some(editing));
+    assert_eq!(link_cursor(None, None), None);
+
+    // The first sync then reads every entry of the export's day on.
+    let mut scan = Scan::new(Some(editing), 25);
+    let step = scan.feed(page(
+        vec![
+            edit(2, "2026-03-15T10:00:00+01:00", "person a", true),
+            edit(2, "2026-03-14T00:30:00+01:00", "person b", true),
+            edit(2, "2026-03-13T22:00:00+01:00", "person c", true),
+        ],
+        3,
+    ));
+    assert_eq!(step, Step::Done);
+    let read: Vec<String> = scan
+        .finish()
+        .entries
+        .iter()
+        .filter_map(|entry| entry.person.as_ref().map(|p| p.p.clone()))
+        .collect();
+    assert_eq!(read, ["person a", "person b"]);
 }

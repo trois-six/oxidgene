@@ -2994,8 +2994,11 @@ fn GeneanetDone(tree_id: Uuid, result: GeneanetImportSummary) -> Element {
                 Stat { value: result.links_count, label: i18n.t("geneanet.stat_attachments") }
             }
 
-            if result.isolated_count > 0 || result.vignettes_count > 0 {
+            if result.linked || result.isolated_count > 0 || result.vignettes_count > 0 {
                 ul { class: "gn-findings",
+                    if result.linked {
+                        li { class: "is-info", {i18n.t("geneanet.done_linked")} }
+                    }
                     if result.isolated_count > 0 {
                         li { class: "is-info",
                             {i18n.t_plural("geneanet.done_isolated", result.isolated_count)}

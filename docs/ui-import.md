@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Import"
 description: "The import modal for GEDCOM, GEDZIP, GeneWeb, and Geneanet trees with media."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-09T18:33:24Z }
+generated: { by: human:maintainer, at: 2026-12-15T09:00:00Z }
 ---
 
 
@@ -708,9 +708,13 @@ after a failure.
 The receipt replaces the import step in the modal, scrolled back to its top. It is the
 import receipt of the file tab (§3) — a check mark, **Import complete** and the
 counts — with the media links written (**attachments**) beside its counts.
-Below them come, in this order: the findings, one line each when not zero (the
+Below them come, in this order: the findings, one line each when it applies
+(the tree linked to the Geneanet tree it came from, which the import does
+when the export bears Geneanet's name, [Geneanet Synchronisation
+§5](geneanet-sync.md#5-linking-a-tree), saying that Settings › Geneanet
+synchronises it from the changes made on Geneanet since the export; the
 people created for someone identified on a photo but not in the tree, and the
-identification boxes kept); the homonym review below; the media that could not
+identification boxes kept, when not zero); the homonym review below; the media that could not
 be imported, collapsed behind a disclosure with their count (the first 200
 listed); and the warnings. It offers no button of its own: the modal stays open
 on it, the [Homepage](ui-home.md) re-reads the tree list behind it, and the

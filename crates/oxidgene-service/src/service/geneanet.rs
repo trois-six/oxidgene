@@ -482,7 +482,9 @@ pub fn plan(
 /// direct request to Geneanet succeeds, so nothing here reaches the network.
 ///
 /// Everything is written on `db`, the import's one transaction: the caller
-/// commits it, or rolls it back, people and media alike.
+/// commits it, or rolls it back, people and media alike. Besides the
+/// summary, each person the import wrote by their reference in the `.gw`
+/// (`@I<n>@`), which a link at the import pairs the export with.
 ///
 /// # Errors
 ///
@@ -507,7 +509,7 @@ pub async fn import(
     fetched: &HashMap<String, String>,
     fidelity: MediaFidelity,
     progress: &ImportProgress,
-) -> Result<GeneanetImportSummary, OxidGeneError> {
+) -> Result<(GeneanetImportSummary, HashMap<String, Uuid>), OxidGeneError> {
     let _tree = TreeRepo::get(db, tree_id).await?;
 
     // Renditions keep what Geneanet re-encoded, so the archives take no part:
@@ -573,7 +575,7 @@ pub async fn import(
     };
 
     if joined.imported_deposit_ids().is_empty() {
-        return Ok(summary);
+        return Ok((summary, person_by_xref));
     }
 
     // Geneanet lets an owner identify somebody on a photograph who is not in
@@ -606,7 +608,7 @@ pub async fn import(
     .await?;
     progress.begin(ImportPhase::Finishing, 0);
 
-    Ok(summary)
+    Ok((summary, person_by_xref))
 }
 
 /// Imports the deposits of `manifest` a synchronisation found new, as the
@@ -3210,7 +3212,7 @@ mod tests {
         .to_string();
         let store = crate::media::store::FsStore::new(dir.path().join("store"));
 
-        let summary = import(
+        let (summary, _) = import(
             &db,
             &store,
             tree_id,
@@ -3303,7 +3305,7 @@ mod tests {
         .to_string();
         let store = crate::media::store::FsStore::new(dir.path().join("store"));
 
-        let summary = import(
+        let (summary, _) = import(
             &db,
             &store,
             tree_id,
@@ -3402,7 +3404,7 @@ mod tests {
         .to_string();
         let store = crate::media::store::FsStore::new(dir.path().join("store"));
 
-        let summary = import(
+        let (summary, _) = import(
             &db,
             &store,
             tree_id,

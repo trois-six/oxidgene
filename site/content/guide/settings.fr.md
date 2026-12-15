@@ -78,6 +78,8 @@ Téléchargez l’arbre en GEDCOM, en GEDZIP ou en GeneWeb, choisissez le logici
 
 ### Lier l’arbre
 
+Un arbre [importé depuis Geneanet avec ses photos](@/workflows/geneanet-with-photos.fr.md) est déjà lié : l’import le lie à votre arbre Geneanet, et le bilan de l’import le dit. Il suffit pour cela que l’export porte le nom que lui donne Geneanet, `<votre arbre>_<date>.gw`. Cliquez directement sur **Synchroniser**. Les étapes ci-dessous servent pour un arbre importé autrement, depuis un fichier GEDCOM ou GeneWeb, ou dont l’export a été renommé.
+
 1. Téléchargez l’export GeneWeb (`.gw`) de votre arbre sur Geneanet, comme pour un [import](@/guide/import-export.fr.md).
 2. Cliquez sur **Lier à mon arbre Geneanet** et choisissez le fichier `.gw`.
 3. Connectez-vous à Geneanet dans la fenêtre qui s’ouvre. Une fois sur une page de votre arbre, elle en lit le nom et devient un petit panneau d’état ; si elle reste sur Geneanet, ouvrez-y votre arbre.
@@ -86,7 +88,7 @@ Téléchargez l’arbre en GEDCOM, en GEDZIP ou en GeneWeb, choisissez le logici
 
 Un compte Geneanet ne contient qu’un arbre : il ne peut être lié qu’à un arbre d’OxidGene à la fois. Lier un deuxième arbre au même compte s’arrête à la connexion, tant que le premier n’est pas délié.
 
-Liez avec un export récent de votre arbre. Un import Geneanet ou GeneWeb enregistre chaque personne et chaque famille telles qu’importées : la première synchronisation après la liaison distingue donc les deux côtés. Ce que vous avez modifié sur Geneanet depuis l’import arrive sous **Vers OxidGene**, ce que vous avez modifié dans OxidGene sous **Vers Geneanet**, et un champ modifié différemment des deux côtés sous **Conflits**. Un arbre importé avant qu’OxidGene ne l’enregistre, ou créé autrement, n’a pas cet état : la première synchronisation liste alors toutes les différences sous **Vers Geneanet**, et **Garder Geneanet pour tout** dans ce filtre reprend les valeurs de Geneanet.
+Un import Geneanet ou GeneWeb enregistre chaque personne et chaque famille telles qu’importées : la première synchronisation après la liaison distingue donc les deux côtés. Elle relit l’historique de votre arbre Geneanet depuis le jour de l’export, que Geneanet inscrit dans le nom du fichier : un export un peu ancien suffit, tant qu’il n’a pas été renommé. Sinon, liez avec un export du jour, car ce que vous auriez modifié sur Geneanet entre l’export et la liaison ne serait pas vu. Ce que vous avez modifié sur Geneanet depuis l’import arrive sous **Vers OxidGene**, ce que vous avez modifié dans OxidGene sous **Vers Geneanet**, et un champ modifié différemment des deux côtés sous **Conflits**. Un arbre importé avant qu’OxidGene ne l’enregistre, ou créé autrement, n’a pas cet état : la première synchronisation liste alors toutes les différences sous **Vers Geneanet**, et **Garder Geneanet pour tout** dans ce filtre reprend les valeurs de Geneanet.
 
 **Délier** oublie ce qu’OxidGene garde pour synchroniser, après confirmation ; rien n’est supprimé dans l’arbre ni sur Geneanet. Ce qu’un import a enregistré de chaque personne et de chaque photo sur Geneanet reste, ainsi que le dernier état sur lequel les deux côtés s’accordaient, pour qu’une nouvelle liaison les retrouve aussitôt et distingue les modifications de chaque côté.
 

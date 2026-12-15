@@ -11,6 +11,7 @@
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 
+use chrono::NaiveDate;
 use oxidgene_contract::geneanet_sync::{
     GeneanetAnswer, GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart,
     GeneanetRequestKind, GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,
@@ -42,7 +43,7 @@ use super::{
     Conversation, LANGUAGE, SYNC_CATEGORY, SyncContext, answer_bytes, answer_failure, failed,
     sync_details,
 };
-use crate::profile::invalidation;
+use crate::profile::{ProfileService, invalidation};
 use crate::service::history::Change;
 use crate::service::scope::{begin_tree_write, commit_tx};
 
@@ -61,6 +62,9 @@ pub(super) struct LinkSession {
     keys: HashMap<Uuid, String>,
     editing: Scan<EditEntry>,
     media: Scan<MediaEntry>,
+    /// The day of the export, when its name gives it and the link reads
+    /// Geneanet's changes since (§5).
+    since: Option<NaiveDate>,
     place_format: Option<String>,
     conversation: Conversation<Ask>,
     matching: Option<Matching>,
@@ -89,44 +93,20 @@ impl LinkSession {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(start.gw_base64.as_bytes())
             .map_err(|_| OxidGeneError::Validation("the export is not base64".to_owned()))?;
-        let file_name = start.file_name.clone();
-        let (remote, keys) =
-            crate::service::background_job::parse_off_thread("geneweb", move || {
-                let (database, _) = oxidgene_geneanet::parse_gw(&bytes, &file_name)
-                    .map_err(|error| OxidGeneError::Validation(error.to_string()))?;
-                let result = oxidgene_gedcom::geneweb::import_geneweb(&bytes, &file_name, tree_id)
-                    .map_err(OxidGeneError::Gedcom)?;
-                let mut keys = HashMap::new();
-                for (position, person) in database.persons.iter().enumerate() {
-                    let key = oxidgene_geneanet::key::identity_key(
-                        &person.surname,
-                        &person.first_name,
-                        person.occ,
-                    );
-                    let id = result.person_by_xref.get(&format!("@I{}@", position + 1));
-                    if let (Some(key), Some(id)) = (key, id) {
-                        keys.insert(*id, key);
-                    }
-                }
-                Ok((TreeRecords::from_import(result), keys))
-            })
-            .await?;
+        // The day of the export, which Geneanet's name for it gives: what
+        // changed on Geneanet since is read at the first sync. A link after
+        // a replacement takes a fresh export, and the replacement's own
+        // entries are not changes (§9.2).
+        let since = history::export_name(&start.file_name)
+            .filter(|name| !relink && name.base == start.base)
+            .map(|name| name.day);
+        let (remote, keys, _) = read_export(tree_id, bytes, start.file_name.clone()).await?;
         let call = request::Base {
             name: start.base.clone(),
             lang: LANGUAGE.to_owned(),
             sosa_reference: start.sosa_reference,
         };
-        let mut session = Self {
-            base: start.base,
-            remote,
-            keys,
-            editing: Scan::new(None, history::PAGE_SIZE),
-            media: Scan::new(None, history::PAGE_SIZE),
-            place_format: None,
-            conversation: Conversation::default(),
-            matching: None,
-            relink,
-        };
+        let mut session = Self::new(start.base, remote, keys, since, relink);
         for feed in [HistoryFeed::Editing, HistoryFeed::Media] {
             session.ask_page(feed, 0);
         }
@@ -137,6 +117,39 @@ impl LinkSession {
             .conversation
             .step(GeneanetSyncPhase::Histories, 0, 0);
         Ok((session, step))
+    }
+
+    fn new(
+        base: String,
+        remote: TreeRecords,
+        keys: HashMap<Uuid, String>,
+        since: Option<NaiveDate>,
+        relink: bool,
+    ) -> Self {
+        Self {
+            base,
+            remote,
+            keys,
+            editing: Scan::new(None, history::PAGE_SIZE),
+            media: Scan::new(None, history::PAGE_SIZE),
+            since,
+            place_format: None,
+            conversation: Conversation::default(),
+            matching: None,
+            relink,
+        }
+    }
+
+    /// The tree's matching against the export, as it stands on `db`.
+    async fn match_tree(
+        &self,
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+    ) -> Result<Matching, OxidGeneError> {
+        let tree = TreeRecords::load(db, tree_id).await?;
+        let identities = GeneanetRepo::identities_in_tree(db, tree_id).await?;
+        let outside = outside_of(db, &tree, &identities).await?;
+        Ok(self.match_persons(&tree, &identities, outside))
     }
 
     fn ask_page(&mut self, feed: HistoryFeed, offset: u32) {
@@ -190,12 +203,7 @@ impl LinkSession {
         if !self.conversation.idle() {
             return Ok(self.conversation.step(GeneanetSyncPhase::Histories, 0, 0));
         }
-        let tree = TreeRecords::load(context.db, tree_id).await?;
-        let identities = GeneanetRepo::identities_in_tree(context.db, tree_id).await?;
-        let candidates = outside_candidates(&tree, &identities);
-        let links = MediaLinkRepo::list_by_persons(context.db, &candidates).await?;
-        let outside = outside_tree(&candidates, &identities, &links);
-        self.matching = Some(self.match_persons(&tree, &identities, outside));
+        self.matching = Some(self.match_tree(context.db, tree_id).await?);
         Ok(self.conversation.step(GeneanetSyncPhase::Ready, 0, 0))
     }
 
@@ -487,7 +495,15 @@ impl LinkSession {
         }
         let tree = TreeRecords::load(&txn, tree_id).await?;
         let pending = self
-            .write_link(viewer, context, &txn, tree_id, matching, choices, &tree)
+            .write_link(
+                viewer,
+                context.profiles,
+                &txn,
+                tree_id,
+                matching,
+                choices,
+                &tree,
+            )
             .await?;
         pending.record(&txn).await?;
         commit_tx(txn).await
@@ -502,7 +518,7 @@ impl LinkSession {
     async fn write_link(
         &self,
         viewer: &ViewerContext,
-        context: &SyncContext<'_>,
+        profiles: &ProfileService,
         txn: &impl ConnectionTrait,
         tree_id: Uuid,
         matching: &Matching,
@@ -571,8 +587,7 @@ impl LinkSession {
         let affected = invalidation::affected_persons_of_all(txn, &touched).await?;
         let refresh =
             oxidgene_core::collections::sorted_unique(affected.into_iter().chain(touched));
-        context
-            .profiles
+        profiles
             .invalidate_for_mutation(txn, tree_id, &refresh)
             .await?;
         Ok(pending)
@@ -793,7 +808,8 @@ impl LinkSession {
         GeneanetRepo::insert_identities(txn, inserts).await
     }
 
-    /// The link itself, its cursors the newest entries the window read.
+    /// The link itself, its cursors the newest entries the window read, or
+    /// the export's day when it is older (§5).
     async fn save_link(
         &self,
         txn: &impl ConnectionTrait,
@@ -805,13 +821,20 @@ impl LinkSession {
                 count: i32::try_from(c.count).unwrap_or(i32::MAX),
             })
         };
+        let (editing_since, media_since) = self.since.map(history::since_day).unzip();
         GeneanetRepo::save_link(
             txn,
             &GeneanetLink {
                 tree_id,
                 base: self.base.clone(),
-                editing_cursor: cursor(self.editing.clone().finish().cursor),
-                media_cursor: cursor(self.media.clone().finish().cursor),
+                editing_cursor: cursor(history::link_cursor(
+                    self.editing.clone().finish().cursor,
+                    editing_since,
+                )),
+                media_cursor: cursor(history::link_cursor(
+                    self.media.clone().finish().cursor,
+                    media_since,
+                )),
                 local_cursor: None,
                 synced_at: None,
                 record_writes: false,
@@ -821,6 +844,111 @@ impl LinkSession {
         )
         .await
     }
+}
+
+/// The export `bytes`, named `file_name`, as a `.gw` import of it into
+/// tree `tree_id` would write it, read off the async workers: its records,
+/// the GeneWeb key of each person who has one, and each person by the
+/// import's reference (`@I<n>@`).
+async fn read_export(
+    tree_id: Uuid,
+    bytes: Vec<u8>,
+    file_name: String,
+) -> Result<(TreeRecords, HashMap<Uuid, String>, HashMap<String, Uuid>), OxidGeneError> {
+    crate::service::background_job::parse_off_thread("geneweb", move || {
+        let (database, _) = oxidgene_geneanet::parse_gw(&bytes, &file_name)
+            .map_err(|error| OxidGeneError::Validation(error.to_string()))?;
+        let result = oxidgene_gedcom::geneweb::import_geneweb(&bytes, &file_name, tree_id)
+            .map_err(OxidGeneError::Gedcom)?;
+        let mut keys = HashMap::new();
+        for (position, person) in database.persons.iter().enumerate() {
+            let key = oxidgene_geneanet::key::identity_key(
+                &person.surname,
+                &person.first_name,
+                person.occ,
+            );
+            let id = result.person_by_xref.get(&format!("@I{}@", position + 1));
+            if let (Some(key), Some(id)) = (key, id) {
+                keys.insert(*id, key);
+            }
+        }
+        let by_xref = result.person_by_xref.clone();
+        Ok((TreeRecords::from_import(result), keys, by_xref))
+    })
+    .await
+}
+
+/// Links tree `tree_id` to the Geneanet tree it is being imported from
+/// (docs/geneanet-sync.md §5, the import's link), on the import's
+/// transaction once its records and base are written: when the export's
+/// name is Geneanet's, `<base>_<day>.gw`, and neither the tree nor the base
+/// is linked yet. Each export person is the tree person the import wrote
+/// for it (`imported`, by the import's reference), the persons the import
+/// created for media identifications outside the tree are kept local, and
+/// the histories' cursors are the export's day, so that the first sync
+/// reads what changed on Geneanet since. The window is not open: the first
+/// sync checks the base against the account (`wrong_tree`). Whether it
+/// linked.
+///
+/// # Errors
+///
+/// The export that cannot be read again, or a database read or write that
+/// fails.
+pub(crate) async fn link_at_import(
+    viewer: &ViewerContext,
+    profiles: &ProfileService,
+    txn: &impl ConnectionTrait,
+    tree_id: Uuid,
+    gw: Vec<u8>,
+    file_name: &str,
+    imported: &HashMap<String, Uuid>,
+) -> Result<bool, OxidGeneError> {
+    let Some(name) = history::export_name(file_name) else {
+        return Ok(false);
+    };
+    if GeneanetRepo::link(txn, tree_id).await?.is_some()
+        || GeneanetRepo::link_of_base(txn, &name.base).await?.is_some()
+    {
+        return Ok(false);
+    }
+    let (remote, keys, by_xref) = read_export(tree_id, gw, file_name.to_owned()).await?;
+    let pairs = by_xref
+        .iter()
+        .filter_map(|(xref, remote)| imported.get(xref).map(|person| (*remote, *person)))
+        .collect();
+    let session = LinkSession::new(name.base, remote, keys, Some(name.day), false);
+    let tree = TreeRecords::load(txn, tree_id).await?;
+    let identities = GeneanetRepo::identities_in_tree(txn, tree_id).await?;
+    let matching = Matching {
+        pairs,
+        outside: outside_of(txn, &tree, &identities).await?,
+        proposal: GeneanetLinkProposal::default(),
+    };
+    let pending = session
+        .write_link(
+            viewer,
+            profiles,
+            txn,
+            tree_id,
+            &matching,
+            &GeneanetLinkChoices::default(),
+            &tree,
+        )
+        .await?;
+    pending.record(txn).await?;
+    Ok(true)
+}
+
+/// The tree's persons Geneanet identifies on its media outside its tree,
+/// kept local at a link (§5, step 3).
+async fn outside_of(
+    db: &impl ConnectionTrait,
+    tree: &TreeRecords,
+    identities: &[GeneanetIdentity],
+) -> Result<HashSet<Uuid>, OxidGeneError> {
+    let candidates = outside_candidates(tree, identities);
+    let links = MediaLinkRepo::list_by_persons(db, &candidates).await?;
+    Ok(outside_tree(&candidates, identities, &links))
 }
 
 /// The tree's persons that may be identified outside the tree on

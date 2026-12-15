@@ -7374,6 +7374,7 @@
     "geneanet.archive_files_other": "{count} bestanden",
     "geneanet.done_isolated_one": "{count} persoon is aangemaakt voor iemand die op een foto is geïdentificeerd maar niet in uw stamboom staat.",
     "geneanet.done_isolated_other": "{count} personen zijn aangemaakt voor wie op foto’s is geïdentificeerd maar niet in uw stamboom staat.",
+    "geneanet.done_linked": "De stamboom is gekoppeld aan uw Geneanet-stamboom: Instellingen › Geneanet synchroniseert hem, te beginnen met de wijzigingen die sinds de export op Geneanet zijn gedaan.",
     "geneanet.done_vignettes_one": "{count} identificatiekader is behouden, zodat u kunt zien wie wie is op een foto.",
     "geneanet.done_vignettes_other": "{count} identificatiekaders zijn behouden, zodat u kunt zien wie wie is op een foto.",
     "geneanet.error_bad_archive": "Dit archief kon niet worden gelezen: {files}",

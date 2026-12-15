@@ -191,7 +191,12 @@ impl Fixture {
 
     /// Links the tree to [`EXPORT_GW`] or `gw`, accepting the matching.
     async fn link(&self, gw: &str, local_only: Vec<String>) -> Value {
-        let proposal = self.propose(gw).await;
+        self.link_named(gw, "export.gw", local_only).await
+    }
+
+    /// [`Self::link`], the export named `file_name`.
+    async fn link_named(&self, gw: &str, file_name: &str, local_only: Vec<String>) -> Value {
+        let proposal = self.propose_named(gw, file_name).await;
         let status = self
             .call(
                 Method::POST,
@@ -205,13 +210,20 @@ impl Fixture {
 
     /// Starts linking the tree to `gw`, up to its matching; the matching.
     async fn propose(&self, gw: &str) -> Value {
+        self.propose_named(gw, "export.gw").await
+    }
+
+    /// [`Self::propose`], the export named `file_name`. The window reads
+    /// one entry in the edit history, of 2026-01-01, and none in the media
+    /// history.
+    async fn propose_named(&self, gw: &str, file_name: &str) -> Value {
         let step = self
             .call(
                 Method::POST,
                 "/geneanet/sync/link",
                 Some(json!({
                     "gw_base64": base64::engine::general_purpose::STANDARD.encode(gw),
-                    "file_name": "export.gw",
+                    "file_name": file_name,
                     "base": "base_a",
                     "sosa_reference": 1,
                 })),
@@ -1540,6 +1552,58 @@ async fn first_review(fixture: &Fixture, gw: &str) -> HashMap<String, Value> {
             )
         })
         .collect()
+}
+
+/// A tree imported from an export and linked later to that same export,
+/// which Geneanet's name dates: what changed on Geneanet between the export
+/// and the link shows at the first sync, its cursors starting at the
+/// export's day rather than at the newest entry the window read
+/// (docs/geneanet-sync.md §5).
+#[tokio::test]
+async fn a_link_reads_what_changed_on_geneanet_since_the_export_s_day() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture
+        .link_named(FAMILY_GW, "base_a_2025-12-31.gw", Vec::new())
+        .await;
+    let link = GeneanetRepo::link(&fixture.db, fixture.tree_id())
+        .await
+        .unwrap()
+        .expect("linked");
+    let cursor = |cursor: Option<oxidgene_db::repo::HistoryCursor>| {
+        cursor.map(|c| (c.at.to_string(), c.count))
+    };
+    assert_eq!(
+        cursor(link.editing_cursor),
+        Some(("2025-12-30 22:00:00".to_owned(), 0))
+    );
+    assert_eq!(
+        cursor(link.media_cursor),
+        Some(("2025-12-31 00:00:00".to_owned(), 0))
+    );
+
+    // Geneanet, after the export and before the link: person a's
+    // occupation, the history's newest entry, which the link's window read.
+    let a = fixture.person(KEY_A).await;
+    let mut remote = fixture.remote().await;
+    remote.person_mut(KEY_A).occupation = Some("Carpenter".to_owned());
+    remote.person_mut(KEY_A).digest = "digest-a2".to_owned();
+    remote.editing = vec![edit(2, "2026-01-01T10:00:00+00:00", KEY_A, true)];
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/start",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
+    fixture.converse(step, &remote).await;
+    let review = fixture
+        .call(Method::GET, "/geneanet/sync/review", None)
+        .await;
+    let records = review["records"].as_array().unwrap();
+    assert_eq!(records.len(), 1, "{review}");
+    assert_eq!(records[0]["entity_id"], a.to_string());
+    assert_eq!(records[0]["to_oxidgene"], true, "{review}");
 }
 
 /// An import records each record as imported, the base a later link merges

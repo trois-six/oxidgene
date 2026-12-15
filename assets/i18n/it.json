@@ -7374,6 +7374,7 @@
     "geneanet.archive_files_other": "{count} file",
     "geneanet.done_isolated_one": "È stata creata {count} persona per qualcuno identificato su una foto ma assente dal tuo albero.",
     "geneanet.done_isolated_other": "Sono state create {count} persone per chi è identificato sulle foto ma assente dal tuo albero.",
+    "geneanet.done_linked": "L’albero è collegato al tuo albero Geneanet: Impostazioni › Geneanet lo sincronizza, a partire dalle modifiche fatte su Geneanet dall’esportazione.",
     "geneanet.done_vignettes_one": "È stato conservato {count} riquadro di identificazione, così puoi vedere chi è chi in una foto.",
     "geneanet.done_vignettes_other": "Sono stati conservati {count} riquadri di identificazione, così puoi vedere chi è chi in una foto.",
     "geneanet.error_bad_archive": "Impossibile leggere questo archivio: {files}",

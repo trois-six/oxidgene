@@ -2716,6 +2716,12 @@ type GqlGeneanetImportResult {
 	ten thousand people.
 	"""
 	skipped: [String!]!
+	"""
+	Whether the import linked the tree to the Geneanet tree it came from
+	(docs/geneanet-sync.md §5): the export bore Geneanet's name, and
+	neither the tree nor that Geneanet tree was linked.
+	"""
+	linked: Boolean!
 }
 
 """

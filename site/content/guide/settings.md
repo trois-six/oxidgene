@@ -78,6 +78,8 @@ Download the tree as GEDCOM, GEDZIP or GeneWeb, choose the destination program a
 
 ### Link the tree
 
+A tree [imported from Geneanet with its photos](@/workflows/geneanet-with-photos.md) is already linked: the import links it to your Geneanet tree, and the import's receipt says so. All it takes is that the export bears the name Geneanet gives it, `<your tree>_<date>.gw`. Click **Synchronise** straight away. The steps below are for a tree imported otherwise, from a GEDCOM or GeneWeb file, or whose export was renamed.
+
 1. Download the GeneWeb export (`.gw`) of your tree from Geneanet, as for an [import](@/guide/import-export.md).
 2. Click **Link to my Geneanet tree** and choose the `.gw` file.
 3. Sign in to Geneanet in the window that opens. Once it reaches a page of your tree, it reads the tree's name and turns into a small status panel; if it stays on Geneanet, open your tree in it.
@@ -86,7 +88,7 @@ Download the tree as GEDCOM, GEDZIP or GeneWeb, choose the destination program a
 
 A Geneanet account holds a single tree, so it can be linked to one tree of OxidGene at a time: linking a second tree to the same account stops at the sign-in, until the first is unlinked.
 
-Link with a fresh export of your tree. A Geneanet or GeneWeb import records each person and family as imported, so the first synchronisation after the link tells the two sides apart: what you changed on Geneanet since the import comes under **To OxidGene**, what you changed in OxidGene under **To Geneanet**, and a field changed differently on both sides under **Conflicts**. A tree imported before OxidGene recorded this, or created otherwise, has no such record: the first synchronisation then lists every difference under **To Geneanet**, and **Keep Geneanet for all** in that filter takes Geneanet's values.
+A Geneanet or GeneWeb import records each person and family as imported, so the first synchronisation after the link tells the two sides apart. It reads your Geneanet tree's history again from the day of the export, which Geneanet writes in the file's name: an export a little old will do, as long as it was not renamed. Otherwise, link with an export of the day, as what you changed on Geneanet between the export and the link would not be seen. What you changed on Geneanet since the import comes under **To OxidGene**, what you changed in OxidGene under **To Geneanet**, and a field changed differently on both sides under **Conflicts**. A tree imported before OxidGene recorded this, or created otherwise, has no such record: the first synchronisation then lists every difference under **To Geneanet**, and **Keep Geneanet for all** in that filter takes Geneanet's values.
 
 **Unlink** forgets what OxidGene keeps to synchronise, after a confirmation; nothing is deleted in the tree or on Geneanet. What an import recorded of each person and photo on Geneanet stays, and so does the last state both sides agreed on, so that linking again finds them at once and tells the two sides' changes apart.
 

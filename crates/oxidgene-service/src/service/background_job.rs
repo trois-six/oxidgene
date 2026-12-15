@@ -1232,6 +1232,7 @@ impl BackgroundJobWorker {
             .await?;
 
         let gw = self.read_genealogy(&source).await?;
+        let export = gw.clone();
         let collection = std::mem::take(&mut payload.collection);
         let origin_file = safe_origin_file(job.original_filename.as_deref());
         let progress = Arc::new(geneanet::ImportProgress::cancellable(cancel.clone()));
@@ -1245,7 +1246,7 @@ impl BackgroundJobWorker {
         .await?;
         let transaction = begin_tree_write(&self.db, job.tree_id).await?;
         let import = async {
-            let summary = geneanet::import(
+            let (mut summary, imported) = geneanet::import(
                 &transaction,
                 &store,
                 job.tree_id,
@@ -1261,7 +1262,9 @@ impl BackgroundJobWorker {
             .await?;
             // As for a file import: past the quota, nothing is kept.
             store.check().and_then(|()| progress.check_cancelled())?;
-            self.base_and_projections(&transaction, job.tree_id).await?;
+            summary.linked = self
+                .base_link_and_projections(&transaction, job, export, &imported)
+                .await?;
             progress.check_cancelled()?;
             Ok(summary)
         };
@@ -1279,19 +1282,36 @@ impl BackgroundJobWorker {
     }
 
     /// What a Geneanet import writes once its records are: the tree as
-    /// imported, the base of a later Geneanet link (docs/geneanet-sync.md
-    /// §4), then the tree's projections.
-    async fn base_and_projections(
+    /// imported, the base of the Geneanet link (docs/geneanet-sync.md §4),
+    /// the link itself when the export's name is Geneanet's (§5), then the
+    /// tree's projections. Whether it linked the tree.
+    async fn base_link_and_projections(
         &self,
         transaction: &DatabaseTransaction,
-        tree_id: Uuid,
-    ) -> Result<(), OxidGeneError> {
+        job: &BackgroundJob,
+        export: Vec<u8>,
+        imported: &HashMap<String, Uuid>,
+    ) -> Result<bool, OxidGeneError> {
+        let tree_id = job.tree_id;
         crate::service::geneanet_sync::record_import_base(transaction, tree_id).await?;
+        let viewer =
+            crate::authz::recheck_job(transaction, &job_actor(job), tree_id, Permission::Import)
+                .await?;
+        let linked = crate::service::geneanet_sync::link_at_import(
+            &viewer,
+            &self.profiles,
+            transaction,
+            tree_id,
+            export,
+            job.original_filename.as_deref().unwrap_or_default(),
+            imported,
+        )
+        .await?;
         self.profiles
             .rebuild_tree_full(transaction, tree_id)
             .instrument(tracing::info_span!("import.projections"))
             .await?;
-        Ok(())
+        Ok(linked)
     }
 
     /// Downloads a Geneanet import's archives and fetched pages next to its

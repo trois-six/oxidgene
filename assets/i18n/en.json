@@ -7374,6 +7374,7 @@
     "geneanet.archive_files_other": "{count} files",
     "geneanet.done_isolated_one": "{count} person was created for someone identified on a photo but not in your tree.",
     "geneanet.done_isolated_other": "{count} people were created for those identified on photos but not in your tree.",
+    "geneanet.done_linked": "The tree is linked to your Geneanet tree: Settings › Geneanet synchronises it, starting from the changes made on Geneanet since the export.",
     "geneanet.done_vignettes_one": "{count} identification box was kept, so you can see who is who on a photo.",
     "geneanet.done_vignettes_other": "{count} identification boxes were kept, so you can see who is who on a photo.",
     "geneanet.error_bad_archive": "This archive could not be read: {files}",

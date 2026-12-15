@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-13T11:56:09Z }
+generated: { by: human:maintainer, at: 2026-12-15T09:00:00Z }
 ---
 
 
@@ -624,7 +624,9 @@ the item nor the section: it has no Geneanet window.
 
 ### Not linked
 
-A card says what the synchronisation does, that it runs in a Geneanet
+A tree imported from Geneanet arrives linked when its export bore Geneanet's
+name ([Geneanet Synchronisation §5](geneanet-sync.md#5-linking-a-tree)), and
+shows the linked card at once. A card says what the synchronisation does, that it runs in a Geneanet
 window where the user signs in themselves, and that nothing is written on
 either side before they confirm. **Link to my Geneanet tree** starts the
 link of [Geneanet Synchronisation §5](geneanet-sync.md):

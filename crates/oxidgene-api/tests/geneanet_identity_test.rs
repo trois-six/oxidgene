@@ -117,6 +117,19 @@ impl Fixture {
     /// `person_b` and whose first names somebody outside the tree; and a
     /// wedding photograph naming both spouses with their marriage.
     async fn import_geneanet(&self, scratch: &std::path::Path) {
+        self.import_geneanet_named(&self.tree, scratch, "family.gw")
+            .await;
+    }
+
+    /// [`Self::import_geneanet`] into tree `tree`, the export named
+    /// `file_name`; the import's summary.
+    async fn import_geneanet_named(
+        &self,
+        tree: &str,
+        scratch: &std::path::Path,
+        file_name: &str,
+    ) -> serde_json::Value {
+        let uri = |path: &str| format!("/api/v1/trees/{tree}{path}");
         let mut fetched = serde_json::Map::new();
         let mut url = |view: u32| {
             let url = format!("https://example.invalid/view{view}/normal.png");
@@ -165,10 +178,10 @@ impl Fixture {
         let started = ok(
             &self.app,
             Method::POST,
-            &self.uri("/geneanet/import"),
+            &uri("/geneanet/import"),
             Some(json!({
                 "gw_base64": base64::engine::general_purpose::STANDARD.encode(FAMILY_GW),
-                "file_name": "family.gw",
+                "file_name": file_name,
                 "collection": collection.to_string(),
                 "archive_paths": [],
                 "fetched": fetched,
@@ -181,7 +194,7 @@ impl Fixture {
         let status = ok(
             &self.app,
             Method::GET,
-            &self.uri(&format!("/import-jobs/{job}")),
+            &uri(&format!("/import-jobs/{job}")),
             None,
         )
         .await;
@@ -192,6 +205,7 @@ impl Fixture {
                 .is_none_or(Vec::is_empty),
             "{status}"
         );
+        status["geneanet_result"].clone()
     }
 }
 
@@ -315,11 +329,100 @@ async fn a_geneanet_import_records_every_identity() {
         "one link, the couple's"
     );
 
-    // The tree is not linked: an import records identities alone.
+    // The tree is not linked: the export's name is not Geneanet's, which
+    // gives the base and the day.
     let link = GeneanetRepo::link(&fixture.db, fixture.tree_id())
         .await
         .expect("reads the link");
     assert!(link.is_none());
+}
+
+/// A Geneanet import of an export that bears Geneanet's name links the tree
+/// at once (docs/geneanet-sync.md §5): its base and its day, from which the
+/// first sync reads Geneanet's histories, each person of the export the
+/// person the import wrote, the person identified outside the tree kept
+/// local. Another tree imported from the same Geneanet tree is not linked.
+#[tokio::test]
+async fn a_geneanet_import_of_a_geneanet_export_links_the_tree() {
+    let fixture = Fixture::new().await;
+    let scratch = tempfile::tempdir().expect("a scratch directory");
+    let summary = fixture
+        .import_geneanet_named(&fixture.tree, scratch.path(), "base_a_2026-03-14.gw")
+        .await;
+    assert_eq!(summary["linked"], true, "{summary}");
+    let link = GeneanetRepo::link(&fixture.db, fixture.tree_id())
+        .await
+        .expect("reads the link")
+        .expect("linked");
+    assert_eq!(link.base, "base_a");
+    let cursor = |cursor: Option<oxidgene_db::repo::HistoryCursor>| {
+        cursor.map(|c| (c.at.to_string(), c.count))
+    };
+    assert_eq!(
+        cursor(link.editing_cursor),
+        Some(("2026-03-13 22:00:00".to_owned(), 0))
+    );
+    assert_eq!(
+        cursor(link.media_cursor),
+        Some(("2026-03-14 00:00:00".to_owned(), 0))
+    );
+    assert_eq!(link.local_cursor, None);
+    assert_eq!(link.synced_at, None);
+
+    // Nobody created, nobody waiting: the person outside the tree is kept
+    // local, every other person holds their key.
+    let identities = fixture.identities().await;
+    let persons: Vec<&GeneanetIdentity> = identities
+        .iter()
+        .filter(|identity| matches!(identity.record, GeneanetRecord::Person(_)))
+        .collect();
+    assert_eq!(persons.len(), KEYS.len() + 1, "{persons:?}");
+    assert_eq!(
+        persons
+            .iter()
+            .filter(|identity| identity.remote_key.is_none())
+            .map(|identity| identity.local_only)
+            .collect::<Vec<_>>(),
+        [true]
+    );
+    let status = ok(
+        &fixture.app,
+        Method::GET,
+        &fixture.uri("/geneanet/sync"),
+        None,
+    )
+    .await;
+    assert_eq!(status["linked"], true, "{status}");
+    assert_eq!(status["waiting"], 0, "{status}");
+    let bases = GeneanetRepo::base_of_tree(&fixture.db, fixture.tree_id())
+        .await
+        .expect("reads the base");
+    assert_eq!(bases.len(), KEYS.len() + 1, "{bases:?}");
+    assert!(bases.iter().all(|row| row.remote_record.is_none()));
+
+    // The account's Geneanet tree is this tree's: another import of it
+    // links nothing.
+    let other = ok(
+        &fixture.app,
+        Method::POST,
+        "/api/v1/trees",
+        Some(json!({ "name": "Again" })),
+    )
+    .await["id"]
+        .as_str()
+        .expect("a tree id")
+        .to_owned();
+    let summary = fixture
+        .import_geneanet_named(&other, scratch.path(), "base_a_2026-03-15.gw")
+        .await;
+    assert_eq!(summary["linked"], false, "{summary}");
+    let other: Uuid = other.parse().expect("a tree id");
+    assert!(
+        GeneanetRepo::link(&fixture.db, other)
+            .await
+            .expect("reads the link")
+            .is_none()
+    );
 }
 
 #[tokio::test]

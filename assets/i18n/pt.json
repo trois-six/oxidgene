@@ -7374,6 +7374,7 @@
     "geneanet.archive_files_other": "{count} ficheiros",
     "geneanet.done_isolated_one": "Foi criada {count} pessoa para alguém identificado numa fotografia mas ausente da sua árvore.",
     "geneanet.done_isolated_other": "Foram criadas {count} pessoas para quem foi identificado em fotografias mas está ausente da sua árvore.",
+    "geneanet.done_linked": "A árvore está ligada à sua árvore do Geneanet: Definições › Geneanet sincroniza-a, a partir das alterações feitas no Geneanet desde a exportação.",
     "geneanet.done_vignettes_one": "Foi mantida {count} caixa de identificação, para que possa ver quem é quem numa fotografia.",
     "geneanet.done_vignettes_other": "Foram mantidas {count} caixas de identificação, para que possa ver quem é quem numa fotografia.",
     "geneanet.error_bad_archive": "Não foi possível ler este arquivo: {files}",

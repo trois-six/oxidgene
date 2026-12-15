@@ -91,6 +91,8 @@ OxidGene récupère ensuite les médias par la fenêtre de connexion : tous avec
 
 Quand **Import terminé** s’affiche, le bilan compte les personnes, familles, événements, sources, lieux, images et documents importés, ainsi que les rattachements créés entre les médias et les personnes, les couples et les événements. Il indique aussi combien de personnes ont été créées pour des gens identifiés sur des photos mais absents de votre arbre, et combien de zones d’identification ont été conservées pour voir qui est qui sur une photo. Les médias qui n’ont pas pu être importés sont listés, et les éventuels avertissements se trouvent derrière une ligne à déplier.
 
+Si votre export porte le nom que lui donne Geneanet, `<votre arbre>_<date>.gw`, l’import lie aussi l’arbre à votre arbre Geneanet, et le bilan le dit. **Synchroniser**, dans la section [Geneanet des paramètres](@/guide/settings.fr.md#geneanet-bureau), montre alors ce qui a changé de chaque côté depuis l’export : sur Geneanet depuis le jour de l’export, dans OxidGene depuis l’import.
+
 ### Homonymes dans votre arbre
 
 Si une personne créée à partir d’une photo porte le même nom qu’une personne déjà présente dans votre arbre, le bilan la liste sous **Homonymes dans votre arbre**. Selon Geneanet, ce sont deux personnes différentes : c’est pourquoi OxidGene ne les fusionne jamais de lui-même. Pour chacune :

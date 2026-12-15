@@ -7374,6 +7374,7 @@
     "geneanet.archive_files_other": "{count} Dateien",
     "geneanet.done_isolated_one": "{count} Person wurde für jemanden angelegt, der auf einem Foto identifiziert ist, aber nicht in Ihrem Stammbaum steht.",
     "geneanet.done_isolated_other": "{count} Personen wurden für diejenigen angelegt, die auf Fotos identifiziert sind, aber nicht in Ihrem Stammbaum stehen.",
+    "geneanet.done_linked": "Der Stammbaum ist mit Ihrem Geneanet-Stammbaum verknüpft: Einstellungen › Geneanet synchronisiert ihn, beginnend mit den Änderungen, die seit dem Export auf Geneanet vorgenommen wurden.",
     "geneanet.done_vignettes_one": "{count} Markierungsrahmen wurde beibehalten, damit Sie sehen, wer auf einem Foto wer ist.",
     "geneanet.done_vignettes_other": "{count} Markierungsrahmen wurden beibehalten, damit Sie sehen, wer auf einem Foto wer ist.",
     "geneanet.error_bad_archive": "Dieses Archiv konnte nicht gelesen werden: {files}",

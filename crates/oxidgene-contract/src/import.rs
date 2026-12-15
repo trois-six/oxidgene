@@ -104,6 +104,11 @@ pub struct GeneanetImportSummary {
     /// that photo and no more: losing one scan is not a reason to throw away
     /// ten thousand people.
     pub skipped: Vec<String>,
+    /// Whether the import linked the tree to the Geneanet tree it came from
+    /// (docs/geneanet-sync.md §5): the export bore Geneanet's name, and
+    /// neither the tree nor that Geneanet tree was linked.
+    #[serde(default)]
+    pub linked: bool,
 }
 
 impl MediaCounts {

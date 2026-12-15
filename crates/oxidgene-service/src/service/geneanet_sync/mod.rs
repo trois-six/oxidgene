@@ -47,6 +47,7 @@ use crate::media::MediaStore;
 use crate::profile::ProfileService;
 use crate::workdir::WorkDir;
 pub(crate) use import_base::record_import_base;
+pub(crate) use link::link_at_import;
 
 /// The format the change history records a sync's writes under, with the
 /// `import` category (docs/geneanet-sync.md §11.3).

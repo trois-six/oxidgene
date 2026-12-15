@@ -7435,6 +7435,7 @@
     "geneanet.done_isolated_many": "Utworzono {count} osób dla rozpoznanych na zdjęciach, ale niewystępujących w Twoim drzewie.",
     "geneanet.done_isolated_one": "Utworzono {count} osobę dla kogoś, kto został rozpoznany na zdjęciu, ale nie występuje w Twoim drzewie.",
     "geneanet.done_isolated_other": "Utworzono {count} osób dla rozpoznanych na zdjęciach, ale niewystępujących w Twoim drzewie.",
+    "geneanet.done_linked": "Drzewo jest połączone z Twoim drzewem w Geneanet: Ustawienia › Geneanet je synchronizuje, począwszy od zmian wprowadzonych w Geneanet od czasu eksportu.",
     "geneanet.done_vignettes_few": "Zachowano {count} ramki identyfikacyjne, aby było widać, kto jest kim na zdjęciu.",
     "geneanet.done_vignettes_many": "Zachowano {count} ramek identyfikacyjnych, aby było widać, kto jest kim na zdjęciu.",
     "geneanet.done_vignettes_one": "Zachowano {count} ramkę identyfikacyjną, aby było widać, kto jest kim na zdjęciu.",

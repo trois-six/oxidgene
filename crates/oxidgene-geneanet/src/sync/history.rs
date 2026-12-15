@@ -12,7 +12,7 @@
 //! offset and its cursor keeps it as written. Either way an entry's date is
 //! a [`NaiveDateTime`] by the time it is compared.
 
-use chrono::{DateTime, NaiveDateTime};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, TimeDelta};
 use serde::{Deserialize, Deserializer};
 
 use crate::key::RemoteKey;
@@ -518,5 +518,73 @@ pub fn group_media(entries: &[MediaEntry]) -> Vec<RemoteKey> {
 fn push_once(list: &mut Vec<RemoteKey>, key: &RemoteKey) {
     if !list.contains(key) {
         list.push(key.clone());
+    }
+}
+
+/// What the name of a GeneWeb export says, as Geneanet names it:
+/// `<base>_<YYYY-MM-DD>.gw`, the base and the day of the export.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ExportName {
+    /// The GeneWeb base name.
+    pub base: String,
+    /// The day Geneanet wrote the export.
+    pub day: NaiveDate,
+}
+
+/// The base and the day a GeneWeb export's file name gives, when it is
+/// Geneanet's: `<base>_<YYYY-MM-DD>.gw`, the extension in any case, and the
+/// ` (1)` a browser adds to a second download of one name tolerated.
+pub fn export_name(file_name: &str) -> Option<ExportName> {
+    let stem = file_name
+        .len()
+        .checked_sub(3)
+        .filter(|&at| file_name.is_char_boundary(at))
+        .filter(|&at| file_name[at..].eq_ignore_ascii_case(".gw"))
+        .map(|at| &file_name[..at])?;
+    let stem = match stem.strip_suffix(')').and_then(|s| s.rsplit_once(" (")) {
+        Some((name, copy)) if !copy.is_empty() && copy.bytes().all(|b| b.is_ascii_digit()) => name,
+        _ => stem,
+    };
+    let (base, day) = stem.rsplit_once('_')?;
+    let day = NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()?;
+    let valid = !base.is_empty()
+        && base
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+    valid.then(|| ExportName {
+        base: base.to_owned(),
+        day,
+    })
+}
+
+/// The cursors of both histories from which a walk reads every entry since
+/// the start of `day`, the day of an export (docs/geneanet-sync.md §5): the
+/// edit history's, in UTC, two hours before the day's midnight, which is
+/// the midnight of Geneanet's local time, summer or winter; the media
+/// history's, in that local time, at midnight. An entry the export already
+/// holds is read again for nothing: it agrees with the base.
+pub fn since_day(day: NaiveDate) -> (Cursor, Cursor) {
+    let midnight = day.and_time(NaiveTime::MIN);
+    let editing = Cursor {
+        at: midnight - TimeDelta::hours(2),
+        count: 0,
+    };
+    let media = Cursor {
+        at: midnight,
+        count: 0,
+    };
+    (editing, media)
+}
+
+/// The cursor a link stores for one history: the newest entry it read,
+/// unless the export it was given is older, whose day's cursor (`since`)
+/// then makes the first sync read what changed since the export. `None`
+/// when the history was empty and the export gives no day: every later
+/// entry is new.
+pub fn link_cursor(newest: Option<Cursor>, since: Option<Cursor>) -> Option<Cursor> {
+    match (newest, since) {
+        (Some(newest), Some(since)) if since.at < newest.at => Some(since),
+        (Some(newest), _) => Some(newest),
+        (None, since) => since,
     }
 }

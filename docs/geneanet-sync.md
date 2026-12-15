@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-13T11:55:43Z }
+generated: { by: human:maintainer, at: 2026-12-15T09:00:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -159,12 +159,12 @@ synchronisation's own state.
 |---|---|
 | `tree_id` | The tree, unique |
 | `base` | The GeneWeb base name, as the history and the saisie API take it; unique, an account's one tree being linked to one tree at a time |
-| `editing_cursor` | The date and the number of entries at that date of the newest edit history entry the last sync read (two columns, [Data Model](data-model.md#geneanet-synchronisation)) |
+| `editing_cursor` | The date and the number of entries at that date of the newest edit history entry the last sync read, or, before the first sync, where it starts reading (§5) (two columns, [Data Model](data-model.md#geneanet-synchronisation)) |
 | `media_cursor` | The same for the media history |
 | `local_cursor` | The id of the newest `audit_entry` of the tree the last sync covered |
 | `synced_at` | When the last sync finished, or `null` before the first |
 | `record_writes` | Whether phase 3's record-by-record writes are enabled (§11.1) |
-| `place_format` | Geneanet's place format for the tree, from `API_GET_CONFIG` (`gwf_place_format`) |
+| `place_format` | Geneanet's place format for the tree, from `API_GET_CONFIG` (`gwf_place_format`); none for a link an import made without the window, which the first write to Geneanet (phase 3) reads |
 | `replaced_at` | When OxidGene handed the user the file that replaces the Geneanet tree, until the link after the replacement or its cancellation (§9.2) |
 
 **`geneanet_identity`**: one per linked record.
@@ -230,15 +230,31 @@ is at the next sync, without a change.
 
 ## 5. Linking a tree
 
-A tree is linked once, from the Geneanet section of the tree's settings
+A tree imported from Geneanet is linked by its import; any other tree is
+linked once, from the Geneanet section of the tree's settings
 ([Tree Settings](ui-settings.md)).
+
+**The import's link.** A Geneanet import ([Geneanet Media
+Import](geneanet-media-import.md)) whose export bears the name Geneanet
+gives its exports, `<base>_<YYYY-MM-DD>.gw` (a browser's ` (1)` for a second
+download of one name tolerated), links the tree in its own transaction, once
+its records and their base are written, when neither the tree nor that base
+is linked: the base from the name, each export person the person the import
+wrote for them, the persons it created for identifications outside the tree
+kept local (step 3), and the histories' cursors the export's day, as below.
+The window is not asked for anything: the first sync checks the base
+against the account's (`wrong_tree`), and `place_format` waits for the first
+write to Geneanet. The import's summary says the tree is linked. The link
+of the settings is for a tree imported otherwise, a `.gw` or GEDCOM file,
+or imported before the import linked, or whose export was renamed.
 
 1. **The GeneWeb export.** The user gives the `.gw` file of their Geneanet
    tree, as for an import. It is the whole remote tree, read without a
    request.
 2. **The window.** The user signs in; OxidGene reads the base name, the
    Sosa reference `iz`, the newest entry of each history (the starting
-   cursors) and `API_GET_CONFIG`. A base another tree is linked to ends
+   cursors when the export's name gives no day, below) and
+   `API_GET_CONFIG`. A base another tree is linked to ends
    the link at once (`linked_elsewhere`): the account's one tree is
    unlinked from that tree first. The link's last step checks it again.
 3. **The matching.** Each person of the export is matched to a person of
@@ -285,9 +301,19 @@ A tree is linked once, from the Geneanet section of the tree's settings
 
 The link is one transaction: the export's persons left unmatched are
 created in the tree with the families between persons of both sides, every
-identity and base row is written, and the link with the newest entry of each
-history as its cursors (none for a history still empty, whose every later
-entry is new) and no change history cursor: the first sync compares every
+identity and base row is written, and the link with its cursors and no
+change history cursor. The export is the remote tree as of its day, not as
+of the link: an export that bears Geneanet's name for this base starts each
+history's cursor at the beginning of that day, for the edit history two
+hours before its midnight in UTC, Geneanet's local midnight summer and
+winter, and for the media history, which writes local time, at its midnight;
+the first sync then reads every change Geneanet recorded since, the export's
+own included, which agree with the base and show nothing. Otherwise, an
+export renamed, or a link after a replacement, which takes a fresh export
+(§9.2), the cursors are the newest entry of each history the window read,
+none for a history still empty, whose every later entry is new; a change
+made on Geneanet between such an export and the link is then not read.
+The first sync compares every
 linked record, which is how the differences found at the link show; a
 record Geneanet's history does not name takes as Geneanet's state the one
 the link found beside its base, else the base, and a record still holding
@@ -345,9 +371,9 @@ cursor's date past its count, is reached; one request is the usual case.
 The history keeps everything since the tree was created, and a sync that
 has not run for a long time reads more pages, not more records. Entries of
 one second keep their order, the newest first, so the new entries of the
-cursor's second are the first of it. At the link (§5) nothing is new: the
-newest entry's date and the number of entries of that date become the
-cursor.
+cursor's second are the first of it. The link (§5) starts the cursor at the
+export's day, or at the newest entry it read when the export's name does
+not give its day.
 
 The new entries name the records to read, each key once:
 
@@ -800,8 +826,8 @@ thing, on the user's own tree:
 
 | Phase | Delivers |
 |---|---|
-| 0 | A Geneanet import records each person's GeneWeb key and its media identities, and a `.gw` file import each person's key; the three tables of §4. The index is not in a `.gw`: the link (§5) reads it |
-| 1 | Linking (§5), reading both histories and the changed records, the merge, the review and conflicts, and applying Geneanet's changes to OxidGene; local changes are listed as waiting for a push |
+| 0 | A Geneanet import records each person's GeneWeb key and its media identities, and a `.gw` file import each person's key; the three tables of §4. The index is not in a `.gw`: the first sync reads it (§6.2) |
+| 1 | Linking (§5), by the settings or by a Geneanet import, from the export's day; reading both histories and the changed records, the merge, the review and conflicts, and applying Geneanet's changes to OxidGene; local changes are listed as waiting for a push |
 | 2 | The full push (§9.2) and the re-link after a replacement |
 | 3 | Record-by-record writes of persons, families and media (§9.1, §10.3), behind the setting of §11.1 |
 

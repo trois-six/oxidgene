@@ -91,6 +91,8 @@ Nothing more is needed from Geneanet at this point: your media are already on yo
 
 When **Import complete** appears, the receipt counts the persons, families, events, sources, places, images and documents imported, and the attachments made between media and persons, couples and events. It also says how many persons were created for people identified on photos but not in your tree, and how many identification boxes were kept to show who is who on a photo. Media that could not be imported are listed, and any warnings sit behind a line you can unfold.
 
+If your export bears the name Geneanet gives it, `<your tree>_<date>.gw`, the import also links the tree to your Geneanet tree, and the receipt says so. **Synchronise**, in the [Geneanet section of the settings](@/guide/settings.md#geneanet-desktop), then shows what changed on each side since the export: on Geneanet since the day of the export, in OxidGene since the import.
+
 ### Same names in your tree
 
 If someone created from a photo bears the same name as a person already in your tree, the receipt lists them under **Same names in your tree**. Geneanet says they are different people, which is why OxidGene never merges them on its own. For each one, either:
