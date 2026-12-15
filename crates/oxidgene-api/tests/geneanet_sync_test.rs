@@ -280,6 +280,9 @@ struct Remote {
     files: HashMap<String, Vec<u8>>,
     /// Keys whose graph Geneanet answers with bytes that are no graph.
     garbled: Vec<String>,
+    /// Whether Geneanet hands its saisie answers back converted to text:
+    /// each byte read as Latin-1 and written as UTF-8.
+    as_text: bool,
 }
 
 impl Remote {
@@ -313,7 +316,15 @@ impl Remote {
             }
             "saisie" => {
                 let body = request::body_bytes(request["body"].as_str().unwrap()).unwrap();
-                base64::engine::general_purpose::STANDARD.encode(self.saisie(url, &body))
+                let mut bytes = self.saisie(url, &body);
+                if self.as_text {
+                    bytes = bytes
+                        .iter()
+                        .map(|b| char::from(*b))
+                        .collect::<String>()
+                        .into_bytes();
+                }
+                base64::engine::general_purpose::STANDARD.encode(bytes)
             }
             "media_collection" => self.collection.clone().unwrap().to_string(),
             "fetch" => base64::engine::general_purpose::STANDARD.encode(&self.files[url]),
@@ -1629,6 +1640,48 @@ async fn a_link_reads_what_changed_on_geneanet_since_the_export_s_day() {
             "not_found": [],
         })
     );
+}
+
+/// Geneanet hands its binary answers back converted to text, every byte
+/// over 127 written as UTF-8: the sync reads them back as they were
+/// (docs/geneanet-sync.md §3).
+#[tokio::test]
+async fn answers_converted_to_text_are_read_back() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let a = fixture.person(KEY_A).await;
+    let mut remote = fixture.remote().await;
+    remote.as_text = true;
+    // Indexes and lengths over 127, and a name past ASCII.
+    for person in remote.persons.values_mut() {
+        person.index += 1000;
+    }
+    remote.persons = remote
+        .persons
+        .into_values()
+        .map(|person| (person.index, person))
+        .collect();
+    remote.person_mut(KEY_A).occupation = Some(format!("Charpentier {}", "é".repeat(80)));
+    remote.person_mut(KEY_A).digest = "digest-a2".to_owned();
+    remote.editing = vec![edit(2, "2026-01-02T10:00:00+00:00", KEY_A, true)];
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/start",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
+    fixture.converse(step, &remote).await;
+    let review = fixture
+        .call(Method::GET, "/geneanet/sync/review", None)
+        .await;
+    assert_eq!(review["read"]["not_found"], json!([]), "{review}");
+    assert_eq!(review["read"]["persons"], 1, "{review}");
+    let records = review["records"].as_array().unwrap();
+    assert_eq!(records.len(), 1, "{review}");
+    assert_eq!(records[0]["entity_id"], a.to_string());
+    assert_eq!(records[0]["to_oxidgene"], true, "{review}");
 }
 
 /// A person the edit history names whom Geneanet does not find by their

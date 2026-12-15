@@ -40,8 +40,7 @@ use uuid::Uuid;
 use super::apply::{Refs, Writer};
 use super::records::{Index, TreeRecords, life_years};
 use super::{
-    Conversation, LANGUAGE, SYNC_CATEGORY, SyncContext, answer_bytes, answer_failure, failed,
-    sync_details,
+    Conversation, LANGUAGE, SYNC_CATEGORY, SyncContext, answer_failure, failed, sync_details,
 };
 use crate::profile::{ProfileService, invalidation};
 use crate::service::history::Change;
@@ -191,9 +190,7 @@ impl LinkSession {
                     }
                 }
                 Ask::Config => {
-                    let decoded = answer_bytes(&answer)
-                        .and_then(|bytes| request::decode::<write::Config>(&bytes).ok());
-                    let Some(config) = decoded else {
+                    let Ok(config) = super::sync::decoded::<write::Config>(&answer) else {
                         return Ok(failed(GeneanetSyncFailure::Refused));
                     };
                     self.place_format = canonical::clean(Some(&config.gwf_place_format));

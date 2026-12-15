@@ -147,6 +147,18 @@ protobuf (verified 2026-12-07). `oxidgene-geneanet` therefore declares the
 subset of messages it uses as Rust structures with `prost`'s derive macros,
 without a build script or `protoc`.
 
+An answer may come back converted to text: on a real account
+(2026-12-15), every `graph_v2` answer was whole UTF-8, each byte over 127
+written as two, so that no length of the message held. Where the
+conversion happens is not established (V11, §12). An answer that does not
+decode, and is whole UTF-8 past ASCII, is read back character by
+character, each the Latin-1 or Windows-1252 byte it stands for, and decoded
+again; one that lost bytes (a replacement character) cannot be, and its
+person is listed as not found (§6.2). A decode failure is logged by the
+answer's shape only: the decoder's field path, whether it is UTF-8, its
+count of bytes over 127 and an outline of its fields and lengths, never a
+value.
+
 ## 4. Data kept by OxidGene
 
 Three tables, in the initial migration, deleted with their tree and purged
@@ -831,6 +843,7 @@ thing, on the user's own tree:
 | V8 | The first path segment of the media history: `/my-tree/`, as the edit history's (2026-12-07) | Done |
 | V9 | Does the proxy answer `API_ALL_PERSONS` (every person with its key and index, paged) and `API_LAST_MODIFIED_PERSONS` (a date range)? Either would save requests at the first synchronisation; §6.2 does without them | Phase 1 |
 | V10 | The `arbre` names of `API_EDIT_FAMILY`, `API_EDIT_FAMILY_REQUEST` and `API_GET_CONFIG`: `edit_family_request` and `edit_family` **observed** (2026-12-07, §3); `get_config`, never called by the forms observed, and whether `API_GRAPH_TREE_V2` resolves a key folded as `oxidgene-geneanet` folds it, **still open** | Partly done; the rest before a release |
+| V11 | Where `graph_v2` answers are converted to text (whole UTF-8, every byte over 127 doubled, 2026-12-15): the proxy, for which requests, and whether the website's own calls are; whether `edit_person` and `edit_family` answers are too | Phase 1, open: worked around by reading the answer back |
 
 ## 13. Delivery phases
 

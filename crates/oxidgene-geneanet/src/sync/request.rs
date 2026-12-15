@@ -349,3 +349,60 @@ fn outline_into(bytes: &[u8], depth: usize, out: &mut String, limit: usize) {
         out.push(' ');
     }
 }
+
+/// The bytes an answer was before a text conversion read them as
+/// Latin-1, or Windows-1252, and wrote them as UTF-8: each character back
+/// to its byte. `None` when `bytes` are not UTF-8, hold no character past
+/// ASCII, or hold one neither encoding has a byte for — a conversion that
+/// lost bytes, which nothing can undo.
+///
+/// Observed on `graph_v2` answers (2026-12-15): whole UTF-8, every byte
+/// over 127 doubled, so that no length of the message held.
+pub fn undo_text_conversion(bytes: &[u8]) -> Option<Vec<u8>> {
+    let text = std::str::from_utf8(bytes).ok()?;
+    if text.is_ascii() {
+        return None;
+    }
+    text.chars().map(byte_of).collect()
+}
+
+/// The Latin-1 or Windows-1252 byte a character stands for.
+fn byte_of(c: char) -> Option<u8> {
+    if let Ok(byte) = u8::try_from(u32::from(c)) {
+        return Some(byte);
+    }
+    // Windows-1252's characters for 0x80-0x9F; its five unassigned bytes
+    // are read as the C1 controls of the same value, above.
+    const CP1252: [(char, u8); 27] = [
+        ('\u{20ac}', 0x80),
+        ('\u{201a}', 0x82),
+        ('\u{0192}', 0x83),
+        ('\u{201e}', 0x84),
+        ('\u{2026}', 0x85),
+        ('\u{2020}', 0x86),
+        ('\u{2021}', 0x87),
+        ('\u{02c6}', 0x88),
+        ('\u{2030}', 0x89),
+        ('\u{0160}', 0x8a),
+        ('\u{2039}', 0x8b),
+        ('\u{0152}', 0x8c),
+        ('\u{017d}', 0x8e),
+        ('\u{2018}', 0x91),
+        ('\u{2019}', 0x92),
+        ('\u{201c}', 0x93),
+        ('\u{201d}', 0x94),
+        ('\u{2022}', 0x95),
+        ('\u{2013}', 0x96),
+        ('\u{2014}', 0x97),
+        ('\u{02dc}', 0x98),
+        ('\u{2122}', 0x99),
+        ('\u{0161}', 0x9a),
+        ('\u{203a}', 0x9b),
+        ('\u{0153}', 0x9c),
+        ('\u{017e}', 0x9e),
+        ('\u{0178}', 0x9f),
+    ];
+    CP1252
+        .iter()
+        .find_map(|(character, byte)| (*character == c).then_some(*byte))
+}

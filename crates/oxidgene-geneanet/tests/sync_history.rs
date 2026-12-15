@@ -542,3 +542,45 @@ fn the_outline_of_protobuf_bytes_names_fields_and_lengths_only() {
         wire_outline(&cut, 400)
     );
 }
+
+/// A graph whose bytes went through a text conversion, Latin-1 or
+/// Windows-1252 read and UTF-8 written, decodes again once undone.
+#[test]
+fn an_answer_converted_to_text_decodes_once_the_conversion_is_undone() {
+    use oxidgene_geneanet::sync::proto::read;
+    use oxidgene_geneanet::sync::request::{decode, encode, undo_text_conversion};
+    let graph = read::GraphTree {
+        nodes_asc: vec![read::Node {
+            id: -4_611_686_018_427_387_904,
+            person: read::PersonTree {
+                index: 123_456,
+                lastname: "BRANCHÉ".repeat(20),
+                firstname: "Person Ä".to_owned(),
+                ..read::PersonTree::default()
+            },
+            ifam: Some(987_654),
+        }],
+        ..read::GraphTree::default()
+    };
+    let bytes = encode(&graph);
+    let latin1: String = bytes.iter().map(|b| char::from(*b)).collect();
+    assert!(decode::<read::GraphTree>(latin1.as_bytes()).is_err());
+    let undone = undo_text_conversion(latin1.as_bytes()).expect("undone");
+    assert_eq!(decode::<read::GraphTree>(&undone).unwrap(), graph);
+
+    // Windows-1252 writes 0x80-0x9F as other characters.
+    let cp1252: String = bytes
+        .iter()
+        .map(|b| match b {
+            0x80 => '\u{20ac}',
+            0x93 => '\u{201c}',
+            0x9f => '\u{0178}',
+            other => char::from(*other),
+        })
+        .collect();
+    let undone = undo_text_conversion(cp1252.as_bytes()).expect("undone");
+    assert_eq!(undone, bytes);
+    // Bytes that are no text, and text that lost bytes, are left alone.
+    assert_eq!(undo_text_conversion(&[0xff, 0x01]), None);
+    assert_eq!(undo_text_conversion("a\u{fffd}b".as_bytes()), None);
+}

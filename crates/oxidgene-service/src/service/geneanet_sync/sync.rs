@@ -486,7 +486,7 @@ impl SyncSession {
 
 /// A saisie answer as the message its mode answers; a refused mode
 /// otherwise (docs/geneanet-sync.md §12, V10).
-fn decoded<M: oxidgene_geneanet::sync::proto::Message + Default>(
+pub(super) fn decoded<M: oxidgene_geneanet::sync::proto::Message + Default>(
     answer: &GeneanetAnswer,
 ) -> Result<M, GeneanetSyncFailure> {
     let message = std::any::type_name::<M>().rsplit("::").next().unwrap_or("");
@@ -494,27 +494,38 @@ fn decoded<M: oxidgene_geneanet::sync::proto::Message + Default>(
         tracing::warn!(message, "a saisie answer of a Geneanet sync is not base64");
         return Err(GeneanetSyncFailure::Refused);
     };
-    request::decode::<M>(&bytes).map_err(|error| {
-        // The decoder's chain names the field and the wire problem, never
-        // a value; the first byte says how the answer starts, as a field
-        // of a message or as text.
-        let first = bytes.first().copied().unwrap_or_default();
-        tracing::warn!(
-            message,
-            bytes = bytes.len(),
-            error = format!("{error:#}"),
-            first_field = first >> 3,
-            first_wire = first & 7,
-            text_like = matches!(first, b'<' | b'{' | b'['),
-            // Protobuf bytes with varints over 127 are seldom UTF-8 whole:
-            // when they are, a text conversion went through them.
-            whole_utf8 = std::str::from_utf8(&bytes).is_ok(),
-            high_bytes = bytes.iter().filter(|b| **b >= 0x80).count(),
-            outline = request::wire_outline(&bytes, 600),
-            "a saisie answer of a Geneanet sync was not decoded"
-        );
-        GeneanetSyncFailure::Refused
-    })
+    // Geneanet may hand a binary answer back converted to text, every byte
+    // over 127 written as UTF-8 (docs/geneanet-sync.md §3): undone, the
+    // bytes are the message again.
+    let undone = || {
+        let restored = request::undo_text_conversion(&bytes)?;
+        let decoded = request::decode::<M>(&restored).ok()?;
+        tracing::info!(message, "a saisie answer converted to text was read back");
+        Some(decoded)
+    };
+    request::decode::<M>(&bytes)
+        .or_else(|error| undone().ok_or(error))
+        .map_err(|error| {
+            // The decoder's chain names the field and the wire problem, never
+            // a value; the first byte says how the answer starts, as a field
+            // of a message or as text.
+            let first = bytes.first().copied().unwrap_or_default();
+            tracing::warn!(
+                message,
+                bytes = bytes.len(),
+                error = format!("{error:#}"),
+                first_field = first >> 3,
+                first_wire = first & 7,
+                text_like = matches!(first, b'<' | b'{' | b'['),
+                // Protobuf bytes with varints over 127 are seldom UTF-8 whole:
+                // when they are, a text conversion went through them.
+                whole_utf8 = std::str::from_utf8(&bytes).is_ok(),
+                high_bytes = bytes.iter().filter(|b| **b >= 0x80).count(),
+                outline = request::wire_outline(&bytes, 600),
+                "a saisie answer of a Geneanet sync was not decoded"
+            );
+            GeneanetSyncFailure::Refused
+        })
 }
 
 /// One page of a history, read from its JSON; what it held is logged by
