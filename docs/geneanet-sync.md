@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-15T09:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-15T11:30:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -372,7 +372,7 @@ A link and a sync are conversations of steps between the client and the
 server ([API](api.md), Geneanet synchronisation): the server builds each
 step's requests, the client runs them in the Geneanet window and hands their
 answers back, and the next step follows from them. While it waits on the window, the
-client wakes every 200 ms: the desktop's window hands its page's answers
+client wakes every 200 ms, as the import does: the desktop's window hands its page's answers
 over on the application's event loop, which otherwise runs only on the
 next event of the user's, and an answer then waited minutes (observed
 2026-12-15). The server holds each

@@ -1328,8 +1328,7 @@ async fn follow_login(
     mut connect_error: Signal<Option<String>>,
     mut open: Signal<Step>,
 ) {
-    use futures_util::StreamExt as _;
-    while let Some(event) = rx.next().await {
+    while let Some(event) = crate::geneanet::next_from_window(&mut rx).await {
         let progress = match event {
             GeneanetEvent::Opened => Connecting::WaitingForLogin,
             GeneanetEvent::SignedIn => Connecting::Collecting { done: 0, total: 0 },
@@ -1524,8 +1523,7 @@ async fn gather_media(
     mut fetch_progress: Signal<Option<(usize, usize)>>,
     mut preview_error: Signal<Option<String>>,
 ) {
-    use futures_util::StreamExt as _;
-    while let Some(event) = rx.next().await {
+    while let Some(event) = crate::geneanet::next_from_window(&mut rx).await {
         match event {
             GeneanetEvent::Fetched {
                 url,

@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Media Import — recovering the person↔photo links"
 description: "Recovering the person↔photo links a Geneanet export drops, through the media API, the GeneWeb join key, and size matching."
 tags: [oxidgene, specification, geneanet, media, import]
-generated: { by: human:maintainer, at: 2026-12-07T17:33:14Z }
+generated: { by: human:maintainer, at: 2026-12-15T11:30:00Z }
 ---
 
 # Geneanet Media Import — recovering the person↔photo links
@@ -790,6 +790,12 @@ rejected rather than treated as usable files.
 
 Requests go out one at a time. Parallelism provides little benefit and makes
 traffic more likely to trigger automated-client detection.
+
+While the import waits on the login window, it wakes every 200 ms, as the
+synchronisation does ([Geneanet Synchronisation §6.1](geneanet-sync.md#61-steps)):
+the window's messages reach the application on its event loop, which an
+idle application runs only on the user's next event, so a message could
+otherwise wait minutes.
 
 The heavier pass is one `HEAD` per deposit for size matching. It is irreducible
 because no endpoint reports deposit byte lengths in bulk, which is why the

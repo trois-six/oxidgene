@@ -308,6 +308,33 @@ pub fn use_geneanet_bridge() -> Option<GeneanetBridge> {
     try_use_context::<GeneanetBridge>()
 }
 
+/// How often a wait on a Geneanet window wakes.
+const WAKE_MS: u32 = 200;
+
+/// The next message of a Geneanet window, `None` once it is gone; every
+/// wait on one, the import's and the synchronisation's, reads through it.
+///
+/// The desktop's window hands what its page says over on the application's
+/// event loop, which runs only when something happens: a page answering is
+/// not such a thing (its IPC callback runs inside GTK's iteration, and an
+/// idle loop then waits for the next event without calling the
+/// application), so an answer waited for the next mouse move, minutes at a
+/// time (observed 2026-12-15). Waking every 200 ms while waiting is
+/// what makes the loop run, take what the page said and pass on what the
+/// UI queued since.
+pub async fn next_from_window<T>(
+    rx: &mut futures_channel::mpsc::UnboundedReceiver<T>,
+) -> Option<T> {
+    use futures_util::StreamExt as _;
+    use futures_util::future::{Either, select};
+    loop {
+        let tick = std::pin::pin!(crate::utils::sleep_ms(WAKE_MS));
+        if let Either::Left((message, _)) = select(rx.next(), tick).await {
+            return message;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

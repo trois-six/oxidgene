@@ -198,7 +198,7 @@ async fn open_window(
 ) -> Result<(UnboundedReceiver<SyncWindowEvent>, String, Option<i32>), &'static str> {
     let (events, mut rx) = unbounded();
     bridge.open_sync(events, strings, base);
-    while let Some(event) = next_event(&mut rx).await {
+    while let Some(event) = crate::geneanet::next_from_window(&mut rx).await {
         match event {
             SyncWindowEvent::Ready {
                 base,
@@ -284,34 +284,12 @@ async fn run_step(
     Ok(answers)
 }
 
-/// How often the conversation wakes while it waits on the window.
-const WAKE_MS: u32 = 200;
-
-/// The window's next event, `None` once it is gone.
-///
-/// The desktop's window hands what its page says over on the application's
-/// event loop, which runs only when something happens: a page answering is
-/// not such a thing, and its answer then waited for the next mouse move,
-/// minutes at a time (observed 2026-12-15). Waking every [`WAKE_MS`] while
-/// a conversation waits is what makes the loop run, take the answer and
-/// pass the requests queued since.
-async fn next_event(rx: &mut UnboundedReceiver<SyncWindowEvent>) -> Option<SyncWindowEvent> {
-    use futures_util::StreamExt as _;
-    use futures_util::future::{Either, select};
-    loop {
-        let tick = std::pin::pin!(crate::utils::sleep_ms(WAKE_MS));
-        if let Either::Left((event, _)) = select(rx.next(), tick).await {
-            return event;
-        }
-    }
-}
-
 /// The window's next answer; the error is a message key.
 async fn next_answer(
     rx: &mut UnboundedReceiver<SyncWindowEvent>,
 ) -> Result<GeneanetAnswer, &'static str> {
     loop {
-        match next_event(rx).await {
+        match crate::geneanet::next_from_window(rx).await {
             Some(SyncWindowEvent::Answer(answer)) => return Ok(answer),
             Some(SyncWindowEvent::Failed(failure)) => return Err(failure.i18n_key()),
             Some(SyncWindowEvent::Cancelled) | None => return Err("geneanet_sync.cancelled"),
