@@ -506,6 +506,11 @@ fn decoded<M: oxidgene_geneanet::sync::proto::Message + Default>(
             first_field = first >> 3,
             first_wire = first & 7,
             text_like = matches!(first, b'<' | b'{' | b'['),
+            // Protobuf bytes with varints over 127 are seldom UTF-8 whole:
+            // when they are, a text conversion went through them.
+            whole_utf8 = std::str::from_utf8(&bytes).is_ok(),
+            high_bytes = bytes.iter().filter(|b| **b >= 0x80).count(),
+            outline = request::wire_outline(&bytes, 600),
             "a saisie answer of a Geneanet sync was not decoded"
         );
         GeneanetSyncFailure::Refused

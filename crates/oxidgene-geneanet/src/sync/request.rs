@@ -237,3 +237,115 @@ pub fn percent_encode(bytes: &[u8]) -> String {
     }
     out
 }
+
+/// The shape of protobuf bytes that did not decode, for a log: each field
+/// as its number and wire type, a varint without its value, a
+/// length-delimited field by its length, read as nested fields when its
+/// bytes are a sequence of fields (`2{…}`) and otherwise as bytes, `u` when
+/// they are UTF-8 (`3:12u`); a length past the end of its message is
+/// marked `!` with what remained (`2:300!120`), where the walk stops. No
+/// value of the message is in it. At most `limit` characters.
+pub fn wire_outline(bytes: &[u8], limit: usize) -> String {
+    let mut out = String::new();
+    outline_into(bytes, 3, &mut out, limit);
+    out
+}
+
+/// A varint at the start of `bytes`: its value and its length.
+fn varint(bytes: &[u8]) -> Option<(u64, usize)> {
+    let mut value = 0u64;
+    for (at, byte) in bytes.iter().enumerate().take(10) {
+        value |= u64::from(byte & 0x7f) << (7 * at);
+        if byte & 0x80 == 0 {
+            return Some((value, at + 1));
+        }
+    }
+    None
+}
+
+/// Whether `bytes` read whole as a sequence of fields.
+fn is_fields(bytes: &[u8]) -> bool {
+    let mut at = 0;
+    while at < bytes.len() {
+        let Some((key, used)) = varint(&bytes[at..]) else {
+            return false;
+        };
+        at += used;
+        let skip = match key & 7 {
+            0 => varint(&bytes[at..]).map(|(_, n)| n),
+            1 => Some(8),
+            5 => Some(4),
+            2 => varint(&bytes[at..]).and_then(|(len, n)| usize::try_from(len).ok().map(|l| n + l)),
+            _ => None,
+        };
+        match skip {
+            Some(n) if key >> 3 != 0 && at + n <= bytes.len() => at += n,
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn outline_into(bytes: &[u8], depth: usize, out: &mut String, limit: usize) {
+    use std::fmt::Write as _;
+    let mut at = 0;
+    while at < bytes.len() && out.len() < limit {
+        let Some((key, used)) = varint(&bytes[at..]) else {
+            out.push_str("?key");
+            return;
+        };
+        at += used;
+        let (field, wire) = (key >> 3, key & 7);
+        let _ = write!(out, "{field}:");
+        match wire {
+            0 => {
+                let Some((_, n)) = varint(&bytes[at..]) else {
+                    out.push_str("v?");
+                    return;
+                };
+                at += n;
+                out.push('v');
+            }
+            1 | 5 => {
+                at += if wire == 1 { 8 } else { 4 };
+                out.push(if wire == 1 { 'q' } else { 'd' });
+            }
+            2 => {
+                let Some((len, n)) = varint(&bytes[at..]) else {
+                    out.push_str("L?");
+                    return;
+                };
+                at += n;
+                let remaining = bytes.len().saturating_sub(at);
+                let len = usize::try_from(len).unwrap_or(usize::MAX);
+                if len > remaining {
+                    let _ = write!(out, "{len}!{remaining}");
+                    return;
+                }
+                let inner = &bytes[at..at + len];
+                at += len;
+                // Text has no control byte; a message almost always has
+                // one, in its keys and small lengths.
+                let text = std::str::from_utf8(inner)
+                    .is_ok_and(|t| t.chars().all(|c| !c.is_control() || c.is_whitespace()));
+                if depth > 0 && !inner.is_empty() && !text && is_fields(inner) {
+                    out.push('{');
+                    outline_into(inner, depth - 1, out, limit);
+                    out.push('}');
+                } else {
+                    let utf8 = if std::str::from_utf8(inner).is_ok() {
+                        "u"
+                    } else {
+                        ""
+                    };
+                    let _ = write!(out, "{len}{utf8}");
+                }
+            }
+            other => {
+                let _ = write!(out, "w{other}");
+                return;
+            }
+        }
+        out.push(' ');
+    }
+}

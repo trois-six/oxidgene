@@ -512,3 +512,33 @@ fn a_link_reads_again_from_the_day_of_an_older_export() {
         .collect();
     assert_eq!(read, ["person a", "person b"]);
 }
+
+#[test]
+fn the_outline_of_protobuf_bytes_names_fields_and_lengths_only() {
+    use oxidgene_geneanet::sync::proto::read;
+    use oxidgene_geneanet::sync::request::{encode, wire_outline};
+    let graph = read::GraphTree {
+        nodes_asc: vec![read::Node {
+            id: 300,
+            person: read::PersonTree {
+                index: 7,
+                lastname: "Branch".to_owned(),
+                ..read::PersonTree::default()
+            },
+            ifam: None,
+        }],
+        ..read::GraphTree::default()
+    };
+    let bytes = encode(&graph);
+    let outline = wire_outline(&bytes, 400);
+    assert!(outline.starts_with("1:{1:v 2:{1:v 2:v 3:6u "), "{outline}");
+    assert!(!outline.contains("Branch"));
+    // A length past the end of its message is marked, and the walk stops.
+    let mut cut = bytes.clone();
+    cut.truncate(bytes.len() - 3);
+    assert!(
+        wire_outline(&cut, 400).contains('!'),
+        "{}",
+        wire_outline(&cut, 400)
+    );
+}
