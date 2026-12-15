@@ -393,9 +393,32 @@ pub struct GeneanetReviewLine {
     /// The field's name, the last part of `path` without its element.
     pub field: String,
     pub kind: GeneanetChangeKind,
+    /// Each side's value as text; an event without its type, which
+    /// `*_event` gives.
     pub base: Option<String>,
     pub oxidgene: Option<String>,
     pub geneanet: Option<String>,
+    /// The type of each side's value when it is an event or an event's
+    /// type, which the reader's language names.
+    #[serde(default)]
+    pub base_event: Option<GeneanetEventLabel>,
+    #[serde(default)]
+    pub oxidgene_event: Option<GeneanetEventLabel>,
+    #[serde(default)]
+    pub geneanet_event: Option<GeneanetEventLabel>,
+}
+
+/// An event's type in a line of the review: OxidGene's type, and the
+/// description of an event of no type of OxidGene's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetEventLabel")
+)]
+pub struct GeneanetEventLabel {
+    pub event_type: oxidgene_core::enums::EventType,
+    pub description: Option<String>,
 }
 
 /// A person or a family that changed.

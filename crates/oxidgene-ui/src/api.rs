@@ -61,12 +61,13 @@ pub use oxidgene_contract::geneanet::{
     GwInspection, IndexedArchive, NeededMedia,
 };
 pub use oxidgene_contract::geneanet_sync::{
-    GeneanetAnswer, GeneanetAnswers, GeneanetApply, GeneanetChangeKind, GeneanetFieldChoice,
-    GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart, GeneanetManualMatch,
-    GeneanetMediaChange, GeneanetMediaChangeKind, GeneanetPush, GeneanetRead, GeneanetReceipt,
-    GeneanetRecordChange, GeneanetRecordKind, GeneanetRequest, GeneanetRequestKind,
-    GeneanetResolution, GeneanetReview, GeneanetReviewLine, GeneanetReviewRecord, GeneanetSide,
-    GeneanetStatus, GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,
+    GeneanetAnswer, GeneanetAnswers, GeneanetApply, GeneanetChangeKind, GeneanetEventLabel,
+    GeneanetFieldChoice, GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart,
+    GeneanetManualMatch, GeneanetMediaChange, GeneanetMediaChangeKind, GeneanetPush, GeneanetRead,
+    GeneanetReceipt, GeneanetRecordChange, GeneanetRecordKind, GeneanetRequest,
+    GeneanetRequestKind, GeneanetResolution, GeneanetReview, GeneanetReviewLine,
+    GeneanetReviewRecord, GeneanetSide, GeneanetStatus, GeneanetStep, GeneanetSyncFailure,
+    GeneanetSyncPhase, GeneanetUnmatched,
 };
 pub use oxidgene_contract::import::{GeneanetImportSummary, ImportSummary, IsolatedPerson};
 pub use oxidgene_contract::job::{

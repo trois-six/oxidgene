@@ -2666,6 +2666,15 @@ type GqlGeneanetDepositSize {
 }
 
 """
+An event's type in a line of the review: OxidGene's type, and the
+description of an event of no type of OxidGene's.
+"""
+type GqlGeneanetEventLabel {
+	eventType: GqlEventType!
+	description: String
+}
+
+"""
 What an import actually did.
 """
 type GqlGeneanetImportResult {
@@ -3179,9 +3188,20 @@ type GqlGeneanetReviewLine {
 	"""
 	field: String!
 	kind: GqlGeneanetChangeKind!
+	"""
+	Each side's value as text; an event without its type, which
+	`*_event` gives.
+	"""
 	base: String
 	oxidgene: String
 	geneanet: String
+	"""
+	The type of each side's value when it is an event or an event's
+	type, which the reader's language names.
+	"""
+	baseEvent: GqlGeneanetEventLabel
+	oxidgeneEvent: GqlGeneanetEventLabel
+	geneanetEvent: GqlGeneanetEventLabel
 }
 
 """

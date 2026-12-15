@@ -19,9 +19,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use oxidgene_contract::geneanet_sync::{
-    GeneanetApply, GeneanetChangeKind, GeneanetRead, GeneanetReceipt, GeneanetRecordChange,
-    GeneanetRecordKind, GeneanetResolution, GeneanetReview, GeneanetReviewLine,
-    GeneanetReviewRecord, GeneanetSide,
+    GeneanetApply, GeneanetChangeKind, GeneanetEventLabel, GeneanetRead, GeneanetReceipt,
+    GeneanetRecordChange, GeneanetRecordKind, GeneanetResolution, GeneanetReview,
+    GeneanetReviewLine, GeneanetReviewRecord, GeneanetSide,
 };
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::error::OxidGeneError;
@@ -1051,7 +1051,40 @@ fn line(change: &FieldChange) -> GeneanetReviewLine {
         base: display(&change.base),
         oxidgene: display(&change.local),
         geneanet: display(&change.remote),
+        base_event: event_label(&change.base),
+        oxidgene_event: event_label(&change.local),
+        geneanet_event: event_label(&change.remote),
     }
+}
+
+/// The type of a value that is an event, or an event's type, as OxidGene
+/// names it.
+fn event_label(value: &Value) -> Option<GeneanetEventLabel> {
+    use oxidgene_geneanet::sync::vocabulary;
+    let name = serde_json::from_value::<canonical::GwEvent>(value.clone())
+        .map(|event| event.name)
+        .or_else(|_| serde_json::from_value::<canonical::GwEventName>(value.clone()))
+        .ok()?;
+    let (event_type, description) = vocabulary::event_type(&name);
+    Some(GeneanetEventLabel {
+        event_type,
+        description,
+    })
+}
+
+/// An event as text without its type, which the line names apart: its
+/// date, place, source and note.
+fn event_text(event: &canonical::GwEvent) -> Option<String> {
+    let parts: Vec<String> = [
+        event.date.as_ref().map(date_text),
+        event.place.clone(),
+        event.source.clone(),
+        event.note.clone(),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!parts.is_empty()).then(|| parts.join(", "))
 }
 
 /// A value of the canonical form as text: a date as GEDCOM writes it, a
@@ -1069,6 +1102,12 @@ pub(super) fn display(value: &Value) -> Option<String> {
         Value::Object(map) => {
             if let Ok(date) = serde_json::from_value::<canonical::GwDate>(value.clone()) {
                 return Some(date_text(&date));
+            }
+            if let Ok(event) = serde_json::from_value::<canonical::GwEvent>(value.clone()) {
+                return event_text(&event);
+            }
+            if serde_json::from_value::<canonical::GwEventName>(value.clone()).is_ok() {
+                return None;
             }
             if map.len() == 1 {
                 let (variant, inner) = map.iter().next().expect("one entry");
@@ -1753,5 +1792,45 @@ fn collect_neighbours(
         neighbours.children.extend(family.children.iter().cloned());
     } else if parents_too && family.children.contains(me) {
         neighbours.parents.extend(spouses.into_iter().cloned());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use oxidgene_core::enums::EventType;
+    use oxidgene_geneanet::sync::canonical::{GwEvent, GwEventName};
+    use oxidgene_geneanet::sync::merge::{ChangeKind, FieldChange};
+    use oxidgene_geneanet::sync::proto::write::PeventName;
+    use serde_json::Value;
+
+    use super::line;
+
+    /// An event of a line is its type apart, which the reader's language
+    /// names, and the rest as text: never GeneWeb's name of the type.
+    #[test]
+    fn an_event_in_a_line_is_its_type_and_the_rest() {
+        let event = GwEvent {
+            name: GwEventName::Person(PeventName::EpersOccupation),
+            date: None,
+            place: Some("Town A".to_owned()),
+            note: None,
+            source: None,
+            witnesses: Vec::new(),
+        };
+        let value = serde_json::to_value(&event).unwrap();
+        let line = line(&FieldChange {
+            path: "events[2]".to_owned(),
+            kind: ChangeKind::TakeRemote,
+            base: value.clone(),
+            local: value,
+            remote: Value::Null,
+        });
+        assert_eq!(line.base.as_deref(), Some("Town A"));
+        assert_eq!(
+            line.base_event.map(|label| label.event_type),
+            Some(EventType::Occupation)
+        );
+        assert_eq!(line.geneanet, None);
+        assert_eq!(line.geneanet_event, None);
     }
 }

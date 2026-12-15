@@ -16,9 +16,9 @@ use uuid::Uuid;
 
 use crate::api::{
     ApiClient, GeneanetAnswer, GeneanetAnswers, GeneanetApply, GeneanetChangeKind,
-    GeneanetFieldChoice, GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart,
-    GeneanetManualMatch, GeneanetMediaChange, GeneanetMediaChangeKind, GeneanetRead,
-    GeneanetReceipt, GeneanetRecordChange, GeneanetRequest, GeneanetRequestKind,
+    GeneanetEventLabel, GeneanetFieldChoice, GeneanetLinkChoices, GeneanetLinkProposal,
+    GeneanetLinkStart, GeneanetManualMatch, GeneanetMediaChange, GeneanetMediaChangeKind,
+    GeneanetRead, GeneanetReceipt, GeneanetRecordChange, GeneanetRequest, GeneanetRequestKind,
     GeneanetResolution, GeneanetReview, GeneanetReviewRecord, GeneanetSide, GeneanetStatus,
     GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,
 };
@@ -1264,14 +1264,18 @@ fn LineReview(
     rsx! {
         tr { class: if conflict { "geneanet-sync-line-conflict" } else { "" },
             td { {field_label(&i18n, &line.field)} }
-            ValueCell { value: line.base.clone(), note, changed: false }
             ValueCell {
-                value: line.oxidgene.clone(),
+                value: with_event(&i18n, line.base.clone(), line.base_event.as_ref()),
+                note,
+                changed: false,
+            }
+            ValueCell {
+                value: with_event(&i18n, line.oxidgene.clone(), line.oxidgene_event.as_ref()),
                 note,
                 changed: line.kind == GeneanetChangeKind::ToGeneanet,
             }
             ValueCell {
-                value: line.geneanet.clone(),
+                value: with_event(&i18n, line.geneanet.clone(), line.geneanet_event.as_ref()),
                 note,
                 changed: line.kind == GeneanetChangeKind::ToOxidgene,
             }
@@ -1300,6 +1304,26 @@ fn LineReview(
 ///
 /// Every note value of a review is in the form OxidGene stores, sanitized
 /// on the way in (docs/geneanet-sync.md §7.5), whichever side it comes from.
+/// A side's value, its event type named first in the reader's language
+/// when it is an event.
+fn with_event(
+    i18n: &I18n,
+    value: Option<String>,
+    event: Option<&GeneanetEventLabel>,
+) -> Option<String> {
+    let Some(event) = event else {
+        return value;
+    };
+    let mut name = i18n.t(crate::utils::event_type_label_key(event.event_type));
+    if let Some(description) = &event.description {
+        name = format!("{name} ({description})");
+    }
+    Some(match value {
+        Some(value) => format!("{name} — {value}"),
+        None => name,
+    })
+}
+
 #[component]
 fn ValueCell(value: Option<String>, note: bool, changed: bool) -> Element {
     let class = if changed { "geneanet-sync-changed" } else { "" };
@@ -1483,6 +1507,9 @@ mod tests {
                     base: None,
                     oxidgene: None,
                     geneanet: None,
+                    base_event: None,
+                    oxidgene_event: None,
+                    geneanet_event: None,
                 })
                 .collect(),
         }
