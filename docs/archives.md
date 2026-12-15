@@ -273,13 +273,14 @@ crates/oxidgene-archives/
                     cuts texts into segments and tokens, scan.rs reads their
                     words, mod.rs weighs the signals; tests.rs is the corpus
     vocabulary.rs   Loading the citation vocabularies
+    iiif.rs         Reading an image service: a view's image, the largest
+                    size it serves and its tiles at full resolution (§5.2)
     platform/
       mod.rs        The Platform trait and the adapter registry
       query.rs      Percent-encoded query strings
       markup.rs     Attribute and text scans of portal markup, folding
       locality.rs   The forms in which a portal may write a cited locality, and its other names (§5.1)
       select.rs     Choosing the cited register among search results (§4.3)
-      iiif.rs       Reading an image service and building a view's image
       licence.rs    The licences portals declare, told from an attribution
                     by licences.json (§5.2)
       view.rs       The View target of a chosen register (§5.2, §7)
@@ -2618,6 +2619,22 @@ pub struct ArchiveView {
     /// One-based view number in the register: as cited, or as estimated
     /// when the register's numbering differs.
     pub view: u16,
+An IIIF `original` is an image service. `iiif::ImageInfo::parse` reads its
+`info.json` (an anti-bot or maintenance page told apart from a changed
+answer), `whole()` gives the keyword of the whole image (`full` in Image API
+2, `max` in API 3), `largest()` the largest size the service serves within
+the bounds it declares (`maxWidth`, `maxHeight`, `maxArea`: in a profile
+object for API 2, at the top for API 3; `maxHeight` defaulting to
+`maxWidth`), and `bounded_segment()` the size segment asking for it when
+the bounds are below the image's own size, for a service that scales the
+whole image down. A portal may refuse the whole image while its viewer is
+served the tiles at full resolution (a Pleade portal answered `403` to
+`full/full`, its tiles `200`, 2026-12): `tiles(base)` gives, for a service
+declaring tiles at scale factor 1, each tile's address
+(`<base>/<x>,<y>,<w>,<h>/<w>,/0/default.jpg`, `<w>,<h>` for the size in
+API 3) with the box it fills, row by row, the last column and row cropped.
+As for Zoomify, fetching and stitching them stay the caller's.
+
     /// The portal page opened on this view.
     pub url: Url,
     /// The image's persistent address, when the portal publishes one.

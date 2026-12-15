@@ -18,6 +18,7 @@
 
 pub mod catalog;
 pub mod citation;
+pub mod iiif;
 #[cfg(any(test, feature = "live"))]
 pub mod live;
 pub mod platform;

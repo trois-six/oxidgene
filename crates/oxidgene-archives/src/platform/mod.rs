@@ -20,7 +20,7 @@ mod arkotheque;
 mod bach;
 mod caomec2;
 mod gaia;
-pub(crate) mod iiif;
+pub(crate) use crate::iiif;
 pub mod licence;
 mod ligeo;
 pub(crate) mod locality;
