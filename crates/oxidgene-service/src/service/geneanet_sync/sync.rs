@@ -279,7 +279,13 @@ impl SyncSession {
         key: RemoteKey,
         answer: &GeneanetAnswer,
     ) -> Result<(), GeneanetSyncFailure> {
-        let graph = decoded::<read::GraphTree>(answer)?;
+        // A graph not understood leaves its person unread, listed for the
+        // next sync, rather than ending the sync for all the others.
+        let Ok(graph) = decoded::<read::GraphTree>(answer) else {
+            self.read.not_found.push(key);
+            self.done += 1;
+            return Ok(());
+        };
         let located = request::indexes(&graph);
         let asked = located
             .iter()
@@ -489,12 +495,17 @@ fn decoded<M: oxidgene_geneanet::sync::proto::Message + Default>(
         return Err(GeneanetSyncFailure::Refused);
     };
     request::decode::<M>(&bytes).map_err(|error| {
-        // The decoder's message names the field and the wire problem,
-        // never a value.
+        // The decoder's chain names the field and the wire problem, never
+        // a value; the first byte says how the answer starts, as a field
+        // of a message or as text.
+        let first = bytes.first().copied().unwrap_or_default();
         tracing::warn!(
             message,
             bytes = bytes.len(),
-            error = %error,
+            error = format!("{error:#}"),
+            first_field = first >> 3,
+            first_wire = first & 7,
+            text_like = matches!(first, b'<' | b'{' | b'['),
             "a saisie answer of a Geneanet sync was not decoded"
         );
         GeneanetSyncFailure::Refused

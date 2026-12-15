@@ -278,6 +278,8 @@ struct Remote {
     media: Vec<Value>,
     collection: Option<Value>,
     files: HashMap<String, Vec<u8>>,
+    /// Keys whose graph Geneanet answers with bytes that are no graph.
+    garbled: Vec<String>,
 }
 
 impl Remote {
@@ -334,6 +336,9 @@ impl Remote {
                     u32::try_from(asked.identifier_person.oc.unwrap_or(0)).unwrap(),
                 )
                 .to_string();
+                if self.garbled.contains(&wanted) {
+                    return vec![0xff; 8];
+                }
                 // A key Geneanet does not find answers an empty graph.
                 let Some(index) = self
                     .persons
@@ -1637,7 +1642,11 @@ async fn a_person_geneanet_does_not_find_is_listed_and_read_again() {
     fixture.link(FAMILY_GW, Vec::new()).await;
     let mut remote = fixture.remote().await;
     remote.persons.retain(|_, person| key_of(person) != KEY_A);
+    // Person b's graph comes back as bytes that are no graph: listed too,
+    // the sync going on without them.
+    remote.garbled = vec![KEY_B.to_owned()];
     remote.editing = vec![
+        edit(2, "2026-01-02T10:00:01+00:00", KEY_B, true),
         edit(2, "2026-01-02T10:00:00+00:00", KEY_A, true),
         edit(2, "2026-01-01T10:00:00+00:00", KEY_A, true),
     ];
@@ -1653,9 +1662,13 @@ async fn a_person_geneanet_does_not_find_is_listed_and_read_again() {
         .call(Method::GET, "/geneanet/sync/review", None)
         .await;
     assert!(review["records"].as_array().unwrap().is_empty(), "{review}");
-    assert_eq!(review["read"]["edit_entries"], 1, "{review}");
+    assert_eq!(review["read"]["edit_entries"], 2, "{review}");
     assert_eq!(review["read"]["persons"], 0, "{review}");
-    assert_eq!(review["read"]["not_found"], json!([KEY_A]), "{review}");
+    assert_eq!(
+        review["read"]["not_found"],
+        json!([KEY_A, KEY_B]),
+        "{review}"
+    );
 
     // Replacing the Geneanet tree would lose what was not read.
     let push = fixture

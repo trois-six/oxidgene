@@ -398,7 +398,9 @@ of the answer is a `PersonTree` with its index and key, so one request
 records the indexes of the person's parents, spouses and children
 too[^geneweb-plugin-api]. The export carries no index, so the first
 synchronisation reads them this way, for the persons it reads only. A
-person the plugin does not find by their key (an empty graph) is not read:
+person the plugin does not find by their key (an empty graph, or an
+answer that is no graph, which the log describes by its structure) is not
+read:
 the review lists them by key, a replacement waits (§9.2), and applying
 keeps the edit history's cursor before the oldest entry naming them, as for
 a postponed record (§6.5), so that the next sync reads them again. The
