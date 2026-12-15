@@ -334,7 +334,15 @@ impl Remote {
                     u32::try_from(asked.identifier_person.oc.unwrap_or(0)).unwrap(),
                 )
                 .to_string();
-                let index = self.index_of(&wanted);
+                // A key Geneanet does not find answers an empty graph.
+                let Some(index) = self
+                    .persons
+                    .iter()
+                    .find(|(_, p)| key_of(p) == wanted)
+                    .map(|(index, _)| *index)
+                else {
+                    return request::encode(&read::GraphTree::default());
+                };
                 let person = &self.persons[&index];
                 let key = RemoteKey::parse(&wanted).unwrap();
                 request::encode(&read::GraphTree {
@@ -1604,6 +1612,72 @@ async fn a_link_reads_what_changed_on_geneanet_since_the_export_s_day() {
     assert_eq!(records.len(), 1, "{review}");
     assert_eq!(records[0]["entity_id"], a.to_string());
     assert_eq!(records[0]["to_oxidgene"], true, "{review}");
+    // The review says what it read, and since when.
+    assert_eq!(
+        review["read"],
+        json!({
+            "since": "2025-12-30T22:00:00Z",
+            "edit_entries": 1,
+            "media_entries": 0,
+            "persons": 1,
+            "families": 0,
+            "not_found": [],
+        })
+    );
+}
+
+/// A person the edit history names whom Geneanet does not find by their
+/// key is not read: the review lists them, the replacement waits, and
+/// applying keeps the cursor before their entry, so that the next sync
+/// reads it again (docs/geneanet-sync.md §6.2).
+#[tokio::test]
+async fn a_person_geneanet_does_not_find_is_listed_and_read_again() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let mut remote = fixture.remote().await;
+    remote.persons.retain(|_, person| key_of(person) != KEY_A);
+    remote.editing = vec![
+        edit(2, "2026-01-02T10:00:00+00:00", KEY_A, true),
+        edit(2, "2026-01-01T10:00:00+00:00", KEY_A, true),
+    ];
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/start",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
+    fixture.converse(step, &remote).await;
+    let review = fixture
+        .call(Method::GET, "/geneanet/sync/review", None)
+        .await;
+    assert!(review["records"].as_array().unwrap().is_empty(), "{review}");
+    assert_eq!(review["read"]["edit_entries"], 1, "{review}");
+    assert_eq!(review["read"]["persons"], 0, "{review}");
+    assert_eq!(review["read"]["not_found"], json!([KEY_A]), "{review}");
+
+    // Replacing the Geneanet tree would lose what was not read.
+    let push = fixture
+        .call(Method::POST, "/geneanet/sync/push", None)
+        .await;
+    assert_eq!(push["failure"], "review_pending", "{push}");
+
+    fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/apply",
+            Some(json!({ "resolutions": [] })),
+        )
+        .await;
+    let link = GeneanetRepo::link(&fixture.db, fixture.tree_id())
+        .await
+        .unwrap()
+        .expect("linked");
+    assert_eq!(
+        link.editing_cursor.map(|c| (c.at.to_string(), c.count)),
+        Some(("2026-01-02 10:00:00".to_owned(), 0))
+    );
 }
 
 /// An import records each record as imported, the base a later link merges

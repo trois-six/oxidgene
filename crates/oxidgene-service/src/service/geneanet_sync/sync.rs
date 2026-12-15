@@ -63,8 +63,9 @@ pub(super) struct Read {
     pub families: BTreeMap<i32, write::Family>,
     /// The media read.
     pub media: Option<MediaRead>,
-    /// What was not read, one line each.
-    pub warnings: Vec<String>,
+    /// The persons the edit history names that Geneanet did not find by
+    /// their key: not read, and kept for the next sync (§6.2).
+    pub not_found: Vec<RemoteKey>,
 }
 
 /// A sync under way.
@@ -244,10 +245,7 @@ impl SyncSession {
             Some(node) => {
                 self.read.indexes.insert(key, node.index);
             }
-            None => self
-                .read
-                .warnings
-                .push(format!("a person the history names was not found: {key}")),
+            None => self.read.not_found.push(key),
         }
         for node in located {
             if let Some(found) = node.key {

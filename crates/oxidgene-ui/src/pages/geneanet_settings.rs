@@ -17,9 +17,9 @@ use uuid::Uuid;
 use crate::api::{
     ApiClient, GeneanetAnswers, GeneanetApply, GeneanetChangeKind, GeneanetFieldChoice,
     GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart, GeneanetManualMatch,
-    GeneanetMediaChange, GeneanetMediaChangeKind, GeneanetReceipt, GeneanetRecordChange,
-    GeneanetResolution, GeneanetReview, GeneanetReviewRecord, GeneanetSide, GeneanetStatus,
-    GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,
+    GeneanetMediaChange, GeneanetMediaChangeKind, GeneanetRead, GeneanetReceipt,
+    GeneanetRecordChange, GeneanetResolution, GeneanetReview, GeneanetReviewRecord, GeneanetSide,
+    GeneanetStatus, GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,
 };
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::person_picker::PersonPicker;
@@ -931,6 +931,7 @@ fn ReviewCard(tools: Tools, review: GeneanetReview, on_changed: EventHandler<()>
             if records.is_empty() && review.media.is_empty() {
                 p { class: "settings-card-desc", {i18n.t("geneanet_sync.review_empty")} }
             }
+            ReadSummary { read: review.read.clone() }
             div { class: "geneanet-sync-filters", role: "tablist",
                 for (tab, key) in tabs {
                     button {
@@ -995,10 +996,64 @@ fn ReviewCard(tools: Tools, review: GeneanetReview, on_changed: EventHandler<()>
 /// §9.2).
 fn replaceable(review: &GeneanetReview) -> bool {
     review.media.is_empty()
+        && review.read.not_found.is_empty()
         && review
             .records
             .iter()
             .all(|r| !r.needs_choice && !r.to_oxidgene)
+}
+
+/// What the sync read from Geneanet: since when, how many entries and
+/// records, and the persons Geneanet did not find by their key, which the
+/// next sync reads again (docs/geneanet-sync.md §6.2).
+#[component]
+fn ReadSummary(read: GeneanetRead) -> Element {
+    let i18n = use_i18n();
+    let counts = [
+        ("entries", read.edit_entries.to_string()),
+        ("persons", read.persons.to_string()),
+        ("families", read.families.to_string()),
+    ];
+    let args: Vec<(&str, &str)> = counts.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let summary = match read.since {
+        Some(at) => {
+            let since = crate::components::history_diff::format_timestamp(&i18n, at);
+            let mut with_since = args.clone();
+            with_since.push(("since", &since));
+            i18n.t_args("geneanet_sync.read_since", &with_since)
+        }
+        None => i18n.t_args("geneanet_sync.read_whole", &args),
+    };
+    rsx! {
+        p { class: "settings-card-desc", {summary} }
+        if !read.not_found.is_empty() {
+            div { class: "geneanet-sync-warnings",
+                p {
+                    {i18n.t_plural("geneanet_sync.not_found", read.not_found.len())}
+                }
+                ul {
+                    for key in read.not_found.iter() {
+                        li { key: "{key}", {key_label(key)} }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A GeneWeb key (`n|p|oc`) as a reader names the person: first name,
+/// surname, and the occurrence when not zero.
+fn key_label(key: &str) -> String {
+    let mut parts = key.split('|');
+    let (n, p, oc) = (
+        parts.next().unwrap_or_default(),
+        parts.next().unwrap_or_default(),
+        parts.next().unwrap_or_default(),
+    );
+    match oc {
+        "" | "0" => format!("{p} {n}"),
+        oc => format!("{p} {n} ({oc})"),
+    }
 }
 
 /// A step's primary button, which shows a spinner and takes no click while

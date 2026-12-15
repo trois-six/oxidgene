@@ -712,13 +712,19 @@ lists a record.
 - Above the list, **Keep OxidGene for all** and **Keep Geneanet for all**
   settle every line of the filter shown.
 
+Above the filters, a line says what the sync read on Geneanet: since
+when its edit history was read (the whole history when it had no cursor),
+and how many new entries, persons and families; below it, when there are
+any, the persons the history names that Geneanet did not find by their key,
+each by first name, surname and occurrence, read again at the next sync
+([Geneanet Synchronisation §6.2](geneanet-sync.md#62-reading-the-remote-changes)).
 Below the records, the media changes from Geneanet (new media, new or
 removed links, boxes moved, transcripts changed), each of which can be
 postponed, and the count of links to Geneanet's indexed records, which stay
 there. **Apply** is enabled once every conflict, deletion, merge and
 created person is settled or postponed; **Later** leaves the review;
 **Replace my Geneanet tree** follows them when the review lists nothing
-for OxidGene. Apply
+for OxidGene and every person the history names was found. Apply
 writes Geneanet's changes into the tree and ends on a receipt: what changed
 in OxidGene, what waits for Geneanet, what was postponed, and what could not
 be applied. When the tree changed while the review was open, nothing is

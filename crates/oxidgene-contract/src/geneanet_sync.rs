@@ -483,6 +483,35 @@ pub struct GeneanetReview {
     /// Links of the media history to Geneanet's indexed records, for
     /// information (§10.4).
     pub indexed_records: u32,
+    /// What the sync read from Geneanet (docs/geneanet-sync.md §6.2).
+    #[serde(default)]
+    pub read: GeneanetRead,
+}
+
+/// What a sync read from Geneanet, so that a review listing nothing says
+/// what it compared (docs/geneanet-sync.md §6.2).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetRead")
+)]
+pub struct GeneanetRead {
+    /// Where the edit history was read back to: the date of the cursor the
+    /// sync started from; none when the history was read whole.
+    pub since: Option<DateTime<Utc>>,
+    /// The new entries of the edit history.
+    pub edit_entries: u32,
+    /// The new entries of the media history.
+    pub media_entries: u32,
+    /// The persons read.
+    pub persons: u32,
+    /// The families read.
+    pub families: u32,
+    /// The persons the edit history names that Geneanet did not find by
+    /// their key, by that key (`n|p|oc`): not read, and read again at the
+    /// next sync, whose history starts before them.
+    pub not_found: Vec<String>,
 }
 
 /// The reader's choice on one record.

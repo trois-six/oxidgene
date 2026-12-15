@@ -63,7 +63,7 @@ pub use oxidgene_contract::geneanet::{
 pub use oxidgene_contract::geneanet_sync::{
     GeneanetAnswer, GeneanetAnswers, GeneanetApply, GeneanetChangeKind, GeneanetFieldChoice,
     GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart, GeneanetManualMatch,
-    GeneanetMediaChange, GeneanetMediaChangeKind, GeneanetPush, GeneanetReceipt,
+    GeneanetMediaChange, GeneanetMediaChangeKind, GeneanetPush, GeneanetRead, GeneanetReceipt,
     GeneanetRecordChange, GeneanetRecordKind, GeneanetRequest, GeneanetRequestKind,
     GeneanetResolution, GeneanetReview, GeneanetReviewLine, GeneanetReviewRecord, GeneanetSide,
     GeneanetStatus, GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,

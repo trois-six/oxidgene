@@ -19,8 +19,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use oxidgene_contract::geneanet_sync::{
-    GeneanetApply, GeneanetChangeKind, GeneanetReceipt, GeneanetRecordChange, GeneanetRecordKind,
-    GeneanetResolution, GeneanetReview, GeneanetReviewLine, GeneanetReviewRecord, GeneanetSide,
+    GeneanetApply, GeneanetChangeKind, GeneanetRead, GeneanetReceipt, GeneanetRecordChange,
+    GeneanetRecordKind, GeneanetResolution, GeneanetReview, GeneanetReviewLine,
+    GeneanetReviewRecord, GeneanetSide,
 };
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::error::OxidGeneError;
@@ -156,6 +157,22 @@ impl Item {
     }
 }
 
+/// What the sync read from Geneanet, as the review shows it.
+fn read_summary(link: &GeneanetLink, read: &Read) -> GeneanetRead {
+    let count = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    let mut not_found: Vec<String> = read.not_found.iter().map(ToString::to_string).collect();
+    not_found.sort();
+    not_found.dedup();
+    GeneanetRead {
+        since: link.editing_cursor.map(|cursor| cursor.at.and_utc()),
+        edit_entries: count(read.edits.len()),
+        media_entries: count(read.media_entries.len()),
+        persons: count(read.persons.len()),
+        families: count(read.families.len()),
+        not_found,
+    }
+}
+
 /// A sync's review, and what applying it needs.
 pub(super) struct Review {
     items: Vec<Item>,
@@ -167,6 +184,8 @@ pub(super) struct Review {
     pub(super) media: Vec<oxidgene_contract::geneanet_sync::GeneanetMediaChange>,
     /// The media history's links to indexed records (§10.4).
     pub(super) indexed_records: u32,
+    /// What the sync read.
+    read: GeneanetRead,
 }
 
 impl Review {
@@ -182,6 +201,7 @@ impl Review {
             records,
             media: self.media.clone(),
             indexed_records: self.indexed_records,
+            read: self.read.clone(),
         }
     }
 
@@ -192,6 +212,7 @@ impl Review {
     pub(super) fn leaves_nothing_for_oxidgene(&self) -> bool {
         self.media.is_empty()
             && self.renames.is_empty()
+            && self.read.not_found.is_empty()
             && self.items.iter().filter(|item| item.shown()).all(|item| {
                 !item.needs_choice()
                     && !item
@@ -247,6 +268,7 @@ impl Review {
                 .map(super::media::MediaRead::view)
                 .unwrap_or_default(),
             indexed_records: u32::try_from(indexed_records).unwrap_or(u32::MAX),
+            read: read_summary(link, read),
         })
     }
 
@@ -309,7 +331,13 @@ impl Review {
         for (person, key) in &self.renames {
             refs.rekey(key, *person);
         }
-        let (plans, postponed_entries) = self.plans(resolutions, &mut receipt)?;
+        let (plans, mut postponed_entries) = self.plans(resolutions, &mut receipt)?;
+        // A person Geneanet did not find by their key was not read: the
+        // next sync reads their entries again (§6.2).
+        postponed_entries.extend(read.edits.iter().enumerate().filter_map(|(at, entry)| {
+            let key = entry.person.as_ref()?.key();
+            read.not_found.contains(&key).then_some(at)
+        }));
         let pending = prepare_change(viewer, &txn, tree_id, &index, &plans).await?;
 
         let mut writer = Writer::new(&txn, tree_id, refs, &index);

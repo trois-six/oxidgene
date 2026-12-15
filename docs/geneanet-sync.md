@@ -397,7 +397,14 @@ plugin resolves `IdentifierPerson{n, p, oc}` to the person, and every node
 of the answer is a `PersonTree` with its index and key, so one request
 records the indexes of the person's parents, spouses and children
 too[^geneweb-plugin-api]. The export carries no index, so the first
-synchronisation reads them this way, for the persons it reads only.
+synchronisation reads them this way, for the persons it reads only. A
+person the plugin does not find by their key (an empty graph) is not read:
+the review lists them by key, a replacement waits (§9.2), and applying
+keeps the edit history's cursor before the oldest entry naming them, as for
+a postponed record (§6.5), so that the next sync reads them again. The
+review also says what the sync read: the date its edit history was read
+back to, the number of new entries of the edit history and the media
+history, and the persons and families read.
 
 The edit history dates its entries with their offset
 (`2026-01-01T10:00:00+01:00`) and its cursor keeps them in UTC; the media
@@ -695,7 +702,8 @@ may be lost. Record-by-record writes (§9.1) touch none of them.
 1. **Nothing of Geneanet's is lost.** The file is written only while the
    review of the sync just run is held and lists nothing for OxidGene: no
    record changed on Geneanet or needing a choice, no rename, no media
-   change (otherwise `review_pending`). The user synchronises and applies
+   change, no person Geneanet did not find by their key (otherwise
+   `review_pending`). The user synchronises and applies
    first; a review listing only OxidGene's changes is the one to replace
    from.
 2. **The file.** OxidGene answers the `.gw`, the name to save it under

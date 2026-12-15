@@ -2985,6 +2985,40 @@ type GqlGeneanetPush {
 }
 
 """
+What a sync read from Geneanet, so that a review listing nothing says
+what it compared (docs/geneanet-sync.md §6.2).
+"""
+type GqlGeneanetRead {
+	"""
+	Where the edit history was read back to: the date of the cursor the
+	sync started from; none when the history was read whole.
+	"""
+	since: DateTime
+	"""
+	The new entries of the edit history.
+	"""
+	editEntries: Int!
+	"""
+	The new entries of the media history.
+	"""
+	mediaEntries: Int!
+	"""
+	The persons read.
+	"""
+	persons: Int!
+	"""
+	The families read.
+	"""
+	families: Int!
+	"""
+	The persons the edit history names that Geneanet did not find by
+	their key, by that key (`n|p|oc`): not read, and read again at the
+	next sync, whose history starts before them.
+	"""
+	notFound: [String!]!
+}
+
+"""
 What Apply did, or why it did nothing.
 """
 type GqlGeneanetReceipt {
@@ -3124,6 +3158,10 @@ type GqlGeneanetReview {
 	information (§10.4).
 	"""
 	indexedRecords: Int!
+	"""
+	What the sync read from Geneanet (docs/geneanet-sync.md §6.2).
+	"""
+	read: GqlGeneanetRead!
 }
 
 """
