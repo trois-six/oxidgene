@@ -14,7 +14,10 @@ use std::time::Duration;
 
 use serde::Deserialize;
 
-pub use crate::platform::markup::{ANTI_BOT_JSON, Guard, Signature, anti_bot, shows_check_widget};
+pub use crate::platform::markup::{
+    ANTI_BOT_JSON, Guard, Signature, VisibleCheck, anti_bot, anti_bot_refused, shows_check_widget,
+    visible_checks,
+};
 use crate::platform::{Access, BoxFuture, PortalEndpoint};
 
 /// How OxidGene names itself to a portal.
@@ -255,7 +258,7 @@ impl Refusal {
             status,
             title,
             excerpt,
-            signature: anti_bot(body),
+            signature: anti_bot_refused(body),
         }
     }
 

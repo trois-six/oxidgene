@@ -12,10 +12,19 @@ export interface Viewer {
     // or the one of the licence page a target stands behind (its report's
     // `licence`), which the check passes before opening the target.
     licence?: string;
+    // Whether the viewer draws its licence late, read once its `licence` or
+    // its `view` is in the document.
+    licence_late?: boolean;
     // The element whose text is the licence the viewer shows, which tells a
     // licence from a mere attribution beside the same button
     // (crates/oxidgene-archives/src/platform/licences.json).
     licence_text?: string;
+    // The elements, tried in order after `licence_text`, whose first visible
+    // one holds the licence's text.
+    licence_dialog?: string[];
+    // A pattern (a regular expression's source, case-insensitive) of the
+    // text of the control accepting the licence, where `licence` names none.
+    licence_accept?: string;
     // The element showing the one-based view number: an input's value or an
     // element's text, whose first number is read.
     view?: string;
@@ -32,6 +41,9 @@ export interface Viewer {
     // without a portal step, must not match it (docs/archives.md §3.1): the
     // archive is `portal` instead.
     licence_wall?: string;
+    // Whether `licence_wall` asks for the licence only while `licence_text`
+    // is visible with a control matching `licence_accept`.
+    licence_wall_visible?: boolean;
     // For a viewer without an address per view, how its page-number control
     // brings it to a view (the desktop's `go_to.js` reads it).
     go_to?: { input?: string; submit: "change" | "enter" | "blur" | "click"; button?: string };

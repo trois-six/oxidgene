@@ -6,8 +6,10 @@
 //! the view count, and a reuse licence to accept. The live checks' browser
 //! reads it to verify that a target opens on the cited view; the desktop's
 //! archive window reads it to drive a viewer without an address per view to
-//! the cited view (`go_to`). Selectors may be lists, for the viewers a
-//! platform runs on different portals.
+//! the cited view (`go_to`). A browser tool built on the crate reads its
+//! licence fields to tell when a viewer asks the reader to accept a reuse
+//! licence (§5.2); OxidGene never accepts one. Selectors may be lists, for
+//! the viewers a platform runs on different portals.
 
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -28,6 +30,11 @@ pub struct Viewer {
     /// the one of the licence page a target stands behind.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub licence: Option<String>,
+    /// Whether the viewer draws its licence over the page late, after its
+    /// page has loaded (Arkothèque): it is read once its `licence` or its
+    /// `view` is in the document ([`Viewer::ready`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub licence_late: bool,
     /// The element showing the one-based view number: an input's value or
     /// an element's text, whose first number is read.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -40,11 +47,29 @@ pub struct Viewer {
     /// ([`LicenceKind::of`](crate::LicenceKind::of)).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub licence_text: Option<String>,
+    /// The elements, tried in order after `licence_text`, whose first
+    /// visible one holds the licence's text where the dialog `licence_text`
+    /// names is not shown: a wider dialog, or the page itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub licence_dialog: Vec<String>,
+    /// A regular expression (its source, matched case-insensitively) of the
+    /// text or value of the visible button or link accepting the licence,
+    /// for a viewer whose accept control has no selector of its own
+    /// (`licence` names it otherwise).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub licence_accept: Option<String>,
     /// A regular expression of the viewer page's source showing that it asks
     /// the reader to accept a reuse licence before an image, which the live
     /// check refuses for a `display: "iiif"` archive.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub licence_wall: Option<String>,
+    /// Whether `licence_wall` asks for the licence only while its dialog
+    /// (`licence_text`) is visible with a control matching
+    /// `licence_accept`: the viewer's configuration enabling the licence
+    /// stays in the page once the reader accepted it (Ligeo's Monocle
+    /// clickwrap).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub licence_wall_visible: bool,
     /// Whether the live check aborts the viewer's image requests, the view
     /// number showing without them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -53,6 +78,22 @@ pub struct Viewer {
     /// per view.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub go_to: Option<GoTo>,
+}
+
+impl Viewer {
+    /// For a viewer drawing its licence late (`licence_late`), the CSS
+    /// selector list of what shows it ready to be read: its `licence` or its
+    /// `view`, whichever comes first. `None` for a viewer read as soon as
+    /// its page has loaded.
+    pub fn ready(&self) -> Option<String> {
+        self.licence_late.then(|| {
+            [self.licence.as_deref(), self.view.as_deref()]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(", ")
+        })
+    }
 }
 
 /// How the viewer's page-number control is set to a view: the view number
@@ -124,6 +165,53 @@ mod tests {
                 "`{id}`: a button for a click only"
             );
         }
+    }
+
+    #[test]
+    fn a_viewer_drawing_its_licence_late_is_ready_once_it_or_the_view_shows() {
+        let arkotheque = viewer("arkotheque").unwrap();
+        assert_eq!(
+            arkotheque.ready().as_deref(),
+            Some("button[data-cy=\"accept-license\"], input[data-cy=\"input-position-image\"]")
+        );
+        assert_eq!(viewer("gaia").unwrap().ready(), None);
+        for (id, viewer) in VIEWERS.iter() {
+            if viewer.licence_late {
+                assert!(
+                    viewer.licence.is_some(),
+                    "`{id}`: a late licence to wait for"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_licence_fields_hold_together() {
+        for (id, viewer) in VIEWERS.iter() {
+            if viewer.licence_wall_visible {
+                assert!(
+                    viewer.licence_wall.is_some()
+                        && viewer.licence_text.is_some()
+                        && viewer.licence_accept.is_some(),
+                    "`{id}`: a wall shown by a dialog needs the wall, the dialog and its accept control"
+                );
+            }
+            assert!(
+                viewer.licence_dialog.is_empty() || viewer.licence_text.is_some(),
+                "`{id}`: a wider dialog extends `licence_text`"
+            );
+            assert!(
+                viewer.licence_accept.is_none() || viewer.licence.is_none(),
+                "`{id}`: an accept pattern for a control without a selector only"
+            );
+        }
+        let ligeo = viewer("ligeo").unwrap();
+        assert!(ligeo.licence_wall_visible);
+        assert_eq!(ligeo.licence_accept.as_deref(), Some(r"^\s*accepter\s*$"));
+        assert_eq!(ligeo.licence_dialog, [r#"[role="dialog"]"#, "dialog"]);
+        let pleade = viewer("pleade").unwrap();
+        assert!(!pleade.licence_wall_visible);
+        assert_eq!(pleade.licence_dialog, ["main", "body"]);
     }
 
     #[test]

@@ -31,5 +31,9 @@
     "h-captcha",
     "g-recaptcha",
     "/recaptcha/api2/anchor"
+  ],
+  "visible": [
+    { "vendor": "cloudflare", "selector": "#challenge-form, #cf-challenge-running, #challenge-running, #challenge-stage, .cf-turnstile, iframe[src*=\"challenges.cloudflare.com\"]" },
+    { "vendor": "captcha", "selector": ".h-captcha, .g-recaptcha, iframe[src*=\"recaptcha\"], iframe[src*=\"hcaptcha\"]" }
   ]
 }

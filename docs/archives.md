@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Archive Portals — Resolving a Cited Source to Its Image"
 description: "The oxidgene-archives crate, which resolves a cited source to the archive portal page showing its image: the per-country catalogue of national, regional, departmental, cantonal and municipal archives, one adapter per portal platform shared by every archive running it, citation recognition in any convention — the normalized form, the words of the source and citation read with vocabularies kept as data per language, repository records, the cited event and portal addresses — for acts, tables and other series (censuses, military registers, conscription lists, succession tables), the cited person's surname sent only to an index of persons searched by name and compared, unsent, with a decennial table's ranges of surnames, the "Find in the archives" dialog completing a partial citation, the resolution contract, display in the portal's own viewer for every archive — a desktop archive window or a web tab —, attaching cited views over IIIF as a remote multi-page document that can be cropped, built but not offered until the archives can be browsed freely, caching, access etiquette, testing, delivery phases, and a survey of the platforms behind French departmental portals."
 tags: [oxidgene, specification, archives, sources, integration]
-generated: { by: human:maintainer, at: 2026-12-15T12:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-15T13:00:00Z }
 sources:
   - id: arkotheque
     title: "Arkothèque, publishing software for archive services (1 égal 2)"
@@ -624,7 +624,14 @@ its vendor, whether it is a **challenge** — a check a browser passes — or a
 fragments the markup must all hold, and those that rule it out; the first
 match wins, so a vendor's block is listed before its challenge. A list of
 widget fragments (Turnstile, hCaptcha, reCAPTCHA) marks a check that asks
-the reader to answer. A new vendor is one entry.
+the reader to answer. A third list, `visible`, is for a browser tool
+reading the live page (`markup::visible_checks`): per vendor, a CSS
+selector list of a check's elements — Cloudflare's interstitial form and
+stage, its Turnstile widget and frame, hCaptcha's and reCAPTCHA's widgets
+and frames — that make the page a challenge only while one is visible,
+since a portal's page may carry a hidden one; markup alone cannot tell
+them, so the adapters and the window's page script do not read it. A new
+vendor is one entry.
 
 | Vendor | Challenge | Block |
 |---|---|---|
@@ -650,7 +657,11 @@ signature marked `title` looks for its markers in the page's `<title>`
 alone: `blocked`, `firewall` and `suspicious` name a firewall's block page
 there and are too common in a portal's own text to be looked for anywhere
 else (the archive image harvester's list, 2026-12-15). The adapters, the
-window's page script and the live checks read `title` alike.
+window's page script and the live checks read `title` alike. The body of an
+answer with an error status that has no `<title>`, a refusal written as a
+bare sentence (`Your request was blocked`), is read whole for those
+signatures (`anti_bot_refused`, which `Refusal` uses); a portal's own
+answer without a title, its JSON or a fragment, is not.
 A signature describes the check's own page, not a page behind it: F5 and
 Cloudflare add their scripts (`/TSPD/…`, `/cdn-cgi/challenge-platform/…`)
 to every page a browser reaches once it has passed, so those addresses alone
@@ -2618,6 +2629,31 @@ declares only a credit: the overlay's text (`viewers.json`,
 `licence_text`) decides there. A licence is never accepted for the reader
 (§8).
 
+A browser tool built on the crate that reads a viewer's page — the owner's
+inventory of a tree's cited acts, which stops for the owner to answer —
+tells when it asks for a licence from the same data. Per viewer,
+`viewers.json` gives the button accepting the licence (`licence`); the
+element holding the licence's text (`licence_text`), and the elements tried
+after it, in order, where that dialog is not shown (`licence_dialog`:
+Ligeo's any dialog, Pleade's page itself); for a viewer whose accept
+control has no selector of its own, a regular expression of its text
+(`licence_accept`: Ligeo's Monocle clickwrap's `Accepter`, Pleade's
+`J'accepte` or `Accepter`); whether the viewer draws its licence late, so
+that it is read once its `licence` or its `view` is in the document
+(`licence_late`, Arkothèque; `Viewer::ready`); and whether its
+`licence_wall` asks for the licence only while the dialog of `licence_text`
+is visible with a control matching `licence_accept` (`licence_wall_visible`,
+Ligeo, whose configuration enabling the clickwrap stays in the page once
+the reader accepted it). On any platform, `licences.json`'s `prompt`
+(`licence_prompt()`) describes a page asking for a reuse licence: its
+visible text matches one of its `phrases` (« réutilisation des
+informations publiques », « licence de réutilisation », « conditions
+générales de réutilisation »…), a visible button or link matches `accept`
+(`J'accepte`, `Accepter`), and the first visible element of `dialog`, tried
+in order down to the page's body, holds the licence's text. The patterns
+are regular expressions' sources, matched case-insensitively, for the
+tool's browser; a viewer's own fields come before the prompt.
+
 A Zoomify `original` is tiles only. `Zoomify::parse(base, properties)`
 (`OriginalImage::zoomify`, over the `ImageProperties.xml` that
 `zoomify_properties_url` names) gives the pyramid's levels, and
@@ -2870,10 +2906,10 @@ portal's, a script of the window (`go_to.js`) types the first cited view in
 the viewer's own page-number control and submits it, under the progress
 overlay, which says that the view opens. How is data, per platform, in
 `oxidgene-archives`' `platform/viewers.json` — the file the live checks
-read the viewers with (§9.1) —, a viewer's selectors being lists where a
-platform's portals run different viewers: the element showing the view
-number (`view`) and the count (`view_count`), and `go_to`, the control to
-type in (`input`, `view` by default) and how the number is submitted
+read the viewers with (§9.1), and a browser tool their licences (§5.2) —, a
+viewer's selectors being lists where a platform's portals run different
+viewers: the element showing the view number (`view`) and the count
+(`view_count`), and `go_to`, the control to type in (`input`, `view` by default) and how the number is submitted
 (`submit`): a `change` event, that event followed by the Enter key, a
 `blur` event — a control applying the number once left —, or a click of a
 `button`. The collection is the candidate whose portal serves
@@ -3592,8 +3628,9 @@ check, in three places; archives are then picked up from the catalogue:
    for a target behind a reuse licence, the licence page's button —; and,
    for a viewer behind a licence, the element whose text is the licence
    (`licence_text`), read to tell it from an attribution by
-   `platform/licences.json` (§5.2) — a viewer drawing its licence late
-   (Arkothèque) is read once its `licence` or its `view` is in the document;
+   `platform/licences.json` (§5.2), with the other licence fields of §5.2
+   (`licence_late`, `licence_dialog`, `licence_accept`,
+   `licence_wall_visible`) where the viewer needs them;
    for a viewer without an address per view, its `go_to` (§6.1), which the
    `every_viewer_without_an_address_per_view_can_be_driven` test requires.
 

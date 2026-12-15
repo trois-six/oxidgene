@@ -53,14 +53,29 @@ impl Signature {
     }
 }
 
+/// An element of a check asking the reader to answer, for a browser tool
+/// reading the live page: the page is a challenge while one shows. Unlike
+/// a signature or a widget fragment, the element counts only when visible,
+/// since a portal's page may carry a hidden one.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VisibleCheck {
+    /// The vendor, for logs and reports: `cloudflare`, `captcha`…
+    pub vendor: String,
+    /// A CSS selector list of the check's elements.
+    pub selector: String,
+}
+
 #[derive(Debug, Deserialize)]
 struct Signatures {
     signatures: Vec<Signature>,
     widgets: Vec<String>,
+    visible: Vec<VisibleCheck>,
 }
 
-/// The anti-bot pages portals answer in place of their own, and the
-/// fragments of a widget asking the reader to answer a check, as one JSON
+/// The anti-bot pages portals answer in place of their own, the fragments
+/// of a widget asking the reader to answer a check, and the elements of a
+/// check that count only when visible ([`visible_checks`]), as one JSON
 /// document: the adapters read answers with it, the desktop's archive
 /// window classifies its pages with it (`ANTI_BOT_JSON` is handed to its
 /// script), and the live checks' Playwright side reads the same file. A
@@ -74,10 +89,29 @@ static ANTI_BOT: LazyLock<Signatures> = LazyLock::new(|| {
         .unwrap_or_else(|error| panic!("the embedded anti-bot signatures: {error}"))
 });
 
-/// The anti-bot page `markup` is, if any: a page or an answer's body.
+/// The anti-bot page `markup` is, if any: a page or an answer's body. A
+/// signature marked `title` is looked for in the page's `<title>` alone.
 pub fn anti_bot(markup: &str) -> Option<&'static Signature> {
+    matching(markup, false)
+}
+
+/// The anti-bot page the body of an answer with an error status is, if
+/// any: as [`anti_bot`], but a signature marked `title` reads the whole
+/// text of a body that has no `<title>`, a refusal written as a bare
+/// sentence (`Your request was blocked`). Only a refused answer is read so:
+/// a portal's own answer without a title (its JSON, a fragment) may hold
+/// those words.
+pub fn anti_bot_refused(markup: &str) -> Option<&'static Signature> {
+    matching(markup, true)
+}
+
+fn matching(markup: &str, untitled_whole: bool) -> Option<&'static Signature> {
     let lowered = markup.to_lowercase();
-    let title = page_title(&lowered).unwrap_or("");
+    let title = match page_title(&lowered) {
+        Some(title) => title,
+        None if untitled_whole => lowered.as_str(),
+        None => "",
+    };
     ANTI_BOT.signatures.iter().find(|signature| {
         let text = if signature.title {
             title
@@ -109,6 +143,14 @@ pub fn shows_check_widget(markup: &str) -> bool {
         .widgets
         .iter()
         .any(|widget| lowered.contains(widget.as_str()))
+}
+
+/// The elements of a check asking the reader to answer that count only
+/// when visible on the live page, which a browser tool looks for: markup
+/// alone cannot tell them, so neither [`anti_bot`] nor
+/// [`shows_check_widget`] reads them.
+pub fn visible_checks() -> &'static [VisibleCheck] {
+    &ANTI_BOT.visible
 }
 
 /// Whether `answer` is an anti-bot page, challenge or block, rather than
@@ -565,6 +607,21 @@ mod tests {
         }
     }
 
+    /// A refusal without a title, written as a bare sentence, is a
+    /// firewall's block by its whole text; an answer that is no refusal is
+    /// not read so.
+    #[test]
+    fn an_untitled_refusal_is_read_whole() {
+        let bare = "Your request was blocked. Reference 123.";
+        assert_eq!(
+            anti_bot_refused(bare).map(|s| (s.vendor.as_str(), s.guard)),
+            Some(("waf", Guard::Block))
+        );
+        assert_eq!(anti_bot(bare), None);
+        let titled = "<title>Registres</title><p>blocked</p>";
+        assert_eq!(anti_bot_refused(titled), None);
+    }
+
     /// A web application firewall's block page told by its title alone,
     /// the words too common for the whole page.
     #[test]
@@ -629,6 +686,28 @@ mod tests {
         assert!(!shows_check_widget(
             "<meta http-equiv=\"content-security-policy\" content=\"script-src https://challenges.cloudflare.com\">"
         ));
+    }
+
+    #[test]
+    fn lists_the_check_elements_that_count_when_visible() {
+        let checks = visible_checks();
+        assert!(!checks.is_empty());
+        for check in checks {
+            assert!(!check.vendor.is_empty());
+            assert!(
+                check
+                    .selector
+                    .split(',')
+                    .all(|selector| !selector.trim().is_empty()),
+                "{}: an empty selector",
+                check.vendor
+            );
+        }
+        let cloudflare = checks
+            .iter()
+            .find(|check| check.vendor == "cloudflare")
+            .unwrap();
+        assert!(cloudflare.selector.contains(".cf-turnstile"));
     }
 
     #[test]

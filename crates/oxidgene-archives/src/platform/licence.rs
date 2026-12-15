@@ -6,8 +6,9 @@
 //! manifest's `license`), or a credit that asks nothing of the reader
 //! (`© Archives départementales de …`). The rule telling them apart is data,
 //! `licences.json`, which a browser tool reading a viewer's dialog can load
-//! as well. OxidGene accepts no licence on the reader's behalf (§8): the
-//! declaration is for the caller to show or to stop on.
+//! as well, with the way a page of any platform asks the reader to accept a
+//! licence ([`LicencePrompt`]). OxidGene accepts no licence on the reader's
+//! behalf (§8): the declaration is for the caller to show or to stop on.
 
 use std::sync::LazyLock;
 
@@ -15,13 +16,40 @@ use serde::Deserialize;
 
 use super::markup::fold;
 
-/// The rule telling a licence from an attribution, as one JSON document.
+/// The rule telling a licence from an attribution, and the
+/// [`LicencePrompt`] of any platform, as one JSON document.
 pub const LICENCES_JSON: &str = include_str!("licences.json");
 
 #[derive(Deserialize)]
 struct Rule {
     attribution_max_chars: usize,
     licence_words: Vec<String>,
+    prompt: LicencePrompt,
+}
+
+/// How a page or a dialog of any platform asks the reader to accept a
+/// reuse licence (a French portal's « conditions de réutilisation »), for a
+/// browser tool reading the page: its visible text matches one of
+/// `phrases`, and a visible button or link accepts it. A viewer's own
+/// controls ([`Viewer`](crate::Viewer)'s licence fields) come before it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LicencePrompt {
+    /// Regular expressions (their sources, matched case-insensitively) of
+    /// the visible text of a page asking for the licence: any one is enough.
+    pub phrases: Vec<String>,
+    /// A regular expression (its source, matched case-insensitively) of
+    /// the text or value of the visible button or link accepting it.
+    pub accept: String,
+    /// The elements, tried in order, whose first visible one holds the
+    /// licence's text.
+    pub dialog: Vec<String>,
+}
+
+/// How a page of any platform asks the reader to accept a reuse licence
+/// ([`LICENCES_JSON`]'s `prompt`).
+pub fn licence_prompt() -> &'static LicencePrompt {
+    &RULE.prompt
 }
 
 static RULE: LazyLock<Rule> = LazyLock::new(|| {
@@ -146,5 +174,21 @@ mod tests {
             DeclaredLicence::declared(LicenceSource::Manifest, "  "),
             None
         );
+    }
+
+    #[test]
+    fn reads_how_a_page_asks_for_a_licence() {
+        let prompt = licence_prompt();
+        assert!(!prompt.phrases.is_empty());
+        assert!(
+            prompt
+                .phrases
+                .iter()
+                .all(|phrase| !phrase.trim().is_empty())
+        );
+        assert!(prompt.accept.starts_with('^'), "the control's whole text");
+        // The page itself comes last, after every dialog.
+        assert_eq!(prompt.dialog.last().map(String::as_str), Some("body"));
+        assert!(prompt.dialog.contains(&r#"[role="dialog"]"#.to_owned()));
     }
 }

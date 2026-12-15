@@ -38,7 +38,9 @@ pub use catalog::{Archive, CatalogError, Collection, Display, Level, Period};
 pub use citation::{
     Act, ActKind, CallNumber, CitationGrammar, CitationParts, CitedPerson, CitedView, Series, Side,
 };
-pub use platform::licence::{DeclaredLicence, LICENCES_JSON, LicenceKind, LicenceSource};
+pub use platform::licence::{
+    DeclaredLicence, LICENCES_JSON, LicenceKind, LicencePrompt, LicenceSource, licence_prompt,
+};
 pub use platform::viewer::{GoTo, Submit, VIEWERS_JSON, Viewer};
 pub use platform::{Access, Licence, Platform, PortalEndpoint};
 pub use recognize::{

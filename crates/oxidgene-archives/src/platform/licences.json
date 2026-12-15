@@ -1,5 +1,5 @@
 {
-  "comment": "How a reuse licence a portal declares is told from a mere attribution (Archive Portals §5.2). A declared text is an attribution when it is shorter than `attribution_max_chars` characters, once trimmed, and holds none of `licence_words`; a licence otherwise. The words are stems, matched within the text folded: lower case, accents removed. Read by `platform/licence.rs` and by any browser tool that sorts what a viewer shows the same way.",
+  "comment": "How a reuse licence a portal declares is told from a mere attribution, and how a page asks the reader to accept one (Archive Portals §5.2). A declared text is an attribution when it is shorter than `attribution_max_chars` characters, once trimmed, and holds none of `licence_words`; a licence otherwise. The words are stems, matched within the text folded: lower case, accents removed. `prompt` is how a page or a dialog of any platform asks the reader to accept a reuse licence: its visible text matches one of `phrases` and a visible button or link's text or value matches `accept`, both regular expressions' sources matched case-insensitively; the first visible element of `dialog`, tried in order, holds the licence's text. A viewer's own controls (`viewers.json`) come before it. Read by `platform/licence.rs` and by any browser tool that sorts what a viewer shows the same way.",
   "attribution_max_chars": 200,
   "licence_words": [
     "licen",
@@ -10,5 +10,14 @@
     "interdit",
     "commerci",
     "gratuit"
-  ]
+  ],
+  "prompt": {
+    "phrases": [
+      "r.utilisation (des|de) (informations|donn.es) publiques",
+      "licence de r.utilisation",
+      "conditions (g.n.rales )?de r.utilisation"
+    ],
+    "accept": "^\\s*(j.accepte|accepter)\\b",
+    "dialog": ["[role=\"dialog\"]", "dialog", ".modal", "form", "main", "body"]
+  }
 }
