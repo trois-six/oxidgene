@@ -302,7 +302,6 @@ pub fn probe(platform: &str) -> Option<&'static dyn Probe> {
         "gaia" => Some(&crate::platform::Gaia),
         "ligeo" => Some(&crate::platform::Ligeo),
         "mnesys" => Some(&crate::platform::Mnesys),
-        "mnesys-inao" => Some(&crate::platform::MnesysInao),
         "pleade" => Some(&crate::platform::Pleade),
         "prismia" => Some(&crate::platform::Prismia),
         "thot" => Some(&crate::platform::Thot),

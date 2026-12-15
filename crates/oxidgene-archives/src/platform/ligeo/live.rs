@@ -12,7 +12,8 @@
 //!   (Department, France)`);
 //! - a typed facet, `new VT_Control("…",{…"url":"/arcfacette.php?…&id=
 //!   <input>&autoc=1"…})`, whose answer to that address and `&<input>=`
-//!   letters lists the matching values as `button.facette-select`;
+//!   letters lists the matching values as `button.facette-select`, narrowed
+//!   by the settings' `params` the facet counts by (`fld=`);
 //! - a list button, `new VT_Control("…Liste",{…"url":"<prefix>/recherche/
 //!   <search>","name":"<input>_Liste","event":"click"…})`, whose click
 //!   loads that page with `<input>_Liste=1`: every locality of the
@@ -89,6 +90,26 @@ fn list_url(page: &str, field: &str, search: &str) -> Option<String> {
     let url = value[..value.find('"')?].replace("\\/", "/");
     url.starts_with('/')
         .then(|| format!("{url}?type={}&{}=1", encode(search), encode(&name)))
+}
+
+/// The values of the settings' `params` a facet counts by (its `fld=`
+/// fields), as a query to append to its address: `&RECH_dep=Exampledept`.
+/// The form's own facets send the form's inputs so. A portal two archives
+/// share may list both departments' localities in one facet, unqualified
+/// (the bureaux of the Deux-Sèvres and Vienne portal's tables of
+/// successions): the department sent keeps the collection's own.
+fn facet_filter(settings: &Settings, url: &str) -> String {
+    let fields: Vec<&str> = url
+        .split(['?', '&'])
+        .find_map(|pair| pair.strip_prefix("fld="))
+        .map(|fields| fields.split('|').collect())
+        .unwrap_or_default();
+    settings
+        .params
+        .iter()
+        .filter(|(name, _)| fields.contains(&name.as_str()))
+        .map(|(name, value)| format!("&{}={}", encode(name), encode(value)))
+        .collect()
 }
 
 /// The labels a list button's answer lists, without their record counts.
@@ -262,20 +283,29 @@ async fn localities(
         ));
     }
     if let Some(url) = facet_url(form, locality) {
-        // A short list, such as recruitment bureaux, may hold no name
-        // starting with the probe's letters: its most frequent values stand
-        // in.
-        for letters in [PROBE, ""] {
-            let answer = fetch
-                .get(&format!("{url}&{}={letters}", encode(locality)))
-                .await
-                .map_err(|error| Failure::fetch(step, expected, error))?;
-            let values: Vec<String> = of_settings(settings, facet_values(&answer, locality))
-                .iter()
-                .filter_map(|value| named(value))
-                .collect();
-            if !values.is_empty() {
-                return Ok(Some(values));
+        // The facet narrowed by the collection's own inputs, as the form's
+        // facets are, then, should that list nothing, the whole facet. A
+        // short list, such as recruitment bureaux, may hold no name starting
+        // with the probe's letters: its most frequent values stand in.
+        let narrowed = facet_filter(settings, &url);
+        let filters = if narrowed.is_empty() {
+            vec![String::new()]
+        } else {
+            vec![narrowed, String::new()]
+        };
+        for filter in &filters {
+            for letters in [PROBE, ""] {
+                let answer = fetch
+                    .get(&format!("{url}&{}={letters}{filter}", encode(locality)))
+                    .await
+                    .map_err(|error| Failure::fetch(step, expected, error))?;
+                let values: Vec<String> = of_settings(settings, facet_values(&answer, locality))
+                    .iter()
+                    .filter_map(|value| named(value))
+                    .collect();
+                if !values.is_empty() {
+                    return Ok(Some(values));
+                }
             }
         }
         return Ok(Some(Vec::new()));
@@ -537,6 +567,36 @@ mod tests {
         assert_eq!(
             facet_values(answer, "RECH_ville"),
             ["Saint-Exemple", "Saint-Autre-d'Exemple"]
+        );
+    }
+
+    #[test]
+    fn narrows_a_facet_by_the_params_it_counts_by() {
+        let settings: Settings = serde_json::from_value(serde_json::json!({
+            "origin": "https://archives.example.org",
+            "search": "enregistrement",
+            "node": 1,
+            "fields": { "locality": "RECH_bureau" },
+            "params": {
+                "RECH_dep": "Exampledépt",
+                "RECH_images": "1",
+                "RECH_type": "table de successions"
+            }
+        }))
+        .unwrap();
+        let url =
+            "/arcfacette.php?ind=x&fld=RECH_dep|RECH_bureau|RECH_type&nav=1&id=RECH_bureau&autoc=1";
+        // `RECH_images` is no field of the facet.
+        assert_eq!(
+            facet_filter(&settings, url),
+            "&RECH_dep=Exampled%C3%A9pt&RECH_type=table%20de%20successions"
+        );
+        assert_eq!(
+            facet_filter(
+                &settings,
+                "/arcfacette.php?ind=x&fld=RECH_bureau&id=RECH_bureau&autoc=1"
+            ),
+            ""
         );
     }
 

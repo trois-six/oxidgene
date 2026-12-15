@@ -11,51 +11,62 @@
     {
       "id": "registers",
       "acts": ["B", "M", "S", "N", "D", "TD"],
-      "period": [1501, 1932],
-      "platform": "mnesys-inao",
+      "period": [1501, 1951],
+      "platform": "mnesys",
       "portal": {
-        "origin": "https://recherche-archives.savoie.fr",
-        "transport": "any",
-        "form": "recherche_guidee_etat_civil_web",
-        "locality": "geogname",
-        "act": "v2_field_16994445147VTDcz",
-        "acts": {
-          "B": "Baptêmes OU naissances",
-          "N": "Baptêmes OU naissances",
-          "M": "Mariages",
-          "S": "Décès OU sépultures",
-          "D": "Décès OU sépultures",
-          "TD": "Tables"
+        "origin": "https://archives.savoie.fr",
+        "form": "dd4fc308-8993-446a-877e-b2bc78bf8015",
+        "fields": {
+          "locality": "0-controlledAccessGeographicName[]",
+          "act": "3-controlledAccessSubject[]",
+          "year": "1-date"
         },
-        "viewer": "https://archives-numeriques.savoie.fr"
+        "locality_label": ["{locality} (*)"],
+        "locality_lookup": true,
+        "acts": {
+          "B": ["Baptême"],
+          "N": ["Naissance"],
+          "M": ["Mariage"],
+          "S": ["Sépulture"],
+          "D": ["Décès"],
+          "TD": ["Tables décennales", "Tables"]
+        },
+        "image_source": "visualizer"
       }
     },
     {
       "id": "censuses",
       "acts": ["RP"],
-      "period": [1561, 1946],
-      "platform": "mnesys-inao",
+      "period": [1866, 1975],
+      "platform": "mnesys",
       "portal": {
-        "origin": "https://recherche-archives.savoie.fr",
-        "transport": "any",
-        "form": "recherche_guidee_recensement_population_web",
-        "locality": "geogname",
-        "viewer": "https://archives-numeriques.savoie.fr"
+        "origin": "https://archives.savoie.fr",
+        "form": "262dc5f5-3872-4313-bb85-edc4281ebb1b",
+        "fields": {
+          "locality": "0-controlledAccessGeographicName[]",
+          "year": "1-date[]"
+        },
+        "locality_label": ["{locality} (*)"],
+        "locality_lookup": true,
+        "image_source": "visualizer"
       }
     },
     {
       "id": "military-registers",
       "acts": ["RM"],
-      "period": [1867, 1921],
-      "platform": "mnesys-inao",
+      "period": [1867, 1940],
+      "platform": "mnesys",
       "portal": {
-        "origin": "https://recherche-archives.savoie.fr",
-        "transport": "any",
-        "form": "recherche_guidee_registres_matricules_web",
-        "act": "v2_field_14018083293lbOPp",
-        "acts": { "RM": "Registre matricules de la classe SAUF Répertoire" },
-        "year": { "field": "v2_field_1498829392winon2", "value": "\"Classe {year}\"" },
-        "viewer": "https://archives-numeriques.savoie.fr"
+        "origin": "https://archives.savoie.fr",
+        "form": "8dbfcf3f-2d08-4d07-a157-3eb4fec2d824",
+        "fields": {
+          "act": "1-controlledAccessPhysicalCharacteristic[]",
+          "year": "0-date[]"
+        },
+        "acts": {
+          "RM": ["registre matricule"]
+        },
+        "image_source": "visualizer"
       }
     }
   ]

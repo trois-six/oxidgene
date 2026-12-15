@@ -52,12 +52,6 @@
     "view_count": ".media-browse .page-count",
     "block_images": true
   },
-  "mnesys-inao": {
-    "comment": "The older Mnesys interface's viewer host (\"Visualiseur v2\"): the current view's input and the count beside it.",
-    "view": "#inputvue_actuelle",
-    "view_count": "#total",
-    "block_images": true
-  },
   "pleade": {
     "comment": "Pleade: Mirador 3 (`Vue <input> / 269` in the canvas navigation) or Mirador 2 (the highlighted thumbnail's label, `82 objets`), both of which number their views from the manifest, without the images. Its manifest declares the viewer's click-through licence (`license`), which `licence_wall` names in its pages.",
     "licence_text": "[role=\"dialog\"], .modal",

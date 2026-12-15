@@ -221,7 +221,7 @@ catalogue refuses `insecure_http` for any other (`PLAIN_HTTP_ARCHIVES` in
 
 | Archive | Why plain `http` |
 |---|---|
-| `fr-anom`, Archives nationales d'outre-mer | Its `https` port offers TLS 1.0 alone, with a self-signed certificate of another host that expired in 2019 (2026-10-06; TLS 1.0 alone still on 2026-10-15), which no client accepts; since late October 2026 the host resolves to the Ligeo hosting, whose `https` port refuses its name (§11.3). The portal is reached only for public registers' listings, and a request names nothing but a territory, a commune and a year (§4.15). |
+| `fr-anom`, Archives nationales d'outre-mer | Its `https` port offers TLS 1.0 alone, with a self-signed certificate of another host that expired in 2019 (2026-10-06; TLS 1.0 alone still on 2026-10-15), which no client accepts; since late October 2026 the host resolves to the Ligeo hosting, whose `https` port refuses its name (§11.3). The portal is reached only for public registers' listings, and a request names nothing but a territory, a commune and a year (§4.14). |
 
 A collection marked `insecure_http` gives its endpoint the mark (§4.2), and
 the transports reach plain `http` for that endpoint alone.
@@ -288,11 +288,10 @@ crates/oxidgene-archives/
       archinoe/     Archinoë (EidoPolis): `registre`, `seriel` and `ead` searches (§4.6)
       archives32/   The Gers portal's modules (§4.13)
       bach/         Bach (Anaphore): classification scheme, finding-aid trees, viewer (§4.11)
-      caomec2/      The Archives nationales d'outre-mer's civil-status search (§4.15)
+      caomec2/      The Archives nationales d'outre-mer's civil-status search (§4.14)
       gaia/         GAIA 9, the `/mdr/` search wizard (§4.8)
       ligeo/        Ligeo Diffusion (Boscop): settings, results, locality cells (§4.5)
       mnesys/       Mnesys Expo (Naoned) (§4.4)
-      mnesys_inao/  The older Mnesys interface: guided searches, notices (§4.14)
       pleade/       Pleade (AJLSM): `form` and `tree` searches (§4.10)
       prismia/      Prismia Vision (EidoPolis) (§4.7)
       thot/         THOT, an ASP portal of search modules (§4.9)
@@ -364,7 +363,7 @@ to about two thirds of the departments ([§11](#11-french-departmental-portals))
 and two engines each serve two archives: THOT (Ille-et-Vilaine, Corsica) and
 Pleade (Mayenne, Pyrénées-Atlantiques). Some archives run software no other
 departmental archive is known to run — the Côtes-d'Armor "salle virtuelle",
-the Gers portal, the Savoie archives' older Mnesys interface —: each has an
+the Gers portal —: each has an
 adapter of its own, since a portal without one stays unreachable from a
 citation.
 
@@ -505,11 +504,10 @@ persons' events cite.
 
 `validate` also refuses a collection holding a series (§3.1) that the
 adapter cannot search, naming the series code: Arkothèque, Mnesys, Ligeo,
-GAIA, THOT, Pleade's `tree` mode, Bach, Visualys's `search` mode, the Gers
-portal and the older Mnesys interface search series collections (§4.3,
-§4.4, §4.5, §4.8, §4.9, §4.10, §4.11, §4.12, §4.13, §4.14); Archinoë,
-Prismia Vision, Pleade's `form` mode, Visualys's `localities` mode and
-CAOMEC2 (§4.15), whose observed searches serve acts and tables only, refuse
+GAIA, THOT, Pleade's `tree` mode, Bach, Visualys's `search` mode and the
+Gers portal search series collections (§4.3, §4.4, §4.5, §4.8, §4.9,
+§4.10, §4.11, §4.12, §4.13); Archinoë, Prismia Vision, Pleade's `form`
+mode, Visualys's `localities` mode and CAOMEC2 (§4.14), whose observed searches serve acts and tables only, refuse
 them until a portal's series search has been observed.
 
 **Two transports.** Some portals answer any HTTP client; others sit behind a
@@ -948,7 +946,7 @@ between two).
 
 ### 4.4 Mnesys
 
-Observed on the Mnesys Expo (Naoned) portals of seventeen departmental
+Observed on the Mnesys Expo (Naoned) portals of eighteen departmental
 archives (§11.5)[^ad37-portal]. A portal has one search form per collection,
 each with its own UUID, input names and filters: its parish registers and
 civil status, often its decennial tables, and one form per series —
@@ -1093,8 +1091,7 @@ description. The other portals serve no IIIF service (`location.iiif` is
 null in the viewer's answers, the manifest answers 404), or one under terms
 that require a licence (Doubs), or show a viewer whose reuse conditions
 forbid public redistribution: they stay `portal`, whatever their site's
-reuse page says. Savoie runs an older Mnesys interface, which has its own
-adapter (§4.14).
+reuse page says.
 
 **Not covered.** Name indexes whose rows are persons, not registers — the
 Calvados military-register search (one row per conscript) and the Somme
@@ -1147,7 +1144,7 @@ department on a portal two archives share). The `portal` settings are:
 Resolution:
 
 1. `GET <prefix>/resultats/<search>[/<layout>]/n:<node>?<locality input>=<locality>&<act filter>&<params>&<years>&<number input>=<number>&<call-number input>=<call number>&type=<search>` — or `<prefix>/fonds/<fonds>/<search>/n:<node>?…` within a finding aid — the address a form submission reaches through a redirect from `<prefix>/recherche/…`. Values are the readable names and labels; no key is needed. `results_url` is this address. The locality is a **substring** match on most searches (`Exampleville` also returns `Exampleville-lès-Bois`). When the answer holds no register of the cited locality and no row names it — a commune the portal lists under another name, `Exampleville` for a cited `Exampleville-sous-Bois` — the search is sent once more with the other name §5.1 gives (*Other names of the locality*): a name the place dictionary knows for it, else the cited name without its qualifier, whose substring match lists every name extending it; that search's address is then `results_url` of what follows. The years are an interval test, both inputs the cited year (widened by `year_margin` on a portal whose index dates a register `mars - décembre 1672` by other years), or the single `year` input; a citation without a year omits them. Only an index of persons with a `number` input receives the cited matricule, which finds the person's row, and only a collection with a `call_number` input the cited call number, as written: the Gironde's search of `Bordeaux` for a year's deaths lists the registers of every section of the city and outlasts the portal's own gateway (`504 Gateway Time-out`), while the same search with the call number answers its one register in a second. A search by call number that answers no row — a call number the portal writes otherwise, or the original's where it shows its copy's — is sent once more without it. A search whose rows show call numbers but not the cited one is sent once more without the `act` input (the collection's other parameters, a document type, kept): a portal may file a register under no kind of act — the Val-d'Oise's `E-DEPOT 6 E2`, baptisms of 1701-1721, which the search for baptisms leaves out —, and that search's rows are kept when one carries the cited call number. A search answering more registers than its page shows — a city's registers of one year, its parishes' together: 78 for `Poitiers` in 1775 at the Vienne archives, 20 a page — is sent once more with the cited parish where the settings name a `parish` input and the citation a parish; its registers are kept unless there are none (a parish the portal writes otherwise), and its address is then `results_url` of what follows. An index of persons whose settings name a `surname` input is sent the cited person's surname (§5.1, `CitationParts::person`) only where the other parts cannot single out the person's row: with the first search when the citation gives no matricule or the form takes none — a class lists every person of its bureau —, and otherwise once more after the search by matricule, when its rows are more than a page, or several none of whose persons is the cited one alone (step 4): the matricule a class's register shares with its volunteers' registers, by arm. That search's address is then `results_url` of what follows; `results_url` built without a request carries the surname where the first search would. The given names are never sent: they are compared on the rows. Each of these runs at most once. The portal otherwise learns the locality, the act, the collection's own inputs, the year and, on that second search, the parish, nothing else of the citation. Portals that answer with a redirect to `…/tableau/<finding aid>/n:<node>` are followed on their origin.
-2. The answer is a Ligeo page when it holds `div#arc_liste_update`, or `div#arc_fonds_notice` within a finding aid. Any other body is an anti-bot challenge when it bears the signature of Anubis or of the F5 pages (`ResolveError::Challenged`, §5.2: not drift), and a changed shape otherwise. The count is in `p.nb_reponses > span` or `span.arc_nbr_reponses`. The results are a table whose header row (`tr.entete`) names the columns of its rows (`tr.pair`, `tr.impair`), a list of notices (`tr.arc_pair`, `tr.arc_impair` of `div#linear_liste`, or `li.arc_notice` in a finding aid) whose items carry their labels (`<strong class="arc_libelle_strong">Commune : </strong>…`), or nothing (no match). A column the settings name that a table lacks is a changed shape; a notice shows only the items it has. More answers than rows read (pages of 5 to 50 rows) gives `Results` with the count rather than a guess.
+2. The answer is a Ligeo page when it holds `div#arc_liste_update`, or `div#arc_fonds_notice` within a finding aid. Any other body is an anti-bot challenge when it bears the signature of Anubis or of the F5 pages (`ResolveError::Challenged`, §5.2: not drift), and a changed shape otherwise. The count is in `p.nb_reponses > span` or `span.arc_nbr_reponses`. The results are a table whose header row (`tr.entete`) names the columns of its rows (`tr.pair`, `tr.impair`), a list of notices (`tr.arc_pair`, `tr.arc_impair` of `div#linear_liste`, or `li.arc_notice` in a finding aid) whose items carry their labels (`<strong class="arc_libelle_strong">Commune : </strong>…`), or nothing (no match). A column the settings name that a table lacks is a changed shape; a notice shows only the items it has. More answers than rows read (pages of 5 to 50 rows) gives `Results` with the count rather than a guess. A row repeating an earlier one exactly, viewer link included, is read once and taken off the count: the Deux-Sèvres and Vienne portal lists some volumes of its tables of successions twice in one answer and counts both (checked 2026-12-15). Rows without a viewer link are all kept, the cells the settings read not always telling undigitised volumes apart.
 3. Each row gives:
    - its **places**, every one its locality cell names, read whole from the `title` of the cell's `div.arc_info` where the portal shortens the cell to fit (`Exampleville (…) / Autreville......`, the communes a registration office serves): a name with the thesaurus qualifier of the places it lies within (`Hameau (Exampleville, Exampledept ; lieu-dit)`, an article written back before the name, `Bourg (Le)`), several places in one cell (`Exampleville (…), Autreville (…)`, or one after another), a place within a commune after it (`Exampleville / Saint-Exemple (paroisse)`, `Exampleville — Ancienne`, `Exampleville -- Rue …`, a city's section `Exampleville -- Section 3`, `EXAMPLEVILLE Hameau`, `Exampleville, paroisse Saint-Exemple`), without bracketed notes (`[aujourd'hui : …]`), the last step of a finding aid's path (`Registres > Exampleville`), an office or district standing for its seat (`Bureau de Exampleville`, `subdivision de …`, `Canton de …`); on a title, the head up to ` : `, `, `, `. `, `.- `, ` - `, ` n°` or a word starting with a digit, after a leading call number (`9 M 99 - Exampleville - 1901`), and its parish (`Exampleville : Saint-Exemple, paroisse de …`, `paroisse de Saint-Exemple.`);
    - its **acts**, read as the codes selection compares from the acts cells, else the title, else the viewer link's label: the series the text names in the citation vocabulary (§5.1; `RM` for `Registre matricule`), `TD` for decennial tables and for a text naming a table first, whose kinds are those it indexes (a document type `Table` before the act `Naissance`: a year's table bound apart from its register), the kinds the text names (`B, M, S`, `Naissances.`, `Bapteme / Sepulture`, `publications_de_mariages`); letter codes only in an acts cell or a label, never in a title, where an initial is not an act, nor in the row's call number a label repeats (`1841 9 M 999`, a census), and never the `N°` of a number; a text naming first the numbers a register spans names that register, whatever is bound with it, by the kinds it names alone (`N° 1-500, table alphabétique`, `N° 1-494. Dispensés : liste nominative`: a volume of a military register); a table named alone, of no kind or series (`Tables du 1er janvier 1730 au 31 août 1768`), reads as `TD`, but as one of the tables of successions for a citation of them, whose search lists its tables so;
@@ -1159,7 +1156,7 @@ Resolution:
 5. The target is `<origin>/ark:/<naan>/<id>/<tag>/<group>/<view>`, the view one-based. `<tag>/<group>` is kept from the row's viewer link: `daogrp/0` normally, `daoloc/0` on some parish registers and a person's row, `dao/0` on others. The portal answers with a redirect to the same path and `?id=<canvas ark>`; its Monocle viewer opens on that view, and a reload keeps it. A view beyond the register's images gives `View` with no views, which the resolver takes for another register (§7); a person's row of an index, which carries the cited call number, opens on the person's own view whatever view of the register the citation counts.
 6. For a `display: "iiif"` archive, `GET /ark:/<naan>/<id>/manifest` (IIIF Presentation 2, `Access-Control-Allow-Origin: *`, not cacheable, 0.25 to 1 MB) gives the image count and, per canvas, the image service — also the view's original at `full/full` (§5.2), which for a `display: "portal"` archive only a resolver built `with_originals` reads from the same manifest, the view's address naming the register — and the view's own persistent address (`…/img:<image name>`, returned as `ark`). The canvases' declared sizes are not their images': the live checks found canvases of 1392 × 1212 over images of 2704 × 1780 (Ain), and other proportions on every portal. Each cited view's size is therefore its service's `info.json` (`<service>/info.json`, Image API 3 context, served as `text/html`), one request per view; the manifest's other fields (renderings, thumbnails, file paths) name server paths and are not read. The services are Image API 2 level 1 under the portal's `/iiif/` path, rebuilt on the portal's origin whatever host the manifest declares. Level 1 sizes by width or height, never by a bounding box and never above the image's own size (`404`): the picture is `full/2048,/0/default.jpg` (`,2048` for a portrait image) when the long side exceeds 2048 pixels and `full` otherwise, the thumbnail `full/150,/0/default.jpg`. Images carry `Access-Control-Allow-Origin: *`. A `display: "portal"` archive reads the count from the row and fetches no manifest.
 
-The viewer shows the current view in `.monocle-PageNav input[role="spinbutton"]` (`aria-valuenow`) and the total in `.monocle-PageNav-total`, which the live check reads; the Hautes-Alpes portal runs Binocle instead, whose gallery counter shows them (`.bn-gallery-counter-current`, ` sur 29`); the portals observed show no licence step. A live check finds a locality to probe from what backs the locality input, read from the page, not set: a thesaurus named in the page script (`new VT_Control("ArchivesRECHCommune",{…"str":"…"…})`), whose autocomplete `POST <prefix>/xhr/gettheslist/<thesaurus>/0/<search>/<input>_Index` lists the localities starting with three letters; a typed facet (`new VT_Control(…,{…"url":"/arcfacette.php?…&id=<input>&autoc=1"…})`), whose answer to that address and the letters, or no letters for a short list such as bureaux, lists them as `button.facette-select-<input>`, those qualified by the department a shared portal's `params` filter first; a list button where the page declares no autocomplete (`new VT_Control("…Liste",{…"url":"<prefix>/recherche/<search>","name":"<input>_Liste","event":"click"…})`), whose answer to that address with `type=<search>&<input>_Liste=1` lists every locality of the thesaurus, each a `span.arc_thesaurus_libel` followed by its record count, whatever letters are typed; the input's own options or checkboxes, those written as names first (a form's bureaux may include `liste nominative`); the branches of a finding aid's tree (`title="Détail de la branche <locality>"`). A locality typed in a plain input nothing backs is probed with the three letters themselves, which the portal matches as text, and a search by year alone with no locality; a sparse series (Protestant registers) holding nothing of the first locality a shared thesaurus lists, or a portal two archives share answering an error for a locality of the other department, is probed for every locality. An index of persons is probed with the matricule 1, which each class has. The registers listed are read oldest first, whatever the portal's order, and only those of the act searched: a search by act also lists that act's decennial tables.
+The viewer shows the current view in `.monocle-PageNav input[role="spinbutton"]` (`aria-valuenow`) and the total in `.monocle-PageNav-total`, which the live check reads; the Hautes-Alpes portal runs Binocle instead, whose gallery counter shows them (`.bn-gallery-counter-current`, ` sur 29`); the portals observed show no licence step. A live check finds a locality to probe from what backs the locality input, read from the page, not set: a thesaurus named in the page script (`new VT_Control("ArchivesRECHCommune",{…"str":"…"…})`), whose autocomplete `POST <prefix>/xhr/gettheslist/<thesaurus>/0/<search>/<input>_Index` lists the localities starting with three letters; a typed facet (`new VT_Control(…,{…"url":"/arcfacette.php?…&id=<input>&autoc=1"…})`), whose answer to that address and the letters, or no letters for a short list such as bureaux, lists them as `button.facette-select-<input>`, the facet asked with the values of the collection's `params` it counts by (its `fld=` fields), as the form's own facets send the form's inputs, and asked without them when that lists nothing — the Deux-Sèvres and Vienne portal's bureaux of the tables of successions, both departments' unqualified in one facet, are narrowed to the archive's own by `RECH_dep` —, those qualified by the department a shared portal's `params` filter first; a list button where the page declares no autocomplete (`new VT_Control("…Liste",{…"url":"<prefix>/recherche/<search>","name":"<input>_Liste","event":"click"…})`), whose answer to that address with `type=<search>&<input>_Liste=1` lists every locality of the thesaurus, each a `span.arc_thesaurus_libel` followed by its record count, whatever letters are typed; the input's own options or checkboxes, those written as names first (a form's bureaux may include `liste nominative`); the branches of a finding aid's tree (`title="Détail de la branche <locality>"`). A locality typed in a plain input nothing backs is probed with the three letters themselves, which the portal matches as text, and a search by year alone with no locality; a sparse series (Protestant registers) holding nothing of the first locality a shared thesaurus lists, or a portal two archives share answering an error for a locality of the other department, is probed for every locality. An index of persons is probed with the matricule 1, which each class has. The registers listed are read oldest first, whatever the portal's order, and only those of the act searched: a search by act also lists that act's decennial tables.
 
 **Reuse licence over the viewer.** The Monocle viewer asks the reader to accept the reuse terms (a dialog titled « Réutilisation des informations publiques », « Accepter » and « Refuser » buttons) on the portals that enable its clickwrap in the page's own script: `Monocle.iiif({"config": {…, "monocle-clickwrap": {"active": true}, …}})`. The messages of the dialog stand in the same configuration on every portal; a portal that does not enable the step either omits the `monocle-clickwrap` key or sets `"active": false`, and the manifest's reuse text (`ligeoReUseProfil.content`) does not tell the two apart (the Val-d'Oise manifest's is empty). An archive whose viewer enables it is `portal` whatever its terms allow (§3.1). The browser check of an `iiif` archive reads the viewer page's configuration and fails with the licence named when the key is active, so a portal that enables the step later is reported by the weekly check (§9.1); it costs no request beyond the viewer's own.
 
@@ -1171,7 +1168,7 @@ The viewer shows the current view in `.monocle-PageNav input[role="spinbutton"]`
 
 **Not covered.** Searches that answer with a finding-aid tree (`/resultats/<search>/fonds2|hierarchique/…`) rather than a list of registers; indexes of persons with neither a matricule nor a surname input, whose searches by bureau and class list thousands of rows; searches whose answer for one locality or class exceeds a page of results with no input to narrow it (the volumes of a bureau's tables listed without years, the feuillets of a class); and the name indexes (by surname). Their collections are not catalogued.
 
-The adapter's tests replay anonymized answers shaped like the portals' (`crates/oxidgene-archives/fixtures/ligeo/`, written by the `generate.py` beside them, which copies no recorded value and keeps no server path): tables, lists of notices, qualified and composite locality cells, a year's table bound apart from its register, a registration office's communes shortened to fit, an index of persons, a search within a finding aid, a military-register table built in the same markup, the volumes of a military register described by their numbers (`N° 1-494`) beside the class's table, tables of successions named by their dates alone, censuses whose viewer links repeat their call number, and an index of persons searched by name (the persons of one matricule in a class's register and its volunteers', the row the surname's search finds, a recent class listed without its sheets), and the maintenance page a host serves in place of the portal's, an outage rather than a changed shape.
+The adapter's tests replay anonymized answers shaped like the portals' (`crates/oxidgene-archives/fixtures/ligeo/`, written by the `generate.py` beside them, which copies no recorded value and keeps no server path): tables, lists of notices, qualified and composite locality cells, a year's table bound apart from its register, a registration office's communes shortened to fit, an index of persons, a search within a finding aid, a military-register table built in the same markup, the volumes of a military register described by their numbers (`N° 1-494`) beside the class's table, tables of successions named by their dates alone, a shared portal's tables of successions listing a volume twice, row for row, beside their series headings, censuses whose viewer links repeat their call number, and an index of persons searched by name (the persons of one matricule in a class's register and its volunteers', the row the surname's search finds, a recent class listed without its sheets), and the maintenance page a host serves in place of the portal's, an outage rather than a changed shape.
 
 ### 4.6 Archinoë
 
@@ -1923,7 +1920,11 @@ census lists are published on the archive's finding-aid portal
 origin (`v-recherche.…`): the `censuses` collection searches its `6 M`
 finding aid (`FRAD022_IR_6M`), whose nominative lists stand one commune per
 node at its third level, a commune's article behind its name, and one
-register per census year under it (§4.11; 2026-11-29). Not covered: the
+register per census year under it (§4.11; 2026-11-29). Beside the communes,
+that third level holds the aid's other series — the summary counts named by
+their year (`Dénombrement de population de 1856`), the naturalisations, the
+agricultural statistics by canton (`Statistique quinquennale de 1852, …`) —
+which no census citation names (2026-12-15). Not covered: the
 tables of successions, filed there by registration office; the *contrôle des actes*
 (`/SA/sax`, 1693–1791, by registration office), which no series code names;
 and the military registers' alphabetical tables (the kind `Table`), which
@@ -2007,94 +2008,7 @@ answers "not found".
 
 **Etiquette.** The site's `robots.txt` disallows only `/wp-admin/`.
 
-### 4.14 Older Mnesys interface
-
-Observed on the Savoie archives' search (`recherche-archives.savoie.fr`,
-2026-10-05 and 2026-10-06), which runs the interface Naoned's Mnesys had
-before Mnesys Expo ("iNAO, powered by Naoned"): nothing of the Expo
-protocol (§4.4) applies. Each guided search (`/?id=recherche_guidee_…`)
-is a `GET` form whose fields are named after the finding aids' elements: a
-locality matched by word against the place index (`form_search_geogname`,
-so that `Exampleville` also finds `Exampleville-le-Vieux`), the dates
-(`form_search_unitdate`, the exact year in `form_search_unitdate3` as the
-page's script copies it), the digitized filter (`form_search_dao=oui`), and
-selects whose generated names (`form_search_v2_field_<id>`) are matched,
-through a companion field (`form_req_v2_field_<id>={:unittitle}__VAL_`),
-against the nodes' titles: the kind of act, the military class. Its hits
-are nodes of EAD finding aids — registers, and the headings over them —
-twenty to a page, the further pages kept in the session. A register's
-notice links its images on a viewer host of its own
-(`archives-numeriques.savoie.fr`), at the register's ARK, whose viewer
-opens view `n` with `?vue=<n>` and keeps it through its redirect. That host
-turns away clients other than browsers and, until it is fixed, serves its
-certificate without its issuer (§6.1): the adapter never requests it. Its
-footer requires an authorisation for any Internet diffusion, and it serves
-no IIIF: the archive is `display: "portal"`. The `portal` settings are:
-
-| Setting | Content |
-|---|---|
-| `origin`, `transport` | The search's host and its access, `any`. |
-| `form` | The guided search: `recherche_guidee_etat_civil_web`, `…_recensement_population_web`, `…_registres_matricules_web`. |
-| `locality` | The place field, `geogname`; left out where the search has none (the military registers, whose recruitment office is one). |
-| `act`, `acts` | The kind-of-document select (`v2_field_<id>`) and its value for each document kind (`Baptêmes OU naissances`, `Tables`); a combined act by its first kind's. Left out for a search without kinds (censuses). |
-| `year` | A title-matched select carrying the year, `field` and `value` with one `{year}` (`"Classe {year}"`, quotes included); the date fields otherwise. |
-| `viewer` | The viewer host's origin, where the registers' ARKs open. |
-
-Resolution:
-
-1. `GET /?<the form's fields>&display_thesaurus=autocomplete&action=search&id=<form>`:
-   the cited locality as written, the year (the date fields, or the
-   `year` select's value), digitized documents only, the kind's value. The
-   answer counts its hits (`span.nb_reponses`: `20 réponses`, `Aucune
-   réponse`) and lists them (`div.list li`): the period (`div.date`), the
-   call number (`div.cote strong`), the title and the notice's link
-   (`div.title a`), the breadcrumb of the node's ancestors (`div.ariane`),
-   older copies of the cells left in comments ignored. An answer without a
-   count is the form again, which shows no hit, or a challenge or a
-   changed shape.
-2. A node without a call number is a heading over registers that the search
-   lists themselves, and is left out. A node's place is the breadcrumb entry
-   or the title's end after a dash (`Registre paroissial : mariages. -
-   Exampleville.`) naming the cited locality, each read up to its first
-   full stop (`Exampleville. 1876-1936 (6M 1-12)`); failing one, an entry
-   holding the cited name in a longer one, which the word search matched
-   too (`Exampleville-le-Vieux.`, a list `- Sampleton, Exampleville,…`), is
-   another place; failing both — a title cut short, a collection's heading —
-   the node is the place index's answer for the cited locality. Its parish is the
-   breadcrumb's next entry when that names no kind; its act the kinds its
-   title and breadcrumb name, a table (`Table chrono-alphabétique des
-   baptêmes…`, `Tables décennales…`) being `TD`, the portal's own filter
-   for a series; the matricules a military register's title spans
-   (`volume 2, n° 503 à 1003`).
-3. One register is selected as for Arkothèque (§4.3, step 3); while none is
-   singled out, further pages, `GET /?id=<form>&doc=&page=<n>&page_ref=`
-   in the session, are read, five pages at most. A military register is
-   searched without a locality, and found by its class and matricules.
-4. `GET` the chosen node's notice (`/?id=<form>_detail&doc=…&page_ref=<node>`):
-   its link to the digitized document (`a.media_link`, `- Voir : <call
-   number>`) must be an ARK of the `viewer` host. The target of view `n` is
-   `<ARK>?vue=<n>`, built without any request to that host, `View` with
-   every cited view and no view count, since only the viewer host knows the
-   register's size.
-
-`results_url` and the target of `Results` are the search's own address,
-built without a request; the window's start page is the search host's
-`/robots.txt`. Requests: 2 (the search and the notice), one more per
-further page.
-
-**Collections.** The registers (parish registers, civil status and their
-tables, 1501–1932, in the communal, diocesan and court-clerk series), the
-censuses (1561–1946 online) and the military registers (classes 1867–1921).
-Not covered: the military registers' alphabetical repertories, which are not
-registers, and the land registers and notarial searches.
-
-**Etiquette.** `robots.txt` disallows `/?*action=search` and the other
-query actions: the search runs only on a reader's click, one per lookup
-(§8), as for Ligeo. The viewer host sends a client naming OxidGene to
-another site, the live check's browser included: its step 4 ends
-`challenged`, unverified (§9.1), while steps 1 to 3 run on the search host.
-
-### 4.15 Archives nationales d'outre-mer (CAOMEC2)
+### 4.14 Archives nationales d'outre-mer (CAOMEC2)
 
 Observed on the civil-status search of the Archives nationales d'outre-mer
 (`anom.archivesnationales.culture.gouv.fr/caomec2/`, 2026-10-05 and
@@ -2619,22 +2533,6 @@ pub struct ArchiveView {
     /// One-based view number in the register: as cited, or as estimated
     /// when the register's numbering differs.
     pub view: u16,
-An IIIF `original` is an image service. `iiif::ImageInfo::parse` reads its
-`info.json` (an anti-bot or maintenance page told apart from a changed
-answer), `whole()` gives the keyword of the whole image (`full` in Image API
-2, `max` in API 3), `largest()` the largest size the service serves within
-the bounds it declares (`maxWidth`, `maxHeight`, `maxArea`: in a profile
-object for API 2, at the top for API 3; `maxHeight` defaulting to
-`maxWidth`), and `bounded_segment()` the size segment asking for it when
-the bounds are below the image's own size, for a service that scales the
-whole image down. A portal may refuse the whole image while its viewer is
-served the tiles at full resolution (a Pleade portal answered `403` to
-`full/full`, its tiles `200`, 2026-12): `tiles(base)` gives, for a service
-declaring tiles at scale factor 1, each tile's address
-(`<base>/<x>,<y>,<w>,<h>/<w>,/0/default.jpg`, `<w>,<h>` for the size in
-API 3) with the box it fills, row by row, the last column and row cropped.
-As for Zoomify, fetching and stitching them stay the caller's.
-
     /// The portal page opened on this view.
     pub url: Url,
     /// The image's persistent address, when the portal publishes one.
@@ -2720,6 +2618,22 @@ first whose image fits one tile, each level above doubling the one below,
 rounding up. A `NUMTILES` the levels do not add up to is an error, the
 numbering then not being the portal's. Downloading the tiles, pacing them
 and stitching them stay the caller's.
+
+An IIIF `original` is an image service. `iiif::ImageInfo::parse` reads its
+`info.json` (an anti-bot or maintenance page told apart from a changed
+answer), `whole()` gives the keyword of the whole image (`full` in Image API
+2, `max` in API 3), `largest()` the largest size the service serves within
+the bounds it declares (`maxWidth`, `maxHeight`, `maxArea`: in a profile
+object for API 2, at the top for API 3; `maxHeight` defaulting to
+`maxWidth`), and `bounded_segment()` the size segment asking for it when
+the bounds are below the image's own size, for a service that scales the
+whole image down. A portal may refuse the whole image while its viewer is
+served the tiles at full resolution (a Pleade portal answered `403` to
+`full/full`, its tiles `200`, 2026-12): `tiles(base)` gives, for a service
+declaring tiles at scale factor 1, each tile's address
+(`<base>/<x>,<y>,<w>,<h>/<w>,/0/default.jpg`, `<w>,<h>` for the size in
+API 3) with the box it fills, row by row, the last column and row cropped.
+As for Zoomify, fetching and stitching them stay the caller's.
 
 The target carries no `terms` and no `display`: both clients embed the
 catalogue and read them from the entry of the citation's archive. So it is with a portal's reuse licence: a target may stand behind one,
@@ -2940,7 +2854,7 @@ move the mouse over a window.
 
 **Viewers without an address per view.** A portal whose viewer opens every
 register on its first view (GAIA, §4.8; THOT's `views: "register"`, §4.9;
-CAOMEC2, §4.15) is driven the way a reader would drive it: once the landing's page is the
+CAOMEC2, §4.14) is driven the way a reader would drive it: once the landing's page is the
 portal's, a script of the window (`go_to.js`) types the first cited view in
 the viewer's own page-number control and submits it, under the progress
 overlay, which says that the view opens. How is data, per platform, in
@@ -3031,7 +2945,7 @@ live checks' browser runs the same script.
 **Certificates on Linux.** WebKitGTK does not fetch an intermediate
 certificate a server omits, where Chromium, Firefox and the macOS and
 Windows WebViews do, so a portal serving its certificate without its issuer
-opens everywhere but in the Linux window (Savoie's image host did). On the
+opens everywhere but in the Linux window (a departmental image host did). On the
 load's TLS failure, when the page is on an origin the window was sent to
 (the collection's or the target's), over `https`, and an unknown issuer is
 the only error, the window fetches the one issuer the certificate names in
@@ -3346,7 +3260,7 @@ Archive portals are public services whose terms OxidGene follows:
   second page of a populated locality, a keyed value read from the engine's
   lists, the IIIF images of a `display: "iiif"` archive, and a portal read
   by its pages (rendered rows, the no-match notice, an anti-bot page, the
-  settings it refuses); for Ligeo, a combined act, a call number that only breaks a tie, a title-only table, an anti-bot challenge reported apart from drift, the images sized by their services' `info.json` rather than the manifest's canvases, a military register chosen by bureau, class and matricule range, the volumes of a class described by their numbers first (no birth read in `N°`, a table or list bound with a volume), tables of successions named by their dates alone, a call number a viewer link's title repeats read as no act, a list of notices, qualified and composite locality cells, a register listed without a viewer link, an index of persons searched by matricule, an index of persons searched by name (the registers of one matricule told apart by the cited person without sending the name, the surname sent once more only when the rows leave the person unknown or with the first search without a matricule, never the given names, a recent class's row without a sheet never replaced by another person's, a fixed list of subdivisions sent the value naming the cited one), a search within a finding aid, and the layout, page, single-year and margin settings; for Mnesys, acts written as letter codes, a lookup of the form's locality list, a form without a locality input, rows in several lots or without images, and several call numbers in one cell; for THOT, the session and cookie check, a label written with its article behind or its department, the two copies of a register told apart by call number, a table set aside for an act, a restricted register, a second page, a census searched by an interval of years, a military volume chosen by matricule, Corsica's checkboxes and register-level target opened without the viewer, a refused or expired session and a slide file without ARKs; for Pleade, a form search with its hidden inputs, a commune and its former namesake, a second page, tables, the registers told apart by their manifests' counts, a finding aid walked to the cited copy, a collection dated by its component, a military volume chosen by office, class and matricule, and a component without a viewer link; for Bach, entries named by their title or their link after a common title, a locality written in capitals or with its article behind it, an office naming its place, periods from dates, titles and ancestors (months, Republican years), tables told from the acts they index, an aid whose title says what its registers hold, publications of banns apart from marriages, a call number that only breaks a tie and one that rules a register out, a military register chosen by bureau, class and number before its index, a register without one viewer link, image names from the viewer's list or a link's range, an anti-bot page reported apart from drift, and a viewer link off the settings' viewer. For Visualys, the cited view found on the lot's sheet of thumbnails, a birth cited by its register's period, act number and view without a parish field, the licence standing before the views and lists of lots but not the entry, a military volume's view, a sheet not numbering the view and a page that is no sheet. For CAOMEC2, the commune as the form lists it (an apostrophe, an article), the kinds of a year told apart by their labels with their accents lost to the decoding, a baptism filed as a birth, a combined register none of a year's holds, a territory's code leaving the other territories unsearched, and the endpoint reached over plain `http` as the catalogue's exception.
+  settings it refuses); for Ligeo, a combined act, a call number that only breaks a tie, a title-only table, an anti-bot challenge reported apart from drift, the images sized by their services' `info.json` rather than the manifest's canvases, a military register chosen by bureau, class and matricule range, the volumes of a class described by their numbers first (no birth read in `N°`, a table or list bound with a volume), tables of successions named by their dates alone, a call number a viewer link's title repeats read as no act, a list of notices, qualified and composite locality cells, a register listed without a viewer link, an index of persons searched by matricule, an index of persons searched by name (the registers of one matricule told apart by the cited person without sending the name, the surname sent once more only when the rows leave the person unknown or with the first search without a matricule, never the given names, a recent class's row without a sheet never replaced by another person's, a fixed list of subdivisions sent the value naming the cited one), a search within a finding aid, and the layout, page, single-year and margin settings; for Mnesys, acts written as letter codes, a lookup of the form's locality list, a form without a locality input, rows in several lots or without images, and several call numbers in one cell; for THOT, the session and cookie check, a label written with its article behind or its department, the two copies of a register told apart by call number, a table set aside for an act, a restricted register, a second page, a census searched by an interval of years, a military volume chosen by matricule, Corsica's checkboxes and register-level target opened without the viewer, a refused or expired session and a slide file without ARKs; for Pleade, a form search with its hidden inputs, a commune and its former namesake, a second page, tables, the registers told apart by their manifests' counts, a finding aid walked to the cited copy, a collection dated by its component, a military volume chosen by office, class and matricule, and a component without a viewer link; for Bach, entries named by their title or their link after a common title, a locality written in capitals or with its article behind it, an office naming its place, periods from dates, titles and ancestors (months, Republican years), tables told from the acts they index, an aid whose title says what its registers hold, publications of banns apart from marriages, a call number that only breaks a tie and one that rules a register out, a military register chosen by bureau, class and number before its index, a register without one viewer link, image names from the viewer's list or a link's range, an anti-bot page reported apart from drift, the localities of a level that files other series beside the collection's, and a viewer link off the settings' viewer. For Visualys, the cited view found on the lot's sheet of thumbnails, a birth cited by its register's period, act number and view without a parish field, the licence standing before the views and lists of lots but not the entry, a military volume's view, a sheet not numbering the view and a page that is no sheet. For CAOMEC2, the commune as the form lists it (an apostrophe, an article), the kinds of a year told apart by their labels with their accents lost to the decoding, a baptism filed as a birth, a combined register none of a year's holds, a territory's code leaving the other territories unsearched, and the endpoint reached over plain `http` as the catalogue's exception.
 - Transport tests check the declared origins, the header allow-list, plain
   `http` refused but for an endpoint marked `insecure_http` (native, bridge
   and desktop window alike), the
@@ -3463,7 +3377,7 @@ renumbering its registers. For each collection of each archive, in order:
    cost an opening of the viewer (THOT's `views: "register"`: each opening
    writes a file on the server) is not counted, and cited at its first
    view; one with an address per view whose size only a viewer host the
-   check does not request knows (the older Mnesys interface, whose probe
+   check does not request knows (Visualys's military volumes, whose probe
    says so) is cited at its second view, uncounted, so that step 4 sees the
    address open another view than the first. For a series the locality
    is what its search filters by — the commune of a census, the recruitment
@@ -3523,12 +3437,11 @@ What each platform's probe reads, and where its viewer shows the view:
 | Archinoë | `registre`: the locality select's labels, the act select holds every act identifier, the year input exists. `seriel`: the form names its inputs (quoted with apostrophes); the localities are the autocomplete's suggestions for `Sai` (`ir_seriel_data.php`) that follow `locality_label`. `ead`: the finding aid's root lists the communes, a leading article written behind the name. The results count no images: the chosen register's viewer page does (one `div_image_<n>` per view). | `#visu_pagination` (`n/total`). |
 | Prismia Vision | The API key of `/runtimeConfig.js`; the facet endpoint lists the act filter's values, which hold every `acts` value, and the localities, written `Name (Article)`. | `button[aria-label="Numéro de la vue"]` (`n` and `total`). |
 | THOT | The session and the module's form: the locality list, every `acts` value among the type criterion's options or checkboxes, the year inputs; the localities are the list's labels as citations name them, a hamlet or a placeholder passed over. The results count no images: an `ark` collection's chosen register is counted by its slide file; a `register` one's is not counted (above). | `input#imageNum`, count `h3#imageNumMax`, the tiles aborted; a `register` collection's viewer is then brought to a view by changing `input#imageNum`. |
-| Bach | The classification scheme's entries of the collection, or the finding aid's nodes at its level, an office cited by its place (`Exampleville` for `Bureau de recrutement d'Exampleville`); a series of one office has none. The discovery reads the locality's aid; since aids list registers without images too, it opens the first registers a citation would name, call numbers first, at most three, until one links to its images, which the viewer's list or the link's range counts. | `#currentpage input[type="number"]`, count `#currentpage` (`/ 71`); the viewer's image requests are aborted. |
+| Bach | The classification scheme's entries of the collection, or the finding aid's nodes at its level whose registers answer the collection's first document kind best (the other series an aid files at that level passed over), an office cited by its place (`Exampleville` for `Bureau de recrutement d'Exampleville`); a series of one office has none. The discovery reads the locality's aid; since aids list registers without images too, it opens the first registers a citation would name, call numbers first, at most three, until one links to its images, which the viewer's list or the link's range counts. | `#currentpage input[type="number"]`, count `#currentpage` (`/ 71`); the viewer's image requests are aborted. |
 | GAIA | The search's first list (`…/R/0/0`): its first locality written in full, read as step 1 of §4.8 reads a label; without `localities`, the list holds every first label of `types`. The discovery runs the wizard without a year, a list left answered by its first choice (a search through every choice fails on the server for the Aude censuses); the chosen register's viewer page counts the views (one `docs` object each). | `#pagination input[type=text]` (`Page 1 de total`), on view 1 since the viewer has no address per view, then brought to the cited view by typing it in that box and leaving it (`Page n de total`); its image requests are aborted. |
 | Visualys | The visitor's entry, then `localities`: the list of the initial `A`, its first locality listed without a parish; `search`: the form, offering the settings' kind, its first office. The search lists lots, counted for the registers; a military volume is not counted, and cited at its second view. | The licence (`#btnAccepter`) at the site's entry, accepted, then the viewer: `span#LabelImage` (`30 / 248`); its images aborted. |
 | CAOMEC2 | The territory's form: its commune list, act type and year fields; its first commune that is no hospital. The search counts no images: the chosen register's viewer does (one `div#thn<i>` each). | `input#iddoc`, count the last thumbnail's number (`#imgstrip .thn:last-child .thn_id`), on view 1 since the viewer has no address per view; the images aborted. |
 | Gers portal | The module's form: the locality list's and former communes' fields, the settings' checkboxes; its first locality. The results count the images. | `select#fichier option[selected]` (`k / total`), the image aborted. |
-| Older Mnesys | The guided search's form: the settings' fields, kinds and title-matching companions; the place index is behind a script `robots.txt` disallows, so the locality is the first place a hit names in a search of the collection's first kind at the last year of its period, without a locality (none for the military registers). Registers are not counted (above). | `#inputvue_actuelle`, count `#total`, on the viewer host; the images aborted. |
 | Pleade | `form`: the form's locality list (its current communes, as citations name them), kinds and year input. `tree`: the aid's table of contents down its first branch of the collection's first kind to the localities' depth; the first registers' components give their ARKs and dates. The chosen register's manifest counts its images. | Mirador 3, `.mirador-canvas-nav input[type="number"]`, count `.mirador-canvas-nav label` (`/ 269`); Mirador 2, `li.highlight .thumb-label`, count `.canvas-count`; the images aborted. |
 
 **How it runs.** The adapter logic stays in Rust, whichever transport
@@ -3758,10 +3671,10 @@ opened and its platform confirmed from the portal itself (§11.4).
 | Platform | Vendor | Departments | Evidence |
 |---|---|---|---|
 | Arkothèque | 1 égal 2 (Marseille); some finding aids by Anaphore | 28 named: 03, 04, 08, 10, 15, 18, 23, 24, 28, 36, 38, 40, 43, 44, 45, 46, 49, 50, 54, 65, 71, 72, 75, 78, 83, 85, 87, 94 | Strong: the vendor's departmental references page[^arkotheque-departmental], which claims 29 services; another of its pages says 28 |
-| Mnesys Expo | Naoned (Nantes) | 18 confirmed portals: 14, 19, 25, 26, 27, 37, 39, 51, 55, 58, 59, 68, 69, 73 (older interface, §4.14), 80, 90, 91, 972. Mnesys customers whose portal runs another platform: 18, 34, 93 | Strong (`/search/form/<uuid>` entry points, Mnesys Expo logos, case studies)[^naoned-references] |
+| Mnesys Expo | Naoned (Nantes) | 18 confirmed portals: 14, 19, 25, 26, 27, 37, 39, 51, 55, 58, 59, 68, 69, 73, 80, 90, 91, 972. Mnesys customers whose portal runs another platform: 18, 34, 93 | Strong (`/search/form/<uuid>` entry points, Mnesys Expo logos, case studies)[^naoned-references] |
 | Ligeo Diffusion | Boscop (Angers) | 29 confirmed portals: 01, 02, 05, 06, 07, 12, 13, 16, 29, 31, 33, 34, 41, 42, 48, 56, 57, 63, 67, 70, 74, 76, 79, 86, 88, 89, 92, 93, 95 | Strong (URL pattern of the civil-status page, or announcement)[^ligeo-references] |
 | Archinoë / Prismia Vision | EidoPolis (Laval) | 17, 21, 47, 60, 62; a viewer for 49; former pages for 07 | URL pattern, legal notice (21)[^ad21-legal], announcement (47)[^ad47-portal] |
-| Archives nationales d'outre-mer (CAOMEC2) | National service | 973, 974, 976 | Observed (§4.15): the `caomec2` civil-status search[^anom-civil-status] |
+| Archives nationales d'outre-mer (CAOMEC2) | National service | 973, 974, 976 | Observed (§4.14): the `caomec2` civil-status search[^anom-civil-status] |
 | GAIA 9 | Unidentified vendor (the Ariège instance is hosted by Oxyd) | 09, 11, 61, 66, 77; a legacy site for 38 | Observed (§4.8): the pages are titled `GAIA 9 : moteur de recherche - <version>` |
 | THOT | Vendor not named (`sicem`, `Cindoc` in the markup) | 2A/2B, 35 | Observed (§4.9)[^thot-portals] |
 | Pleade | AJLSM | 53, 64 | Observed (§4.10)[^pleade-portals] |
@@ -3800,7 +3713,7 @@ portal in seconds and is the evidence required before cataloguing:
 | Platform | Pattern |
 |---|---|
 | Arkothèque | `?arko_default_…--ficheFocus=`, `arko_default_…` references |
-| Mnesys Expo | `/search/form/<uuid>`, `/page/…`; a credits page naming Naoned[^ad37-credits]. The older Mnesys interface routes by query: `/?id=recherche_guidee_…`, `?doc=accounts/mnesys_…` |
+| Mnesys Expo | `/search/form/<uuid>`, `/page/…`; a credits page naming Naoned[^ad37-credits]. |
 | Ligeo Diffusion | `/archive/recherche/<search>/n:<id>`, `/archive/resultats/<search>/n:<id>`, `/archive/fonds/<finding aid>`, the same under `/archives/`, and `/n/<page>/n:<id>` |
 | Archinoë / Prismia Vision | `archinoe.net/v2/adXX/`, `archinoe.com/v2/adXX/`, `archinoe.fr`, `/v2/adXX/registre.html` on the archive's own domain, `/console/ir_ead_visu.php`, `/console/ir_seriel.php`, `<department>.archives.prismia.fr` |
 | Archives nationales d'outre-mer | `anom.archivesnationales.culture.gouv.fr/caomec2/recherche.php?territoire=<territory>` |
@@ -3840,11 +3753,6 @@ Portals change often, which is why every catalogued archive has a live check
 
 Cases the catalogue model must express:
 
-- **Savoie.** The portal of the Archives de la Savoie runs the older Mnesys
-  interface, not Mnesys Expo: its guided searches are `GET` forms (`F_search`)
-  whose hits are finding-aid nodes, a register's images reached through its
-  notice on a viewer host of its own. The Mnesys Expo adapter (§4.4) does not
-  apply: it has its own (§4.14).
 - **Côtes-d'Armor.** The portal shows a reuse licence it does not enforce
   server-side. OxidGene does not skip it: every target stands behind it, a
   client opens the site's entry first, and the desktop window goes on to the
@@ -3992,7 +3900,7 @@ Cases the catalogue model must express:
    live check (§9.1).
 4. Catalogue the Arkothèque and Mnesys Expo archives first, then Ligeo, then
    Archinoë / Prismia Vision, then GAIA and Bach, then the engines of a
-   single archive (Visualys, the Gers portal, the older Mnesys interface).
+   single archive (Visualys, the Gers portal).
    The Archives nationales d'outre-mer (973, 974, 976) are catalogued over
    plain `http`, as a named exception (§3.1, §11.3).
 
@@ -4031,7 +3939,7 @@ only, and *unconfirmed* means no evidence was found.
 | 19 | Corrèze | `www.archives.correze.fr` | [`www.archives.correze.fr/search/form/3b1ba8cc-6c08-47cd-a90e-f9b231fdc30f`](https://www.archives.correze.fr/search/form/3b1ba8cc-6c08-47cd-a90e-f9b231fdc30f) | Mnesys Expo | Mnesys Expo logo; URL pattern; catalogued (§4.4): registers, censuses, military registers; live-checked 2026-10-05 |
 | 2A / 2B | Corse (Archives de la Collectivité de Corse) | `archives.isula.corsica` | [`archives.isula.corsica/Internet_THOT/FrmSommaireFrame.asp`](https://archives.isula.corsica/Internet_THOT/FrmSommaireFrame.asp) | THOT | Single site since December 2020; observed (§4.9); catalogued 2026-10-06, behind Cloudflare (browser only), registers opened at their first view: registers of acts and tables, censuses; the military registers are a name index, not catalogued |
 | 21 | Côte-d'Or | `archives.cotedor.fr` | [`archives.cotedor.fr/console/ir_ead_visu.php?eadid=FRAD021_000000912&ir=26564`](https://archives.cotedor.fr/console/ir_ead_visu.php?eadid=FRAD021_000000912&ir=26564); formerly [`archinoe.fr/v2/site/AD21/Rechercher/Recherche_thematique/Genealogie`](https://archinoe.fr/v2/site/AD21/Rechercher/Recherche_thematique/Genealogie) | Archinoë / Prismia | Legal notice: hosted by EidoPolis Prismia; URL pattern; catalogued, browsed 2026-10-05; its commune index kept for the session (§4.6) |
-| 22 | Côtes-d'Armor | `archives.cotesdarmor.fr` | [`sallevirtuelle.cotesdarmor.fr/EC/ecx/commune.aspx`](https://sallevirtuelle.cotesdarmor.fr/EC/ecx/commune.aspx) | Visualys (ASP.NET "salle virtuelle") | Observed (§4.12); catalogued, searched and live-checked 2026-10-06: registers, military registers; censuses on the archive's Bach portal (§4.11), catalogued 2026-11-29; the target, the cited view or the list of lots, stands behind the reuse licence the reader accepts (§6.1) |
+| 22 | Côtes-d'Armor | `archives.cotesdarmor.fr` | [`sallevirtuelle.cotesdarmor.fr/EC/ecx/commune.aspx`](https://sallevirtuelle.cotesdarmor.fr/EC/ecx/commune.aspx) | Visualys (ASP.NET "salle virtuelle") | Observed (§4.12); catalogued, searched and live-checked 2026-10-06: registers, military registers; censuses on the archive's Bach portal (§4.11), catalogued 2026-11-29, live-checked 2026-12-15 (the aid's third level files other series beside the communes, which the live check passes over); the target, the cited view or the list of lots, stands behind the reuse licence the reader accepts (§6.1) |
 | 23 | Creuse | `archives.creuse.fr` | [`archives.creuse.fr/rechercher/archives-numerisees/registres-paroissiaux-et-de-letat-civil`](https://archives.creuse.fr/rechercher/archives-numerisees/registres-paroissiaux-et-de-letat-civil) | Arkothèque | Observed and live-checked (§4.3): registers and TD, RP, RM, TSA |
 | 24 | Dordogne | `archives.dordogne.fr` | [`archives.dordogne.fr/archives-numerisees/genealogie/registres-paroissiaux-et-detat-civil`](https://archives.dordogne.fr/archives-numerisees/genealogie/registres-paroissiaux-et-detat-civil) | Arkothèque | Observed and live-checked (§4.3): registers, TD, RP, RM |
 | 25 | Doubs | `portail-archives.doubs.fr` | [`portail-archives.doubs.fr/search/form/4d44dde5-4523-4384-a2da-c1169870f1b2`](https://portail-archives.doubs.fr/search/form/4d44dde5-4523-4384-a2da-c1169870f1b2) | Mnesys Expo | Logo, Naoned case study; URL pattern; catalogued (§4.4): registers, decennial tables, censuses, military registers, succession tables; live-checked 2026-10-05 |
@@ -4082,20 +3990,20 @@ only, and *unconfirmed* means no evidence was found.
 | 70 | Haute-Saône | `archives.haute-saone.fr` | [`archives.haute-saone.fr/archive/recherche/etatcivil2/n:119`](https://archives.haute-saone.fr/archive/recherche/etatcivil2/n:119) | Ligeo Diffusion | Ligeo references; URL pattern; catalogued, searched 2026-10-05: parish registers, civil status, censuses, succession tables |
 | 71 | Saône-et-Loire | `www.archives71.fr` | [`www.archives71.fr/consulter/en-ligne/familles-et-individus/etat-civil`](https://www.archives71.fr/consulter/en-ligne/familles-et-individus/etat-civil) | Arkothèque | Observed and live-checked (§4.3): registers, TD, RP, TSA |
 | 72 | Sarthe | `archives.sarthe.fr` | [`archives.sarthe.fr/archives-en-ligne/registres-paroissiaux-etat-civil`](https://archives.sarthe.fr/archives-en-ligne/registres-paroissiaux-etat-civil) | Arkothèque | Observed and live-checked (§4.3): registers and TD (two engines), RP, RM, CM, TSA |
-| 73 | Savoie | `recherche-archives.savoie.fr` | [`recherche-archives.savoie.fr/?id=recherche_guidee_etat_civil_web`](https://recherche-archives.savoie.fr/?id=recherche_guidee_etat_civil_web) | Mnesys (older interface) | Mnesys Expo logo; URL pattern; observed (§4.14); catalogued, searched and live-checked 2026-10-06: registers, censuses, military registers (the viewer host refuses the check's identified browser: step 4 unverified) |
+| 73 | Savoie | `archives.savoie.fr` | [`archives.savoie.fr/search/form/dd4fc308-8993-446a-877e-b2bc78bf8015`](https://archives.savoie.fr/search/form/dd4fc308-8993-446a-877e-b2bc78bf8015) | Mnesys Expo | `/search/form/<uuid>` entry points; ARKs; observed 2026-12-15 (the former `recherche-archives.savoie.fr` search answers `301` to the new portal, whose older Mnesys interface and viewer host are gone); catalogued, searched and live-checked 2026-12-15: registers, censuses, military registers |
 | 74 | Haute-Savoie | `archives.hautesavoie.fr` | [`archives.hautesavoie.fr/archive/recherche/etatcivil/n:139`](https://archives.hautesavoie.fr/archive/recherche/etatcivil/n:139) | Ligeo | Ligeo references; URL pattern; catalogued, searched 2026-10-05: parish and civil registers, censuses, military registers, succession tables |
 | 75 | Paris | `archives.paris.fr` | [`archives.paris.fr/archives-numerisees/etat-civil-de-paris/etat-civil-reconstitue-xvie-1859`](https://archives.paris.fr/archives-numerisees/etat-civil-de-paris/etat-civil-reconstitue-xvie-1859) (reconstituted, 16th century–1859), [`archives.paris.fr/archives-numerisees/etat-civil-de-paris/etat-civil-a-partir-de-1860`](https://archives.paris.fr/archives-numerisees/etat-civil-de-paris/etat-civil-a-partir-de-1860), [`archives.paris.fr/archives-numerisees/etat-civil-de-paris/etat-civil-a-partir-de-1860/consulter-les-tables-decennales`](https://archives.paris.fr/archives-numerisees/etat-civil-de-paris/etat-civil-a-partir-de-1860/consulter-les-tables-decennales) (decennial tables by range of surnames) and [`archives.paris.fr/archives-numerisees/sources-genealogiques-complementaires/cimetieres-et-pompes-funebres/cimetieres/consulter-les-registres-journaliers-dinhumation`](https://archives.paris.fr/archives-numerisees/sources-genealogiques-complementaires/cimetieres-et-pompes-funebres/cimetieres/consulter-les-registres-journaliers-dinhumation) (cemeteries' daily burial registers) | Arkothèque | Observed and live-checked (§4.3): civil status from 1860, TD (of each kind, by range of surnames), RI |
 | 76 | Seine-Maritime | `www.archivesdepartementales76.net` | [`www.archivesdepartementales76.net/archive/resultats/etatcivil/n:113?type=etatcivil`](https://www.archivesdepartementales76.net/archive/resultats/etatcivil/n:113?type=etatcivil) | Ligeo | Ligeo references; URL pattern; catalogued, searched 2026-10-05: parish and civil registers, military registers, succession tables |
 | 77 | Seine-et-Marne | `archives.seine-et-marne.fr` | [`archives.seine-et-marne.fr/fr/etat-civil`](https://archives.seine-et-marne.fr/fr/etat-civil), linking [`archives-en-ligne.seine-et-marne.fr/mdr/index.php/rechercheTheme/requeteConstructor/14/1/R/0/0`](https://archives-en-ligne.seine-et-marne.fr/mdr/index.php/rechercheTheme/requeteConstructor/14/1/R/0/0) | GAIA 9 | Observed and live-checked (§4.8): registers and TD, RP, RM, CM, TSA |
 | 78 | Yvelines | `archives.yvelines.fr` | [`archives.yvelines.fr/rechercher/archives-en-ligne/registres-paroissiaux-et-detat-civil/registres-paroissiaux-et-detat-civil`](https://archives.yvelines.fr/rechercher/archives-en-ligne/registres-paroissiaux-et-detat-civil/registres-paroissiaux-et-detat-civil) | Arkothèque | Observed and live-checked (§4.3): registers and TD, RP, TSA |
-| 79 | Deux-Sèvres | `archives-deux-sevres-vienne.fr` (shared with Vienne) | [`archives-deux-sevres-vienne.fr/archive/resultats/etatcivil/n:100?type=etatcivil`](https://archives-deux-sevres-vienne.fr/archive/resultats/etatcivil/n:100?type=etatcivil) | Ligeo (Archinoë in 2014) | URL pattern; catalogued, searched 2026-10-05: parish registers, civil status, censuses, succession tables; Anubis before the viewer for a browser, which clears itself; live-checked 2026-10-15 |
+| 79 | Deux-Sèvres | `archives-deux-sevres-vienne.fr` (shared with Vienne) | [`archives-deux-sevres-vienne.fr/archive/resultats/etatcivil/n:100?type=etatcivil`](https://archives-deux-sevres-vienne.fr/archive/resultats/etatcivil/n:100?type=etatcivil) | Ligeo (Archinoë in 2014) | URL pattern; catalogued, searched 2026-10-05: parish registers, civil status, censuses, succession tables; Anubis before the viewer for a browser, which clears itself; live-checked 2026-12-15 (succession tables: a volume listed twice in one answer, bureaux of both departments in one facet) |
 | 80 | Somme | `archives.somme.fr` | [`archives.somme.fr/search/form/cebd4a00-25b1-4b1c-a31e-8ea66d58efa2`](https://archives.somme.fr/search/form/cebd4a00-25b1-4b1c-a31e-8ea66d58efa2) | Mnesys Expo | Naoned customer list; URL pattern; catalogued (§4.4): registers, censuses, military-register tables, conscription lists; live-checked 2026-10-05 |
 | 81 | Tarn | `archives.tarn.fr` | [`recherche-archives.tarn.fr/archives/classification-scheme#tt2-39`](https://recherche-archives.tarn.fr/archives/classification-scheme#tt2-39) | Bach | Observed (§4.11): parish and civil registers, TD, one finding aid per commune; the reformed churches' registers; the viewer, out of service on 2026-10-05, answered again on 2026-10-06; live-checked 2026-10-06; out of service again from 2026-10-26 to at least 2026-10-30: its image list (`/viewer/api/info/series/<folder>`) answers `404 notFound` for every folder the show pages link, to the viewer's own page as to the adapter, which shows no image — the route is unchanged (an unknown route answers otherwise) —, so the live check reports `drift` until the portal restores its images; the military registers (`1 R`) show no images, and the tables of successions are split by surname initial, which no citation names: not catalogued |
 | 82 | Tarn-et-Garonne | `recherche.archives82.fr` | [`recherche.archives82.fr/document/FRAD082_IR_01051`](https://recherche.archives82.fr/document/FRAD082_IR_01051) and [`recherche.archives82.fr/document/FRAD082_IR_00196`](https://recherche.archives82.fr/document/FRAD082_IR_00196), two finding aids | Bach (Archinoë in 2014) | Observed (§4.11): parish and civil registers, TD, one finding aid per commune; the reformed churches' registers; censuses (`6 M`); military registers (`1 R`); live-checked 2026-10-06; Montauban's censuses, listed by street beside the whole list, are not catalogued |
 | 83 | Var | `archives.var.fr` | [`archives.var.fr/recherche/rechercher-dans-les-archives-numerisees-et-les-inventaires/registres-paroissiaux-etat-civil`](https://archives.var.fr/recherche/rechercher-dans-les-archives-numerisees-et-les-inventaires/registres-paroissiaux-etat-civil) | Arkothèque | Observed and live-checked (§4.3): registers and tables, TD, RP, RM and CM, TSA |
 | 84 | Vaucluse | `earchives.vaucluse.fr` | [`earchives.vaucluse.fr/archives/classification-scheme`](https://earchives.vaucluse.fr/archives/classification-scheme) | Bach | Observed (§4.11): parish and civil registers, publications of banns, TD, one finding aid per commune, without call numbers; live-checked 2026-10-06; the departmental collection (`IR0001730`) shows no images |
 | 85 | Vendée | `etatcivil-archives.vendee.fr` | [`etatcivil-archives.vendee.fr/consulter/etat-civil-et-recensements/etat-civil`](https://etatcivil-archives.vendee.fr/consulter/etat-civil-et-recensements/etat-civil) | Arkothèque (Ligeo for management) | Observed and live-checked (§4.3): civil status and TD, parish registers, RP |
-| 86 | Vienne | `archives-deux-sevres-vienne.fr` (shared with Deux-Sèvres) | [`archives-deux-sevres-vienne.fr/archive/resultats/etatcivil/n:100?type=etatcivil`](https://archives-deux-sevres-vienne.fr/archive/resultats/etatcivil/n:100?type=etatcivil) | Ligeo (Archinoë in 2014) | Shared portal; URL pattern; catalogued, searched 2026-10-05: parish registers, civil status, censuses, succession tables; Anubis before the viewer for a browser, which clears itself; live-checked 2026-10-15 |
+| 86 | Vienne | `archives-deux-sevres-vienne.fr` (shared with Deux-Sèvres) | [`archives-deux-sevres-vienne.fr/archive/resultats/etatcivil/n:100?type=etatcivil`](https://archives-deux-sevres-vienne.fr/archive/resultats/etatcivil/n:100?type=etatcivil) | Ligeo (Archinoë in 2014) | Shared portal; URL pattern; catalogued, searched 2026-10-05: parish registers, civil status, censuses, succession tables; Anubis before the viewer for a browser, which clears itself; live-checked 2026-12-15 (succession tables: a volume listed twice in one answer, bureaux of both departments in one facet) |
 | 87 | Haute-Vienne | `archives.haute-vienne.fr` | [`archives.haute-vienne.fr/rechercher/archives-en-ligne/etat-civil`](https://archives.haute-vienne.fr/rechercher/archives-en-ligne/etat-civil) | Arkothèque | Observed and live-checked (§4.3): registers and TD, RP, RM, CM, TSA |
 | 88 | Vosges | `recherche-archives.vosges.fr` | [`recherche-archives.vosges.fr/archive/recherche/etatcivil/n:2`](https://recherche-archives.vosges.fr/archive/recherche/etatcivil/n:2) | Ligeo | Ligeo references; URL pattern; catalogued, searched 2026-10-05: parish registers, civil status, censuses |
 | 89 | Yonne | `archives.yonne.fr` | [`archives.yonne.fr/archive/recherche/etatcivil/n:157`](https://archives.yonne.fr/archive/recherche/etatcivil/n:157) | Ligeo | Ligeo references; URL pattern; catalogued, searched 2026-10-05: parish and civil registers |
@@ -4107,9 +4015,9 @@ only, and *unconfirmed* means no evidence was found.
 | 95 | Val-d'Oise | `archives.valdoise.fr` | [`archives.valdoise.fr/archive/recherche/EtatCivilNumerise/n:419`](https://archives.valdoise.fr/archive/recherche/EtatCivilNumerise/n:419) | Ligeo | Ligeo references; URL pattern; catalogued, searched 2026-10-05: parish registers, civil status, censuses; viewer asks the reader to accept a reuse licence, so `portal` |
 | 971 | Guadeloupe | `www.archivesguadeloupe.fr` | [`earchives.archivesguadeloupe.fr/document/FRAD971_1E`](https://earchives.archivesguadeloupe.fr/document/FRAD971_1E) | Bach; listed by Ligeo | Observed (§4.11): civil status (`1 E`, the courts' copies) with tables and annual indexes, military registers (`1 R`); live-checked 2026-10-06; `4 F` and the registration series (`3 Q`) show no images |
 | 972 | Martinique (Archives territoriales) | `www.patrimoines-martinique.org` | [`www.patrimoines-martinique.org/search/form/8ea80f22-2f9c-456b-94a0-adbd50d31e1c`](https://www.patrimoines-martinique.org/search/form/8ea80f22-2f9c-456b-94a0-adbd50d31e1c) | Mnesys Expo | Naoned case study; URL pattern; catalogued (§4.4): registers, military registers; live-checked 2026-10-05 |
-| 973 | Guyane (Archives territoriales) | `ctguyane.fr` | [`anom.archivesnationales.culture.gouv.fr/caomec2/recherche.php?territoire=GUYANE`](http://anom.archivesnationales.culture.gouv.fr/caomec2/recherche.php?territoire=GUYANE) | Archives nationales d'outre-mer | Collectivité territoriale research guide; portal; observed (§4.15), catalogued and live-checked 2026-10-06: births, marriages and deaths of the national copy, over plain `http` (§3.1) |
-| 974 | La Réunion | `departement974.fr` (directory) | [`anom.archivesnationales.culture.gouv.fr/caomec2/recherche.php?territoire=REUNION`](http://anom.archivesnationales.culture.gouv.fr/caomec2/recherche.php?territoire=REUNION) | Archives nationales d'outre-mer | Portal; observed (§4.15), catalogued and live-checked 2026-10-06: births, marriages and deaths of the national copy, over plain `http` (§3.1) |
-| 976 | Mayotte | — | [`anom.archivesnationales.culture.gouv.fr/caomec2/recherche.php?territoire=MAYOTTE`](http://anom.archivesnationales.culture.gouv.fr/caomec2/recherche.php?territoire=MAYOTTE) (1844–1906) | Archives nationales d'outre-mer | Portal; observed (§4.15), catalogued and live-checked 2026-10-06: births, marriages and deaths of the national copy, over plain `http` (§3.1) |
+| 973 | Guyane (Archives territoriales) | `ctguyane.fr` | [`anom.archivesnationales.culture.gouv.fr/caomec2/recherche.php?territoire=GUYANE`](http://anom.archivesnationales.culture.gouv.fr/caomec2/recherche.php?territoire=GUYANE) | Archives nationales d'outre-mer | Collectivité territoriale research guide; portal; observed (§4.14), catalogued and live-checked 2026-10-06: births, marriages and deaths of the national copy, over plain `http` (§3.1) |
+| 974 | La Réunion | `departement974.fr` (directory) | [`anom.archivesnationales.culture.gouv.fr/caomec2/recherche.php?territoire=REUNION`](http://anom.archivesnationales.culture.gouv.fr/caomec2/recherche.php?territoire=REUNION) | Archives nationales d'outre-mer | Portal; observed (§4.14), catalogued and live-checked 2026-10-06: births, marriages and deaths of the national copy, over plain `http` (§3.1) |
+| 976 | Mayotte | — | [`anom.archivesnationales.culture.gouv.fr/caomec2/recherche.php?territoire=MAYOTTE`](http://anom.archivesnationales.culture.gouv.fr/caomec2/recherche.php?territoire=MAYOTTE) (1844–1906) | Archives nationales d'outre-mer | Portal; observed (§4.14), catalogued and live-checked 2026-10-06: births, marriages and deaths of the national copy, over plain `http` (§3.1) |
 
 Corsica has two department codes and one service, so the table has 100 rows
 for 101 departments. *(directory)* marks a domain quoted by a third-party

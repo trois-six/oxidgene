@@ -216,6 +216,47 @@ MILITARY = [
     ]),
 ]
 
+# A department's census lists (the Côtes-d'Armor shape): the nominative
+# lists, one commune per node at the third level and one register per census
+# year, beside other series at that level, the summary counts by year and the
+# agricultural statistics by canton, whose nodes name a year or no commune.
+CENSUS = [
+    ('tt1-1', 'Population', 'an VIII-1940', '9 M 1-12', [
+        ('tt2-1', 'Dénombrements de population : tableaux synthétiques', '1856-1891', '9 M 1-2', [
+            ('tt3-1', 'Dénombrement de population de 1856', None, '9 M 1', [
+                ('de-1', "Arrondissement d'Exampleville", None, '9 M 1'),
+            ]),
+        ]),
+        ('tt2-2', 'Recensement de population : listes nominatives', 'an XIII-1936', '9 M 3-9', [
+            ('tt3-2', 'Exampleville', '1836-1936', '9 M 3-4', [
+                ('de-2', '1836', None, '9 M 3'),
+                ('de-3', '1841', None, '9 M 3'),
+                ('de-4', '1936', None, '9 M 4'),
+            ]),
+            ('tt3-3', "Mas-d'Exemple (Le)", '1836-1936', '9 M 5', [
+                ('de-5', '1836', None, '9 M 5'),
+            ]),
+        ]),
+        ('tt2-3', 'Naturalisation', '1818-1940', '9 M 10-12', [
+            ('tt3-4', "Dossiers individuels de naturalisation et d'admission à domicile", '1911-1940', '9 M 10', [
+                ('de-6', 'A-L', None, '9 M 10'),
+            ]),
+        ]),
+    ]),
+    ('tt1-2', 'Statistiques', 'an IX-1940', '9 M 20-40', [
+        ('tt2-4', 'Agriculture', '1805-1940', '9 M 20-30', [
+            ('tt3-5', 'Agriculture et industrie', 'an IX-1939', '9 M 20', [
+                ('de-7', 'Enquêtes', 'an IX-1939', '9 M 20'),
+            ]),
+            ('tt3-6', 'Statistique quinquennale de 1852, questionnaires et tableaux statistiques agricoles',
+             '1852-1939', '9 M 21-22', [
+                ('de-8', "Canton d'Exampleville.", '1852-1939', '9 M 21'),
+                ('de-9', 'Canton de Saint-Exemple.', '1853-1939', '9 M 22'),
+            ]),
+        ]),
+    ]),
+]
+
 
 def show(document, node, title, unitid, links):
     figure = ''
@@ -268,6 +309,7 @@ def main():
     write('aid-department.html', aid('FRAD099_00000001E', "Registres paroissiaux et d'état civil", DEPARTMENT))
     write('aid-tables.html', aid('FRAD099_00000164M', "Tables décennales de l'état civil", TABLES))
     write('aid-military.html', aid('FRAD099_IR_00197', 'Préparation et recrutement militaire', MILITARY))
+    write('aid-census.html', aid('FRAD099_IR_9M', '9 M - Population, affaires économiques et statistiques', CENSUS))
     first, last = 'EX_001_00001_0001.jpg', 'EX_001_00001_0012.jpg'
     write('show-range.html', show(
         'FRAD099_RPEC_EXAMPLEVILLE', 'de-1', 'Paroisse Saint-Exemple', 'GG 1',

@@ -520,23 +520,25 @@ fn an_uncounted_register_without_an_address_per_view_is_cited_at_its_first_view(
 #[test]
 fn an_uncounted_register_with_an_address_per_view_is_cited_at_its_second_view() {
     let registry = ArchiveRegistry::embedded();
-    let savoie = registry.archive("AD73").unwrap();
-    let collection = &savoie.collections[0];
-    let probe = probe("mnesys-inao").unwrap();
+    let armor = registry.archive("AD22").unwrap();
+    // The military registers' search, whose lots show no image count.
+    let collection = &armor.collections[1];
+    let probe = probe("visualys").unwrap();
     assert!(probe.addresses_views(collection) && !probe.counts_images(collection));
+    assert!(probe.counts_images(&armor.collections[0]));
     let register = Register {
         locality: "Exampleville".to_owned(),
-        call_number: Some("4E 9001".to_owned()),
-        period: Some("1850-1860".to_owned()),
+        call_number: Some("1 R 9001".to_owned()),
+        period: Some("1900".to_owned()),
         images: None,
-        address: Some("/?id=detail&page_ref=1".to_owned()),
+        address: Some("/RM/rmx/lot?id=1".to_owned()),
         numbers: None,
         person: None,
     };
-    let citation = citation_of(savoie, &collection.acts[0], &register, UNCOUNTED_VIEW);
+    let citation = citation_of(armor, &collection.acts[0], &register, UNCOUNTED_VIEW);
     assert_eq!(citation.views[0].view, 2);
     assert_eq!(citation.view_count, None);
-    let url = "https://viewer.example.org/ark:/99999/a1?vue=2";
+    let url = "https://viewer.example.org/RM/rmx/lot?id=1&vue=2";
     let target = ArchiveTarget::View {
         licence: None,
         url: url.to_owned(),
@@ -548,11 +550,11 @@ fn an_uncounted_register_with_an_address_per_view_is_cited_at_its_second_view() 
             image: None,
         }],
         view_count: None,
-        call_number: Some("4E 9001".to_owned()),
+        call_number: Some("1 R 9001".to_owned()),
         attribution: None,
         renumbering: None,
     };
-    let opening = check_view(savoie, collection, &citation, &target, true).unwrap();
+    let opening = check_view(armor, collection, &citation, &target, true).unwrap();
     assert_eq!(
         (opening.url.as_str(), opening.view, opening.view_count),
         (url, 2, None)

@@ -214,7 +214,7 @@ fn implied_kinds<'n>(titles: impl Iterator<Item = &'n str>) -> Vec<ActKind> {
 
 /// How well a register answers the cited document kind, the best first:
 /// `None` when it cannot hold it.
-fn fit(leaf: &Leaf, act: &Act) -> Option<u8> {
+pub(super) fn fit(leaf: &Leaf, act: &Act) -> Option<u8> {
     let own = read(&leaf.node.title);
     let above: Vec<Reading> = leaf
         .ancestors

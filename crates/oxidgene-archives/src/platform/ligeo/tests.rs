@@ -2333,6 +2333,111 @@ fn a_table_named_by_its_dates_alone_is_one_of_the_tables_of_successions() {
     }
 }
 
+const SHARED_SUCCESSIONS: &str = include_str!("../../../fixtures/ligeo/shared-successions.html");
+
+/// The Deux-Sèvres and Vienne portal lists a volume of its tables of
+/// successions twice, row for row, and counts it twice: one register,
+/// opened, not two matches, nor a page more than the answer shows.
+#[test]
+fn a_register_the_answer_lists_twice_is_one() {
+    let registry = ArchiveRegistry::embedded();
+    let collection = registry
+        .archive("AD86")
+        .unwrap()
+        .collections
+        .iter()
+        .find(|collection| collection.id == "succession-tables")
+        .unwrap();
+    let settings = Settings::read(collection).unwrap();
+    let found = page::results(SHARED_SUCCESSIONS, &settings.columns).unwrap();
+    // The series headings, listed without a viewer link, are all kept.
+    assert_eq!(found.rows.len(), 4);
+    assert_eq!(found.total, Some(4));
+    let (target, _) = embedded(
+        "AD86 - Exampleville - (aucun) - TSA - 1731 - 9 C 999 - vue 17/34",
+        SHARED_SUCCESSIONS,
+    );
+    assert_eq!(viewed(&target.unwrap()), "vtaexample0191");
+    // The live check's discovery lists it once.
+    use crate::live::Probe;
+    let act = crate::Act::from_code("TSA").unwrap();
+    let registers = block_on(Ligeo.registers(
+        collection,
+        "Exampleville",
+        &act,
+        &Fixtures::new(SHARED_SUCCESSIONS),
+    ))
+    .unwrap();
+    let viewable: Vec<Option<&str>> = registers
+        .iter()
+        .filter(|register| register.address.is_some())
+        .map(|register| register.call_number.as_deref())
+        .collect();
+    assert_eq!(viewable, [Some("9 C 999"), Some("9 C 998")]);
+}
+
+/// The search form of the Deux-Sèvres and Vienne portal's tables of
+/// successions, whose bureaux a facet lists, both departments' together.
+const SHARED_FORM: &str = r#"<form id="arc_form_rech" method="get"><input type="text" name="RECH_dep" /><input type="text" name="RECH_bureau" /><input type="text" name="RECH_type" /><input type="text" name="Rech_date_debut" /><input type="text" name="Rech_date_fin" /></form>
+<script>new VT_Control("ArchivesRECHBureau",{"id":"ArchivesRECHBureau","event":"keydownac","url":"\/arcfacette.php?ind=x&fld=RECH_dep|RECH_bureau|RECH_type&idf=arc_form_rech&nav=1&limit=8&id=RECH_bureau&autoc=1","bcontinue":true});</script>"#;
+
+/// A facet's answer listing `bureaux`.
+fn bureau_facet(bureaux: &[&str]) -> String {
+    let buttons: String = bureaux
+        .iter()
+        .map(|bureau| {
+            format!(
+                r#"<li><button class="facette-select facette-select-rech_bureau" value="{bureau}" type="button">{bureau}<span class="facette-select-nb"> (9)</span></button></li>"#
+            )
+        })
+        .collect();
+    format!(r#"<div id="facette_content_rech_bureau"><ul class="level_0">{buttons}</ul></div>"#)
+}
+
+/// The live check probes a bureau of the archive's own department: the
+/// facet is sent the department the collection's `params` filter, then,
+/// should that list nothing, asked without it.
+#[test]
+fn the_live_check_probes_a_bureau_of_the_archive_s_department() {
+    use crate::live::Probe;
+    let registry = ArchiveRegistry::embedded();
+    let collection = registry
+        .archive("AD79")
+        .unwrap()
+        .collections
+        .iter()
+        .find(|collection| collection.id == "succession-tables")
+        .unwrap();
+    // The other department's `Autreville-Saint-Exemple` sorts first.
+    let mixed = bureau_facet(&["Saint-Exemple", "Autreville-Saint-Exemple"]).leak();
+    let own = bureau_facet(&["Saint-Exemple"]).leak();
+    let none = bureau_facet(&[]).leak();
+    for (narrowed, probed) in [
+        (&*own, "Saint-Exemple"),
+        (&*none, "Autreville-Saint-Exemple"),
+    ] {
+        let mut fetch = Fixtures::new(SHARED_FORM);
+        fetch.answers = vec![
+            ("RECH_dep=Deux-S%C3%A8vres", narrowed),
+            ("arcfacette", mixed),
+            ("/recherche/", SHARED_FORM),
+        ];
+        let locality = block_on(Ligeo.search_page(collection, &fetch)).unwrap();
+        assert_eq!(locality, probed);
+        let facets: Vec<String> = fetch
+            .requests()
+            .into_iter()
+            .filter(|url| url.contains("arcfacette"))
+            .collect();
+        assert!(
+            facets[0].ends_with(
+                "&RECH_bureau=Sai&RECH_dep=Deux-S%C3%A8vres&RECH_type=table%20de%20successions"
+            ),
+            "{facets:?}"
+        );
+    }
+}
+
 const CENSUSES: &str = include_str!("../../../fixtures/ligeo/censuses.html");
 
 /// A census search whose links' titles repeat the year and the call number

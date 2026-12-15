@@ -7,7 +7,8 @@ departmental portals since (notice lists, qualified and composite locality
 cells, indexes of persons searched by matricule or by name, a search
 within a finding aid, a year's table bound apart, a locality cell
 shortened to fit, volumes of military registers described by their
-numbers, tables of successions named by their dates alone, censuses whose
+numbers, tables of successions named by their dates alone, a shared
+portal's tables of successions listing a volume twice, censuses whose
 viewer links repeat their call number, the maintenance
 page a host serves in place of the portal's), and a
 military-register table built in the same markup, with fictitious
@@ -578,6 +579,30 @@ write("successions.html", page(
         succession_row(171, "1730-1768", "Tables du 1er janvier 1730 au 31 août 1768.", 29, "9 Q 901"),
         succession_row(172, "1768-1793", "Tables de 1768 à 1793.", 57, "9 Q 902"),
     ])))
+
+# The tables of successions of a portal two archives share, by registration
+# office: a row per series heading, listed without dates or a viewer link,
+# then the digitised volumes, one of which the answer lists twice, row for
+# row, and counts twice.
+SHARED_SUCCESSION_HEADERS = ["", "Bureau", "Documents", "Description", "Détail", "Dates", "Cote",
+                             "Vues"]
+
+
+def shared_succession_row(n, description, dates, cote, count):
+    link = viewer_link(n, count, description) if n else ""
+    return ['<img src="/data/logo-exemple.png">', "Exampleville", "table de successions",
+            esc(description), "", dates, cote, link]
+
+
+write("shared-successions.html", page(
+    '<p role="status" class="nb_reponses"><span>5</span> réponses à votre recherche</p>',
+    '<VTISREP>' + table(SHARED_SUCCESSION_HEADERS, [
+        shared_succession_row(0, "Tables des décès", "", "", 0),
+        shared_succession_row(0, "Tables des successions acquittées", "", "", 0),
+        shared_succession_row(191, "1731-1789", "1 février 1731-27 décembre 1789", "9 C 999", 34),
+        shared_succession_row(191, "1731-1789", "1 février 1731-27 décembre 1789", "9 C 999", 34),
+        shared_succession_row(192, "Tables des décès", "1764-1784", "9 C 998", 57),
+    ], thead=False) + '</VTISREP>'))
 
 # A census search whose rows name no act, and whose links' titles repeat
 # the year and the call number a commune's lists share: a letter of the

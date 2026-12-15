@@ -1,14 +1,15 @@
 //! The Bach part of the live checks (Archive Portals §9.1).
 //!
 //! The localities are the classification scheme's entries of the
-//! collection, or the nodes of its finding aid at the settings' level; an
-//! office's node (`Bureau de recrutement d'Exampleville`) is cited by its
-//! place. The registers are the finding aid's leaves that hold the
-//! collection's first document kind, which a citation of it would find;
-//! their show pages and the viewer count their images, the first few opened
-//! until one has some, since an aid lists registers without images too.
+//! collection, or the nodes of its finding aid at the settings' level whose
+//! registers answer the collection's first document kind best; an office's
+//! node (`Bureau de recrutement d'Exampleville`) is cited by its place. The
+//! registers are the finding aid's leaves that hold the collection's first
+//! document kind, which a citation of it would find; their show pages and
+//! the viewer count their images, the first few opened until one has some,
+//! since an aid lists registers without images too.
 
-use super::page::{self, Node};
+use super::page::{self, Aid, Node};
 use super::register::{self, Leaf};
 use super::settings::{CLASSIFICATION_PATH, Inventory, Settings, Views};
 use super::{Bach, entry_locality, find_document};
@@ -64,6 +65,36 @@ fn first(names: impl Iterator<Item = String>) -> Option<String> {
         .min_by_key(|name| fold(name))
 }
 
+/// The alphabetically first place of the aid's nodes at `level` whose
+/// registers answer `act` best: an aid files other series beside the
+/// collection's at that level (`Statistique quinquennale de 1852,
+/// questionnaires agricoles` beside the communes of the census lists),
+/// whose registers hold the cited kind less surely, if at all.
+fn level_locality(aid: &Aid, level: usize, act: Option<&Act>) -> Option<String> {
+    let places: Vec<(String, Option<u8>)> = register::leaves(aid, None, "")
+        .iter()
+        .filter_map(|leaf| {
+            let node: &Node = leaf
+                .ancestors
+                .iter()
+                .copied()
+                .find(|ancestor| ancestor.depth == level)?;
+            let fit = act.map_or(Some(0), |act| register::fit(leaf, act));
+            Some((place_of(&node.title), fit))
+        })
+        // A year's node beside the offices (a class of the conscription
+        // lists) names no place.
+        .filter(|(place, _)| place.chars().any(char::is_alphabetic))
+        .collect();
+    let best = places.iter().filter_map(|(_, fit)| *fit).min()?;
+    first(
+        places
+            .into_iter()
+            .filter(|(_, fit)| *fit == Some(best))
+            .map(|(place, _)| place),
+    )
+}
+
 async fn search_page(collection: &Collection, fetch: &dyn PortalFetch) -> Result<String, Failure> {
     let step = Step::SearchPage;
     let settings = settings(collection, step)?;
@@ -99,16 +130,7 @@ async fn search_page(collection: &Collection, fetch: &dyn PortalFetch) -> Result
                     Err(Failure::drift(step, expected, "no register"))
                 };
             };
-            first(
-                nodes
-                    .iter()
-                    .filter(|node| node.depth == level && !node.leaf)
-                    .map(|node: &Node| place_of(&node.title))
-                    // A year's node beside the offices (a class of the
-                    // conscription lists) names no place.
-                    .filter(|place| place.chars().any(char::is_alphabetic)),
-            )
-            .ok_or_else(|| {
+            level_locality(&aid, level, collection.acts.first()).ok_or_else(|| {
                 Failure::drift(step, "the localities of the finding aid's level", "none")
             })
         }

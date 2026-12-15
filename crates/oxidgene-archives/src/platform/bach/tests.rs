@@ -21,6 +21,7 @@ const AID_COMMUNE: &str = include_str!("../../../fixtures/bach/aid-commune.html"
 const AID_DEPARTMENT: &str = include_str!("../../../fixtures/bach/aid-department.html");
 const AID_MILITARY: &str = include_str!("../../../fixtures/bach/aid-military.html");
 const AID_TABLES: &str = include_str!("../../../fixtures/bach/aid-tables.html");
+const AID_CENSUS: &str = include_str!("../../../fixtures/bach/aid-census.html");
 const SHOW_RANGE: &str = include_str!("../../../fixtures/bach/show-range.html");
 const SHOW_FOLDER: &str = include_str!("../../../fixtures/bach/show-folder.html");
 const SHOW_NONE: &str = include_str!("../../../fixtures/bach/show-none.html");
@@ -33,6 +34,7 @@ const VIEWER: &str = "https://viewer.example.org";
 const COMMUNE: &str = "FRAD099_RPEC_EXAMPLEVILLE";
 const DEPARTMENT: &str = "FRAD099_00000001E";
 const MILITARY: &str = "FRAD099_IR_00197";
+const CENSUS: &str = "FRAD099_IR_9M";
 const RANGE_LINK: &str = "https://viewer.example.org/series/EXEMPLE/REGISTRES/EX_001_00001?s=EX_001_00001_0001.jpg&e=EX_001_00001_0012.jpg&levelDescription=FRAD099_RPEC_EXAMPLEVILLE_de-1";
 const FOLDER_LINK: &str = "https://archives.example.org/viewer/series/E/9E/EX_0001_001_01/";
 const FOLDER_LIST: &str =
@@ -865,6 +867,37 @@ fn the_probe_lists_localities_registers_and_images() {
     assert_eq!(block_on(Bach.search_page(&whole, &portal)).unwrap(), "");
     let registers = block_on(Bach.registers(&whole, "", &act, &portal)).unwrap();
     assert_eq!(registers.len(), 4);
+}
+
+#[test]
+fn the_probe_lists_the_localities_of_the_collection_s_series() {
+    // The census lists' communes stand at the aid's third level beside
+    // other series: a summary count named by its year, naturalisations, and
+    // agricultural statistics whose title reads a place after `de 1852`.
+    let census: Collection = serde_json::from_value(json!({
+        "id": "censuses",
+        "acts": ["RP"],
+        "platform": "bach",
+        "portal": {
+            "origin": ORIGIN,
+            "viewer": format!("{ORIGIN}/viewer"),
+            "inventory": {"kind": "document", "document": CENSUS, "level": 3},
+        },
+    }))
+    .unwrap();
+    let portal = Portal::department(CENSUS, AID_CENSUS);
+    assert_eq!(
+        block_on(Bach.search_page(&census, &portal)).unwrap(),
+        "Exampleville"
+    );
+    let act = Act::from_code("RP").unwrap();
+    let registers = block_on(Bach.registers(&census, "Exampleville", &act, &portal)).unwrap();
+    let periods: Vec<_> = registers
+        .iter()
+        .map(|register| register.period.as_deref().unwrap())
+        .collect();
+    assert_eq!(periods, ["1836", "1841", "1936"]);
+    assert_eq!(registers[0].images, Some(12));
 }
 
 #[test]

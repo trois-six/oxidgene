@@ -149,7 +149,27 @@ pub(super) fn results(answer: &str, columns: &Columns) -> Result<Found, ResolveE
             });
         }
     };
+    let listed = rows.len();
+    let rows = without_repeats(rows);
+    // The portal counts each repeat: dropped from the count as well, a page
+    // listing every answer is not taken for the first of several.
+    let total = total.map(|total| total.saturating_sub(listed - rows.len()));
     Ok(Found { total, rows })
+}
+
+/// The rows without those repeating an earlier one exactly, viewer link
+/// included: the Deux-Sèvres and Vienne portal lists some registers twice
+/// in one answer, which selection would otherwise count as two. Rows
+/// without a viewer link are all kept: the cells the settings read may not
+/// tell apart registers the portal describes otherwise.
+fn without_repeats(rows: Vec<Candidate<Row>>) -> Vec<Candidate<Row>> {
+    let mut kept: Vec<Candidate<Row>> = Vec::with_capacity(rows.len());
+    for row in rows {
+        if row.payload.register.is_none() || !kept.contains(&row) {
+            kept.push(row);
+        }
+    }
+    kept
 }
 
 /// The texts of a row, by folded header or label.
