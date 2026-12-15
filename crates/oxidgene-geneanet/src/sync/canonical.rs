@@ -23,7 +23,7 @@ use super::proto::write::{
 /// The version of the canonical form `geneanet_base.format_version` stores.
 /// Bumped whenever a field changes meaning or appears: a base of another
 /// version is not compared but re-read (§4).
-pub const FORMAT_VERSION: i32 = 2;
+pub const FORMAT_VERSION: i32 = 3;
 
 /// Another person as a record names them: their key (`n|p|oc`, see
 /// [`crate::key::RemoteKey`]), or `#<index>` for a person GeneWeb does not

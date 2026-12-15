@@ -3689,7 +3689,7 @@ fn death_cause(event_type: EventType, event: EventView<'_>) -> Option<String> {
 /// says: the tag's own value (e.g. "Presales" for OCCU) or its TYPE sub-tag
 /// is preserved as the description. OCCU is special-cased: its value is
 /// split on common separators and case-normalized into one Occupation event
-/// per profession (see `split_occupations`/`normalize_occupation_case`).
+/// per profession (`oxidgene_core::occupation::split`).
 fn import_attribute_detail(
     attribute: EventView<'_>,
     owner: EventOwner<'_>,
@@ -3729,9 +3729,9 @@ fn import_attribute_detail(
     // the string is left as written. Every other attribute tag keeps its
     // raw value verbatim.
     let descriptions: Vec<Option<String>> = match &description {
-        Some(text) if event_type == EventType::Occupation => split_occupations(text)
+        Some(text) if event_type == EventType::Occupation => oxidgene_core::occupation::split(text)
             .into_iter()
-            .map(|p| Some(normalize_occupation_case(&p)))
+            .map(Some)
             .collect(),
         _ => vec![description],
     };
@@ -3798,27 +3798,6 @@ fn import_place(
         });
     }
     Some(pid)
-}
-
-/// Splits a free-text value on common list separators, trimming whitespace
-/// and dropping empty segments. Used to break up multi-profession OCCU
-/// values from exporters that only support a single profession field.
-fn split_occupations(value: &str) -> Vec<String> {
-    value
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
-/// Normalizes a profession's case to "first letter upper, rest as it was written"
-fn normalize_occupation_case(value: &str) -> String {
-    let mut chars = value.chars();
-    match chars.next() {
-        Some(first) => first.to_uppercase().collect::<String>() + chars.as_str(),
-        None => String::new(),
-    }
 }
 
 fn import_citation(

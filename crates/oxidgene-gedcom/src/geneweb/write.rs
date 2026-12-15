@@ -995,7 +995,7 @@ impl<'t, 'a> Writer<'t, 'a> {
             out.push(description.to_owned());
             self.implied_events.insert(event.id);
         }
-        out.join(", ")
+        oxidgene_core::occupation::join(&out).unwrap_or_default()
     }
 
     // --- Relations ------------------------------------------------------------

@@ -625,11 +625,35 @@ fn each_canonical_event_is_traced_back_to_its_oxidgene_event() {
         .sort_by_key(|at| vocabulary::event_name(person.events[*at].event.event_type, None, false));
     let positions: Vec<usize> = traced.events.iter().map(|(at, _)| *at).collect();
     assert_eq!(positions, expected);
-    assert_eq!(traced.occupation, Some((4, "Carpenter".to_owned())));
+    assert_eq!(traced.occupation, Some((vec![4], "Carpenter".to_owned())));
     assert!(traced.dead);
     assert_eq!(traced.godparents.len(), 1);
     let events: Vec<_> = traced.events.into_iter().map(|(_, event)| event).collect();
     assert_eq!(local::person(&person).events, events);
+}
+
+/// The occupation facts an import splits GeneWeb's occupation string into
+/// are that one string again, and no event: what Geneanet holds as one
+/// field (`#occu Carpenter, weaver`) is never an occupation event.
+#[test]
+fn the_professions_of_one_string_are_that_string_again() {
+    let mut person = local_person();
+    let mut second = person.events[4].clone();
+    second.event.description = Some("weaver".to_owned());
+    person.events.push(second);
+    let traced = local::person_events(&person);
+    let at = person.events.len() - 1;
+    assert_eq!(
+        traced.occupation,
+        Some((vec![4, at], "Carpenter, Weaver".to_owned()))
+    );
+    assert!(traced.events.iter().all(|(position, _)| *position != at));
+    let mut from_remote = remote_person();
+    from_remote.occupation = Some("carpenter,weaver".to_owned());
+    assert_eq!(
+        remote::person(&from_remote).occupation.as_deref(),
+        Some("Carpenter, Weaver")
+    );
 }
 
 /// A note read from Geneanet is rewritten in the form OxidGene stores, its

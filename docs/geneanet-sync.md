@@ -530,7 +530,7 @@ note, an event's reason (which the plugin never sends), a date's `delta`.
 | `public_name`, `firstname_aliases`, `surname_aliases`, `aliases` | The other names, each a given name and a surname as an import makes them: the public name and the first-name aliases with the surname, the surname aliases with the first name, an alias whole as a given name; compared as a set |
 | `qualifiers` | The nicknames, the primary name's and the bynames'; compared as a set |
 | `sex` | Sex |
-| `occupation` | The occupation fact that has a value and no date, place, note or citation, as an import makes it; its value only |
+| `occupation` | The occupation facts that have a value and no date, place, note or citation, as an import makes them: one string, an import splitting GeneWeb's on its commas into one fact per profession (`oxidgene_core::occupation`), each with its first letter upper case. Their values joined by `, ` are the string compared, Geneanet's split and joined the same way, so that a string neither side changed never shows as a change and a profession never as an occupation event; applied, the string is split again, the facts there taking its professions in order, the missing created, the extra deleted |
 | `titles` | Title facts: their value `title, fief, nth` and the period they were held |
 | `access` | Whether the person is private: GeneWeb's private access is OxidGene's private privacy, its public and if-titles accesses both OxidGene's default, as an import makes them. `name_is_hidden` and `name_is_restricted` are worked out by the plugin for the reader, are not stored, and are not compared |
 | `death_type` | Whether the person is known dead: dead, dead young, dead without a known date or of course dead, or a death, burial or cremation event; alive and not known both read as not known dead |
@@ -621,7 +621,7 @@ Geneanet displays as the characters they stand for.
 ### 7.6 Format
 
 A record of the canonical form is stored as JSON in `geneanet_base.record`,
-under `format_version` 2 (notes in their stored form, §7.5), bumped
+under `format_version` 3 (notes in their stored form, §7.5; the occupation string of every profession, §7.1), bumped
 whenever a field appears or changes meaning; a base of another version
 is not compared but read again. Every
 field is written, an absent value as `null`; strings are trimmed, Windows

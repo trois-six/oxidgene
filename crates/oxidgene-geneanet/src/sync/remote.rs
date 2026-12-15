@@ -67,7 +67,10 @@ pub fn person(person: &write::Person) -> GwPerson {
             .filter_map(|q| clean(Some(q)))
             .collect(),
         sex: Sex::try_from(person.sex).unwrap_or(Sex::Unknown),
-        occupation: clean(person.occupation.as_deref()),
+        occupation: person
+            .occupation
+            .as_deref()
+            .and_then(oxidgene_core::occupation::normalized),
         titles: person.titles.iter().map(title).collect(),
         private: person.access == Some(Access::AccessPrivate as i32),
         dead,

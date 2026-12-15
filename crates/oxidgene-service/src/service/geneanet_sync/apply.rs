@@ -410,54 +410,59 @@ impl<'a, C: ConnectionTrait> Writer<'a, C> {
         Ok(())
     }
 
+    /// Writes GeneWeb's occupation string as the person's occupation facts,
+    /// one per profession as an import splits it: those there are take the
+    /// professions in order, the missing are created, the extra deleted.
     async fn write_occupation(
         &mut self,
         id: Uuid,
         current: &LocalPerson,
-        occupation: Option<&(usize, String)>,
+        occupation: Option<&(Vec<usize>, String)>,
         agreed: &GwPerson,
     ) -> Result<(), OxidGeneError> {
-        match (occupation, agreed.occupation.as_deref()) {
-            (Some((_, now)), Some(text)) if now == text => {}
-            (Some((at, _)), Some(text)) => {
-                EventRepo::update(
-                    self.db,
-                    current.events[*at].event.id,
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(Some(text.to_owned())),
-                    None,
-                    None,
-                    None,
-                    EventDetailsPatch::default(),
-                )
-                .await?;
-            }
-            (Some((at, _)), None) => {
-                EventRepo::delete(self.db, current.events[*at].event.id).await?
-            }
-            (None, Some(text)) => {
-                let mut event = empty_event(EventType::Occupation);
-                event.name = vocabulary::event_name(EventType::Occupation, None, false);
-                let created = self.create_event(Owner::Person(id), &event).await?;
-                EventRepo::update(
-                    self.db,
-                    created,
-                    None,
-                    None,
-                    None,
-                    None,
-                    Some(Some(text.to_owned())),
-                    None,
-                    None,
-                    None,
-                    EventDetailsPatch::default(),
-                )
-                .await?;
-            }
-            (None, None) => {}
+        let now = occupation.map(|(_, text)| text.as_str());
+        if now == agreed.occupation.as_deref() {
+            return Ok(());
+        }
+        let facts: Vec<Uuid> = occupation
+            .map(|(positions, _)| {
+                positions
+                    .iter()
+                    .map(|at| current.events[*at].event.id)
+                    .collect()
+            })
+            .unwrap_or_default();
+        let professions = agreed
+            .occupation
+            .as_deref()
+            .map(oxidgene_core::occupation::split)
+            .unwrap_or_default();
+        for (at, profession) in professions.iter().enumerate() {
+            let fact = match facts.get(at) {
+                Some(fact) => *fact,
+                None => {
+                    let mut event = empty_event(EventType::Occupation);
+                    event.name = vocabulary::event_name(EventType::Occupation, None, false);
+                    self.create_event(Owner::Person(id), &event).await?
+                }
+            };
+            EventRepo::update(
+                self.db,
+                fact,
+                None,
+                None,
+                None,
+                None,
+                Some(Some(profession.clone())),
+                None,
+                None,
+                None,
+                EventDetailsPatch::default(),
+            )
+            .await?;
+        }
+        for fact in facts.iter().skip(professions.len()) {
+            EventRepo::delete(self.db, *fact).await?;
         }
         Ok(())
     }

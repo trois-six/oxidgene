@@ -140,8 +140,10 @@ pub struct PersonEvents {
     pub events: Vec<(usize, GwEvent)>,
     /// The title facts, with their positions.
     pub titles: Vec<(usize, GwTitle)>,
-    /// The occupation fact read as GeneWeb's occupation string.
-    pub occupation: Option<(usize, String)>,
+    /// GeneWeb's occupation string: the occupation facts that are one of
+    /// its professions, as an import splits it, with their positions, and
+    /// their professions joined back.
+    pub occupation: Option<(Vec<usize>, String)>,
     /// The godparents, the birth's `GODF` and `GODM` witnesses.
     pub godparents: Vec<GwRelatedParent>,
     /// Whether an event says the person died.
@@ -153,12 +155,13 @@ pub struct PersonEvents {
 /// writes against.
 pub fn person_events(person: &LocalPerson) -> PersonEvents {
     let mut out = PersonEvents::default();
+    let mut professions: Vec<(usize, String)> = Vec::new();
     for (position, local) in person.events.iter().enumerate() {
         let event = &local.event;
         match event.event_type {
             EventType::NobilityTitle => out.titles.push((position, title(local))),
-            EventType::Occupation if out.occupation.is_none() && is_occupation_string(local) => {
-                out.occupation = clean(event.description.as_deref()).map(|text| (position, text));
+            EventType::Occupation if is_occupation_string(local) => {
+                professions.push((position, event.description.clone().unwrap_or_default()));
             }
             _ => {
                 let mut projected = self::event(local, false);
@@ -173,6 +176,10 @@ pub fn person_events(person: &LocalPerson) -> PersonEvents {
         }
     }
     sort_traced(&mut out.events);
+    let texts: Vec<&str> = professions.iter().map(|(_, text)| text.as_str()).collect();
+    out.occupation = oxidgene_core::occupation::join(&texts)
+        .and_then(|joined| oxidgene_core::occupation::normalized(&joined))
+        .map(|text| (professions.iter().map(|(at, _)| *at).collect(), text));
     out
 }
 

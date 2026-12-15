@@ -14,6 +14,7 @@ pub mod graphql;
 pub mod history;
 pub mod id;
 pub mod notification;
+pub mod occupation;
 pub mod privacy;
 pub mod projection;
 pub mod redaction;
