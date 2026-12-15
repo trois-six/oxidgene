@@ -371,7 +371,11 @@ the history allows to trust (§6.4).
 A link and a sync are conversations of steps between the client and the
 server ([API](api.md), Geneanet synchronisation): the server builds each
 step's requests, the client runs them in the Geneanet window and hands their
-answers back, and the next step follows from them. The server holds each
+answers back, and the next step follows from them. While it waits on the window, the
+client wakes every 200 ms: the desktop's window hands its page's answers
+over on the application's event loop, which otherwise runs only on the
+next event of the user's, and an answer then waited minutes (observed
+2026-12-15). The server holds each
 tree's conversation — what it read, then the review — in memory, one per
 tree, until the review is applied, another conversation starts, the tree is
 unlinked or the application stops; it is the sync's working state, read in
