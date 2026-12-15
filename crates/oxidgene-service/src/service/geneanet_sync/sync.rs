@@ -17,7 +17,7 @@ use oxidgene_db::sea_orm::DatabaseConnection;
 use oxidgene_geneanet::key::RemoteKey;
 use oxidgene_geneanet::script::HistoryFeed;
 use oxidgene_geneanet::sync::history::{
-    self, Cursor, EditChanges, EditEntry, MediaEntry, Page, Scan, Step,
+    self, Cursor, Dated, EditChanges, EditEntry, MediaEntry, Page, Scan, Step,
 };
 use oxidgene_geneanet::sync::proto::{read, write};
 use oxidgene_geneanet::sync::request;
@@ -41,6 +41,21 @@ enum Ask {
     Family(i32),
     Collection,
     Fetch(String),
+}
+
+impl Ask {
+    /// What the request reads, for a log.
+    const fn label(&self) -> &'static str {
+        match self {
+            Self::Page(HistoryFeed::Editing) => "edit history",
+            Self::Page(HistoryFeed::Media) => "media history",
+            Self::Resolve(_) => "graph by key",
+            Self::Person(_) => "person",
+            Self::Family(_) => "family",
+            Self::Collection => "media collection",
+            Self::Fetch(_) => "medium",
+        }
+    }
 }
 
 /// What the Geneanet side of a sync read.
@@ -159,10 +174,7 @@ impl SyncSession {
                 self.done += 1;
                 continue;
             }
-            if let Some(failure) = answer_failure(&answer) {
-                return Ok(failed(failure));
-            }
-            if let Err(failure) = self.take(ask, &answer) {
+            if let Err(failure) = self.take_answer(ask, &answer) {
                 return Ok(failed(failure));
             }
         }
@@ -170,6 +182,31 @@ impl SyncSession {
             return Ok(self.step());
         }
         self.next_phase(context, tree_id).await
+    }
+
+    /// Reads one answer, a failure logged by the request it answers.
+    fn take_answer(
+        &mut self,
+        ask: Ask,
+        answer: &GeneanetAnswer,
+    ) -> Result<(), GeneanetSyncFailure> {
+        let request = ask.label();
+        if let Some(failure) = answer_failure(answer) {
+            tracing::warn!(
+                request,
+                status = answer.status,
+                window_error = answer.error.is_some(),
+                "a request of a Geneanet sync failed"
+            );
+            return Err(failure);
+        }
+        self.take(ask, answer).inspect_err(|_| {
+            tracing::warn!(
+                request,
+                bytes = answer.data.as_deref().map_or(0, str::len),
+                "Geneanet's answer to a request of a sync was not understood"
+            );
+        })
     }
 
     /// Reads one answer.
@@ -197,8 +234,14 @@ impl SyncSession {
             }
             Ask::Collection => {
                 let json = answer.data.as_deref().unwrap_or("");
-                let manifest = oxidgene_geneanet::manifest_from_collection(json)
-                    .map_err(|_| GeneanetSyncFailure::Refused)?;
+                let manifest =
+                    oxidgene_geneanet::manifest_from_collection(json).map_err(|error| {
+                        tracing::warn!(
+                            error = error_kind(&error),
+                            "the media collection of a sync was not read"
+                        );
+                        GeneanetSyncFailure::Refused
+                    })?;
                 self.media = Some(MediaSession::new(manifest));
                 Ok(())
             }
@@ -213,14 +256,15 @@ impl SyncSession {
         answer: &GeneanetAnswer,
     ) -> Result<(), GeneanetSyncFailure> {
         let json = answer.data.as_deref().unwrap_or("");
-        let refused = |_| GeneanetSyncFailure::Refused;
         let next = match feed {
-            HistoryFeed::Editing => serde_json::from_str::<Page<EditEntry>>(json)
-                .map(|page| self.editing.feed(page))
-                .map_err(refused)?,
-            HistoryFeed::Media => serde_json::from_str::<Page<MediaEntry>>(json)
-                .map(|page| self.media_scan.feed(page))
-                .map_err(refused)?,
+            HistoryFeed::Editing => {
+                let page = history_page::<EditEntry>(feed, json)?;
+                self.editing.feed(page)
+            }
+            HistoryFeed::Media => {
+                let page = history_page::<MediaEntry>(feed, json)?;
+                self.media_scan.feed(page)
+            }
         };
         if let Step::Next { offset } = next {
             self.ask_page(feed, offset);
@@ -298,6 +342,13 @@ impl SyncSession {
             .filter(|identity| matches!(identity.record, GeneanetRecord::Person(_)))
             .filter_map(|identity| identity.remote_key.as_deref().and_then(RemoteKey::parse))
             .collect();
+        tracing::info!(
+            edit_entries = editing.entries.len(),
+            media_entries = media.entries.len(),
+            editing_cursor = ?self.link.editing_cursor.map(|c| c.at),
+            media_cursor = ?self.link.media_cursor.map(|c| c.at),
+            "a Geneanet sync read its histories"
+        );
         self.read.changes = history::group_edits(&editing.entries, |key| known.contains(key));
         self.read.edits = editing.entries;
         self.read.editing_cursor = editing.cursor.filter(|c| *c != BEFORE_ANY);
@@ -432,8 +483,56 @@ impl SyncSession {
 fn decoded<M: oxidgene_geneanet::sync::proto::Message + Default>(
     answer: &GeneanetAnswer,
 ) -> Result<M, GeneanetSyncFailure> {
-    let bytes = answer_bytes(answer).ok_or(GeneanetSyncFailure::Refused)?;
-    request::decode::<M>(&bytes).map_err(|_| GeneanetSyncFailure::Refused)
+    let message = std::any::type_name::<M>().rsplit("::").next().unwrap_or("");
+    let Some(bytes) = answer_bytes(answer) else {
+        tracing::warn!(message, "a saisie answer of a Geneanet sync is not base64");
+        return Err(GeneanetSyncFailure::Refused);
+    };
+    request::decode::<M>(&bytes).map_err(|error| {
+        // The decoder's message names the field and the wire problem,
+        // never a value.
+        tracing::warn!(
+            message,
+            bytes = bytes.len(),
+            error = %error,
+            "a saisie answer of a Geneanet sync was not decoded"
+        );
+        GeneanetSyncFailure::Refused
+    })
+}
+
+/// One page of a history, read from its JSON; what it held is logged by
+/// count and edit dates only, a failure by its category and position.
+fn history_page<E>(feed: HistoryFeed, json: &str) -> Result<Page<E>, GeneanetSyncFailure>
+where
+    E: serde::de::DeserializeOwned + Dated,
+{
+    let page = serde_json::from_str::<Page<E>>(json).map_err(|error| {
+        tracing::warn!(
+            feed = feed.path(),
+            bytes = json.len(),
+            category = ?error.classify(),
+            line = error.line(),
+            column = error.column(),
+            starts_as_json = json.trim_start().starts_with('{'),
+            "a Geneanet history page was not understood"
+        );
+        GeneanetSyncFailure::Refused
+    })?;
+    tracing::info!(
+        feed = feed.path(),
+        elements = page.elements.len(),
+        total = page.total_elements,
+        newest = ?page.elements.first().map(Dated::at),
+        oldest = ?page.elements.last().map(Dated::at),
+        "a Geneanet history page was read"
+    );
+    Ok(page)
+}
+
+/// An error's type, the only part of it a log keeps.
+fn error_kind<T>(_: &T) -> &'static str {
+    std::any::type_name::<T>()
 }
 
 /// The indexes the identities hold, by key.
