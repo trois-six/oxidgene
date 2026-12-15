@@ -12,9 +12,11 @@ name: Archive portals
 # checked in one job, one after another with a pause between them; the
 # others each in a job of their own. Requests are sequential and never
 # retried. A drift opens an issue labelled `archive-drift` for that archive,
-# and a portal unreachable on two scheduled runs in a row one labelled
-# `archive-unreachable`, or comments on the open one; an `ok` run closes
-# them, and a drift the unreachable one.
+# or comments on the open one, and an `ok` run closes it. An unreachable or
+# challenged portal is a warning only: from the runners' datacentre
+# addresses, many portals time out or challenge where they answer a
+# residential network at once, so it says nothing of the portal; `just
+# archives-live` from such a network does (docs/archives.md §9.2).
 
 on:
   schedule:
@@ -84,8 +86,6 @@ jobs:
     timeout-minutes: 330
     permissions:
       contents: read
-      # The report of the previous scheduled run.
-      actions: read
       issues: write
     strategy:
       fail-fast: false
@@ -152,7 +152,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           ARCHIVES: ${{ matrix.group.archives }}
-          EVENT: ${{ github.event_name }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -162,20 +161,6 @@ jobs:
             shift
             jq -r --arg id "$id" '.archives[] | select(.archive == $id) | .outcome' "$@" 2>/dev/null | head -n 1 || true
           }
-          # The reports of the previous scheduled run, whatever its groups.
-          previous_reports() {
-            if [ "$EVENT" != schedule ] || [ -d previous ]; then
-              return 0
-            fi
-            mkdir -p previous
-            local run
-            run=$(gh run list --workflow archives.yml --event schedule --status completed --limit 1 \
-              --json databaseId --jq '.[0].databaseId // empty')
-            if [ -n "$run" ]; then
-              gh run download "$run" --pattern 'archives-live-fr-*' --dir previous || true
-            fi
-          }
-
           # The open issue of the label and title given, if any.
           open_issue() {
             gh issue list --state open --label "$1" --limit 100 --json number,title \
@@ -183,8 +168,7 @@ jobs:
           }
 
           handle() {
-            local ARCHIVE="$1" report outcome title label number previous catalogue
-            local drift unreachable
+            local ARCHIVE="$1" report outcome number catalogue
             report=target/archives-live/$ARCHIVE/report.json
             [ -f "$report" ] || report=target/archives-live/report.json
             outcome=$(outcome_in "$ARCHIVE" "$report")
@@ -192,45 +176,27 @@ jobs:
               echo "::warning::$ARCHIVE: the check ended without a report"
               return 0
             fi
-            # A drift and an outage are told apart: one is the adapter's to
-            # follow, the other the portal's to end.
-            drift=$(open_issue archive-drift "Archive portal drift: $ARCHIVE")
-            unreachable=$(open_issue archive-unreachable "Archive portal unreachable: $ARCHIVE")
+            # Only a drift is the adapter's to follow. An unreachable or
+            # challenged portal, from the runners' addresses, is told apart
+            # from an outage only from another network.
+            number=$(open_issue archive-drift "Archive portal drift: $ARCHIVE")
 
             case "$outcome" in
               ok)
-                for number in $drift $unreachable; do
+                if [ -n "$number" ]; then
                   gh issue close "$number" --comment "The live check of \`$ARCHIVE\` passed: $RUN_URL"
-                done
+                fi
                 return 0
                 ;;
               challenged)
                 echo "::warning::$ARCHIVE: an anti-bot challenge blocked the headless browser; unverified"
                 return 0
                 ;;
-              drift)
-                if [ -n "$unreachable" ]; then
-                  gh issue close "$unreachable" --comment "The portal of \`$ARCHIVE\` answered again: $RUN_URL"
-                fi
-                title="Archive portal drift: $ARCHIVE"
-                label="archive-drift"
-                number=$drift
-                ;;
               unreachable)
-                previous_reports
-                previous=""
-                mapfile -t reports < <(find previous -name report.json 2>/dev/null)
-                if [ "${#reports[@]}" -gt 0 ]; then
-                  previous=$(outcome_in "$ARCHIVE" "${reports[@]}")
-                fi
-                if [ "$previous" != unreachable ]; then
-                  echo "::warning::$ARCHIVE: the portal could not be reached"
-                  return 0
-                fi
-                title="Archive portal unreachable: $ARCHIVE"
-                label="archive-unreachable"
-                number=$unreachable
+                echo "::warning::$ARCHIVE: the portal could not be reached from the runner; check it with just archives-live from another network"
+                return 0
                 ;;
+              drift) ;;
               *)
                 echo "::warning::$ARCHIVE: unknown outcome $outcome"
                 return 0
@@ -241,7 +207,7 @@ jobs:
               jq -e --arg id "$ARCHIVE" '.id == $id' "$file" >/dev/null && echo "$file"
             done || true)
             {
-              echo "The live check of \`$ARCHIVE\` ended in \`$outcome\` ($RUN_URL)."
+              echo "The live check of \`$ARCHIVE\` ended in \`drift\` ($RUN_URL)."
               echo
               echo "| Collection | Outcome | Step | Expected | Received |"
               echo "|---|---|---|---|---|"
@@ -253,21 +219,15 @@ jobs:
               jq -r --arg id "$ARCHIVE" '.archives[] | select(.archive == $id) | [.collections[].platform] | unique[]
                 | "Adapter: `crates/oxidgene-archives/src/platform/\(.)/`, viewer in `crates/oxidgene-archives/src/platform/viewers.json`."' "$report"
               echo
-              if [ "$outcome" = drift ]; then
-                echo "A drift is fixed in the collection's \`portal\` settings, or in the adapter and its fixtures when the platform itself changed (docs/archives.md §9.2)."
-              else
-                echo "The portal did not answer on two scheduled runs in a row: an outage, a block of the runners' addresses, or a portal that moved. Check it from another network (\`just archives-live $ARCHIVE\`) and on the archive's own site before changing its settings (docs/archives.md §9.2)."
-              fi
+              echo "A drift is fixed in the collection's \`portal\` settings, or in the adapter and its fixtures when the platform itself changed (docs/archives.md §9.2)."
             } > issue.md
 
             gh label create archive-drift --color D93F0B \
               --description "A live check found an archive portal changed" 2>/dev/null || true
-            gh label create archive-unreachable --color FBCA04 \
-              --description "A live check could not reach an archive portal on two runs in a row" 2>/dev/null || true
             if [ -n "$number" ]; then
               gh issue comment "$number" --body-file issue.md
             else
-              gh issue create --title "$title" --label "$label" --body-file issue.md
+              gh issue create --title "Archive portal drift: $ARCHIVE" --label archive-drift --body-file issue.md
             fi
           }
 

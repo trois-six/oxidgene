@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Archive Portals — Resolving a Cited Source to Its Image"
 description: "The oxidgene-archives crate, which resolves a cited source to the archive portal page showing its image: the per-country catalogue of national, regional, departmental, cantonal and municipal archives, one adapter per portal platform shared by every archive running it, citation recognition in any convention — the normalized form, the words of the source and citation read with vocabularies kept as data per language, repository records, the cited event and portal addresses — for acts, tables and other series (censuses, military registers, conscription lists, succession tables), the cited person's surname sent only to an index of persons searched by name and compared, unsent, with a decennial table's ranges of surnames, the "Find in the archives" dialog completing a partial citation, the resolution contract, display in the portal's own viewer for every archive — a desktop archive window or a web tab —, attaching cited views over IIIF as a remote multi-page document that can be cropped, built but not offered until the archives can be browsed freely, caching, access etiquette, testing, delivery phases, and a survey of the platforms behind French departmental portals."
 tags: [oxidgene, specification, archives, sources, integration]
-generated: { by: human:maintainer, at: 2026-12-08T15:40:00Z }
+generated: { by: human:maintainer, at: 2026-12-15T12:00:00Z }
 sources:
   - id: arkotheque
     title: "Arkothèque, publishing software for archive services (1 égal 2)"
@@ -3615,7 +3615,7 @@ collections':
 |---|---|---|
 | `ok` | Every step passed. | Pass |
 | `drift` | The portal answered, but not as the adapter or its settings expect; the failing step and the expected and received shapes are reported. | Fail |
-| `unreachable` | Timeout, network error, a `5xx` answer, or a maintenance page served in place of the portal's. | Warning; an `archive-unreachable` issue after two consecutive scheduled runs |
+| `unreachable` | Timeout, network error, a `5xx` answer, or a maintenance page served in place of the portal's. | Warning |
 | `challenged` | An anti-bot challenge answered in place of the portal, to the headless browser or to the native client. | Warning, reported as unverified |
 
 A check never solves or works around a challenge. Reports name the archive,
@@ -3681,14 +3681,14 @@ directory per archive when it checks several — and its Playwright traces
 for 5.
 
 A `drift` opens an issue labelled `archive-drift` for that archive, titled
-`Archive portal drift: <archive id>`, or comments on the open one. An
-`unreachable` whose previous scheduled run, read from that run's report
-artifact, was `unreachable` too opens one labelled `archive-unreachable`
-instead, titled `Archive portal unreachable: <archive id>`: an outage, a
-block of the runners' datacentre addresses or a moved portal is not a
-change of the adapter's to follow, and is checked from another network and
-on the archive's own site first. An `ok` run closes both, and a `drift` the
-unreachable one, since the portal answered. The issue lists
+`Archive portal drift: <archive id>`, or comments on the open one, and an
+`ok` run closes it. An `unreachable` or `challenged` archive is a warning of
+the run only, and opens no issue: from the runners' datacentre addresses,
+ten portals timed out or challenged week after week while every one of
+them but one answered a residential network in under a second (checked
+2026-12-15), so an outcome there tells an outage, a block of the runners
+and a moved portal nothing apart. `just archives-live <archive id>` from
+another network, and the archive's own site, tell them apart. The issue lists
 the failing collections with their step and shapes, and names the catalogue
 entry, the adapter and the viewer description to update. Fixing a drift
 updates the collection's `portal` settings, or the adapter and its recorded
