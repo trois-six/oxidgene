@@ -41,7 +41,7 @@ pub use citation::{
 pub use platform::licence::{
     DeclaredLicence, LICENCES_JSON, LicenceKind, LicencePrompt, LicenceSource, licence_prompt,
 };
-pub use platform::viewer::{GoTo, Submit, VIEWERS_JSON, Viewer};
+pub use platform::viewer::{GoTo, Submit, VIEWERS_JSON, Viewer, viewer, viewers};
 pub use platform::{Access, Licence, Platform, PortalEndpoint};
 pub use recognize::{
     CitationEvidence, CitedEvent, Found, HeldAt, Part, PlaceLookup, Recognition, Signal,

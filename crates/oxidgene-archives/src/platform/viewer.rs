@@ -134,10 +134,31 @@ pub fn viewer(id: &str) -> Option<&'static Viewer> {
     VIEWERS.get(id)
 }
 
+/// Every described viewer, by platform id, in id order.
+pub fn viewers() -> impl Iterator<Item = (&'static str, &'static Viewer)> {
+    let mut all: Vec<(&'static str, &'static Viewer)> = VIEWERS
+        .iter()
+        .map(|(id, viewer)| (id.as_str(), viewer))
+        .collect();
+    all.sort_by_key(|(id, _)| *id);
+    all.into_iter()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::ArchiveRegistry;
+
+    #[test]
+    fn every_viewer_is_listed_once_in_id_order() {
+        let ids: Vec<&str> = viewers().map(|(id, _)| id).collect();
+        let mut sorted = ids.clone();
+        sorted.sort_unstable();
+        sorted.dedup();
+        assert_eq!(ids, sorted);
+        assert!(ids.iter().all(|id| viewer(id).is_some()));
+        assert!(viewers().any(|(_, viewer)| viewer.ready().is_some()));
+    }
 
     #[test]
     fn every_catalogued_platform_has_a_viewer() {
