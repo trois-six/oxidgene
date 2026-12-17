@@ -579,6 +579,11 @@ mod tests {
                 challenge,
             ),
             (
+                "<html><head><title>Checking your browser</title></head><body><p>Anti-scraping protection. Move the mouse, touch the screen, press a key or click to continue.</p><button id=\"go\">Continue</button><a hidden href=\"/.well-known/ubika/botmit/0000/index\"></a></body></html>",
+                "ubika",
+                challenge,
+            ),
+            (
                 "<form><altcha-widget challengeurl=\"/altcha\" auto=\"onload\"></altcha-widget></form>",
                 "altcha",
                 challenge,
@@ -586,6 +591,19 @@ mod tests {
         ] {
             assert_eq!(verdict(page).map(|(v, _)| v), Some(vendor), "{page}");
             assert_eq!(verdict(page).map(|(_, g)| g), guard, "{page}");
+        }
+    }
+
+    /// Ubika's check waits for a person's input, which a reader in the
+    /// window gives: a challenge asking the reader, never a block.
+    #[test]
+    fn ubika_s_check_asks_the_reader() {
+        for page in [
+            "<title>Checking your browser</title><a hidden href=\"/.well-known/ubika/botmit/0000/index\"></a>",
+            "<p>Anti-scraping protection. Click to continue.</p>",
+        ] {
+            assert_eq!(verdict(page), Some(("ubika", Guard::Challenge)), "{page}");
+            assert!(shows_check_widget(page), "{page}");
         }
     }
 

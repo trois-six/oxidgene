@@ -623,12 +623,17 @@ its vendor, whether it is a **challenge** — a check a browser passes — or a
 **block** — a refusal nobody passes from that browser —, the lower-case
 fragments the markup must all hold, and those that rule it out; the first
 match wins, so a vendor's block is listed before its challenge. A list of
-widget fragments (Turnstile, hCaptcha, reCAPTCHA) marks a check that asks
-the reader to answer. A third list, `visible`, is for a browser tool
-reading the live page (`markup::visible_checks`): per vendor, a CSS
-selector list of a check's elements — Cloudflare's interstitial form and
-stage, its Turnstile widget and frame, hCaptcha's and reCAPTCHA's widgets
-and frames — that make the page a challenge only while one is visible,
+widget fragments (Turnstile, hCaptcha, reCAPTCHA, Ubika's page) marks a
+check that asks the reader to answer. Ubika's check (the Yvelines portal's,
+December 2026) waits for a mouse move, a touch, a key or a click and
+refuses an input a script made or a browser an automation tool drives
+(`navigator.webdriver`): a reader in the window passes it, a driven
+browser never does. It is a challenge asking the reader, not a block. A
+third list, `visible`, is for a browser tool reading the live page
+(`markup::visible_checks`): per vendor, a CSS selector list of a check's
+elements — Cloudflare's interstitial form and stage, its Turnstile widget
+and frame, hCaptcha's and reCAPTCHA's widgets and frames — that make the
+page a challenge only while one is visible,
 since a portal's page may carry a hidden one; markup alone cannot tell
 them, so the adapters and the window's page script do not read it. A new
 vendor is one entry.
@@ -638,6 +643,7 @@ vendor is one entry.
 | Cloudflare | `_cf_chl_opt`, or the title of its interstitial: `Just a moment...`, `Un instant…` (either ellipsis), `Vérification de sécurité…`, `Vérification en cours…` | `cf-error-details`, `Sorry, you have been blocked`, or `You are being rate limited` |
 | Anubis | `anubis`, or `Making sure you` | a `/.within.website/` page with an error code and no `anubis_challenge` |
 | F5 (TSPD, ASM) | `bobcmn`, or a `/TSPD/` script with `enable JavaScript` | `Request Rejected`, or `The requested URL was rejected` |
+| Ubika (Arkothèque) | `/.well-known/ubika/botmit/`, or `Anti-scraping protection` | — |
 | Bot-mitigation redirect (Arkothèque) | `bot_mitigation`, or `window.location.href='/redirect_` | — |
 | Altcha | `altcha-widget`, on a page that does not load a Ligeo viewer (Monocle or Binocle) | — |
 | Other WAFs | — | `Attack detected`, `Access Denied`; or, in the page's title alone, `blocked`, `firewall` or `suspicious` |

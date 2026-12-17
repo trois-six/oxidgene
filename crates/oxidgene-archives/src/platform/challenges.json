@@ -16,6 +16,8 @@
     { "vendor": "f5", "guard": "block", "markers": ["the requested url was rejected"] },
     { "vendor": "f5", "guard": "challenge", "markers": ["bobcmn"] },
     { "vendor": "f5", "guard": "challenge", "markers": ["/tspd/", "enable javascript"] },
+    { "vendor": "ubika", "guard": "challenge", "markers": ["/.well-known/ubika/botmit/"] },
+    { "vendor": "ubika", "guard": "challenge", "markers": ["anti-scraping protection"] },
     { "vendor": "bot-mitigation", "guard": "challenge", "markers": ["bot_mitigation"] },
     { "vendor": "bot-mitigation", "guard": "challenge", "markers": ["window.location.href='/redirect_"] },
     { "vendor": "altcha", "guard": "challenge", "markers": ["altcha-widget"], "unless": ["monocle", "binocle", "bn-gallery"] },
@@ -30,7 +32,9 @@
     "src=\"https://challenges.cloudflare.com/",
     "h-captcha",
     "g-recaptcha",
-    "/recaptcha/api2/anchor"
+    "/recaptcha/api2/anchor",
+    "/.well-known/ubika/botmit/",
+    "anti-scraping protection"
   ],
   "visible": [
     { "vendor": "cloudflare", "selector": "#challenge-form, #cf-challenge-running, #challenge-running, #challenge-stage, .cf-turnstile, iframe[src*=\"challenges.cloudflare.com\"]" },
