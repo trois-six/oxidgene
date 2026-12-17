@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Archive Portals — Resolving a Cited Source to Its Image"
 description: "The oxidgene-archives crate, which resolves a cited source to the archive portal page showing its image: the per-country catalogue of national, regional, departmental, cantonal and municipal archives, one adapter per portal platform shared by every archive running it, citation recognition in any convention — the normalized form, the words of the source and citation read with vocabularies kept as data per language, repository records, the cited event and portal addresses — for acts, tables and other series (censuses, military registers, conscription lists, succession tables), the cited person's surname sent only to an index of persons searched by name and compared, unsent, with a decennial table's ranges of surnames, the "Find in the archives" dialog completing a partial citation, the resolution contract, display in the portal's own viewer for every archive — a desktop archive window or a web tab —, attaching cited views over IIIF as a remote multi-page document that can be cropped, built but not offered until the archives can be browsed freely, caching, access etiquette, testing, delivery phases, and a survey of the platforms behind French departmental portals."
 tags: [oxidgene, specification, archives, sources, integration]
-generated: { by: human:maintainer, at: 2026-12-15T13:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-17T15:40:00Z }
 sources:
   - id: arkotheque
     title: "Arkothèque, publishing software for archive services (1 égal 2)"
@@ -2615,7 +2615,11 @@ the portal's origins, `None` elsewhere. Where its address takes requests a
 resolution does not send (a Ligeo `portal` archive's manifest, a Pleade
 manifest, a Visualys viewer page, a GAIA viewer page and image sizes),
 only a `Resolver` built `with_originals` sends them, after the resolution
-and over its fetcher (`Platform::originals`, §4.2). `licence` is what the
+and over its fetcher (`Platform::originals`, §4.2). A Pleade register the
+citation's parts chose alone, which the resolution did not count, is
+counted by the manifest read there: its views become those of a counted
+register, none when a cited view lies beyond its images, never a failure
+of the portal. `licence` is what the
 portal declares: an Arkothèque viewer answer's `medias[].licence`, a
 Pleade manifest's `license` (read with the manifest), the Mnesys Expo
 viewer's reuse conditions (`Viewer`, whose text only its page holds), or

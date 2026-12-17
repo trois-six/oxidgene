@@ -390,16 +390,38 @@ fn view(
     citation: &CitationParts,
     chosen: &Chosen,
 ) -> ArchiveTarget {
+    register_target(
+        settings,
+        archive,
+        citation,
+        &chosen.ark,
+        chosen.call_number.as_deref(),
+        chosen.images,
+        chosen.period.as_deref(),
+    )
+}
+
+/// The `View` target of register `ark`, of `images` images where they were
+/// counted (`period` as the portal shows it): Mirador at the cited view.
+fn register_target(
+    settings: &Settings,
+    archive: &Archive,
+    citation: &CitationParts,
+    ark: &Ark,
+    call_number: Option<&str>,
+    images: Option<usize>,
+    period: Option<&str>,
+) -> ArchiveTarget {
     // A register is counted only where its manifest was read: a cited view
     // is otherwise left to the viewer.
-    let count = chosen.images.unwrap_or(usize::MAX);
-    let views = cited_views(citation, count, chosen.period.as_deref())
+    let count = images.unwrap_or(usize::MAX);
+    let views = cited_views(citation, count, period)
         .iter()
         .map(|cited| {
             let url = format!(
                 "{}{}",
                 settings.origin,
-                chosen.ark.view_path(&settings.path, cited.view)
+                ark.view_path(&settings.path, cited.view)
             );
             ArchiveView {
                 original: None,
@@ -413,13 +435,9 @@ fn view(
     view_target(
         archive,
         citation,
-        chosen.call_number.as_deref(),
+        call_number,
         count,
-        format!(
-            "{}{}",
-            settings.origin,
-            chosen.ark.view_path(&settings.path, 1)
-        ),
+        format!("{}{}", settings.origin, ark.view_path(&settings.path, 1)),
         views,
     )
 }
@@ -465,34 +483,64 @@ impl Platform for Pleade {
     /// One request per register.
     fn originals<'a>(
         &'a self,
-        _archive: &'a Archive,
+        archive: &'a Archive,
         collection: &'a Collection,
-        _citation: &'a CitationParts,
+        citation: &'a CitationParts,
         target: &'a mut ArchiveTarget,
         fetch: &'a dyn PortalFetch,
     ) -> BoxFuture<'a, Result<(), ResolveError>> {
-        Box::pin(originals(collection, target, fetch))
+        Box::pin(originals(archive, collection, citation, target, fetch))
     }
 }
 
 /// The originals of `target`'s views and the licence of its register, from
 /// the register's manifest.
+///
+/// A register chosen by the citation's parts alone was not counted: its
+/// manifest counts it now, and its views are those of a counted register,
+/// none when a cited view lies beyond its images (Archive Portals §5.2).
+/// Only a view within them that names no image service is a manifest the
+/// adapter cannot read.
 async fn originals(
+    archive: &Archive,
     collection: &Collection,
+    citation: &CitationParts,
     target: &mut ArchiveTarget,
     fetch: &dyn PortalFetch,
 ) -> Result<(), ResolveError> {
     let settings = Settings::read(collection).map_err(|_| ResolveError::NoAdapter)?;
-    let ArchiveTarget::View { views, licence, .. } = target else {
+    let ArchiveTarget::View {
+        views,
+        view_count,
+        call_number,
+        ..
+    } = &*target
+    else {
         return Ok(());
     };
     let Some(first) = views.first() else {
         return Ok(());
     };
-    let ark = Ark::of_link(&first.url, &format!("{}{}", settings.origin, settings.path))
+    let ark = Ark::of_link(&first.url, &settings.prefix())
         .ok_or_else(|| unexpected("a view's address names no register"))?;
+    let counted = view_count.is_some();
+    let call_number = call_number.clone();
     let (services, declared) =
         page::manifest_images(&get(fetch, &ark.manifest_path(&settings.path)).await?)?;
+    if !counted {
+        *target = register_target(
+            &settings,
+            archive,
+            citation,
+            &ark,
+            call_number.as_deref(),
+            Some(services.len()),
+            None,
+        );
+    }
+    let ArchiveTarget::View { views, licence, .. } = target else {
+        return Ok(());
+    };
     for view in views.iter_mut() {
         let service = services
             .get(usize::from(view.view) - 1)

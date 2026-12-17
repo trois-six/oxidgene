@@ -638,3 +638,41 @@ fn the_manifest_gives_the_originals_and_the_licence_it_declares() {
     );
     assert_eq!(portal.count("/archives-en-ligne/iiif/"), 1);
 }
+
+/// A register the citation's parts alone chose is counted by its manifest:
+/// a cited view beyond its images opens none, the register then opening on
+/// its first image with its own count, never a changed portal.
+#[test]
+fn a_cited_view_beyond_the_manifest_opens_the_register() {
+    let title = "AD53 - Exampleville-sur-Mer - (aucun) - N - 1850 - 9 E 99/11 - vue 74/148";
+    let portal = Portal::new(|url| match url {
+        "/archives-en-ligne/iiif/ark:/99999/rexample0001/manifest.json" => Some(MANIFEST_IMAGED),
+        _ => mayenne(url),
+    });
+    let mut target = resolved(title, 0, &portal);
+    let registry = ArchiveRegistry::embedded();
+    let archive = registry.archive("AD53").expect("a catalogued archive");
+    let citation = registry.parse(title).expect("a normalized citation");
+    block_on(Pleade.originals(
+        archive,
+        &archive.collections[0],
+        &citation,
+        &mut target,
+        &portal,
+    ))
+    .unwrap();
+    let ArchiveTarget::View {
+        views,
+        view_count,
+        url,
+        licence,
+        ..
+    } = &target
+    else {
+        panic!("expected a view, got {target:?}");
+    };
+    assert!(views.is_empty(), "{views:?}");
+    assert_eq!(*view_count, Some(2));
+    assert!(url.ends_with("/ark:/99999/rexample0001/f1"), "{url}");
+    assert!(licence.is_some());
+}
