@@ -55,7 +55,9 @@
     "hypotheek",
     "hypotheken",
     "kiezerslijst",
-    "kiezerslijsten"
+    "kiezerslijsten",
+    "huwelijkscontract",
+    "huwelijksvoorwaarden"
   ],
   "districts": ["arrondissement", "stadsdeel"],
   "months": [

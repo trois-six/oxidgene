@@ -53,7 +53,9 @@
     "hipotecas",
     "registo predial",
     "caderno eleitoral",
-    "recenseamento eleitoral"
+    "recenseamento eleitoral",
+    "contrato de casamento",
+    "convenção antenupcial"
   ],
   "districts": ["bairro"],
   "months": [

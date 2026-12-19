@@ -122,7 +122,9 @@
     "insinuations",
     "tabellionage",
     "répertoire",
-    "liste électorale"
+    "liste électorale",
+    "contrat de mariage",
+    "contrats de mariage"
   ],
   "districts": ["arrondissement", "arrondt", "arr."],
   "ordinals": { "first": ["er", "re", "ère"], "other": ["e", "ème", "eme", "è", "ième"] },

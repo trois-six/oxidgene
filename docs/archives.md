@@ -2291,7 +2291,7 @@ phrases, written naturally and folded when loaded:
 | `places`, `particles` | Prepositions introducing a locality, and particles within place names |
 | `districts`, `ordinals` | Words naming a city's district (`arrondissement`), and the suffixes of an ordinal number, `first` after 1 (`er`) and `other` after the others (`e`, `ème`); the first of each of a vocabulary serving the archive's country is written (`Paris 1er`, `Paris 11e`, never `Paris 11th`) |
 | `months`, `ranges`, `republican_years` | Month names, the words joining a period, the word before a Republican year (French conventions only) |
-| `unsupported` | Phrases naming a kind of document no collection holds (`minutes notariales`, `matrice cadastrale`, `hypothèques`, `écrou`): a citation naming one is no link (below) |
+| `unsupported` | Phrases naming a kind of document no collection holds (`minutes notariales`, `contrat de mariage`, a notary's deed whatever act it records, `matrice cadastrale`, `hypothèques`, `écrou`): a citation naming one is no link (below) |
 | `ignored` | Words that are no locality (`s.d.`, `France`) |
 
 The first phrase of an act, table or series and the first view word are

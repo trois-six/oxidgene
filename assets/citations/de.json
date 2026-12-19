@@ -56,7 +56,9 @@
     "Hypothekenbuch",
     "Gefangenenbuch",
     "Wählerliste",
-    "Wählerverzeichnis"
+    "Wählerverzeichnis",
+    "Ehevertrag",
+    "Heiratsvertrag"
   ],
   "districts": ["Arrondissement", "Bezirk"],
   "months": [

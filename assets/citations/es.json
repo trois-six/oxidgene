@@ -54,7 +54,9 @@
     "registro de la propiedad",
     "hipotecas",
     "censo electoral",
-    "padrón electoral"
+    "padrón electoral",
+    "capitulaciones matrimoniales",
+    "contrato matrimonial"
   ],
   "districts": ["distrito"],
   "months": [

@@ -1055,6 +1055,8 @@ fn a_kind_of_document_nobody_holds_is_no_link() {
         "AD99, Hypothèques, Exampleville, 1820",
         "AD99, Exampleville, Répertoire des actes, 1810",
         "AD99, Exampleville, registres d'écrou, vue 4",
+        // A notary's deed, whatever act it records.
+        "AD99 - Exampleville - Contrat de Mariage - 1726-1727 - 3 E 999/64 - vue 255/591",
     ] {
         // The event's kind never stands in for the unknown one.
         let evidence = CitationEvidence {

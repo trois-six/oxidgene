@@ -65,7 +65,9 @@
     "mortgages",
     "prison register",
     "electoral roll",
-    "electoral register"
+    "electoral register",
+    "marriage contract",
+    "marriage settlement"
   ],
   "districts": ["arrondissement", "district"],
   "ordinals": { "first": ["st"], "other": ["nd", "rd", "th"] },
