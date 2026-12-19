@@ -2493,3 +2493,39 @@ fn an_event_dated_to_the_day_gives_its_day() {
     assert_eq!(day("1912", DateQualifier::Exact, "1912-01-01"), None);
     assert_eq!(day("27 AUG 1912", DateQualifier::About, "1912-08-27"), None);
 }
+
+/// A military register named by its bureau and matricule ranges before its
+/// class: the ranges are numbers, the class its year.
+#[test]
+fn a_register_s_matricule_ranges_are_not_its_class() {
+    let registry = registry();
+    for (text, class, call_number, number) in [
+        (
+            "AD99 - Registres matricules - Bureau de Exampleville n° 1 à 1586, 3055-3183 - 1870 - 1 R 999 - matricule 1268 - vue 319/436",
+            1870,
+            "1 R 999",
+            1268,
+        ),
+        (
+            "AD99 - Registres matricules - Bureau de Exampleville n° 501 à 1000 - 1874 - 1 R 998 - matricule 911 - vue 414/503",
+            1874,
+            "1 R 998",
+            911,
+        ),
+    ] {
+        let recognition = registry.recognize(&title(text), None, None).expect(text);
+        let citation = recognition.citation().expect(text);
+        assert_eq!(citation.year, Some(class), "{text}");
+        assert_eq!(
+            citation.period.as_deref(),
+            Some(class.to_string().as_str()),
+            "{text}"
+        );
+        assert_eq!(
+            citation.call_number.as_ref().map(|call| call.as_str()),
+            Some(call_number),
+            "{text}"
+        );
+        assert_eq!(citation.number, Some(number), "{text}");
+    }
+}

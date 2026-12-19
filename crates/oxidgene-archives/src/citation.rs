@@ -1192,8 +1192,10 @@ impl CitationParts {
     /// `<code> - [<locality>] - [<period>] - <series> - [<period>] - <free…>`:
     /// the first field naming a series, the fields before it the locality
     /// (none, or a `no_parish` value, for a series without one). The period
-    /// is the field after the series, or else the one before it, or else a
-    /// year in parentheses in a free field (`Bureau de … n° 1 à 1586 (1870)`).
+    /// is the field after the series, or else the one before it, or else the
+    /// first after the fields describing the register (`Bureau de … n° 1 à
+    /// 1586 - 1870`), or else a year in parentheses in a free field (`Bureau
+    /// de … n° 1 à 1586 (1870)`).
     fn parse_series(code: &str, fields: &[&str], grammar: &CitationGrammar) -> Option<Self> {
         let (at, series) = fields
             .iter()
@@ -1219,8 +1221,22 @@ impl CitationParts {
         {
             before = head;
         }
+        let mut rest = rest.to_vec();
+        // The period after the fields describing the register, before its
+        // call number: `Bureau de … n° 1 à 1586, 3055-3183 - 1870 - 1 R 849`,
+        // whose matricule ranges are no years.
+        if period.is_none()
+            && let Some(at) = rest.iter().position(|field| period_start(field).is_some())
+            && at > 0
+            && rest[..at]
+                .iter()
+                .all(|field| is_description(field, grammar))
+        {
+            let field = rest.remove(at);
+            period = period_start(field).map(|year| (exact_period(field), year));
+        }
         let period = period.or_else(|| rest.iter().find_map(|field| parenthesized_period(field)));
-        let tail = Tail::read(rest, grammar);
+        let tail = Tail::read(&rest, grammar);
         let mut locality = before.join(SEPARATOR);
         if locality.is_empty() {
             // `Cimetière parisien de Exampleville`: the series names its place.
@@ -1248,6 +1264,16 @@ impl CitationParts {
     pub fn category(&self) -> Option<DocumentCategory> {
         self.act.category(self.year)
     }
+}
+
+/// Whether a field of a series citation describes the register in words:
+/// no call number, number, views or period.
+fn is_description(field: &str, grammar: &CitationGrammar) -> bool {
+    !CallNumber::is_shaped(field)
+        && !CallNumber::is_worded(field)
+        && number_of(field).is_none()
+        && grammar.view_spec(field).is_none()
+        && period_start(field).is_none()
 }
 
 /// The fields of a title, separated by ` - `, and by a dash spaced on one
@@ -2381,6 +2407,40 @@ mod tests {
                 Some(1268),
                 vec![view(319, None)],
                 Some(436)
+            )
+        );
+        // The register's matricule ranges before the class: numbers, not
+        // years.
+        assert_eq!(
+            series_parts(
+                "AD99 - Registres matricules - Bureau de Exampleville n° 1 à 1586, 3055-3183 - \
+                 1870 - 1 R 999 - matricule 1268 - vue 319/436"
+            ),
+            (
+                registers.clone(),
+                String::new(),
+                Some(1870),
+                s("1870"),
+                s("1 R 999"),
+                Some(1268),
+                vec![view(319, None)],
+                Some(436)
+            )
+        );
+        assert_eq!(
+            series_parts(
+                "AD99 - Registres matricules - Bureau de Exampleville n° 501 à 1000 - 1874 - \
+                 1 R 998 - matricule 911 - vue 414/503"
+            ),
+            (
+                registers.clone(),
+                String::new(),
+                Some(1874),
+                s("1874"),
+                s("1 R 998"),
+                Some(911),
+                vec![view(414, None)],
+                Some(503)
             )
         );
         // No locality; the years in the series' own name are not its period.
