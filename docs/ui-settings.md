@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-15T09:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-19T18:40:00Z }
 ---
 
 
@@ -702,7 +702,9 @@ lists a record.
 - Each record shows its name and dates, and one line per changed field or
   list element: its value in the base, in OxidGene and on Geneanet, the
   side that changed it marked, and a note rendered with its line breaks
-  and characters as the person page shows it; the record says the editor and date of its
+  and characters as the person page shows it. A side without a value the
+  base had says **Deleted**; a dash marks a value that never was there,
+  such as an event added on the other side. The record says the editor and date of its
   newest entry in Geneanet's history, and is marked when OxidGene changed
   it again while the review was open.
 - A conflict line has two choices, **Keep OxidGene** and **Keep Geneanet**;

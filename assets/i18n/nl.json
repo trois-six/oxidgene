@@ -7582,6 +7582,7 @@
     "geneanet_sync.column_base": "Voorheen",
     "geneanet_sync.column_oxidgene": "OxidGene",
     "geneanet_sync.column_geneanet": "Geneanet",
+    "geneanet_sync.value_deleted": "Verwijderd",
     "geneanet_sync.field_record": "Het hele record",
     "geneanet_sync.field_surname": "Achternaam",
     "geneanet_sync.field_first_name": "Voornamen",

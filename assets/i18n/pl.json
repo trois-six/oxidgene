@@ -7667,6 +7667,7 @@
     "geneanet_sync.column_base": "Przed",
     "geneanet_sync.column_oxidgene": "OxidGene",
     "geneanet_sync.column_geneanet": "Geneanet",
+    "geneanet_sync.value_deleted": "Usunięto",
     "geneanet_sync.field_record": "Cały rekord",
     "geneanet_sync.field_surname": "Nazwisko",
     "geneanet_sync.field_first_name": "Imiona",

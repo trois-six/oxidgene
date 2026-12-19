@@ -7582,6 +7582,7 @@
     "geneanet_sync.column_base": "Antes",
     "geneanet_sync.column_oxidgene": "OxidGene",
     "geneanet_sync.column_geneanet": "Geneanet",
+    "geneanet_sync.value_deleted": "Removido",
     "geneanet_sync.field_record": "A ficha completa",
     "geneanet_sync.field_surname": "Apelido",
     "geneanet_sync.field_first_name": "Nomes próprios",

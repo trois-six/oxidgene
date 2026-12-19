@@ -1259,23 +1259,24 @@ fn LineReview(
     };
     let mut keep_geneanet = keep.clone();
     let note = matches!(line.field.as_str(), "notes" | "note");
+    let base = with_event(&i18n, line.base.clone(), line.base_event.as_ref());
+    // A side without the value the base had deleted it: said, not dashed.
+    let existed = base.is_some();
     rsx! {
         tr { class: if conflict { "geneanet-sync-line-conflict" } else { "" },
             td { {field_label(&i18n, &line.field)} }
-            ValueCell {
-                value: with_event(&i18n, line.base.clone(), line.base_event.as_ref()),
-                note,
-                changed: false,
-            }
+            ValueCell { value: base, note, changed: false, deleted: false }
             ValueCell {
                 value: with_event(&i18n, line.oxidgene.clone(), line.oxidgene_event.as_ref()),
                 note,
                 changed: line.kind == GeneanetChangeKind::ToGeneanet,
+                deleted: existed,
             }
             ValueCell {
                 value: with_event(&i18n, line.geneanet.clone(), line.geneanet_event.as_ref()),
                 note,
                 changed: line.kind == GeneanetChangeKind::ToOxidgene,
+                deleted: existed,
             }
             td {
                 if conflict {
@@ -1297,11 +1298,6 @@ fn LineReview(
     }
 }
 
-/// One side's value of a review line, `changed` on the side that changed;
-/// a note rendered as the person page renders it.
-///
-/// Every note value of a review is in the form OxidGene stores, sanitized
-/// on the way in (docs/geneanet-sync.md §7.5), whichever side it comes from.
 /// A side's value, its event type named first in the reader's language
 /// when it is an event.
 fn with_event(
@@ -1322,8 +1318,16 @@ fn with_event(
     })
 }
 
+/// One side's value of a review line, `changed` on the side that changed;
+/// a note rendered as the person page renders it; `—` where the value never
+/// was, and the word for it where the side deleted the value the base had
+/// (`deleted`).
+///
+/// Every note value of a review is in the form OxidGene stores, sanitized
+/// on the way in (docs/geneanet-sync.md §7.5), whichever side it comes from.
 #[component]
-fn ValueCell(value: Option<String>, note: bool, changed: bool) -> Element {
+fn ValueCell(value: Option<String>, note: bool, changed: bool, deleted: bool) -> Element {
+    let i18n = use_i18n();
     let class = if changed { "geneanet-sync-changed" } else { "" };
     match value {
         Some(value) if note => rsx! {
@@ -1334,6 +1338,9 @@ fn ValueCell(value: Option<String>, note: bool, changed: bool) -> Element {
         },
         Some(value) => rsx! {
             td { class, {value} }
+        },
+        None if deleted => rsx! {
+            td { class, {i18n.t("geneanet_sync.value_deleted")} }
         },
         None => rsx! {
             td { class, "—" }
