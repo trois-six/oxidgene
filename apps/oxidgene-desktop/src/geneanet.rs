@@ -50,7 +50,7 @@ use oxidgene_ui::geneanet::{
     WindowStrings,
 };
 
-use crate::geneanet_sync::{Opening, Said, SyncWindow, expired, opening};
+use crate::geneanet_sync::{Opening, Said, SyncWindow, opening};
 use serde::Deserialize;
 use tracing::{debug, warn};
 
@@ -413,9 +413,6 @@ pub fn install<T: 'static>(
         for request in queued {
             windows.request(target, request);
         }
-        // A parked window past its delay goes, with its session.
-        windows.expire(std::time::Instant::now());
-
         // The user closed the window. Before signing in that is not an error,
         // and after a successful collection the window is already gone — so
         // either way this only has to unwind what is still open.
@@ -460,11 +457,7 @@ impl Windows {
             Request::Open(events, strings, collect) => {
                 // The import signs in a window of its own: a parked
                 // synchronisation's goes first.
-                if self
-                    .sync
-                    .as_ref()
-                    .is_some_and(|sync| sync.parked_since().is_some())
-                {
+                if self.sync.as_ref().is_some_and(SyncWindow::is_parked) {
                     drop(self.sync.take());
                 }
                 if self.is_open() {
@@ -482,8 +475,8 @@ impl Windows {
                 );
             }
             Request::OpenSync(events, strings, base) => {
-                let kept = self.sync.as_ref().map(SyncWindow::parked_since);
-                match opening(self.session.is_some(), kept, std::time::Instant::now()) {
+                let kept = self.sync.as_ref().map(SyncWindow::is_parked);
+                match opening(self.session.is_some(), kept) {
                     Opening::Busy => {
                         let _ = events
                             .unbounded_send(SyncWindowEvent::Failed(GeneanetFailure::AlreadyOpen));
@@ -539,7 +532,7 @@ impl Windows {
             return;
         }
         match self.sync.as_mut() {
-            Some(sync) if sync.parked_since().is_some() => sync.browse_replacement(),
+            Some(sync) if sync.is_parked() => sync.browse_replacement(),
             Some(_) => {}
             None => {
                 // Nobody listens to a window the user browses.
@@ -549,19 +542,6 @@ impl Windows {
                     sync.browse_replacement();
                 }
             }
-        }
-    }
-
-    /// Drops a parked synchronisation window past its delay, unless the
-    /// user browses it.
-    fn expire(&mut self, now: std::time::Instant) {
-        if self.sync.as_ref().is_some_and(|sync| {
-            !sync.browsing()
-                && sync
-                    .parked_since()
-                    .is_some_and(|parked| expired(parked, now))
-        }) {
-            drop(self.sync.take());
         }
     }
 

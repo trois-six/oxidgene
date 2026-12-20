@@ -22,11 +22,12 @@
 //! checks the session hidden — the media manager says whether it is signed
 //! in — and shows itself only to sign in again. Nothing reaches the disk:
 //! the session dies with the window, which is dropped when OxidGene quits,
-//! on Unlink, when the user closes it, when the import opens its own, and
-//! once parked longer than [`PARKED_FOR`] (docs/geneanet-sync.md §11.2).
+//! on Unlink, when the user closes it and when the import opens its own,
+//! never on a delay: one sign-in serves every link and sync as long as
+//! OxidGene's window is open (docs/geneanet-sync.md §11.2).
 
 use std::collections::HashMap;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use dioxus::desktop::LogicalSize;
 use dioxus::desktop::tao::window::Window;
@@ -53,16 +54,6 @@ pub const REPLACE_TREE_URL: &str = "https://gw.geneanet.org/my-tree/operations/i
 /// window checks that its session is still signed in: its probe says so.
 const MEDIA_URL: &str = "https://www.geneanet.org/media/manager";
 
-/// How long a parked window keeps its session for the next link or sync.
-///
-/// Long enough to chain a link, its matching, the first sync and its review,
-/// then another sync, without signing in again; short enough that a session
-/// signed in with "remember me" (which Geneanet keeps valid for months) does
-/// not stay usable in memory for the rest of a day nobody synchronises. The
-/// window is dropped at the first event of the event loop past this delay,
-/// and never reused past it.
-pub const PARKED_FOR: Duration = Duration::from_secs(30 * 60);
-
 /// The window's size while it is a browser, the user signing in.
 const BROWSER_SIZE: LogicalSize<f64> = LogicalSize::new(1100.0, 820.0);
 
@@ -82,19 +73,14 @@ pub enum Opening {
 }
 
 /// What opening the synchronisation's window does: `import_open` when the
-/// import's window is open, `parked_since` the moment the kept window was
-/// parked (`None` for a window in use), `None` for no window at all.
-pub fn opening(import_open: bool, sync: Option<Option<Instant>>, now: Instant) -> Opening {
+/// import's window is open, `sync` whether the kept window is parked
+/// (`false` for a window in use), `None` for no window at all.
+pub fn opening(import_open: bool, sync: Option<bool>) -> Opening {
     match (import_open, sync) {
-        (true, _) | (false, Some(None)) => Opening::Busy,
-        (false, Some(Some(parked))) if !expired(parked, now) => Opening::Reuse,
-        (false, Some(Some(_)) | None) => Opening::New,
+        (true, _) | (false, Some(false)) => Opening::Busy,
+        (false, Some(true)) => Opening::Reuse,
+        (false, None) => Opening::New,
     }
-}
-
-/// Whether a window parked at `parked` is past [`PARKED_FOR`] at `now`.
-pub fn expired(parked: Instant, now: Instant) -> bool {
-    now.saturating_duration_since(parked) >= PARKED_FOR
 }
 
 /// The host a request runs on.
@@ -169,14 +155,12 @@ pub struct SyncWindow {
     /// When each saisie call and history page was handed to the page, by
     /// id: its answer logs how long it took, the page's pacing included.
     sent: HashMap<u32, Instant>,
-    /// When the window was hidden for the next link or sync; `None` in use.
-    parked: Option<Instant>,
+    /// Hidden for the next link or sync, or browsed by the user: no link or
+    /// sync uses it.
+    parked: bool,
     /// Hidden while a reused window checks its session: shown only if
     /// Geneanet asks to sign in again.
     hidden: bool,
-    /// Shown, parked, as a browser on a page the user acts on themselves:
-    /// it never expires while shown.
-    browsing: bool,
     /// The page a browsed window not yet signed in goes to once it is.
     browse_to: Option<&'static str>,
 }
@@ -204,26 +188,25 @@ impl SyncWindow {
             collection: None,
             fetches: HashMap::new(),
             sent: HashMap::new(),
-            parked: None,
+            parked: false,
             hidden: false,
-            browsing: false,
             browse_to: None,
         }
     }
 
-    /// When the window was parked; `None` while a link or sync uses it.
-    pub fn parked_since(&self) -> Option<Instant> {
+    /// Whether the window is parked: no link or sync uses it.
+    pub fn is_parked(&self) -> bool {
         self.parked
     }
 
     /// Hides the window for the next link or sync, keeping its session in
     /// memory; whatever the last conversation left running is forgotten.
     pub fn park(&mut self) {
-        if self.parked.is_some() {
+        if self.parked {
             return;
         }
         self.window.set_visible(false);
-        self.parked = Some(Instant::now());
+        self.parked = true;
         self.queued.clear();
         self.collection = None;
         self.fetches.clear();
@@ -244,8 +227,7 @@ impl SyncWindow {
         self.events = events;
         self.strings = strings;
         self.base = base;
-        self.parked = None;
-        self.browsing = false;
+        self.parked = false;
         self.browse_to = None;
         self.hidden = true;
         self.signed_in = false;
@@ -260,18 +242,12 @@ impl SyncWindow {
     /// signed in goes there once signed in.
     pub fn browse_replacement(&mut self) {
         self.park();
-        self.browsing = true;
         if self.signed_in {
             self.navigate(REPLACE_TREE_URL);
         } else {
             self.browse_to = Some(REPLACE_TREE_URL);
         }
         self.show_browser();
-    }
-
-    /// Whether the user browses the window, parked and shown.
-    pub fn browsing(&self) -> bool {
-        self.browsing
     }
 
     /// Shows the window as a browser: a reused window's session is signed
@@ -295,7 +271,7 @@ impl SyncWindow {
     /// Takes what a script said; a parked window says nothing to anyone,
     /// and a browsed one goes, once signed in, where it was sent.
     pub fn said(&mut self, said: Said) {
-        if self.parked.is_some() {
+        if self.parked {
             if let Said::Page { signed_in: true } = said
                 && let Some(url) = self.browse_to.take()
             {
@@ -543,25 +519,16 @@ mod tests {
     }
 
     #[test]
-    fn a_parked_window_is_reused_within_its_delay_and_never_past_it() {
-        let parked = Instant::now();
-        let soon = parked + Duration::from_secs(60);
-        let late = parked + PARKED_FOR;
-        assert_eq!(opening(false, None, soon), Opening::New);
-        assert_eq!(opening(false, Some(Some(parked)), soon), Opening::Reuse);
-        assert_eq!(opening(false, Some(Some(parked)), late), Opening::New);
-        assert!(!expired(parked, soon));
-        assert!(expired(parked, late));
-        // A clock read before the parking is no time at all.
-        assert!(!expired(soon, parked));
+    fn a_parked_window_is_reused_however_long_it_waited() {
+        assert_eq!(opening(false, None), Opening::New);
+        assert_eq!(opening(false, Some(true)), Opening::Reuse);
     }
 
     #[test]
     fn a_window_in_use_or_the_imports_refuses_another_link_or_sync() {
-        let now = Instant::now();
-        assert_eq!(opening(false, Some(None), now), Opening::Busy);
-        assert_eq!(opening(true, None, now), Opening::Busy);
-        assert_eq!(opening(true, Some(Some(now)), now), Opening::Busy);
+        assert_eq!(opening(false, Some(false)), Opening::Busy);
+        assert_eq!(opening(true, None), Opening::Busy);
+        assert_eq!(opening(true, Some(true)), Opening::Busy);
     }
 
     #[test]
