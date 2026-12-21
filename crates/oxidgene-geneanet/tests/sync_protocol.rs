@@ -25,23 +25,25 @@ fn a_call_body_reads_back_as_its_message() {
     assert_eq!((message.index_person, message.index_family), (140, 3));
     assert_eq!(
         request::encode(&message),
-        request::body_bytes("data=%08%8C%01%10%03").unwrap()
+        request::body_bytes("data=%2508%258C%2501%2510%2503").unwrap()
     );
     assert_eq!(request::body_bytes("nodata"), None);
     assert_eq!(request::body_bytes("data=%G0"), None);
+    assert_eq!(request::body_bytes("data=%25G0"), None);
 }
 
 #[test]
 fn reading_a_person_posts_its_index_as_the_website_does() {
-    // The website's own call for `Index{index = 140}` sends `data=%08%8C%01`
-    // (docs/geneanet-upload-api.md §14): field 1, varint 140.
+    // The website's own call for `Index{index = 140}` sends
+    // `data=%2508%258C%2501` (docs/geneanet-sync.md §3): field 1, varint
+    // 140, percent-encoded twice.
     let call = base().read_person(140);
     assert_eq!(call.mode, Mode::EditPerson);
     assert_eq!(
         call.url,
         "/setup/api/index.php?sourcename=base_a&type=w&lang=fr&iz=1&arbre=edit_person"
     );
-    assert_eq!(call.body, "data=%08%8C%01");
+    assert_eq!(call.body, "data=%2508%258C%2501");
 }
 
 #[test]
@@ -69,7 +71,7 @@ fn a_family_is_read_through_one_of_its_spouses() {
     let call = base().read_family(7, 5);
     assert!(call.url.ends_with("&arbre=edit_family"));
     // index_person = 7 (field 1), index_family = 5 (field 2).
-    assert_eq!(call.body, "data=%08%07%10%05");
+    assert_eq!(call.body, "data=%2508%2507%2510%2505");
 }
 
 #[test]
@@ -77,7 +79,7 @@ fn a_key_is_resolved_with_one_generation_each_way() {
     let key = RemoteKey::named("BRANCH_A", "Person_a", 2).unwrap();
     let call = base().resolve_key(&key);
     assert!(call.url.ends_with("&arbre=graph_v2"));
-    let bytes = percent_decode(call.body.strip_prefix("data=").unwrap());
+    let bytes = request::body_bytes(&call.body).unwrap();
     let params = read::GraphTreeParams::decode(bytes.as_slice()).unwrap();
     assert_eq!(params.identifier_person.n.as_deref(), Some("branch a"));
     assert_eq!(params.identifier_person.p.as_deref(), Some("person a"));
@@ -86,21 +88,18 @@ fn a_key_is_resolved_with_one_generation_each_way() {
     assert_eq!((params.nb_asc, params.nb_desc), (Some(2), Some(2)));
 }
 
-fn percent_decode(text: &str) -> Vec<u8> {
-    let bytes = text.as_bytes();
-    let mut out = Vec::new();
-    let mut at = 0;
-    while at < bytes.len() {
-        if bytes[at] == b'%' {
-            let hex = std::str::from_utf8(&bytes[at + 1..at + 3]).unwrap();
-            out.push(u8::from_str_radix(hex, 16).unwrap());
-            at += 3;
-        } else {
-            out.push(bytes[at]);
-            at += 1;
-        }
-    }
-    out
+#[test]
+fn a_percent_byte_before_hex_digits_survives_the_second_decoding() {
+    // A string 37 bytes long that starts with `AB` holds `%`, `A`, `B`:
+    // encoded once, the server's second decoding would read them as one
+    // byte.
+    let bytes = [0x25, b'A', b'B'];
+    let data = request::form_data(&bytes);
+    assert_eq!(data, "%2525AB");
+    assert_eq!(
+        request::body_bytes(&format!("data={data}")),
+        Some(bytes.to_vec())
+    );
 }
 
 #[test]
@@ -256,7 +255,7 @@ fn the_saisie_script_posts_the_call_paced_and_answers_in_base64() {
     assert!(script.contains("X-Requested-With"));
     assert!(script.contains("application/x-www-form-urlencoded"));
     assert!(script.contains("credentials: 'same-origin'"));
-    assert!(script.contains(r#""data=%08%8C%01""#));
+    assert!(script.contains(r#""data=%2508%258C%2501""#));
     assert!(script.contains("kind: 'saisie', id: 42"));
     // Paced in the page: one request at a time, a second apart.
     assert!(script.contains("window.__oxidgeneSync"));

@@ -175,6 +175,12 @@ persons created for the test and deleted after it:
 - No mode creates a lone person: the website creates persons with a family,
   a child or parents. A person OxidGene creates alone is created on
   Geneanet with the first family that links them, and waits until one does.
+- The website's request bodies percent-encode the bytes twice
+  (`%2508` for the byte `08`; a browser's tools show the form decoded once,
+  `%08`): the server decodes the form, then the data. OxidGene encodes every
+  call so, reads included. Encoded once, the reads' short messages went
+  through, but a byte `%` before two hexadecimal digits, as a string 37
+  bytes long starting with one holds, would be decoded a second time.
 - The website reads the person data of the family form from a JSON endpoint
   of its own (`/api/saisie/edit-person-data/<base>/<index>.json`), which
   the synchronisation does not use: the saisie modes say the same.

@@ -70,8 +70,8 @@ pub struct Call {
     pub mode: Mode,
     /// `/setup/api/index.php?…`, relative to `https://gw.geneanet.org`.
     pub url: String,
-    /// `data=<percent-encoded protobuf>`, of content type
-    /// `application/x-www-form-urlencoded`.
+    /// `data=<protobuf, percent-encoded twice>`, of content type
+    /// `application/x-www-form-urlencoded` ([`form_data`]).
     pub body: String,
 }
 
@@ -91,7 +91,7 @@ impl Base {
         Call {
             mode,
             url,
-            body: format!("data={}", percent_encode(&message.encode_to_vec())),
+            body: format!("data={}", form_data(&message.encode_to_vec())),
         }
     }
 
@@ -160,11 +160,23 @@ pub fn encode(message: &impl Message) -> Vec<u8> {
     message.encode_to_vec()
 }
 
-/// The protobuf bytes of a call's form body (`data=<percent-encoded>`), or
-/// `None` when it is not one.
+/// A message's bytes as the `data` field of a form body: percent-encoded
+/// twice, as the website encodes them (docs/geneanet-sync.md §3). The
+/// server decodes the form, then the data; encoded once, a `%` byte before
+/// two hexadecimal digits would be decoded a second time.
+pub fn form_data(bytes: &[u8]) -> String {
+    percent_encode(percent_encode(bytes).as_bytes())
+}
+
+/// The protobuf bytes of a call's form body (`data=<percent-encoded
+/// twice>`), or `None` when it is not one.
 pub fn body_bytes(body: &str) -> Option<Vec<u8>> {
-    let encoded = body.strip_prefix("data=")?;
-    let bytes = encoded.as_bytes();
+    let once = percent_decode(body.strip_prefix("data=")?.as_bytes())?;
+    percent_decode(&once)
+}
+
+/// Decodes every `%XX` of `bytes`; `None` when one is not hexadecimal.
+fn percent_decode(bytes: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(bytes.len());
     let mut at = 0;
     while at < bytes.len() {

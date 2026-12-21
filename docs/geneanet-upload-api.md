@@ -3,7 +3,7 @@ type: "API Reference"
 title: "Geneanet Upload — API Specification"
 description: "Reverse-engineered reference for the Geneanet Upload app's api.geneanet.org surface, Cloudflare behavior per HTTP client, originals versus renditions, login, and the online editing API and histories of gw.geneanet.org."
 tags: [oxidgene, reference, geneanet, api]
-generated: { by: human:maintainer, at: 2026-12-08T11:41:23Z }
+generated: { by: human:maintainer, at: 2026-12-21T18:00:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api — server-side source of the GeneWeb plugin API"
@@ -800,7 +800,9 @@ data=%08%8C%01
   owner's (wizard) access.
 - `data` is the request message as raw protobuf bytes, percent-encoded:
   here `IndexPerson{index = 140}`, the request message the plugin parses
-  for this mode.
+  for this mode. The form is shown here as a browser's tools show it,
+  decoded once: the body itself encodes the bytes twice (`data=%2508%258C%2501`,
+  observed 2026-12-21, [Geneanet Synchronisation §3](geneanet-sync.md)).
 - The answer is `application/octet-stream`: the `Person` message, which
   decodes whole against the served `.proto` — `digest` (32 characters),
   index, names, sex, death type, events (type, date with precision and day,
