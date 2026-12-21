@@ -16,6 +16,7 @@ use serde_json::{Map, Value};
 
 use super::settings::{CellList, Cells, is_reference};
 use crate::ResolveError;
+use crate::citation::Act;
 use crate::platform::markup;
 use crate::platform::select::{Candidate, number_range};
 
@@ -256,7 +257,10 @@ fn candidate(
     let act = cells
         .act
         .as_ref()
-        .map(|cell| row.texts(cell).join(", "))
+        .map(|CellList(cells)| {
+            let texts: Vec<String> = cells.iter().flat_map(|cell| row.texts(cell)).collect();
+            texts.join(", ")
+        })
         .filter(|text| !text.is_empty());
     let viewer = markup::attribute(html, "data-visionneuse-url")
         .filter(|address| address.starts_with("/_recherche-api/visionneuse-infos/"));
@@ -374,21 +378,29 @@ const ACT_STEMS: [(&str, char); 6] = [
 
 /// The code of the acts a cell names in French words — `BMS` for
 /// `Baptêmes, Mariages, Sépultures`, `N` for `1850 (naissances)`, `TD` for
-/// `Tables décennales des naissances, mariages, décès` — or `None` when it
-/// names none, or a table other than a decennial one.
+/// `Tables décennales des naissances, mariages, décès`, and for a table
+/// named first, the document type before the acts, `T` and the kinds it
+/// indexes (`TNMD` for `Table alphabétique, Naissances, mariages, décès`): a
+/// table, which no register citation takes — or `None` when it names none,
+/// or another table.
 pub(super) fn act_code(text: &str) -> Option<String> {
     let folded = markup::fold(text);
-    let words: Vec<&str> = folded.split(' ').collect();
+    let words: Vec<&str> = folded.split(' ').filter(|word| !word.is_empty()).collect();
     let has = |stem: &str| words.iter().any(|word| word.starts_with(stem));
-    if has("table") {
-        return has("decenn").then(|| "TD".to_owned());
-    }
-    let code: String = ACT_STEMS
+    let kinds: String = ACT_STEMS
         .iter()
         .filter(|(stem, _)| has(stem))
         .map(|(_, letter)| *letter)
         .collect();
-    (!code.is_empty()).then_some(code)
+    if has("table") {
+        if has("decenn") {
+            return Some("TD".to_owned());
+        }
+        let first = words.first().is_some_and(|word| word.starts_with("table"));
+        let code = format!("T{kinds}");
+        return (first && !kinds.is_empty() && Act::from_code(&code).is_some()).then_some(code);
+    }
+    (!kinds.is_empty()).then_some(kinds)
 }
 
 /// The engine's bare answer: its filters, display modes and, per indexed

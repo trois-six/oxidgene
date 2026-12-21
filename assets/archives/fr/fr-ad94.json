@@ -33,7 +33,7 @@
         },
         "cells": {
           "locality": "commune_actuelle",
-          "act": "intitule",
+          "act": ["type_documents", "intitule"],
           "period": "date",
           "call_number": "cote"
         }

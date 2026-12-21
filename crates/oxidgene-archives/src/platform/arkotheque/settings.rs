@@ -206,9 +206,11 @@ pub(super) struct Cells {
     pub(super) locality: Option<Cell>,
     #[serde(default)]
     pub(super) parish: Option<Cell>,
-    /// Every cell of the name, joined: a register's kinds in several spans.
+    /// Every cell of each name, joined in order: a register's kinds in
+    /// several spans, and a document type cell before them, which tells a
+    /// table from a register (`Table alphabétique`).
     #[serde(default)]
-    pub(super) act: Option<Cell>,
+    pub(super) act: Option<CellList>,
     #[serde(default)]
     pub(super) period: Option<Cell>,
     /// The numbers a register spans, such as the matricules of a military
@@ -327,14 +329,18 @@ impl Settings {
         let named = [
             &cells.locality,
             &cells.parish,
-            &cells.act,
             &cells.period,
             &cells.call_number,
         ];
         let titled = named
             .into_iter()
             .flatten()
-            .chain(cells.numbers.iter().flat_map(|CellList(list)| list))
+            .chain(
+                [&cells.act, &cells.numbers]
+                    .into_iter()
+                    .flatten()
+                    .flat_map(|CellList(list)| list),
+            )
             .any(|cell| *cell == Cell::Title);
         if titled || cells.call_number.is_none() {
             return Err(invalid(

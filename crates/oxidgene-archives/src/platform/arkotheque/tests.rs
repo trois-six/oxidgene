@@ -1195,6 +1195,14 @@ fn reads_act_words_cells_and_titles() {
         ),
         ("Table alphabétique", None),
         ("Liste nominative", None),
+        // The document type before the acts: a table of them.
+        (
+            "Table alphabétique, Naissances, mariages, décès.",
+            Some("TNMD"),
+        ),
+        ("Registre d'actes, Décès.", Some("D")),
+        // A register with its table bound in names the table after.
+        ("Naissances, Table alphabétique", None),
     ] {
         assert_eq!(page::act_code(text).as_deref(), code, "{text}");
     }
@@ -1994,4 +2002,67 @@ fn the_commune_s_own_register_wins_over_a_merged_commune_s() {
     assert!(own_commune(&kept).is_none());
     assert_eq!(former_commune_of("Ost (Ayzac-Ost)"), Some("Ayzac-Ost"));
     assert_eq!(former_commune_of("Exampleville"), None);
+}
+
+/// A row whose document type cell, read before its acts, names a table is
+/// a table: a register citation of one of its kinds keeps the register.
+#[test]
+fn a_document_type_naming_a_table_rules_the_row_out_for_a_register() {
+    let row = |document: &str, acts: &str| {
+        format!(
+            "<tr class=\"resultat_container\"><td><span data-champ=\"type_documents\">{document}</span></td>\
+             <td><span data-champ=\"intitule\">{acts}</span></td></tr>"
+        )
+    };
+    let answer = serde_json::json!({
+        "resultats": {
+            "results": [{ "refUnique": "arko_fiche_1" }, { "refUnique": "arko_fiche_2" }],
+            "html": format!(
+                "{}{}",
+                row("Table alphabétique", "Naissances, mariages, décès."),
+                row("Registre d'actes", "Décès."),
+            ),
+            "total": 2,
+        }
+    })
+    .to_string();
+    let cells: settings::Cells =
+        serde_json::from_value(serde_json::json!({ "act": ["type_documents", "intitule"] }))
+            .unwrap();
+    let (rows, total) = page::search_rows(&answer, &cells).unwrap();
+    assert_eq!(total, 2);
+    let codes: Vec<Option<String>> = rows
+        .iter()
+        .map(|row| row.act.as_deref().and_then(page::act_code))
+        .collect();
+    assert_eq!(codes, [Some("TNMD".to_owned()), Some("D".to_owned())]);
+    let cited = Act::Register(vec![crate::ActKind::Death]);
+    let kept: Vec<bool> = codes
+        .iter()
+        .map(|code| platform::select::holds_act(code.as_deref(), &cited))
+        .collect();
+    assert_eq!(kept, [false, true]);
+}
+
+/// A microfilm of several registers, cited by each one's acts and period
+/// as the portal's row lists them (`BMS+Tables 1770-1779, BMS 1780-1792`):
+/// its call number and image count single it out.
+#[test]
+fn a_register_cited_by_its_composite_period_is_found() {
+    let answer: &'static str = Box::leak(
+        AD72_SEVERAL
+            .replace("BMS 1765-1792", "BMS+Tables 1770-1779, BMS 1780-1792")
+            .into_boxed_str(),
+    );
+    for title in [
+        "AD72 - Exampleville - BMS+Tables - 1770-1779 - BMS - 1780-1792 - 1MI 999 R1 - vue 66g/113",
+        "AD72 - Exampleville - BMS+Tables - 1770-1779 - BMS - 1780-1792 - 1 MI 999 R1 - vue 66g/113",
+    ] {
+        let (target, _) = embedded(title, answer);
+        assert_eq!(
+            opened_record(&target.unwrap()),
+            "arko_fiche_0000000000b04",
+            "{title}"
+        );
+    }
 }
