@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-12-13T11:56:17Z }
+generated: { by: human:maintainer, at: 2026-12-21T10:00:00Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -165,6 +165,11 @@ Profile](ui-person-profile.md#opening-a-cited-register)).
 - [ ] Catalogue the Bouches-du-Rhône military registers, searched by the
   cited person's surname, once their portal passes its live check
   ([Archive Portals §11.5](archives.md#115-survey-by-department)).
+- [ ] Catalogue the notarial archives a departmental portal searches apart
+  from its registers — the Cantal's first, by locality and year — so that a
+  citation of a notary's deed (a marriage contract, notarial minutes), today
+  no link through the vocabulary's `unsupported` phrases, opens the notary's
+  register ([Archive Portals §4.3, §5.1](archives.md#51-citation-recognition)).
 - [ ] Catalogue the Swiss cantonal archives and other countries.
 - [x] Add a live end-to-end check per catalogued archive against its real
   portal, run weekly by a dedicated workflow rather than on commits, so
