@@ -98,6 +98,27 @@ pub async fn unlink(
     Ok(StatusCode::NO_CONTENT)
 }
 
+/// The body of `PUT …/geneanet/sync/record-writes`.
+#[derive(Debug, Deserialize)]
+pub struct RecordWrites {
+    /// Whether OxidGene writes its changes on Geneanet record by record.
+    pub enabled: bool,
+}
+
+/// PUT /api/v1/trees/:tree_id/geneanet/sync/record-writes
+///
+/// Turn the record-by-record writes on or off. Answers the status.
+pub async fn set_record_writes(
+    State(state): State<AppState>,
+    Path(tree_id): Path<Uuid>,
+    Json(body): Json<RecordWrites>,
+) -> Result<Json<GeneanetStatus>, ApiError> {
+    Ok(Json(
+        geneanet_sync::set_record_writes(&state.db, &state.geneanet_sync, tree_id, body.enabled)
+            .await?,
+    ))
+}
+
 /// The body of `POST …/geneanet/sync/start`.
 #[derive(Debug, Deserialize)]
 pub struct StartSync {

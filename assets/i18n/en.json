@@ -7540,6 +7540,8 @@
     "geneanet_sync.linked_title": "Linked to the Geneanet tree {base}",
     "geneanet_sync.last_sync": "Last synchronisation: {date}",
     "geneanet_sync.never_synced": "never",
+    "geneanet_sync.record_writes": "Write each change on Geneanet",
+    "geneanet_sync.record_writes_hint": "Turned on, OxidGene writes your changes on your Geneanet tree itself, one at a time, under your account. Article 4 of Geneanet's terms of use forbids “any automatic access tool”: turning this on is your decision. Turned off, the changes wait, or go by replacing the Geneanet tree.",
     "geneanet_sync.waiting": "Changes waiting to be sent to Geneanet: {count}",
     "geneanet_sync.synchronise": "Synchronise",
     "geneanet_sync.open_review": "Open the review",

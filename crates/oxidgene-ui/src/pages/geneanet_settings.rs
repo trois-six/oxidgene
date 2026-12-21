@@ -28,6 +28,7 @@ use crate::geneanet::{
     GeneanetBridge, GeneanetFailure, SyncWindowEvent, WindowStrings, use_geneanet_bridge,
 };
 use crate::i18n::{I18n, use_i18n};
+use crate::pages::app_settings::YesNoOption;
 use crate::utils::note_html_for_display;
 
 /// What the section shows.
@@ -503,6 +504,7 @@ fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>
     let waiting = status.waiting.to_string();
     let review_held = status.review;
     let api_review = api.clone();
+    let api_writes = api.clone();
     let tools_review = tools.clone();
     let tools_replace = tools.clone();
     let tree_id = tools.tree_id;
@@ -511,6 +513,19 @@ fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>
             h3 { class: "settings-card-title", {i18n.t_args("geneanet_sync.linked_title", &[("base", &base)])} }
             p { class: "settings-card-desc", {i18n.t_args("geneanet_sync.last_sync", &[("date", &synced)])} }
             p { class: "settings-card-desc", {i18n.t_args("geneanet_sync.waiting", &[("count", &waiting)])} }
+            YesNoOption {
+                label: i18n.t("geneanet_sync.record_writes"),
+                hint: i18n.t("geneanet_sync.record_writes_hint"),
+                value: status.record_writes,
+                on_change: move |enabled| {
+                    let api = api_writes.clone();
+                    spawn(async move {
+                        if api.set_geneanet_record_writes(tree_id, enabled).await.is_ok() {
+                            on_changed.call(());
+                        }
+                    });
+                },
+            }
             div { class: "geneanet-sync-actions",
                 BusyButton {
                     label: i18n.t("geneanet_sync.synchronise"),

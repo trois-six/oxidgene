@@ -1197,6 +1197,51 @@ async fn an_account_s_tree_is_linked_to_one_tree_at_a_time() {
 }
 
 #[tokio::test]
+async fn record_writes_are_turned_on_and_off_over_rest_and_graphql() {
+    let fixture = Fixture::new().await;
+    // An unlinked tree has no switch to turn.
+    let (refused, _) = send(
+        &fixture.app,
+        Method::PUT,
+        &format!("/api/v1/trees/{}/geneanet/sync/record-writes", fixture.tree),
+        Some(json!({ "enabled": true })),
+    )
+    .await;
+    assert_eq!(refused, StatusCode::CONFLICT);
+
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let status = fixture.call(Method::GET, "/geneanet/sync", None).await;
+    assert_eq!(status["record_writes"], false, "off by default: {status}");
+    let status = fixture
+        .call(
+            Method::PUT,
+            "/geneanet/sync/record-writes",
+            Some(json!({ "enabled": true })),
+        )
+        .await;
+    assert_eq!(status["record_writes"], true);
+    assert_eq!(status["linked"], true);
+
+    let data = gql_ok(
+        &fixture.app,
+        "mutation($t: ID!) {
+            setGeneanetRecordWrites(treeId: $t, enabled: false) { recordWrites linked }
+        }",
+        json!({ "t": fixture.tree }),
+    )
+    .await;
+    assert_eq!(data["setGeneanetRecordWrites"]["recordWrites"], false);
+    let data = gql_ok(
+        &fixture.app,
+        "query($t: ID!) { geneanetSyncStatus(treeId: $t) { recordWrites } }",
+        json!({ "t": fixture.tree }),
+    )
+    .await;
+    assert_eq!(data["geneanetSyncStatus"]["recordWrites"], false);
+}
+
+#[tokio::test]
 async fn graphql_links_and_reads_as_rest_does() {
     let fixture = Fixture::new().await;
     fixture.import_gw(FAMILY_GW).await;

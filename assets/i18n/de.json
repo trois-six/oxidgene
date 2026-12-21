@@ -7540,6 +7540,8 @@
     "geneanet_sync.linked_title": "Mit dem Geneanet-Stammbaum {base} verknüpft",
     "geneanet_sync.last_sync": "Letzte Synchronisierung: {date}",
     "geneanet_sync.never_synced": "nie",
+    "geneanet_sync.record_writes": "Jede Änderung auf Geneanet schreiben",
+    "geneanet_sync.record_writes_hint": "Eingeschaltet schreibt OxidGene Ihre Änderungen selbst in Ihren Geneanet-Stammbaum, eine nach der anderen, unter Ihrem Konto. Artikel 4 der Nutzungsbedingungen von Geneanet verbietet „jedes Werkzeug für automatischen Zugriff“: Das Einschalten ist Ihre Entscheidung. Ausgeschaltet warten die Änderungen oder gehen durch das Ersetzen des Geneanet-Stammbaums.",
     "geneanet_sync.waiting": "Änderungen, die noch an Geneanet gesendet werden müssen: {count}",
     "geneanet_sync.synchronise": "Synchronisieren",
     "geneanet_sync.open_review": "Überprüfung öffnen",

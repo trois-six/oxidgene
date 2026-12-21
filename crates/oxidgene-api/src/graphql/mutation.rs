@@ -1848,6 +1848,27 @@ impl TreeMutation {
         .await
     }
 
+    /// Turn tree `treeId`'s record-by-record writes on Geneanet on or off,
+    /// as `PUT /trees/{treeId}/geneanet/sync/record-writes` does.
+    async fn set_geneanet_record_writes(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+        enabled: bool,
+    ) -> Result<oxidgene_contract::geneanet_sync::GeneanetStatus> {
+        boxed(async move {
+            let tree_id = live_tree(ctx, &tree_id).await?;
+            Ok(oxidgene_service::service::geneanet_sync::set_record_writes(
+                db_from_ctx(ctx),
+                super::types::geneanet_sync_from_ctx(ctx),
+                tree_id,
+                enabled,
+            )
+            .await?)
+        })
+        .await
+    }
+
     /// Start a synchronisation of tree `treeId`, as
     /// `POST /trees/{treeId}/geneanet/sync/start` does.
     async fn start_geneanet_sync(

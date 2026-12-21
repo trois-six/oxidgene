@@ -191,6 +191,9 @@ pub struct GeneanetStatus {
     /// When OxidGene handed the user the file replacing the Geneanet tree,
     /// until the link after the replacement or its cancellation.
     pub replaced_at: Option<DateTime<Utc>>,
+    /// Whether OxidGene writes its changes on Geneanet record by record,
+    /// a switch the user turns on themselves (docs/geneanet-sync.md §11.1).
+    pub record_writes: bool,
 }
 
 /// The file that replaces the Geneanet tree, or why there is none

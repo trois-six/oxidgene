@@ -1147,7 +1147,12 @@ fn CalendarSelect(label: String, value: Calendar, on_change: EventHandler<Calend
 
 /// A preference that is on or off: its name, what it does, and Yes / No.
 #[component]
-fn YesNoOption(label: String, hint: String, value: bool, on_change: EventHandler<bool>) -> Element {
+pub(crate) fn YesNoOption(
+    label: String,
+    hint: String,
+    value: bool,
+    on_change: EventHandler<bool>,
+) -> Element {
     let i18n = use_i18n();
     rsx! {
         div { class: "app-settings-option",

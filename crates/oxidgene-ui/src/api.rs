@@ -4107,6 +4107,20 @@ impl ApiClient {
             .await
     }
 
+    /// Turns the record-by-record writes on Geneanet on or off; the status
+    /// the tree then has.
+    pub async fn set_geneanet_record_writes(
+        &self,
+        tree_id: Uuid,
+        enabled: bool,
+    ) -> Result<GeneanetStatus, ApiError> {
+        self.put(
+            &format!("/api/v1/trees/{tree_id}/geneanet/sync/record-writes"),
+            &serde_json::json!({ "enabled": enabled }),
+        )
+        .await
+    }
+
     /// Starts a sync with the Geneanet tree `base` names.
     pub async fn start_geneanet_sync(
         &self,

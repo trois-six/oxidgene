@@ -38,7 +38,7 @@ use oxidgene_contract::geneanet_sync::{
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::history::{AuditCategory, AuditDetails};
-use oxidgene_db::repo::{GeneanetRepo, TreeRepo};
+use oxidgene_db::repo::{GeneanetLink, GeneanetRepo, TreeRepo};
 use oxidgene_db::sea_orm::DatabaseConnection;
 use uuid::Uuid;
 
@@ -243,7 +243,33 @@ pub async fn status(
         review: sessions.has_review(tree_id),
         can_replace: link.replaced_at.is_none() && sessions.review_settled(tree_id),
         replaced_at: link.replaced_at,
+        record_writes: link.record_writes,
     })
+}
+
+/// Turns tree `tree_id`'s record-by-record writes on or off
+/// (docs/geneanet-sync.md §11.1), and answers the status it then has.
+pub async fn set_record_writes(
+    db: &DatabaseConnection,
+    sessions: &Sessions,
+    tree_id: Uuid,
+    enabled: bool,
+) -> Result<GeneanetStatus, OxidGeneError> {
+    TreeRepo::get(db, tree_id).await?;
+    let txn = crate::service::scope::begin_tree_write(db, tree_id).await?;
+    let Some(link) = GeneanetRepo::link(&txn, tree_id).await? else {
+        return Err(not_linked());
+    };
+    GeneanetRepo::save_link(
+        &txn,
+        &GeneanetLink {
+            record_writes: enabled,
+            ..link
+        },
+    )
+    .await?;
+    crate::service::scope::commit_tx(txn).await?;
+    status(db, sessions, tree_id).await
 }
 
 /// Starts linking tree `tree_id` to the Geneanet tree `start` names: reads

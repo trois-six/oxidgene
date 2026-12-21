@@ -7625,6 +7625,8 @@
     "geneanet_sync.linked_title": "Połączono z drzewem Geneanet {base}",
     "geneanet_sync.last_sync": "Ostatnia synchronizacja: {date}",
     "geneanet_sync.never_synced": "nigdy",
+    "geneanet_sync.record_writes": "Zapisuj każdą zmianę w Geneanet",
+    "geneanet_sync.record_writes_hint": "Po włączeniu OxidGene sam zapisuje Twoje zmiany w Twoim drzewie Geneanet, jedną po drugiej, na Twoim koncie. Artykuł 4 warunków korzystania z Geneanet zabrania „wszelkich narzędzi automatycznego dostępu”: włączenie to Twoja decyzja. Po wyłączeniu zmiany czekają albo trafiają do Geneanet przez zastąpienie drzewa.",
     "geneanet_sync.waiting": "Zmiany oczekujące na wysłanie do Geneanet: {count}",
     "geneanet_sync.synchronise": "Synchronizuj",
     "geneanet_sync.open_review": "Otwórz przegląd",

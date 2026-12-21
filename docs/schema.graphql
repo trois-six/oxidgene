@@ -3309,6 +3309,11 @@ type GqlGeneanetStatus {
 	until the link after the replacement or its cancellation.
 	"""
 	replacedAt: DateTime
+	"""
+	Whether OxidGene writes its changes on Geneanet record by record,
+	a switch the user turns on themselves (docs/geneanet-sync.md §11.1).
+	"""
+	recordWrites: Boolean!
 }
 
 """
@@ -7038,6 +7043,11 @@ type MutationRoot {
 	does. Answers `true`.
 	"""
 	unlinkGeneanet(treeId: ID!): Boolean!
+	"""
+	Turn tree `treeId`'s record-by-record writes on Geneanet on or off,
+	as `PUT /trees/{treeId}/geneanet/sync/record-writes` does.
+	"""
+	setGeneanetRecordWrites(treeId: ID!, enabled: Boolean!): GqlGeneanetStatus!
 	"""
 	Start a synchronisation of tree `treeId`, as
 	`POST /trees/{treeId}/geneanet/sync/start` does.

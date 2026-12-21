@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-19T18:40:00Z }
+generated: { by: human:maintainer, at: 2026-12-21T21:00:00Z }
 ---
 
 
@@ -614,9 +614,10 @@ an upgrade) is described without its size.
 
 > Specified with the synchronisation it drives,
 > [Geneanet Synchronisation](geneanet-sync.md). Phases 1 and 2 deliver the
-> sections below but **Write each change on Geneanet**, planned with phase
-> 3: until then the changes for Geneanet wait, or are sent by replacing the
-> Geneanet tree.
+> sections below; phase 3 delivers the switch of **Write each change on
+> Geneanet**, and the writes it turns on are being delivered: until they
+> are, on or off, the changes for Geneanet wait, or are sent by replacing
+> the Geneanet tree.
 
 The desktop lists **Geneanet** (`geneanet`) in the Export group, after
 Export tree, to whom may import into the tree. The web build shows neither
@@ -663,9 +664,11 @@ and how many changes wait to be sent, and offers:
   From the click to the end of the link or the sync, the window's opening
   and the sign-in included, the button shows a spinner and every button of
   the card is disabled, so that a second click starts nothing.
-- **Write each change on Geneanet** (planned, phase 3): the record-writes switch, off by
-  default, with Geneanet's article 4 quoted beside it in the user's
-  language. Off, the changes for Geneanet wait, or go by **Replace my
+- **Write each change on Geneanet**, Yes or No: the record-writes switch
+  (the status's `record_writes`), off by default and off again after a
+  link, with Geneanet's article 4 quoted beside it in the user's language
+  ("any automatic access tool"), and that turning it on is the user's
+  decision. Off, the changes for Geneanet wait, or go by **Replace my
   Geneanet tree**.
 - **Replace my Geneanet tree**, an outline danger button shown once a
   review is held that lists nothing for OxidGene (the status's

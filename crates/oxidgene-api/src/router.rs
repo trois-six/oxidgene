@@ -634,6 +634,10 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route("/{tree_id}/geneanet/sync/start", post(geneanet_sync::start))
         .route(
+            "/{tree_id}/geneanet/sync/record-writes",
+            put(geneanet_sync::set_record_writes),
+        )
+        .route(
             "/{tree_id}/geneanet/sync/review",
             get(geneanet_sync::review),
         )
