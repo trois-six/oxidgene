@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-21T11:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-21T18:00:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -138,16 +138,48 @@ Modes used:
 |---|---|---|
 | `API_EDIT_PERSON` | `IndexPerson` → `Person` | Read a person with its `digest` and the indexes of their families |
 | `API_EDIT_PERSON_OK` | `Person` → `ModificationStatus` | Write a person |
-| `API_ADD_PERSON_OK` | `Person` → `ModificationStatus` | Create a person alone |
-| `API_DEL_PERSON_OK` | `Index` → `ModificationStatus` | Delete a person |
+| `API_DEL_PERSON_OK` | `IndexPerson` → `ModificationStatus` | Delete a person |
 | `API_EDIT_FAMILY` | `IndexPersonAndFamily` → `EditFamily` | Read a family through one of its spouses: its spouses whole, each with their `digest`; the family's own `digest` is always empty |
 | `API_EDIT_FAMILY_REQUEST` | `AddChildRequest` → `EditFamilyRequest` | List a person's families, each with its index and the other spouse, the first one whole |
 | `API_GRAPH_TREE_V2` | `GraphTreeParams` → `GraphTree` | Find a person's index from their key (§6.2) |
 | `API_GET_CONFIG` | nothing → `Config` | The tree's place format (§5) |
-| `API_EDIT_FAMILY_OK` | `EditFamily` → `ModificationStatus` | Write a family |
-| `API_ADD_FAMILY_OK` | `EditFamily` → `ModificationStatus` | Create a family |
-| `API_DEL_FAMILY_OK` | `IndexPersonAndFamily` → `ModificationStatus` | Delete a family |
-| `API_ADD_CHILD_OK`, `API_ADD_PARENTS_OK` | as their requests | Link a child or parents created with the family |
+| `API_EDIT_FAMILY_OK` | `EditFamilyOk{index_person, family}` → `ModificationStatus` | Write a family, through the spouse `index_person` |
+| `API_ADD_FAMILY_OK` | `AddFamilyOk{index_person, family}` → `ModificationStatus` | Create a family, with its spouses created or linked; `index_person` is the spouse it is added to, `-1` when both are new |
+| `API_ADD_CHILD_OK` | `AddChildOk{index_person, index_family, new_family, child}` → `ModificationStatus` | Create a child in a family of `index_person` |
+| `API_ADD_PARENTS_OK` | `AddParentsOk{index_person, family}` → `ModificationStatus` | Create the family of a person's parents, the parents created or linked |
+| `API_DEL_FAMILY_OK` | `IndexPersonAndFamily` → `ModificationStatus` | Delete a family, through one of its spouses; its spouses and children stay, unlinked |
+
+Observed on the website (2026-12-21, §12 V2, V3) for each write mode, on
+persons created for the test and deleted after it:
+
+- A person the message creates is a `Person` whose `digest` is empty,
+  `index` `-1` and `create_link` `CREATE_DEFAULT_OCC`; a family created is
+  a `Family` of `index` `-1`. A person linked carries their index,
+  `create_link` `LINK` and the `digest` read with them. The website sends
+  every field of the person it read back, the ones the `.proto` of 2023
+  lacks included (`is_contemporary`, `name_is_hidden`,
+  `name_is_restricted`, the parents' summaries): a write rebuilds them from
+  the person read and never drops them.
+- `ModificationStatus` answers `is_base_updated` true with the record's
+  `index_person`, `index_family`, names and key (`n`, `p`, `occ`), its
+  `base_miscs` (a notice such as missing sources, not a failure), and a
+  summary of the persons written. A person written from a stale `digest`
+  is refused: `is_base_updated` false and the reason in `base_warnings`,
+  in the base's language ("La base a changé…"), with no HTTP error. A
+  family's write is refused alike when one of its spouses' digests is stale.
+  Its `digest` changes with every write, which is how a sync tells its own
+  writes from the user's (§6.2).
+- Deleting a family leaves its spouses and children as persons without it;
+  deleting a person deletes them alone, whose families must be deleted
+  first, as the website does.
+- No mode creates a lone person: the website creates persons with a family,
+  a child or parents. A person OxidGene creates alone is created on
+  Geneanet with the first family that links them, and waits until one does.
+- The website reads the person data of the family form from a JSON endpoint
+  of its own (`/api/saisie/edit-person-data/<base>/<index>.json`), which
+  the synchronisation does not use: the saisie modes say the same.
+- Every write appears in the edit history as the owner's own (§12, V7),
+  with the person's key and the kind of change.
 
 The payload format is protobuf, as the website sends it. The plugin
 itself also speaks JSON, but the proxy ignores `output=json` and answers
@@ -793,12 +825,27 @@ the note the import wrote of it.
 ### 10.3 Writing to Geneanet (phase 3)
 
 - a local medium linked to a linked person: uploaded as a new deposit, then
-  referenced on its page (§12, V6);
+  referenced on its page;
 - a link added or removed: `POST` or `DELETE` of the reference of its
   view, a vignette with its box;
 - a transcript changed: `POST` of the view's transcript;
 - a medium deleted locally: its deposit deleted, after the review's
   confirmation.
+
+Observed on the website (2026-12-21, §12 V6), on `www.geneanet.org` with
+the window's session:
+
+| Change | Request | Answer |
+|---|---|---|
+| Upload | `POST /media/api/deposits`, a multipart form: `deposit[type]` (`autres` from a person's form), `deposit[username]` (the account), `deposit[views][0][uploadedFile]` (the file) | `201`, the deposit: `id`, `slug`, `title` (the file's name), `type`, `private`, `views[]` (`id`, `page`, `files`), `date_create` |
+| Link to a person | `POST /media/api/deposits/<deposit>/views/<view>/references`, a form: `reference[firstname]`, `reference[lastname]`, `reference[geneweb][ref]` (the person's key `n\|p\|oc`), `reference[geneweb][public]` | `201`, the reference: `id`, names, `reference_extra_geneweb{id, ref, link_tree}` |
+| Unlink | `DELETE /media/api/deposits/<deposit>/views/<view>/references/<key, percent-encoded>` | `204` |
+| Delete | `DELETE /media/api/deposits/<deposit>` | `204` |
+
+The website uploads a medium added in a person's form when the form is
+saved, after the person's own write, and links it then; the person's
+`Person` carries no medium. A deposit uploaded so is private until the
+user changes it.
 
 Geneanet links media to persons only. A local link of a medium to an event,
 a family or a source stays local.
@@ -853,16 +900,16 @@ thing, on the user's own tree:
 | | Question | Needed by |
 |---|---|---|
 | V1 | Does `index.php` honour `input=json` and `output=json`? **No** for `output` (2026-12-07): protobuf | Done |
-| V2 | The `edit_person_ok` request and its answer, accepted and refused on a stale digest | Phase 3 |
-| V3 | Reading and writing a family; adding a child and parents; deleting | Phase 3 |
+| V2 | The `edit_person_ok` request and its answer, accepted and refused on a stale digest: **observed** (2026-12-21, §3) | Done |
+| V3 | Reading and writing a family; adding a child and parents; deleting: **observed** (2026-12-21, §3) | Done |
 | V4 | How a key is resolved to an index without the person's page: `API_GRAPH_TREE_V2` by `IdentifierPerson{n, p, oc}` (§6.2); `iz` is the Sosa reference, not the record (2026-12-07) | Done |
 | V5 | After "Remplacer l'arbre" with the same keys: are the occurrences and media links kept, the links to Geneanet's indexed archives, and what does the history show? Where is the page that replaces the tree (`my-tree/operations/import` is assumed), and does it take the `.gw` OxidGene writes? Observed on an account whose one tree may be replaced, not on the user's own tree | Phase 2, open: delivered in code, before any use on a real tree |
-| V6 | The website's upload of a new deposit, and the deletion of a reference and of a deposit | Phase 3 media |
-| V7 | Does the edit history show the user's own writes made through the API, and under which editor? | Phase 3 |
+| V6 | The website's upload of a new deposit, and the deletion of a reference and of a deposit: **observed** (2026-12-21, §10.3) | Done |
+| V7 | Does the edit history show the user's own writes made through the API, and under which editor? **Yes**, as ordinary entries of the owner (2026-12-21) | Done |
 | V8 | The first path segment of the media history: `/my-tree/`, as the edit history's (2026-12-07) | Done |
 | V9 | Does the proxy answer `API_ALL_PERSONS` (every person with its key and index, paged) and `API_LAST_MODIFIED_PERSONS` (a date range)? Either would save requests at the first synchronisation; §6.2 does without them | Phase 1 |
 | V10 | The `arbre` names of `API_EDIT_FAMILY`, `API_EDIT_FAMILY_REQUEST` and `API_GET_CONFIG`: `edit_family_request` and `edit_family` **observed** (2026-12-07, §3); `get_config`, never called by the forms observed, and whether `API_GRAPH_TREE_V2` resolves a key folded as `oxidgene-geneanet` folds it, **still open** | Partly done; the rest before a release |
-| V11 | Where `graph_v2` answers are converted to text (whole UTF-8, every byte over 127 doubled, 2026-12-15): the proxy, for which requests, and whether the website's own calls are; whether `edit_person` and `edit_family` answers are too | Phase 1, open: worked around by reading the answer back |
+| V11 | Where `graph_v2` answers are converted to text (whole UTF-8, every byte over 127 doubled, 2026-12-15): the proxy, for which requests, and whether the website's own calls are; whether `edit_person` and `edit_family` answers are too. The website reads every saisie answer as text, one character per byte (2026-12-21) | Phase 1, open: worked around by reading the answer back |
 
 ## 13. Delivery phases
 
