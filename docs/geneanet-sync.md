@@ -1,9 +1,9 @@
 ---
 type: "Integration Specification"
 title: "Geneanet Synchronisation"
-description: "Planned two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
-tags: [oxidgene, specification, geneanet, synchronisation, planned]
-generated: { by: human:maintainer, at: 2026-12-20T10:00:00Z }
+description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
+tags: [oxidgene, specification, geneanet, synchronisation]
+generated: { by: human:maintainer, at: 2026-12-21T11:00:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -23,10 +23,12 @@ sources:
 
 ![OxidGene](../assets/brand/OxidGene.png)
 
-**Status: planned. Phases 0 and 1 are implemented — the tables of §4,
+**Status: in progress. Phases 0 and 1 are implemented — the tables of §4,
 the identities imports record, the link, the reading of both histories and
 the records they name, the merge, the review and Geneanet's changes applied
-to OxidGene — and phases 2 and 3, the writes to Geneanet, are not.** The delivery phases are in §13
+to OxidGene. Phase 2, the full push, is implemented but not yet verified
+(§12, V5): it is not to be used on a real tree before. Phase 3, the
+record-by-record writes to Geneanet, is not implemented.** The delivery phases are in §13
 and in the [Roadmap](roadmap.md). The surfaces of §3 were observed in a
 browser on 2026-12-07 and are recorded, anonymized, in [Geneanet Upload API
 §14](geneanet-upload-api.md).
