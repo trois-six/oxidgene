@@ -18,6 +18,7 @@ mod sync_canonical;
 mod sync_fixtures;
 mod sync_history;
 mod sync_merge;
+mod sync_outbound;
 mod sync_protocol;
 mod sync_wire;
 mod unkeyed_references;

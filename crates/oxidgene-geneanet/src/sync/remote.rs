@@ -28,7 +28,7 @@ fn reference(lastname: &str, firstname: &str, occ: Option<i32>, index: i32) -> G
         .map_or_else(|| GwRef::index(index), |key| GwRef::key(&key))
 }
 
-fn link_ref(link: &write::PersonLink) -> GwRef {
+pub(crate) fn link_ref(link: &write::PersonLink) -> GwRef {
     reference(&link.lastname, &link.firstname, link.occ, link.index)
 }
 
@@ -101,7 +101,7 @@ fn other_names(person: &write::Person, first_name: &str, surname: &str) -> Vec<G
         .collect()
 }
 
-fn title(title: &write::Title) -> GwTitle {
+pub(crate) fn title(title: &write::Title) -> GwTitle {
     let mut text = title.title.as_deref().unwrap_or_default().trim().to_owned();
     if let Some(fief) = clean(title.fief.as_deref()) {
         text.push_str(", ");
@@ -117,7 +117,7 @@ fn title(title: &write::Title) -> GwTitle {
     }
 }
 
-fn related_parent(parent: &write::RelationParent) -> Option<GwRelatedParent> {
+pub(crate) fn related_parent(parent: &write::RelationParent) -> Option<GwRelatedParent> {
     Some(GwRelatedParent {
         kind: RelationParentType::try_from(parent.rpt_type).ok()?,
         parent: link_ref(parent.person.as_ref()?),
@@ -128,7 +128,7 @@ fn related_parent(parent: &write::RelationParent) -> Option<GwRelatedParent> {
 /// and source.
 type EventStrings<'a> = [Option<&'a str>; 3];
 
-fn pevent(event: &write::Pevent) -> GwEvent {
+pub(crate) fn pevent(event: &write::Pevent) -> GwEvent {
     let name = event
         .pevent_type
         .and_then(|kind| PeventName::try_from(kind).ok())
@@ -137,7 +137,7 @@ fn pevent(event: &write::Pevent) -> GwEvent {
     saisie_event(name, event.date.as_ref(), strings, &event.witnesses)
 }
 
-fn fevent(event: &write::Fevent) -> GwEvent {
+pub(crate) fn fevent(event: &write::Fevent) -> GwEvent {
     let name = event
         .fevent_type
         .and_then(|kind| FeventName::try_from(kind).ok())

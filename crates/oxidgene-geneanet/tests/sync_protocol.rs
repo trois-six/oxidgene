@@ -54,9 +54,17 @@ fn every_mode_is_named_as_the_proxy_takes_it() {
         (Mode::EditFamilyRequest, "edit_family_request"),
         (Mode::GraphTreeV2, "graph_v2"),
         (Mode::GetConfig, "get_config"),
+        (Mode::EditPersonOk, "edit_person_ok"),
+        (Mode::EditFamilyOk, "edit_family_ok"),
+        (Mode::AddFamilyOk, "add_family_ok"),
+        (Mode::AddChildOk, "add_child_ok"),
+        (Mode::AddParentsOk, "add_parents_ok"),
+        (Mode::DelPersonOk, "del_person_ok"),
+        (Mode::DelFamilyOk, "del_family_ok"),
     ];
     for (mode, arbre) in names {
         assert_eq!(mode.arbre(), arbre);
+        assert_eq!(mode.writes(), arbre.ends_with("_ok"));
     }
     let without_reference = Base {
         sosa_reference: None,
@@ -72,6 +80,31 @@ fn a_family_is_read_through_one_of_its_spouses() {
     assert!(call.url.ends_with("&arbre=edit_family"));
     // index_person = 7 (field 1), index_family = 5 (field 2).
     assert_eq!(call.body, "data=%2508%2507%2510%2505");
+}
+
+#[test]
+fn deletions_name_their_record_as_the_website_does() {
+    // del_family_ok: index_person 140 (field 1), index_family 3 (field 2);
+    // del_person_ok: index 140.
+    let family = base().delete_family(140, 3);
+    assert!(family.url.ends_with("&arbre=del_family_ok"));
+    assert_eq!(family.body, "data=%2508%258C%2501%2510%2503");
+    let person = base().delete_person(140);
+    assert!(person.url.ends_with("&arbre=del_person_ok"));
+    assert_eq!(person.body, "data=%2508%258C%2501");
+}
+
+#[test]
+fn a_family_is_written_through_one_of_its_spouses() {
+    let family = write::Family {
+        index: 3,
+        ..write::Family::default()
+    };
+    let call = base().write_family(140, family);
+    assert!(call.url.ends_with("&arbre=edit_family_ok"));
+    let bytes = request::body_bytes(&call.body).unwrap();
+    let request = write::EditFamilyOk::decode(bytes.as_slice()).unwrap();
+    assert_eq!((request.index_person, request.family.index), (140, 3));
 }
 
 #[test]

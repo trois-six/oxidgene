@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-21T18:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-21T19:30:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -750,6 +750,34 @@ links to other persons use `PersonLink` with the index of the linked person,
 or `create_link = create` for a person created by the same sync. A write
 succeeds when `ModificationStatus.is_base_updated` is true; the base and the
 identity then take the written state and the index and key it reports.
+
+The agreed record goes back onto the one read
+(`oxidgene_geneanet::sync::outbound`), field by field, so that what GeneWeb
+holds and the canonical form does not goes back as it came:
+
+- a field whose canonical value is the agreed one is left as read; the
+  others are replaced, a note in GeneWeb's form (§7.5);
+- an event the agreed record still has is kept whole; an event whose
+  content moved is patched onto the one of its type at its rank, keeping
+  its reason and its witnesses' notes; an event the agreed record adds is
+  built anew. The empty birth and death the plugin adds go back when the
+  agreed record has none of their type;
+- other names go back to GeneWeb's fields as §7.1 reads them: a name
+  without surname as an alias, one of the person's surname as the public
+  name it was or a first-name alias, one of the person's first name as a
+  surname alias; a name of another first name and another surname, which
+  GeneWeb has no field for, as an alias of the whole name;
+- a title, a related parent or a witness the agreed record keeps goes back
+  as read; a new one is built, the linked person by index;
+- the death type says what the agreed record says: a person known dead
+  whose type said alive or unknown becomes dead (at an unknown date when no
+  death, burial or cremation is recorded), one no longer known dead becomes
+  of unknown death; another type keeps its nuance (dead young, of course
+  dead). Privacy writes the private access, or the if-titles access when
+  it is lifted;
+- a family goes back with its spouses as read, each with their `digest`;
+  a change of spouse is no write of the family alone and waits, as does a
+  record naming a person Geneanet does not hold yet.
 
 A failed write leaves the record pending with Geneanet's warnings, shown in
 the review at the next sync; the others go on. An interrupted sync resumes

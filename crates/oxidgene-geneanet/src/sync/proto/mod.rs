@@ -9,8 +9,6 @@
 //! declared field numbers and wire types with hand-written expectations
 //! (`sync_wire`); the opt-in `proto_pin` (`just geneanet-proto-pin`) checks
 //! every declared field and enum value against a clone's `.proto` files.
-//! The write messages of phase 3 (`ModificationStatus` and the requests that
-//! change the base) are not declared yet.
 
 pub mod read;
 pub mod write;

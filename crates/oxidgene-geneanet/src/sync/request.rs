@@ -17,7 +17,8 @@ use crate::key::RemoteKey;
 /// The path every saisie call is posted to, on `gw.geneanet.org`.
 pub const SAISIE_PATH: &str = "/setup/api/index.php";
 
-/// The plugin modes the synchronisation's reads use.
+/// The plugin modes the synchronisation uses: its reads, and the writes of
+/// phase 3, each answered by a [`write::ModificationStatus`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Mode {
     /// `API_EDIT_PERSON`: [`write::IndexPerson`] → [`write::Person`].
@@ -32,6 +33,22 @@ pub enum Mode {
     GraphTreeV2,
     /// `API_GET_CONFIG`: nothing → [`write::Config`].
     GetConfig,
+    /// `API_EDIT_PERSON_OK`: [`write::Person`], a person written.
+    EditPersonOk,
+    /// `API_EDIT_FAMILY_OK`: [`write::EditFamilyOk`], a family written.
+    EditFamilyOk,
+    /// `API_ADD_FAMILY_OK`: [`write::AddFamilyOk`], a family created.
+    AddFamilyOk,
+    /// `API_ADD_CHILD_OK`: [`write::AddChildOk`], a child created.
+    AddChildOk,
+    /// `API_ADD_PARENTS_OK`: [`write::AddParentsOk`], a person's parents
+    /// created.
+    AddParentsOk,
+    /// `API_DEL_PERSON_OK`: [`write::IndexPerson`], a person deleted.
+    DelPersonOk,
+    /// `API_DEL_FAMILY_OK`: [`write::IndexPersonAndFamily`], a family
+    /// deleted.
+    DelFamilyOk,
 }
 
 impl Mode {
@@ -46,7 +63,28 @@ impl Mode {
             // the mode, not the rule's `graph_tree_v2`.
             Self::GraphTreeV2 => "graph_v2",
             Self::GetConfig => "get_config",
+            // Observed on the website (2026-12-21, docs/geneanet-sync.md §3).
+            Self::EditPersonOk => "edit_person_ok",
+            Self::EditFamilyOk => "edit_family_ok",
+            Self::AddFamilyOk => "add_family_ok",
+            Self::AddChildOk => "add_child_ok",
+            Self::AddParentsOk => "add_parents_ok",
+            Self::DelPersonOk => "del_person_ok",
+            Self::DelFamilyOk => "del_family_ok",
         }
+    }
+
+    /// Whether the mode changes the base, and is answered by a
+    /// [`write::ModificationStatus`].
+    pub fn writes(self) -> bool {
+        !matches!(
+            self,
+            Self::EditPerson
+                | Self::EditFamily
+                | Self::EditFamilyRequest
+                | Self::GraphTreeV2
+                | Self::GetConfig
+        )
     }
 }
 
@@ -141,6 +179,36 @@ impl Base {
     /// Reads the tree's editing configuration, for its place format.
     pub fn read_config(&self) -> Call {
         self.call(Mode::GetConfig, &())
+    }
+
+    /// Writes a person: the one read, with the agreed fields
+    /// ([`super::outbound::person`]) and the `digest` it was read with.
+    pub fn write_person(&self, person: &write::Person) -> Call {
+        self.call(Mode::EditPersonOk, person)
+    }
+
+    /// Writes a family through its spouse `person_index`
+    /// ([`super::outbound::family`]).
+    pub fn write_family(&self, person_index: i32, family: write::Family) -> Call {
+        let request = write::EditFamilyOk {
+            index_person: person_index,
+            family,
+        };
+        self.call(Mode::EditFamilyOk, &request)
+    }
+
+    /// Deletes a family, through one of its spouses.
+    pub fn delete_family(&self, person_index: i32, family_index: i32) -> Call {
+        let request = write::IndexPersonAndFamily {
+            index_person: person_index,
+            index_family: family_index,
+        };
+        self.call(Mode::DelFamilyOk, &request)
+    }
+
+    /// Deletes a person, whose families are deleted first.
+    pub fn delete_person(&self, index: i32) -> Call {
+        self.call(Mode::DelPersonOk, &write::IndexPerson { index })
     }
 }
 

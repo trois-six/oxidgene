@@ -1,4 +1,5 @@
-//! The subset of `api_saisie_write.proto` the synchronisation reads.
+//! The subset of `api_saisie_write.proto` the synchronisation reads and
+//! writes.
 //!
 //! Package `Geneanet.Geneweb.Api.Proto.SaisieWrite.Model`. Every field keeps
 //! the number, the type and the label of the `.proto` (see [`super`]). An
@@ -646,4 +647,83 @@ pub struct Config {
     pub gwf_place_format: String,
     #[prost(string, required, tag = "14")]
     pub gwf_place_format_placeholder: String,
+}
+
+/// The answer of every write mode (docs/geneanet-sync.md §3): whether the
+/// base took the write, Geneanet's reasons when it did not, and the record
+/// written. A write refused on a stale `digest` answers
+/// `is_base_updated = false` with the reason in `base_warnings`, in the
+/// base's language, and no HTTP error. The summaries of the persons written
+/// the website reads past the 2023 `.proto` (fields 14 to 16) are left
+/// undeclared: a sync reads the person again after its write.
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct ModificationStatus {
+    #[prost(bool, required, tag = "1")]
+    pub is_base_updated: bool,
+    #[prost(string, repeated, tag = "2")]
+    pub base_warnings: Vec<String>,
+    #[prost(int32, optional, tag = "3")]
+    pub index_person: Option<i32>,
+    #[prost(string, required, tag = "4")]
+    pub lastname: String,
+    #[prost(string, required, tag = "5")]
+    pub firstname: String,
+    #[prost(int32, optional, tag = "6")]
+    pub occ: Option<i32>,
+    #[prost(int32, optional, tag = "7")]
+    pub index_family: Option<i32>,
+    #[prost(string, optional, tag = "9")]
+    pub lastname_str: Option<String>,
+    #[prost(string, optional, tag = "10")]
+    pub firstname_str: Option<String>,
+    #[prost(string, optional, tag = "11")]
+    pub n: Option<String>,
+    #[prost(string, optional, tag = "12")]
+    pub p: Option<String>,
+    #[prost(string, repeated, tag = "13")]
+    pub base_miscs: Vec<String>,
+}
+
+/// The request of `API_EDIT_FAMILY_OK`: a family whole, written through the
+/// spouse `index_person`, its spouses with the `digest` they were read with.
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct EditFamilyOk {
+    #[prost(int32, required, tag = "1")]
+    pub index_person: i32,
+    #[prost(message, required, tag = "2")]
+    pub family: Family,
+}
+
+/// The request of `API_ADD_FAMILY_OK`: a family created for the spouse
+/// `index_person`, `-1` when both spouses are created with it.
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct AddFamilyOk {
+    #[prost(int32, required, tag = "1")]
+    pub index_person: i32,
+    #[prost(message, required, tag = "2")]
+    pub family: Family,
+}
+
+/// The request of `API_ADD_CHILD_OK`: a child created in the family
+/// `index_family` of the person `index_person`.
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct AddChildOk {
+    #[prost(int32, required, tag = "1")]
+    pub index_person: i32,
+    #[prost(int32, required, tag = "2")]
+    pub index_family: i32,
+    #[prost(bool, required, tag = "3")]
+    pub new_family: bool,
+    #[prost(message, required, tag = "4")]
+    pub child: Person,
+}
+
+/// The request of `API_ADD_PARENTS_OK`: the family of the parents of the
+/// person `index_person`, the parents created or linked with it.
+#[derive(Clone, PartialEq, prost::Message)]
+pub struct AddParentsOk {
+    #[prost(int32, required, tag = "1")]
+    pub index_person: i32,
+    #[prost(message, required, tag = "2")]
+    pub family: Family,
 }

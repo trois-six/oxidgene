@@ -14,12 +14,15 @@
 //!   projects Geneanet's records onto it and [`local`] OxidGene's, through
 //!   the shared [`vocabulary`];
 //! - [`merge`] compares a record's base, local and remote states and settles
-//!   it; [`rename`] finds a renamed person again.
+//!   it; [`rename`] finds a renamed person again;
+//! - [`outbound`] writes an agreed record back onto the one Geneanet
+//!   answered, for the writes of phase 3.
 
 pub mod canonical;
 pub mod history;
 pub mod local;
 pub mod merge;
+pub mod outbound;
 pub mod proto;
 pub mod remote;
 pub mod rename;

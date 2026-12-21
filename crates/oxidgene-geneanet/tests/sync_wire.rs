@@ -288,6 +288,61 @@ fn the_requests_and_config_fields_are_those_of_the_contract() {
 }
 
 #[test]
+fn the_writes_fields_are_those_of_the_contract() {
+    let status = write::ModificationStatus {
+        is_base_updated: true,
+        base_warnings: vec![text()],
+        index_person: Some(1),
+        lastname: text(),
+        firstname: text(),
+        occ: Some(1),
+        index_family: Some(1),
+        lastname_str: Some(text()),
+        firstname_str: Some(text()),
+        n: Some(text()),
+        p: Some(text()),
+        base_miscs: vec![text()],
+    };
+    assert_eq!(fields(&status), "1V 2L 3V 4L 5L 6V 7V 9L 10L 11L 12L 13L");
+    let edited = write::EditFamilyOk {
+        index_person: 1,
+        family: family(),
+    };
+    assert_eq!(fields(&edited), "1V 2L");
+    let added = write::AddFamilyOk {
+        index_person: -1,
+        family: family(),
+    };
+    assert_eq!(fields(&added), "1V 2L");
+    let child = write::AddChildOk {
+        index_person: 1,
+        index_family: 1,
+        new_family: true,
+        child: person(),
+    };
+    assert_eq!(fields(&child), "1V 2V 3V 4L");
+    let parents = write::AddParentsOk {
+        index_person: 1,
+        family: family(),
+    };
+    assert_eq!(fields(&parents), "1V 2L");
+}
+
+#[test]
+fn a_refused_write_reads_as_its_reason() {
+    // is_base_updated false (1), one warning (2), index 7 (3), names (4, 5):
+    // what a write from a stale digest answers.
+    let bytes = [
+        0x08, 0x00, 0x12, 0x07, b'c', b'h', b'a', b'n', b'g', b'e', b'd', 0x18, 0x07, 0x22, 0x01,
+        b'A', 0x2a, 0x01, b'B',
+    ];
+    let status = write::ModificationStatus::decode(bytes.as_slice()).unwrap();
+    assert!(!status.is_base_updated);
+    assert_eq!(status.base_warnings, ["changed"]);
+    assert_eq!(status.index_person, Some(7));
+}
+
+#[test]
 fn the_graphs_fields_are_those_of_the_contract() {
     let identifier = read::IdentifierPerson {
         index: Some(1),
