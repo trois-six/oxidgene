@@ -7635,6 +7635,7 @@
     "geneanet_sync.refused_not_on_geneanet": "wskazuje osobę, której jeszcze nie ma w Geneanet",
     "geneanet_sync.refused_spouses_changed": "zmienili się małżonkowie, co wysyła tylko zastąpienie drzewa Geneanet",
     "geneanet_sync.refused_families_remain": "najpierw trzeba usunąć jej rodziny w Geneanet",
+    "geneanet_sync.refused_one_spouse": "rodzina z jednym małżonkiem nie jest jeszcze tworzona w Geneanet",
     "geneanet_sync.waiting": "Zmiany oczekujące na wysłanie do Geneanet: {count}",
     "geneanet_sync.synchronise": "Synchronizuj",
     "geneanet_sync.open_review": "Otwórz przegląd",

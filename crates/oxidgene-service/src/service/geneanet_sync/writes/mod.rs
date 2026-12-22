@@ -40,6 +40,8 @@ use oxidgene_geneanet::sync::request::{self, Call};
 use oxidgene_geneanet::sync::{local, remote};
 use uuid::Uuid;
 
+mod create;
+
 use super::records::{Index, TreeRecords, remote_family, remote_person};
 use super::review::refs_of;
 use super::sync::decoded;
@@ -57,6 +59,8 @@ pub(super) mod reason {
     pub const FAMILIES_REMAIN: &str = "@families_remain";
     /// Geneanet refused the write without saying why.
     pub const REFUSED: &str = "@refused";
+    /// A family OxidGene created has one spouse only.
+    pub const ONE_SPOUSE: &str = "@one_spouse";
 }
 
 /// What a write does to its record.
@@ -69,17 +73,29 @@ enum Change {
     DeleteFamily,
     /// Deletes a person OxidGene deleted.
     DeletePerson,
+    /// Creates a family OxidGene created, and its new spouses.
+    Create(Box<create::FamilyToCreate>),
+    /// Creates a child OxidGene created in a family Geneanet holds.
+    AddChild(Box<create::ChildToCreate>),
 }
 
 impl Change {
-    /// The order of a pass: families go before their spouses are deleted.
+    /// The order of a pass: families go before their spouses are deleted;
+    /// a child created in a family Geneanet holds before a family of theirs
+    /// is created, which then links them.
     const fn rank(&self) -> u8 {
         match self {
             Self::DeleteFamily => 0,
-            Self::Person(_) => 1,
-            Self::Family(_) => 2,
-            Self::DeletePerson => 3,
+            Self::AddChild(_) => 1,
+            Self::Create(_) => 2,
+            Self::Person(_) => 3,
+            Self::Family(_) => 4,
+            Self::DeletePerson => 5,
         }
+    }
+
+    const fn creates(&self) -> bool {
+        matches!(self, Self::Create(_) | Self::AddChild(_))
     }
 }
 
@@ -110,6 +126,8 @@ enum Ask {
     Read,
     Write,
     Reread,
+    /// The child a family was created through, read for a parent.
+    Parents,
 }
 
 impl Ask {
@@ -119,6 +137,7 @@ impl Ask {
             Self::Read => "read before a write",
             Self::Write => "write",
             Self::Reread => "read after a write",
+            Self::Parents => "child read after a creation",
         }
     }
 }
@@ -144,6 +163,11 @@ pub(super) struct WriteSession {
     known: Known,
     /// The identities of the persons written, by local person.
     identities: HashMap<Uuid, GeneanetIdentity>,
+    /// The identities of the families, by local family.
+    families: HashMap<Uuid, GeneanetIdentity>,
+    /// The references of the persons this pass created: `@<person>` as the
+    /// agreed records name them before, their key after.
+    created: Vec<(GwRef, GwRef)>,
     done: u32,
     total: u32,
     /// How many records Geneanet took, and how many were left waiting.
@@ -172,27 +196,22 @@ impl WriteSession {
             })
             .collect();
 
-        let mut jobs: Vec<Job> = Vec::new();
-        for base in bases {
+        let based: HashSet<Uuid> = bases.iter().map(|base| base.entity_id).collect();
+        let held_families = held_families(&bases);
+        let mut jobs: Vec<Job> = bases
+            .into_iter()
             // A base with Geneanet's state still to review is the next
             // sync's.
-            if !base.waiting || base.remote_record.is_some() {
-                continue;
-            }
-            if let Some(job) = job_of(base, &index, &named, &index_of) {
-                jobs.push(job);
-            }
-        }
+            .filter(|base| base.waiting && base.remote_record.is_none())
+            .filter_map(|base| job_of(base, &index, &named, &index_of))
+            .collect();
+        let (creations, unplaced) =
+            create::creations(&identities, &based, &held_families, &index, &named);
+        jobs.extend(creations);
         jobs.sort_by_key(|job| job.change.rank());
 
         let known = known_links(&jobs, &index, &refs, &identities, &named);
-        let identities = identities
-            .into_iter()
-            .filter_map(|identity| match identity.record {
-                GeneanetRecord::Person(person) => Some((person, identity)),
-                _ => None,
-            })
-            .collect();
+        let (identities, families) = by_record(db, identities, unplaced).await?;
         let total = u32::try_from(jobs.len()).unwrap_or(u32::MAX);
         let mut session = Self {
             tree_id,
@@ -206,6 +225,8 @@ impl WriteSession {
             current: None,
             known,
             identities,
+            families,
+            created: Vec::new(),
             done: 0,
             total,
             written: 0,
@@ -232,6 +253,17 @@ impl WriteSession {
     /// Asks for the next record's first request, or ends the pass.
     fn next_job(&mut self) -> GeneanetStep {
         if let Some(job) = self.jobs.pop_front() {
+            if job.change.creates() {
+                match self.advance(job) {
+                    Outcome::Asked(job) => self.current = Some(job),
+                    _ => {
+                        self.left += 1;
+                        self.done += 1;
+                        return self.next_job();
+                    }
+                }
+                return self.step();
+            }
             match (job.spouse, job.index, job.key.clone()) {
                 (Some(_), Some(_), _) => {
                     let call = self.read_call(&job);
@@ -257,8 +289,12 @@ impl WriteSession {
     fn read_call(&self, job: &Job) -> Call {
         let (spouse, index) = (job.spouse.unwrap_or(-1), job.index.unwrap_or(-1));
         match job.change {
-            Change::Person(_) | Change::DeletePerson => self.call.read_person(index),
-            Change::Family(_) | Change::DeleteFamily => self.call.read_family(spouse, index),
+            Change::Person(_) | Change::DeletePerson | Change::AddChild(_) => {
+                self.call.read_person(index)
+            }
+            Change::Family(_) | Change::DeleteFamily | Change::Create(_) => {
+                self.call.read_family(spouse, index)
+            }
         }
     }
 
@@ -279,6 +315,7 @@ impl WriteSession {
         job.spouse = Some(asked.index);
         match job.change {
             Change::Person(_) | Change::DeletePerson => job.index = Some(asked.index),
+            Change::Create(_) | Change::AddChild(_) => return Outcome::Done,
             Change::Family(_) | Change::DeleteFamily => {
                 job.index = job.index.or_else(|| {
                     job.other
@@ -332,22 +369,21 @@ impl WriteSession {
                 );
                 return Ok(super::failed(failure));
             }
-            let outcome = match ask {
-                Ask::Resolve => self.resolved(job, &answer),
-                Ask::Read => self.read(job, &answer),
-                Ask::Write => self.written(db, job, &answer).await?,
-                Ask::Reread => self.reread(db, job, &answer).await?,
+            let outcome = if job.change.creates() {
+                Box::pin(self.creation_answer(db, ask, job, &answer)).await?
+            } else {
+                match ask {
+                    Ask::Resolve => self.resolved(job, &answer),
+                    Ask::Read => self.read(job, &answer),
+                    Ask::Write => self.written(db, job, &answer).await?,
+                    Ask::Reread | Ask::Parents => self.reread(db, job, &answer).await?,
+                }
             };
             match outcome {
                 Outcome::Asked(job) => self.current = Some(job),
                 Outcome::Kept(job, why) => {
                     self.left += 1;
-                    let row = GeneanetBase {
-                        waiting: true,
-                        refusal: Some(why),
-                        ..job.base
-                    };
-                    GeneanetRepo::save_base(db, self.tree_id, &[row]).await?;
+                    self.keep(db, job, why).await?;
                     self.done += 1;
                     return Ok(self.next_job());
                 }
@@ -361,10 +397,60 @@ impl WriteSession {
         Ok(self.step())
     }
 
+    /// The agreed record of a write, the persons this pass created named by
+    /// the keys Geneanet gave them rather than by `@<person>`.
+    fn settle(&self, change: &mut Change) {
+        if self.created.is_empty() {
+            return;
+        }
+        fn renamed<T: canonical::Canonical>(record: &T, created: &[(GwRef, GwRef)]) -> T {
+            let mut json = canonical::to_json(record);
+            for (before, after) in created {
+                json = json.replace(&format!("\"{}\"", before.0), &format!("\"{}\"", after.0));
+            }
+            canonical::from_json(&json, canonical::FORMAT_VERSION)
+                .unwrap_or_else(|_| record.clone())
+        }
+        match change {
+            Change::Person(person) => **person = renamed(&**person, &self.created),
+            Change::Family(family) => *family = renamed(family, &self.created),
+            _ => {}
+        }
+    }
+
+    /// A record left waiting with why: on its base for a record Geneanet
+    /// holds, on its identity for one to create there.
+    async fn keep(
+        &mut self,
+        db: &DatabaseConnection,
+        job: Job,
+        why: String,
+    ) -> Result<(), OxidGeneError> {
+        let identity = match &job.change {
+            Change::Create(creation) => self.families.get_mut(&creation.family),
+            Change::AddChild(new) => self.identities.get_mut(&new.child.person),
+            _ => {
+                let row = GeneanetBase {
+                    waiting: true,
+                    refusal: Some(why),
+                    ..job.base
+                };
+                return GeneanetRepo::save_base(db, self.tree_id, &[row]).await;
+            }
+        };
+        if let Some(identity) = identity {
+            identity.refusal = Some(why);
+            GeneanetRepo::update_identity(db, identity).await?;
+        }
+        Ok(())
+    }
+
     /// The record read before its write: unchanged since its base, it is
     /// written; changed, it waits for the next sync.
     fn read(&mut self, mut job: Job, answer: &GeneanetAnswer) -> Outcome {
+        self.settle(&mut job.change);
         let call = match &job.change {
+            Change::Create(_) | Change::AddChild(_) => return Outcome::Done,
             Change::Person(_) | Change::DeletePerson => {
                 let read = match decoded::<write::Person>(answer) {
                     Ok(read) => read,
@@ -467,10 +553,12 @@ impl WriteSession {
     async fn reread(
         &mut self,
         db: &DatabaseConnection,
-        job: Job,
+        mut job: Job,
         answer: &GeneanetAnswer,
     ) -> Result<Outcome, OxidGeneError> {
+        self.settle(&mut job.change);
         let row = match &job.change {
+            Change::Create(_) | Change::AddChild(_) => return Ok(Outcome::Done),
             Change::Person(agreed) => {
                 let read = match decoded::<write::Person>(answer) {
                     Ok(read) => read,
@@ -553,6 +641,60 @@ enum Outcome {
     Failed(GeneanetSyncFailure),
 }
 
+/// The families Geneanet holds, with their index when known.
+fn held_families(bases: &[GeneanetBase]) -> HashMap<Uuid, Option<i32>> {
+    bases
+        .iter()
+        .filter(|base| base.kind == GeneanetBaseKind::Family)
+        .map(|base| {
+            let index = base.remote_index.and_then(|i| i32::try_from(i).ok());
+            (base.entity_id, index)
+        })
+        .collect()
+}
+
+/// The identities of persons and of families, by local record; what no
+/// creation can reach is saved waiting, saying why.
+async fn by_record(
+    db: &DatabaseConnection,
+    identities: Vec<GeneanetIdentity>,
+    unplaced: Vec<(GeneanetRecord, &'static str)>,
+) -> Result<
+    (
+        HashMap<Uuid, GeneanetIdentity>,
+        HashMap<Uuid, GeneanetIdentity>,
+    ),
+    OxidGeneError,
+> {
+    let mut persons = HashMap::new();
+    let mut families = HashMap::new();
+    for identity in identities {
+        match identity.record {
+            GeneanetRecord::Person(person) => {
+                persons.insert(person, identity);
+            }
+            GeneanetRecord::Family(family) => {
+                families.insert(family, identity);
+            }
+            _ => {}
+        }
+    }
+    for (record, why) in unplaced {
+        let identity = match record {
+            GeneanetRecord::Person(person) => persons.get_mut(&person),
+            GeneanetRecord::Family(family) => families.get_mut(&family),
+            _ => None,
+        };
+        if let Some(identity) = identity
+            && identity.refusal.as_deref() != Some(why)
+        {
+            identity.refusal = Some(why.to_owned());
+            GeneanetRepo::update_identity(db, identity).await?;
+        }
+    }
+    Ok((persons, families))
+}
+
 /// The job a waiting base makes, `None` for a record the pass cannot
 /// name on Geneanet: a person without a key, a family without a spouse
 /// Geneanet knows.
@@ -629,7 +771,10 @@ fn known_links(
                     wanted.extend(event.witnesses.iter().map(|w| w.person.clone()));
                 }
             }
-            Change::DeleteFamily | Change::DeletePerson => {}
+            Change::DeleteFamily
+            | Change::DeletePerson
+            | Change::Create(_)
+            | Change::AddChild(_) => {}
         }
     }
     let index_of: HashMap<Uuid, i32> = identities
@@ -669,7 +814,8 @@ fn known_links(
 }
 
 /// The waiting records of tree `tree_id` the last writes left unwritten,
-/// with why (`geneanet_base.refusal`), for the status.
+/// with why, for the status: the records Geneanet holds by their base
+/// (`geneanet_base.refusal`), the ones to create by their identity.
 pub(super) async fn refusals(
     db: &DatabaseConnection,
     tree_id: Uuid,
@@ -679,55 +825,107 @@ pub(super) async fn refusals(
         .into_iter()
         .filter(|base| base.waiting && base.refusal.is_some())
         .collect();
-    if refused.is_empty() {
+    let identities = GeneanetRepo::identities_in_tree(db, tree_id).await?;
+    let to_create: Vec<(GeneanetRecord, String)> = identities
+        .iter()
+        .filter(|identity| !identity.local_only && identity.remote_key.is_none())
+        .filter_map(|identity| Some((identity.record, identity.refusal.clone()?)))
+        .collect();
+    if refused.is_empty() && to_create.is_empty() {
         return Ok(Vec::new());
     }
-    let identities = GeneanetRepo::identities_in_tree(db, tree_id).await?;
     let tree = TreeRecords::load(db, tree_id).await?;
     let index = Index::new(&tree);
     let refs = refs_of(&identities);
-    let name = |reference: &GwRef| match refs.person(reference) {
-        Some(person) if index.has_person(person) => index.label(person),
-        _ => reference.0.replace('|', " ").trim().to_owned(),
+    let labels = Labels {
+        index: &index,
+        refs: &refs,
     };
-    Ok(refused
+    let mut out: Vec<GeneanetRefusal> = refused
         .into_iter()
         .map(|base| {
-            let label = match base.kind {
-                GeneanetBaseKind::Person if index.has_person(base.entity_id) => {
-                    index.label(base.entity_id)
-                }
-                GeneanetBaseKind::Person => base
-                    .remote_key
-                    .as_deref()
-                    .unwrap_or_default()
-                    .replace('|', " ")
-                    .trim()
-                    .to_owned(),
-                GeneanetBaseKind::Family => {
-                    canonical::from_json::<GwFamily>(&base.record, base.format_version)
-                        .map(|family| {
-                            let spouse =
-                                |r: &Option<GwRef>| r.as_ref().map_or_else(|| "?".to_owned(), name);
-                            format!("{} & {}", spouse(&family.father), spouse(&family.mother))
-                        })
-                        .unwrap_or_default()
-                }
-            };
-            let refusal = base.refusal.unwrap_or_default();
-            let (reason, message) = match refusal.as_str() {
-                reason::NOT_ON_GENEANET => (GeneanetRefusalReason::NotOnGeneanet, None),
-                reason::SPOUSES_CHANGED => (GeneanetRefusalReason::SpousesChanged, None),
-                reason::FAMILIES_REMAIN => (GeneanetRefusalReason::FamiliesRemain, None),
-                reason::REFUSED => (GeneanetRefusalReason::Geneanet, None),
-                _ => (GeneanetRefusalReason::Geneanet, Some(refusal)),
-            };
-            GeneanetRefusal {
-                entity_id: base.entity_id.into(),
-                label,
-                reason,
-                message,
-            }
+            let label = labels.of_base(&base);
+            refusal_of(base.entity_id, label, base.refusal.unwrap_or_default())
         })
-        .collect())
+        .collect();
+    for (record, refusal) in to_create {
+        if let Some((entity, label)) = labels.of_record(record) {
+            out.push(refusal_of(entity, label, refusal));
+        }
+    }
+    Ok(out)
+}
+
+/// How a refusal names its record.
+struct Labels<'a> {
+    index: &'a Index<'a>,
+    refs: &'a super::apply::Refs,
+}
+
+impl Labels<'_> {
+    fn name(&self, reference: &GwRef) -> String {
+        match self.refs.person(reference) {
+            Some(person) if self.index.has_person(person) => self.index.label(person),
+            _ => reference.0.replace('|', " ").trim().to_owned(),
+        }
+    }
+
+    fn couple(&self, family: &GwFamily) -> String {
+        let spouse =
+            |r: &Option<GwRef>| r.as_ref().map_or_else(|| "?".to_owned(), |r| self.name(r));
+        format!("{} & {}", spouse(&family.father), spouse(&family.mother))
+    }
+
+    /// A record Geneanet holds, by its base.
+    fn of_base(&self, base: &GeneanetBase) -> String {
+        match base.kind {
+            GeneanetBaseKind::Person if self.index.has_person(base.entity_id) => {
+                self.index.label(base.entity_id)
+            }
+            GeneanetBaseKind::Person => base
+                .remote_key
+                .as_deref()
+                .unwrap_or_default()
+                .replace('|', " ")
+                .trim()
+                .to_owned(),
+            GeneanetBaseKind::Family => {
+                canonical::from_json::<GwFamily>(&base.record, base.format_version)
+                    .map(|family| self.couple(&family))
+                    .unwrap_or_default()
+            }
+        }
+    }
+
+    /// A record OxidGene created, by its local state.
+    fn of_record(&self, record: GeneanetRecord) -> Option<(Uuid, String)> {
+        let named = |person: Uuid| self.refs.of(person);
+        match record {
+            GeneanetRecord::Person(person) if self.index.has_person(person) => {
+                Some((person, self.index.label(person)))
+            }
+            GeneanetRecord::Family(family) => {
+                let local = self.index.local_family(family, &named)?;
+                Some((family, self.couple(&local::family(&local))))
+            }
+            _ => None,
+        }
+    }
+}
+
+fn refusal_of(entity: Uuid, label: String, refusal: String) -> GeneanetRefusal {
+    let (reason, message) = match refusal.as_str() {
+        reason::NOT_ON_GENEANET => (GeneanetRefusalReason::NotOnGeneanet, None),
+        reason::SPOUSES_CHANGED => (GeneanetRefusalReason::SpousesChanged, None),
+        reason::FAMILIES_REMAIN => (GeneanetRefusalReason::FamiliesRemain, None),
+        reason::ONE_SPOUSE => (GeneanetRefusalReason::OneSpouse, None),
+        reason::REFUSED => (GeneanetRefusalReason::Geneanet, None),
+        _ => (GeneanetRefusalReason::Geneanet, Some(refusal)),
+    };
+    GeneanetRefusal {
+        entity_id: entity.into(),
+        label,
+        reason,
+        message,
+    }
 }

@@ -7550,6 +7550,7 @@
     "geneanet_sync.refused_not_on_geneanet": "het noemt een persoon die nog niet op Geneanet staat",
     "geneanet_sync.refused_spouses_changed": "de partners zijn veranderd, wat alleen het vervangen van de Geneanet-stamboom verzendt",
     "geneanet_sync.refused_families_remain": "de gezinnen op Geneanet moeten eerst worden verwijderd",
+    "geneanet_sync.refused_one_spouse": "een gezin met één partner wordt nog niet op Geneanet aangemaakt",
     "geneanet_sync.waiting": "Wijzigingen die nog naar Geneanet moeten worden verzonden: {count}",
     "geneanet_sync.synchronise": "Synchroniseren",
     "geneanet_sync.open_review": "Controle openen",

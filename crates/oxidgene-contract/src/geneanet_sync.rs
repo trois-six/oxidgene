@@ -237,6 +237,8 @@ pub enum GeneanetRefusalReason {
     SpousesChanged,
     /// A person to delete still has families on Geneanet.
     FamiliesRemain,
+    /// A family to create has one spouse only.
+    OneSpouse,
 }
 
 /// The file that replaces the Geneanet tree, or why there is none

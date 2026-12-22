@@ -3146,6 +3146,10 @@ enum GqlGeneanetRefusalReason {
 	A person to delete still has families on Geneanet.
 	"""
 	FAMILIES_REMAIN
+	"""
+	A family to create has one spouse only.
+	"""
+	ONE_SPOUSE
 }
 
 """

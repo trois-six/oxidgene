@@ -91,6 +91,10 @@ pub struct GeneanetIdentity {
     pub reference_box: Option<String>,
     /// A page's base: the hash of its transcript's text.
     pub transcript_hash: Option<String>,
+    /// What keeps a record OxidGene created from being created on
+    /// Geneanet, Geneanet's words or a code starting with `@`
+    /// (docs/geneanet-sync.md §9.1).
+    pub refusal: Option<String>,
 }
 
 impl GeneanetIdentity {
@@ -110,6 +114,7 @@ impl GeneanetIdentity {
             reference_person: None,
             reference_box: None,
             transcript_hash: None,
+            refusal: None,
         }
     }
 
@@ -140,6 +145,7 @@ impl GeneanetIdentity {
             reference_person: Set(self.reference_person),
             reference_box: Set(self.reference_box),
             transcript_hash: Set(self.transcript_hash),
+            refusal: Set(self.refusal),
         }
     }
 
@@ -176,6 +182,7 @@ impl GeneanetIdentity {
             reference_person: model.reference_person,
             reference_box: model.reference_box,
             transcript_hash: model.transcript_hash,
+            refusal: model.refusal,
         })
     }
 }
@@ -530,6 +537,7 @@ impl GeneanetRepo {
                 Column::TranscriptHash,
                 Expr::value(identity.transcript_hash.clone()),
             )
+            .col_expr(Column::Refusal, Expr::value(identity.refusal.clone()))
             .filter(Column::Id.eq(identity.id))
             .exec(db)
             .await

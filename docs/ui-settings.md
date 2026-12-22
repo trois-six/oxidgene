@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-21T23:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-22T09:30:00Z }
 ---
 
 
@@ -615,8 +615,8 @@ an upgrade) is described without its size.
 > Specified with the synchronisation it drives,
 > [Geneanet Synchronisation](geneanet-sync.md). Phases 1 and 2 deliver the
 > sections below; phase 3 delivers the switch of **Write each change on
-> Geneanet** and the writes of the changes and deletions of persons and
-> families; the creations and media writes are being delivered, and wait
+> Geneanet** and the writes of the changes, deletions and creations of
+> persons and families; the media writes are being delivered, and wait
 > meanwhile, or are sent by replacing the Geneanet tree.
 
 The desktop lists **Geneanet** (`geneanet`) in the Export group, after
@@ -674,8 +674,9 @@ and how many changes wait to be sent, and offers:
   ("Writing on Geneanet: N of M"), and **Send the waiting changes** does
   so from the card while changes wait. The records a pass left waiting are
   listed under "Left waiting by the last writes", each with why: Geneanet's
-  reason in its own words, or a person not yet on Geneanet, a change of
-  spouses that only the replacement sends, families to delete first.
+  reason in its own words, or a person not yet on Geneanet (nothing
+  Geneanet holds is related to them), a change of spouses that only the
+  replacement sends, families to delete first, a family of one spouse.
 - **Replace my Geneanet tree**, an outline danger button shown once a
   review is held that lists nothing for OxidGene (the status's
   `can_replace`), here and in the review: the replacement of [Geneanet

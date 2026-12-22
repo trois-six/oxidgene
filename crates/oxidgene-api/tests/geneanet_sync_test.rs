@@ -395,6 +395,49 @@ impl Remote {
                 self.family_records.remove(&asked.index_family);
                 taken(asked.index_person)
             }
+            "add_family_ok" => {
+                let asked = request::decode::<write::AddFamilyOk>(body).unwrap();
+                let (family, father) = self.create_family(asked.family);
+                request::encode(&write::ModificationStatus {
+                    is_base_updated: true,
+                    index_person: Some(if asked.index_person >= 0 {
+                        asked.index_person
+                    } else {
+                        father
+                    }),
+                    index_family: Some(family),
+                    ..write::ModificationStatus::default()
+                })
+            }
+            "add_parents_ok" => {
+                let asked = request::decode::<write::AddParentsOk>(body).unwrap();
+                let (family, father) = self.create_family(asked.family);
+                let father = self.persons[&father].clone();
+                self.persons.get_mut(&asked.index_person).unwrap().father =
+                    Some(write::SimplePerson {
+                        index: father.index,
+                        lastname: father.lastname,
+                        firstname: father.firstname,
+                        ..write::SimplePerson::default()
+                    });
+                request::encode(&write::ModificationStatus {
+                    is_base_updated: true,
+                    index_person: Some(asked.index_person),
+                    index_family: Some(family),
+                    ..write::ModificationStatus::default()
+                })
+            }
+            "add_child_ok" => {
+                let asked = request::decode::<write::AddChildOk>(body).unwrap();
+                let child = self.create_person(asked.child);
+                let key = key_of(&self.persons[&child]);
+                self.family_records
+                    .get_mut(&asked.index_family)
+                    .unwrap()
+                    .children
+                    .push(canonical::GwRef(key));
+                taken(asked.index_person)
+            }
             "del_person_ok" => {
                 let asked = request::decode::<write::IndexPerson>(body).unwrap();
                 self.persons.remove(&asked.index);
@@ -402,6 +445,42 @@ impl Remote {
             }
             other => panic!("unexpected write {other}"),
         }
+    }
+
+    /// A person a write creates: the next index, a digest of its own.
+    fn create_person(&mut self, mut person: write::Person) -> i32 {
+        if person.create_link == write::CreateOrLink::Link as i32 {
+            return person.index;
+        }
+        let index = self.persons.keys().max().copied().unwrap_or(0) + 100;
+        person.index = index;
+        person.create_link = write::CreateOrLink::Link as i32;
+        person.digest = format!("created-{index}");
+        self.persons.insert(index, person);
+        index
+    }
+
+    /// A family a write creates, with its spouses created or linked; its
+    /// index and its father's.
+    fn create_family(&mut self, family: write::Family) -> (i32, i32) {
+        let father = self.create_person(family.father);
+        let mother = self.create_person(family.mother);
+        let index = self.family_records.keys().max().copied().unwrap_or(0) + 100;
+        let key = |index: i32| canonical::GwRef(key_of(&self.persons[&index]));
+        let record = GwFamily {
+            father: Some(key(father)),
+            mother: Some(key(mother)),
+            children: family
+                .children
+                .iter()
+                .map(|child| key(child.index))
+                .collect(),
+            events: Vec::new(),
+            notes: None,
+            sources: None,
+        };
+        self.family_records.insert(index, record);
+        (index, father)
     }
 
     fn person_mut(&mut self, key: &str) -> &mut write::Person {
@@ -1610,6 +1689,152 @@ async fn a_family_is_written_and_a_record_changed_on_geneanet_is_left_alone() {
         json!([]),
         "left for the next sync, not refused"
     );
+}
+
+/// Persons and families created in OxidGene are created on Geneanet as the
+/// website creates them: a child in the family Geneanet holds, a family
+/// through the spouse Geneanet holds, each new person then written whole.
+/// A person nothing on Geneanet is related to waits, saying why.
+#[tokio::test]
+async fn created_records_are_created_on_geneanet_through_a_held_relative() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    fixture
+        .call(
+            Method::PUT,
+            "/geneanet/sync/record-writes",
+            Some(json!({ "enabled": true })),
+        )
+        .await;
+    let c = fixture.person(KEY_C).await;
+    let held_family = fixture
+        .bases()
+        .await
+        .into_iter()
+        .find(|base| base.kind == GeneanetBaseKind::Family)
+        .unwrap()
+        .entity_id;
+    let named = async |surname: &str, given: &str| {
+        let person = fixture
+            .call(Method::POST, "/persons", Some(json!({ "sex": "female" })))
+            .await["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        fixture
+            .call(
+                Method::POST,
+                &format!("/persons/{person}/names"),
+                Some(json!({
+                    "name_type": "birth",
+                    "given_names": given,
+                    "surname": surname,
+                    "is_primary": true
+                })),
+            )
+            .await;
+        person
+    };
+    // A new child of the family Geneanet holds.
+    let child = named("BRANCH_A", "Person_n").await;
+    fixture
+        .call(
+            Method::POST,
+            &format!("/families/{held_family}/children"),
+            Some(json!({ "person_id": child, "child_type": "biological", "sort_order": 2 })),
+        )
+        .await;
+    // A new wife of person c, in a new family.
+    let wife = named("BRANCH_G", "Person_g").await;
+    let family = fixture
+        .call(Method::POST, "/families", Some(json!({})))
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for (person, role) in [(c.to_string(), "husband"), (wife.clone(), "wife")] {
+        fixture
+            .call(
+                Method::POST,
+                &format!("/families/{family}/spouses"),
+                Some(json!({ "person_id": person, "role": role, "sort_order": 0 })),
+            )
+            .await;
+    }
+    // A person related to nobody.
+    let lone = named("BRANCH_L", "Person_l").await;
+
+    let mut remote = fixture.remote().await;
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/start",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
+    fixture.converse(step, &remote).await;
+    let receipt = fixture
+        .call(Method::POST, "/geneanet/sync/apply", Some(json!({})))
+        .await;
+    assert!(receipt["waiting"].as_u64().unwrap() >= 3, "{receipt}");
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/writes",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
+    fixture.converse_writes(step, &mut remote).await;
+
+    let remote_person = |remote: &Remote, key: &str| {
+        remote
+            .persons
+            .values()
+            .find(|person| key_of(person) == key)
+            .cloned()
+            .unwrap_or_else(|| panic!("{key} on Geneanet"))
+    };
+    let created_child = remote_person(&remote, "branch a|person n|");
+    assert_eq!(
+        created_child.sex,
+        write::Sex::Female as i32,
+        "written whole"
+    );
+    let (_, held) = remote
+        .family_records
+        .iter()
+        .find(|(_, record)| record.father.as_ref().is_some_and(|f| f.0 == KEY_A))
+        .unwrap();
+    assert!(
+        held.children
+            .iter()
+            .any(|child| child.0 == "branch a|person n|")
+    );
+    remote_person(&remote, "branch g|person g|");
+    assert!(
+        remote.family_records.values().any(|record| {
+            record.father.as_ref().is_some_and(|f| f.0 == KEY_C)
+                && record
+                    .mother
+                    .as_ref()
+                    .is_some_and(|m| m.0 == "branch g|person g|")
+        }),
+        "the new family links person c"
+    );
+    assert!(
+        !remote
+            .persons
+            .values()
+            .any(|p| key_of(p) == "branch l|person l|")
+    );
+
+    let status = fixture.call(Method::GET, "/geneanet/sync", None).await;
+    let refused = status["refused"].as_array().unwrap();
+    assert_eq!(refused.len(), 1, "{status}");
+    assert_eq!(refused[0]["entity_id"], lone, "{status}");
+    assert_eq!(refused[0]["reason"], "not_on_geneanet");
+    assert_eq!(status["waiting"], 1, "{status}");
 }
 
 #[tokio::test]

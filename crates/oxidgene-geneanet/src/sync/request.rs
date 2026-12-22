@@ -197,6 +197,38 @@ impl Base {
         self.call(Mode::EditFamilyOk, &request)
     }
 
+    /// Creates a family for the spouse `person_index`, `-1` when both its
+    /// spouses are created with it.
+    pub fn add_family(&self, person_index: i32, family: write::Family) -> Call {
+        let request = write::AddFamilyOk {
+            index_person: person_index,
+            family,
+        };
+        self.call(Mode::AddFamilyOk, &request)
+    }
+
+    /// Creates the family of the parents of the person `person_index`,
+    /// whom it names among its children.
+    pub fn add_parents(&self, person_index: i32, family: write::Family) -> Call {
+        let request = write::AddParentsOk {
+            index_person: person_index,
+            family,
+        };
+        self.call(Mode::AddParentsOk, &request)
+    }
+
+    /// Creates `child` in the family `family_index` of the person
+    /// `person_index`.
+    pub fn add_child(&self, person_index: i32, family_index: i32, child: write::Person) -> Call {
+        let request = write::AddChildOk {
+            index_person: person_index,
+            index_family: family_index,
+            new_family: false,
+            child,
+        };
+        self.call(Mode::AddChildOk, &request)
+    }
+
     /// Deletes a family, through one of its spouses.
     pub fn delete_family(&self, person_index: i32, family_index: i32) -> Call {
         let request = write::IndexPersonAndFamily {

@@ -1543,6 +1543,7 @@ fn refusal_line(i18n: &I18n, refusal: &GeneanetRefusal) -> String {
         (GeneanetRefusalReason::FamiliesRemain, _) => {
             i18n.t("geneanet_sync.refused_families_remain")
         }
+        (GeneanetRefusalReason::OneSpouse, _) => i18n.t("geneanet_sync.refused_one_spouse"),
     };
     format!("{} — {why}", refusal.label)
 }

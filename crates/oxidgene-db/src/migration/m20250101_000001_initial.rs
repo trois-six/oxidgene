@@ -938,6 +938,7 @@ enum GeneanetIdentity {
     ReferencePerson,
     ReferenceBox,
     TranscriptHash,
+    Refusal,
 }
 
 #[derive(DeriveIden)]
@@ -2725,6 +2726,9 @@ async fn create_geneanet(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
         .col(string_null(GeneanetIdentity::ReferencePerson))
         .col(string_null(GeneanetIdentity::ReferenceBox))
         .col(string_null(GeneanetIdentity::TranscriptHash))
+        // What keeps a record OxidGene created from being created on
+        // Geneanet, as `geneanet_base.refusal` says it of a record held there.
+        .col(text_null(GeneanetIdentity::Refusal))
         // An identity names one record.
         .check(exactly_one(
             "geneanet_identity",

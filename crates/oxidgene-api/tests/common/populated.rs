@@ -304,7 +304,7 @@ impl Builder<'_> {
                 media_cursor: None,
                 local_cursor: None,
                 synced_at: None,
-                record_writes: false,
+                record_writes: true,
                 place_format: None,
                 replaced_at: None,
             },

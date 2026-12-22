@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-12-21T23:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-22T09:30:00Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -771,9 +771,11 @@ the desktop ([Geneanet Synchronisation](geneanet-sync.md)):
   the writes of the changes and deletions of persons and families, each
   read before and after its write, refused writes left waiting with
   Geneanet's reason.
-- [ ] Phase 3, the rest: the creation on Geneanet of the persons and
-  families created in OxidGene, and the media writes (deposit, link,
-  unlink, deletion).
+- [x] Phase 3, creations: the persons and families created in OxidGene
+  created on Geneanet through a relative it holds, as the website creates
+  them, then written whole.
+- [ ] Phase 3, the rest: the media writes (deposit, link, unlink,
+  deletion).
 
 ## 13. Definition of done
 

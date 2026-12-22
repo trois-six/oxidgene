@@ -35,6 +35,10 @@ pub struct Model {
     pub reference_box: Option<String>,
     /// A page's base: the hash of its transcript's text.
     pub transcript_hash: Option<String>,
+    /// What keeps a record OxidGene created from being created on Geneanet
+    /// (docs/geneanet-sync.md §9.1).
+    #[sea_orm(column_type = "Text", nullable)]
+    pub refusal: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

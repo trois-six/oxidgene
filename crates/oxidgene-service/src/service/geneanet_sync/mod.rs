@@ -410,7 +410,7 @@ pub async fn answer(
             (Session::Sync(sync), step)
         }
         Session::Write(mut writes) => {
-            let step = writes.answer(context.db, answers).await;
+            let step = Box::pin(writes.answer(context.db, answers)).await;
             if writes.finished() {
                 tracing::info!(
                     written = writes.written,

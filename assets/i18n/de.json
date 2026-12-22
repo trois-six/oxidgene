@@ -7550,6 +7550,7 @@
     "geneanet_sync.refused_not_on_geneanet": "nennt eine Person, die noch nicht auf Geneanet ist",
     "geneanet_sync.refused_spouses_changed": "die Ehepartner haben sich geändert, was nur das Ersetzen des Geneanet-Stammbaums überträgt",
     "geneanet_sync.refused_families_remain": "ihre Familien auf Geneanet müssen zuerst gelöscht werden",
+    "geneanet_sync.refused_one_spouse": "eine Familie mit nur einem Ehepartner wird noch nicht auf Geneanet angelegt",
     "geneanet_sync.waiting": "Änderungen, die noch an Geneanet gesendet werden müssen: {count}",
     "geneanet_sync.synchronise": "Synchronisieren",
     "geneanet_sync.open_review": "Überprüfung öffnen",

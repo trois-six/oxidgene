@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-22T00:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-22T09:30:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -28,10 +28,9 @@ the identities imports record, the link, the reading of both histories and
 the records they name, the merge, the review and Geneanet's changes applied
 to OxidGene. Phase 2, the full push, is implemented but not yet verified
 (§12, V5): it is not to be used on a real tree before. Phase 3, the
-record-by-record writes to Geneanet, writes the changes and deletions of
-persons and families (§9.1); the creation of persons and families on
-Geneanet and the media writes (§10.3) are not implemented yet, and wait
-or go by the full push.** The delivery phases are in §13
+record-by-record writes to Geneanet, writes the changes, deletions and
+creations of persons and families (§9.1); the media writes (§10.3) are not
+implemented yet, and wait or go by the full push.** The delivery phases are in §13
 and in the [Roadmap](roadmap.md). The surfaces of §3 were observed in a
 browser on 2026-12-07 and are recorded, anonymized, in [Geneanet Upload API
 §14](geneanet-upload-api.md).
@@ -807,6 +806,36 @@ holds and the canonical form does not goes back as it came:
 - a family goes back with its spouses as read, each with their `digest`;
   a change of spouse is no write of the family alone and waits, as does a
   record naming a person Geneanet does not hold yet.
+
+The persons and families OxidGene created, which Geneanet does not hold
+(identities without key, index nor base, not kept local), are created
+there as the website creates them, before the other writes of the pass
+(`geneanet_sync::writes::create`): no mode creates a lone person.
+
+- A child created in a family Geneanet holds is created in it with
+  `API_ADD_CHILD_OK`, the family's index found on the other parent's node
+  of the graph of one parent's key; this comes first, so that a family of
+  the child's own, created after, links them.
+- A family created is created with `API_ADD_FAMILY_OK` through a spouse
+  Geneanet holds, read just before and sent back as read; without one, with
+  `API_ADD_PARENTS_OK` through a child Geneanet holds, linked with it;
+  without either, with both spouses created (`index_person` `-1`). Its
+  children Geneanet holds are linked with it; the new ones are then
+  created in it as above.
+- A person is created bare — names, sex, whether dead, privacy — and a
+  family without its events. The family read after its creation (through
+  the spouse it was created through, or the parent the child read names)
+  gives each new person their index and key, which their identity takes,
+  with a base waiting for their write whole; the family's identity takes
+  its index and its base Geneanet's state. The persons, then the family, are
+  then written as any waiting record, events, notes and sources included,
+  the records naming a new person naming them by the key Geneanet gave.
+  A held family a child was created in takes, as its base, the state read
+  after, so that its own write does not mistake the child for a change of
+  Geneanet's.
+- A new person whom nothing Geneanet holds is a spouse, child or parent of
+  waits, and so does a new family of one spouse: their identity says why
+  (`geneanet_identity.refusal`).
 
 A write Geneanet refuses leaves the record waiting with Geneanet's
 reason (`geneanet_base.refusal`, its `base_warnings` in its own words);

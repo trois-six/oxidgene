@@ -7550,6 +7550,7 @@
     "geneanet_sync.refused_not_on_geneanet": "nomina una persona non ancora su Geneanet",
     "geneanet_sync.refused_spouses_changed": "i coniugi sono cambiati, cosa che solo la sostituzione dell’albero Geneanet invia",
     "geneanet_sync.refused_families_remain": "le sue famiglie su Geneanet vanno prima eliminate",
+    "geneanet_sync.refused_one_spouse": "una famiglia con un solo coniuge non viene ancora creata su Geneanet",
     "geneanet_sync.waiting": "Modifiche in attesa di invio a Geneanet: {count}",
     "geneanet_sync.synchronise": "Sincronizza",
     "geneanet_sync.open_review": "Apri la revisione",
