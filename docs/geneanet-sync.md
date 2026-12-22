@@ -925,22 +925,41 @@ the note the import wrote of it.
   view, a vignette with its box;
 - a transcript changed: `POST` of the view's transcript;
 - a medium deleted locally: its deposit deleted, after the review's
-  confirmation.
+  confirmation: the review lists the deposit, and only a deletion the user
+  confirms there is sent; the others are asked again at the next sync.
 
-Observed on the website (2026-12-21, §12 V6), on `www.geneanet.org` with
+Every deposit OxidGene creates is private from its upload
+(`deposit[private]`): without it Geneanet publishes the medium at once.
+Making it public is the user's choice, on Geneanet.
+
+What Geneanet holds outlives the local record: the identity of a medium or
+a link goes with its deletion, so the deposits and references the tree
+holds are also recorded where no deletion of a local record removes them.
+A deposit or reference recorded so, whose identity is gone, was deleted in
+OxidGene: it is removed on Geneanet, never offered as a new medium or link.
+
+Observed on the website (2026-12-21 and 2026-12-22, §12 V6), on `www.geneanet.org` with
 the window's session:
 
 | Change | Request | Answer |
 |---|---|---|
-| Upload | `POST /media/api/deposits`, a multipart form: `deposit[type]` (`autres` from a person's form), `deposit[username]` (the account), `deposit[views][0][uploadedFile]` (the file) | `201`, the deposit: `id`, `slug`, `title` (the file's name), `type`, `private`, `views[]` (`id`, `page`, `files`), `date_create` |
+| Upload | `POST /media/api/deposits`, a multipart form: `deposit[type]` (`autres` from a person's form), `deposit[username]` (the account), `deposit[private]` (`1`; absent, the deposit is public), `deposit[title]`, `deposit[views][0][uploadedFile]` (the file) | `201`, the deposit: `id`, `slug`, `title` (the file's name), `type`, `private`, `views[]` (`id`, `page`, `files`), `date_create` |
 | Link to a person | `POST /media/api/deposits/<deposit>/views/<view>/references`, a form: `reference[firstname]`, `reference[lastname]`, `reference[geneweb][ref]` (the person's key `n\|p\|oc`), `reference[geneweb][public]` | `201`, the reference: `id`, names, `reference_extra_geneweb{id, ref, link_tree}` |
-| Unlink | `DELETE /media/api/deposits/<deposit>/views/<view>/references/<key, percent-encoded>` | `204` |
+| Link with a box | The same, with `reference[face][position][x1]`, `[y1]`, `[x2]`, `[y2]` (whole percentages of the page, rounded up) and `reference[face][image]=regenerate` | `201`, the reference with its `face` |
+| Box a reference without one | `PATCH …/references/<reference id>`, the same `reference[face]` fields | `200` |
+| Remove a box | `PATCH …/references/<reference id>`, `reference[face]` empty | `200` |
+| Move a box | Its removal, then the new box: a `PATCH` of a boxed reference answers `200` with the new box and keeps the old one | |
+| Unlink | `DELETE /media/api/deposits/<deposit>/views/<view>/references/<key, percent-encoded>`, or the reference's id in place of the key | `204` |
+| Transcript | `POST /media/api/deposits/<deposit>/views/<view>/transcripts`, a form: `transcript[content]`; each write is a new transcript, an empty one clears the text | `200`, `id` and `content` (absent once cleared) |
+| Make private | `PUT /media/api/deposits/<deposit>`, a form: `deposit[title]`, `deposit[type]`, `deposit[private]=1` | `200` |
 | Delete | `DELETE /media/api/deposits/<deposit>` | `204` |
 
 The website uploads a medium added in a person's form when the form is
 saved, after the person's own write, and links it then; the person's
-`Person` carries no medium. A deposit uploaded so is private until the
-user changes it.
+`Person` carries no medium. A read just after a write may still answer the
+state before it, a `404` for a new private deposit included: what a write
+did is read from its own answer. A private deposit takes references, boxes
+and transcripts as a public one does, and answers anyone else `403`.
 
 Geneanet links media to persons only. A local link of a medium to an event,
 a family or a source stays local.
@@ -1002,7 +1021,7 @@ thing, on the user's own tree:
 | V3 | Reading and writing a family; adding a child and parents; deleting: **observed** (2026-12-21, §3) | Done |
 | V4 | How a key is resolved to an index without the person's page: `API_GRAPH_TREE_V2` by `IdentifierPerson{n, p, oc}` (§6.2); `iz` is the Sosa reference, not the record (2026-12-07) | Done |
 | V5 | After "Remplacer l'arbre" with the same keys: are the occurrences and media links kept, the links to Geneanet's indexed archives, and what does the history show? Where is the page that replaces the tree (`my-tree/operations/import` is assumed), and does it take the `.gw` OxidGene writes? Observed on an account whose one tree may be replaced, not on the user's own tree | Phase 2, open: delivered in code, before any use on a real tree |
-| V6 | The website's upload of a new deposit, and the deletion of a reference and of a deposit: **observed** (2026-12-21, §10.3) | Done |
+| V6 | The website's upload of a new deposit, and the deletion of a reference and of a deposit; its boxes, transcripts and privacy: **observed** (2026-12-21 and 2026-12-22, §10.3) | Done |
 | V7 | Does the edit history show the user's own writes made through the API, and under which editor? **Yes**, as ordinary entries of the owner (2026-12-21) | Done |
 | V8 | The first path segment of the media history: `/my-tree/`, as the edit history's (2026-12-07) | Done |
 | V9 | Does the proxy answer `API_ALL_PERSONS` (every person with its key and index, paged) and `API_LAST_MODIFIED_PERSONS` (a date range)? Either would save requests at the first synchronisation; §6.2 does without them | Phase 1 |
