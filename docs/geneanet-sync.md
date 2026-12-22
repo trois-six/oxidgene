@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-21T23:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-22T00:30:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -955,8 +955,11 @@ category with the `geneanet sync` source (one entry per sync, action
 state of every person it changes; a person merge it makes records its own
 entry), so that the [Person
 History](ui-person-history.md) shows which state came from Geneanet and a
-restore can undo it. A sync records, in the tree's history, one entry
-summarising what it sent to Geneanet.
+restore can undo it. A pass of writes (§9.1) that wrote anything records,
+in the tree's history, one entry of what it sent to Geneanet: action
+`export`, about the tree, category `export`, `details.format`
+`geneanet_sync` and `details.count` the records Geneanet took. The writes
+change nothing in the tree, so the entry stores no version.
 
 ## 12. Verifications before each phase
 

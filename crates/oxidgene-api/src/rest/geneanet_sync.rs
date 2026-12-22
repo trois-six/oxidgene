@@ -157,12 +157,13 @@ pub async fn start_writes(
 ///
 /// The answers to the last step's requests. Answers the next step.
 pub async fn answers(
+    viewer: Viewer,
     State(state): State<AppState>,
     Path(tree_id): Path<Uuid>,
     Json(body): Json<GeneanetAnswers>,
 ) -> Result<Json<GeneanetStep>, ApiError> {
     Ok(Json(
-        geneanet_sync::answer(&context(&state), tree_id, body.answers).await?,
+        geneanet_sync::answer(&viewer, &context(&state), tree_id, body.answers).await?,
     ))
 }
 

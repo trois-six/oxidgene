@@ -1450,6 +1450,22 @@ async fn waiting_records_are_written_on_geneanet_one_at_a_time() {
             .is_some_and(|d| d.ends_with('+'))
     );
     assert!(base_of(c).waiting, "c refused");
+    // The tree's history says what left for Geneanet, as an export.
+    let log = fixture
+        .call(Method::GET, "/audit?category=export", None)
+        .await;
+    let entries = log["edges"]
+        .as_array()
+        .or_else(|| log["entries"].as_array())
+        .unwrap()
+        .clone();
+    let pass = entries
+        .iter()
+        .map(|entry| entry.get("node").unwrap_or(entry))
+        .find(|entry| entry["details"]["format"] == "geneanet_sync")
+        .unwrap_or_else(|| panic!("an entry of the writes in {log}"));
+    assert_eq!(pass["action"], "export", "{pass}");
+    assert_eq!(pass["details"]["count"], 1, "b alone was written: {pass}");
     let status = fixture.call(Method::GET, "/geneanet/sync", None).await;
     assert_eq!(status["waiting"], 1, "{status}");
     let refused = &status["refused"][0];

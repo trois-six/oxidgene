@@ -392,6 +392,7 @@ pub async fn start_sync(
 /// Takes the answers to the last step's requests and says what to send
 /// next.
 pub async fn answer(
+    viewer: &ViewerContext,
     context: &SyncContext<'_>,
     tree_id: Uuid,
     answers: Vec<GeneanetAnswer>,
@@ -416,6 +417,9 @@ pub async fn answer(
                     left = writes.left,
                     "a pass of Geneanet writes ended"
                 );
+                if writes.written > 0 && step.as_ref().is_ok_and(|s| s.failure.is_none()) {
+                    record_writes_entry(viewer, context.db, tree_id, writes.written).await?;
+                }
                 return step;
             }
             (Session::Write(writes), step)
@@ -428,6 +432,30 @@ pub async fn answer(
         }
         other => other,
     }
+}
+
+/// Records, in the tree's history, the entry of a pass of writes: what
+/// left the tree for Geneanet, as an export does (docs/geneanet-sync.md
+/// §11.3). The writes change nothing in the tree.
+async fn record_writes_entry(
+    viewer: &ViewerContext,
+    db: &DatabaseConnection,
+    tree_id: Uuid,
+    written: u32,
+) -> Result<(), OxidGeneError> {
+    crate::service::history::Change::new(
+        viewer,
+        tree_id,
+        oxidgene_core::history::AuditAction::Export,
+        oxidgene_core::history::AuditEntity::Tree,
+        tree_id,
+    )
+    .about_tree()
+    .category(AuditCategory::Export)
+    .details(sync_details(usize::try_from(written).unwrap_or(usize::MAX)))
+    .record_unversioned(db)
+    .await
+    .map(|_| ())
 }
 
 /// Starts writing tree `tree_id`'s waiting records on Geneanet, one at a

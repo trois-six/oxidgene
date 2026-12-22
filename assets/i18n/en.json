@@ -7740,6 +7740,7 @@
     "history.format.gedcom": "GEDCOM",
     "history.format.gedzip": "GEDZIP",
     "history.format.geneanet": "Geneanet",
+    "history.format.geneanet_sync": "Geneanet synchronisation",
     "history.format.geneweb": "GeneWeb",
     "history.hide_changes": "Hide the changes",
     "history.initial_state": "Initial state",

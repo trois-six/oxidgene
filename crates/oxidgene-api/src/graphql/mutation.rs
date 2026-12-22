@@ -1921,6 +1921,7 @@ impl TreeMutation {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
             Ok(oxidgene_service::service::geneanet_sync::answer(
+                viewer_from_ctx(ctx),
                 &sync_context(ctx),
                 tree_id,
                 input.answers,
