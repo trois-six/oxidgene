@@ -29,7 +29,7 @@ use oxidgene_service::service::background_job::BackgroundJobWorker;
 use serde_json::{Value, json};
 use uuid::Uuid;
 
-use crate::common::populated::png;
+use crate::common::populated::{png, upload_page};
 use crate::common::{gql, gql_error_code, gql_ok, import_job, ok, send, setup_db};
 
 /// A couple, married, with a son of occurrence 2 and a daughter.
@@ -321,6 +321,27 @@ struct Remote {
     as_text: bool,
     /// Keys whose writes Geneanet refuses, with its reason.
     refuse: HashMap<String, String>,
+    /// The media deposits, by id.
+    deposits: BTreeMap<i64, Deposit>,
+    /// The next id Geneanet gives a deposit, a view or a reference.
+    next: i64,
+}
+
+/// A deposit of the fake Geneanet.
+#[derive(Default, Clone, Debug)]
+struct Deposit {
+    title: String,
+    private: bool,
+    views: Vec<i64>,
+    references: BTreeMap<i64, Reference>,
+    transcripts: HashMap<i64, String>,
+}
+
+/// A reference of the fake Geneanet: its person's key, and its box.
+#[derive(Default, Clone, Debug)]
+struct Reference {
+    key: String,
+    face: Option<[i64; 4]>,
 }
 
 impl Remote {
@@ -342,7 +363,110 @@ impl Remote {
             let data = base64::engine::general_purpose::STANDARD.encode(bytes);
             return json!({ "id": request["id"], "status": 200, "data": data });
         }
+        if request["kind"] == "media" {
+            let form: Value = serde_json::from_str(request["body"].as_str().unwrap()).unwrap();
+            let (status, data) = self.media_write(url, &form);
+            return json!({ "id": request["id"], "status": status, "data": data });
+        }
         self.answer(request)
+    }
+
+    fn give_id(&mut self) -> i64 {
+        self.next += 1;
+        1_000 + self.next
+    }
+
+    /// A write of the media API, as Geneanet was observed to take it: the
+    /// box of a boxed reference stays where it is.
+    fn media_write(&mut self, url: &str, form: &Value) -> (u16, String) {
+        let method = form["method"].as_str().unwrap();
+        let field = |name: &str| {
+            form["fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|pair| pair[0] == name)
+                .map(|pair| pair[1].as_str().unwrap().to_owned())
+        };
+        let face = || -> Option<[i64; 4]> {
+            let side = |name: &str| {
+                field(&format!("reference[face][position][{name}]"))?
+                    .parse()
+                    .ok()
+            };
+            Some([side("x1")?, side("y1")?, side("x2")?, side("y2")?])
+        };
+        let path: Vec<&str> = url
+            .strip_prefix("/media/api/deposits")
+            .expect("a deposit's address")
+            .split('/')
+            .filter(|part| !part.is_empty())
+            .collect();
+        let number = |at: usize| path[at].parse::<i64>().unwrap();
+        if path.is_empty() {
+            let id = self.give_id();
+            let views: Vec<i64> = form["files"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|_| self.give_id())
+                .collect();
+            let private = field("deposit[private]").as_deref() == Some("1");
+            let answer = json!({
+                "id": id, "private": private,
+                "views": views.iter().zip(1..).map(|(id, page)| json!({ "id": id, "page": page }))
+                    .collect::<Vec<_>>(),
+            });
+            self.deposits.insert(
+                id,
+                Deposit {
+                    title: field("deposit[title]").unwrap(),
+                    private,
+                    views,
+                    ..Deposit::default()
+                },
+            );
+            return (201, answer.to_string());
+        }
+        if !self.deposits.contains_key(&number(0)) {
+            return (404, String::new());
+        }
+        if path.len() == 1 {
+            assert_eq!(method, "DELETE");
+            self.deposits.remove(&number(0));
+            return (204, String::new());
+        }
+        let new = self.give_id();
+        let deposit = self.deposits.get_mut(&number(0)).unwrap();
+        assert!(deposit.views.contains(&number(2)), "{url}");
+        match (path[3], path.get(4), method) {
+            ("transcripts", None, "POST") => {
+                let text = field("transcript[content]").unwrap();
+                deposit.transcripts.insert(number(2), text);
+                (200, json!({ "id": new }).to_string())
+            }
+            ("references", None, "POST") => {
+                let key = field("reference[geneweb][ref]").unwrap();
+                let face = face();
+                deposit.references.insert(new, Reference { key, face });
+                (201, json!({ "id": new }).to_string())
+            }
+            ("references", Some(_), "PATCH") => {
+                let reference = deposit.references.get_mut(&number(4)).unwrap();
+                match face() {
+                    Some(face) => {
+                        reference.face.get_or_insert(face);
+                    }
+                    None => reference.face = None,
+                }
+                (200, "{}".to_owned())
+            }
+            ("references", Some(_), "DELETE") => {
+                deposit.references.remove(&number(4));
+                (204, String::new())
+            }
+            other => panic!("unexpected media write {other:?}"),
+        }
     }
 
     /// A write's answer: refused for a key [`Self::refuse`] names or a
@@ -2831,4 +2955,287 @@ async fn graphql_replaces_and_cancels_as_rest_does() {
     .await;
     assert_eq!(data["cancelGeneanetPush"]["linked"], true);
     assert!(data["cancelGeneanetPush"]["replacedAt"].is_null());
+}
+
+impl Fixture {
+    async fn record_writes_on(&self) {
+        self.call(
+            Method::PUT,
+            "/geneanet/sync/record-writes",
+            Some(json!({ "enabled": true })),
+        )
+        .await;
+    }
+
+    /// A sync up to its review.
+    async fn review(&self, remote: &Remote) -> Value {
+        let step = self
+            .call(
+                Method::POST,
+                "/geneanet/sync/start",
+                Some(json!({ "base": "base_a" })),
+            )
+            .await;
+        self.converse(step, remote).await;
+        self.call(Method::GET, "/geneanet/sync/review", None).await
+    }
+
+    async fn apply(&self, choices: Value) -> Value {
+        self.call(Method::POST, "/geneanet/sync/apply", Some(choices))
+            .await
+    }
+
+    async fn write(&self, remote: &mut Remote) {
+        let step = self
+            .call(
+                Method::POST,
+                "/geneanet/sync/writes",
+                Some(json!({ "base": "base_a" })),
+            )
+            .await;
+        self.converse_writes(step, remote).await;
+        assert_eq!(self.waiting_media().await, 0);
+    }
+
+    async fn waiting_media(&self) -> u64 {
+        let status = self.call(Method::GET, "/geneanet/sync", None).await;
+        status["waiting_media"].as_u64().unwrap()
+    }
+}
+
+/// A medium of the tree is sent only once chosen, private, with the persons
+/// it shows; its links and boxes then follow the tree's, and the deposit of
+/// a medium deleted in OxidGene goes only once its deletion is confirmed.
+#[tokio::test]
+async fn a_medium_is_sent_once_chosen_and_deleted_once_confirmed() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let (a, b) = (fixture.person(KEY_A).await, fixture.person(KEY_B).await);
+    let mut remote = fixture.remote().await;
+    let document = fixture
+        .call(
+            Method::POST,
+            "/media/document",
+            Some(json!({ "title": "Group picture" })),
+        )
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let page = upload_page(&fixture.app, &fixture.tree, &document, &png(200, 100)).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let link = fixture
+        .call(
+            Method::POST,
+            "/media-links",
+            Some(json!({ "media_id": document, "person_id": a })),
+        )
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let vignette = fixture
+        .call(
+            Method::POST,
+            &format!("/media/{page}/vignettes"),
+            Some(json!({ "x": 20, "y": 10, "width": 40, "height": 30, "person_id": b })),
+        )
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    // Off, nothing is offered.
+    let review = fixture.review(&remote).await;
+    assert_eq!(review["unsent_media"], json!([]), "{review}");
+    fixture.record_writes_on().await;
+    let review = fixture.review(&remote).await;
+    let unsent = &review["unsent_media"][0];
+    assert_eq!(unsent["media_id"], document, "{review}");
+    assert_eq!(unsent["title"], "Group picture");
+    assert_eq!(unsent["pages"], 1);
+    assert_eq!(unsent["persons"].as_array().unwrap().len(), 2, "{review}");
+
+    // Not chosen, it stays.
+    let receipt = fixture.apply(json!({})).await;
+    assert_eq!(receipt["waiting_media"], 0, "{receipt}");
+    fixture.write(&mut remote).await;
+    assert!(remote.deposits.is_empty());
+
+    fixture.review(&remote).await;
+    let receipt = fixture.apply(json!({ "send_media": [document] })).await;
+    assert_eq!(receipt["waiting_media"], 1, "{receipt}");
+    fixture.write(&mut remote).await;
+    assert_eq!(remote.deposits.len(), 1);
+    let sent = remote.deposits.values().next().unwrap().clone();
+    assert!(sent.private, "{sent:?}");
+    assert_eq!(sent.title, "Group picture");
+    let faces = |remote: &Remote| -> HashMap<String, Option<[i64; 4]>> {
+        let deposit = remote.deposits.values().next().unwrap();
+        deposit
+            .references
+            .values()
+            .map(|r| (r.key.clone(), r.face))
+            .collect()
+    };
+    let expected = HashMap::from([
+        (KEY_A.to_owned(), None),
+        (KEY_B.to_owned(), Some([10, 10, 30, 40])),
+    ]);
+    assert_eq!(faces(&remote), expected);
+
+    // A box moved, then a link removed.
+    fixture
+        .call(
+            Method::PUT,
+            &format!("/vignettes/{vignette}"),
+            Some(json!({ "x": 100, "y": 50, "width": 40, "height": 30 })),
+        )
+        .await;
+    assert_eq!(fixture.waiting_media().await, 1);
+    fixture.write(&mut remote).await;
+    assert_eq!(faces(&remote)[KEY_B], Some([50, 50, 70, 80]));
+    let (gone, _) = send(
+        &fixture.app,
+        Method::DELETE,
+        &fixture.uri(&format!("/media-links/{link}")),
+        None,
+    )
+    .await;
+    assert!(gone.is_success(), "{gone}");
+    fixture.write(&mut remote).await;
+    assert_eq!(
+        faces(&remote).into_keys().collect::<Vec<_>>(),
+        vec![KEY_B.to_owned()]
+    );
+
+    // The medium deleted: its deposit waits for a confirmation.
+    let (gone, _) = send(
+        &fixture.app,
+        Method::DELETE,
+        &fixture.uri(&format!("/media/{document}")),
+        None,
+    )
+    .await;
+    assert!(gone.is_success(), "{gone}");
+    fixture.write(&mut remote).await;
+    assert_eq!(remote.deposits.len(), 1, "unconfirmed");
+    let review = fixture.review(&remote).await;
+    let orphan = &review["orphan_deposits"][0];
+    assert_eq!(orphan["title"], "Group picture", "{review}");
+    let receipt = fixture
+        .apply(json!({ "delete_deposits": [orphan["id"]] }))
+        .await;
+    assert_eq!(receipt["waiting_media"], 1, "{receipt}");
+    fixture.write(&mut remote).await;
+    assert!(remote.deposits.is_empty(), "confirmed");
+    let review = fixture.review(&remote).await;
+    assert_eq!(review["orphan_deposits"], json!([]), "{review}");
+}
+
+/// A transcript Geneanet holds follows the note made of it; a note of
+/// OxidGene's own is not sent. A link deleted in OxidGene does not come
+/// back from Geneanet before it is removed there.
+#[tokio::test]
+async fn a_transcript_follows_its_note_and_a_deleted_link_stays_deleted() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    fixture.record_writes_on().await;
+    let mut remote = fixture.remote().await;
+    let rendition = "https://gw.geneanet.org/public/img/media/view50/normal.png";
+    remote.files.insert(rendition.to_owned(), png(60, 40));
+    let entry = |date: &str| {
+        json!({
+            "modification_type": "ADD_MEDIA_PORTRAIT",
+            "editor": "account-a",
+            "date": date,
+            "person": {"n": "branch a", "p": "person a", "oc": "", "ref": KEY_A},
+        })
+    };
+    remote.media = vec![entry("2026-01-02 11:00:00")];
+    remote.collection = Some(json!({
+        "deposits": [{"id": 5, "title": "Letter", "type": "autres", "private": true,
+                       "views": [{"id": 50, "page": 1, "files": {"normal": rendition}}]}],
+        "details": [{"id": 5, "views": [{"id": 50, "page": 1,
+                     "last_transcript": {"id": 1, "content": "Text & <more>"}}]}],
+        "references": [{
+            "id": 501,
+            "deposit": {"id": 5, "views": [{"id": 50}]},
+            "firstname": "person_a", "lastname": "BRANCH_A",
+            "reference_extra_geneweb": {"ref": KEY_A},
+        }],
+        "view_references": {},
+    }));
+    remote.deposits.insert(
+        5,
+        Deposit {
+            title: "Letter".to_owned(),
+            private: true,
+            views: vec![50],
+            references: BTreeMap::from([(
+                501,
+                Reference {
+                    key: KEY_A.to_owned(),
+                    face: None,
+                },
+            )]),
+            ..Deposit::default()
+        },
+    );
+    fixture.review(&remote).await;
+    let receipt = fixture.apply(json!({})).await;
+    assert_eq!(receipt["media_changes"], 1, "{receipt}");
+    assert_eq!(receipt["waiting_media"], 0, "as read: {receipt}");
+
+    let identities = GeneanetRepo::identities_in_tree(&fixture.db, fixture.tree_id())
+        .await
+        .unwrap();
+    let page = identities
+        .iter()
+        .find_map(|identity| match identity.record {
+            GeneanetRecord::Media(id) if identity.view_id == Some(50) => Some(id),
+            _ => None,
+        })
+        .unwrap();
+    let link = identities
+        .iter()
+        .find_map(|identity| match identity.record {
+            GeneanetRecord::MediaLink(id) => Some(id),
+            _ => None,
+        })
+        .unwrap();
+    let notes =
+        oxidgene_db::repo::NoteRepo::list_by_medias(&fixture.db, fixture.tree_id(), &[page])
+            .await
+            .unwrap();
+    fixture
+        .call(
+            Method::PUT,
+            &format!("/notes/{}", notes[0].id),
+            Some(json!({ "text": "Text & <b>more</b>" })),
+        )
+        .await;
+    let (gone, _) = send(
+        &fixture.app,
+        Method::DELETE,
+        &fixture.uri(&format!("/media-links/{link}")),
+        None,
+    )
+    .await;
+    assert!(gone.is_success(), "{gone}");
+    assert_eq!(fixture.waiting_media().await, 2);
+
+    // The media history moved, the reference still there: no news.
+    remote.media.insert(0, entry("2026-01-03 11:00:00"));
+    let review = fixture.review(&remote).await;
+    assert_eq!(review["media"], json!([]), "{review}");
+
+    fixture.write(&mut remote).await;
+    let deposit = &remote.deposits[&5];
+    assert_eq!(deposit.transcripts[&50], "Text & more");
+    assert!(deposit.references.is_empty(), "{deposit:?}");
 }

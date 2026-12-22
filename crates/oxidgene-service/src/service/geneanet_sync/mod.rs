@@ -17,9 +17,11 @@
 //! name; `review` merges each record and applies the reader's choices,
 //! through `apply`, which writes a record of the canonical form into the
 //! tree; `media` compares the media collection with the identities and
-//! applies its changes as the import would.
+//! applies its changes as the import would; `held` keeps what Geneanet
+//! holds of the media; `writes` sends what waits to Geneanet.
 
 mod apply;
+mod held;
 mod import_base;
 mod link;
 mod media;
@@ -237,17 +239,32 @@ pub async fn status(
         return Ok(GeneanetStatus::default());
     };
     let waiting = review::waiting_count(db, tree_id).await?;
+    let waiting_media = media_waiting(db, &link).await?;
     Ok(GeneanetStatus {
         linked: true,
         base: Some(link.base),
         synced_at: link.synced_at,
         waiting,
+        waiting_media,
         review: sessions.has_review(tree_id),
         can_replace: link.replaced_at.is_none() && sessions.review_settled(tree_id),
         replaced_at: link.replaced_at,
         record_writes: link.record_writes,
         refused: writes::refusals(db, tree_id).await?,
     })
+}
+
+/// The media changes the record-by-record writes of `link`'s tree would
+/// send now; none while they are off.
+async fn media_waiting(
+    db: &impl oxidgene_db::sea_orm::ConnectionTrait,
+    link: &GeneanetLink,
+) -> Result<u32, OxidGeneError> {
+    if link.record_writes {
+        writes::media::waiting(db, link.tree_id).await
+    } else {
+        Ok(0)
+    }
 }
 
 /// Turns tree `tree_id`'s record-by-record writes on or off
@@ -410,7 +427,7 @@ pub async fn answer(
             (Session::Sync(sync), step)
         }
         Session::Write(mut writes) => {
-            let step = Box::pin(writes.answer(context.db, answers)).await;
+            let step = Box::pin(writes.answer(context, answers)).await;
             if writes.finished() {
                 tracing::info!(
                     written = writes.written,
@@ -484,7 +501,7 @@ pub async fn start_writes(
     if link.base != base {
         return Ok(failed(GeneanetSyncFailure::WrongTree));
     }
-    let (session, step) = writes::WriteSession::start(context.db, &link).await?;
+    let (session, step) = Box::pin(writes::WriteSession::start(context, &link)).await?;
     if !session.finished() {
         context
             .sessions

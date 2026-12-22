@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-12-22T09:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-22T15:00:00Z }
 ---
 
 
@@ -818,7 +818,7 @@ Editing an entity leaves its rows in place.
 ### Geneanet synchronisation
 
 The state of the synchronisation of a desktop tree with the user's own
-Geneanet tree ([Geneanet Synchronisation §4](geneanet-sync.md)): three
+Geneanet tree ([Geneanet Synchronisation §4](geneanet-sync.md)): four
 tables, none of them a domain record a user edits nor a cache — what a sync
 needs to find a record again on the other side, and what both sides last
 agreed on. They have no REST, GraphQL or MCP surface.
@@ -886,6 +886,21 @@ unlink.
 
 Indexes, each led by `tree_id`: `entity_id`, `remote_key`, `remote_index`.
 
+**`geneanet_held`** — one per deposit, and per reference, Geneanet holds of
+a linked tree's media, by its Geneanet ids alone: the row outlives the
+local record, so that its deletion can be written on Geneanet
+([Geneanet Synchronisation §10.3](geneanet-sync.md)).
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | UUID v7 | PK |
+| `tree_id` | UUID v7 | FK → Tree (cascade) |
+| `deposit_id` | i64 | The deposit |
+| `view_id`, `reference_id` | i64? | The page and the reference; both null for the deposit itself |
+| `label` | Text? | The deposit's title, shown when its deletion is asked |
+| `boxed` | bool | The reference has a box on Geneanet |
+| `delete_confirmed` | bool | The user confirmed the deletion of the deposit, which the next writes send |
+
 Lifecycle:
 
 - **Import**: a Geneanet import records, in its transaction, the key of each
@@ -897,12 +912,13 @@ Lifecycle:
   stays.
 - **Person merge** moves the duplicate's identities, and those of a media
   link it drops, as [Person merge](#person-merge) says.
-- **Tree duplication** copies none of the three: the copy is linked to
+- **Tree duplication** copies none of the four: the copy is linked to
   nothing.
 - **Restore** of a record from its history does not bring its identities
   back: the next sync finds it again
   ([Geneanet Synchronisation §6.3](geneanet-sync.md)).
-- **Purge** removes the three with their tree (cascade).
+- **Unlink** deletes the link and the `geneanet_held` rows.
+- **Purge** removes the four with their tree (cascade).
 
 ### Ancestry traversal (no table)
 

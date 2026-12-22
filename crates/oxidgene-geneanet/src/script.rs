@@ -489,6 +489,60 @@ pub fn ipc_saisie_at(id: u64, url: &str, body: &str) -> String {
     )
 }
 
+/// One write of the media API (docs/geneanet-sync.md §10.3): `url` is its
+/// path, `form` a [`crate::sync::media::MediaForm`] as JSON. The answer's
+/// text is sent back, empty for a `204`: `{kind: 'media', id, status,
+/// data}`, or `{…, error}` ([`SyncReply`]), paced as [`ipc_saisie`] is.
+///
+/// Evaluated on a page of `www.geneanet.org`. A path outside the media API
+/// and a form that is no JSON object are refused without a request: `form`
+/// is parsed, never evaluated.
+pub fn ipc_media_at(id: u64, url: &str, form: &str) -> String {
+    let allowed = url.starts_with(crate::sync::media::API) && !url.contains("..");
+    let url = json_string(if allowed { url } else { "" });
+    let form = json_string(form);
+    format!(
+        r"
+(async () => {{
+  const send = (m) => window.ipc.postMessage(JSON.stringify(m));
+{PACED}
+  try {{
+    const url = {url};
+    if (!url) throw new Error('not a media address');
+    const form = JSON.parse({form});
+    const answer = await paced(async () => {{
+      let body;
+      if (form.files.length) {{
+        body = new FormData();
+        for (const [name, value] of form.fields) body.append(name, value);
+        for (const file of form.files) {{
+          const bytes = Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0));
+          body.append(file.field, new Blob([bytes], {{ type: file.mime }}), file.name);
+        }}
+      }} else if (form.fields.length) {{
+        body = new URLSearchParams(form.fields);
+      }}
+      const r = await fetch(url, {{
+        method: form.method,
+        credentials: 'same-origin',
+        headers: {{ 'X-Requested-With': 'XMLHttpRequest' }},
+        body
+      }});
+      return {{ ok: r.ok, status: r.status, text: await r.text() }};
+    }});
+    if (answer.ok) {{
+      send({{ kind: 'media', id: {id}, status: answer.status, data: answer.text }});
+    }} else {{
+      send({{ kind: 'media', id: {id}, status: answer.status, error: 'HTTP ' + answer.status }});
+    }}
+  }} catch (e) {{
+    send({{ kind: 'media', id: {id}, error: String(e && e.message ? e.message : e) }});
+  }}
+}})();
+"
+    )
+}
+
 /// One of Geneanet's two histories (docs/geneanet-sync.md §3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HistoryFeed {
@@ -555,7 +609,8 @@ pub fn ipc_history_at(id: u64, url: &str) -> String {
     )
 }
 
-/// What [`ipc_saisie`] and [`ipc_history`] send back over IPC.
+/// What [`ipc_saisie`], [`ipc_history`] and [`ipc_media_at`] send back over
+/// IPC.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SyncReply {
@@ -563,6 +618,8 @@ pub enum SyncReply {
     Saisie(SyncAnswer),
     /// A history page.
     History(SyncAnswer),
+    /// A write of the media API.
+    Media(SyncAnswer),
 }
 
 /// An answer of the window: the caller's id, the HTTP status when there

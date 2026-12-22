@@ -122,6 +122,8 @@ enum Message {
     Saisie(script::SyncAnswer),
     /// A history page ([`script::ipc_history`]).
     History(script::SyncAnswer),
+    /// A write of the media API ([`script::ipc_media_at`]).
+    Media(script::SyncAnswer),
 }
 
 /// Something the UI asked for, waiting for the event loop to pick it up.
@@ -589,7 +591,9 @@ fn said(message: Message) -> Option<Said> {
             base,
             sosa_reference,
         },
-        Message::Saisie(reply) | Message::History(reply) => Said::Reply(reply),
+        Message::Saisie(reply) | Message::History(reply) | Message::Media(reply) => {
+            Said::Reply(reply)
+        }
         Message::Collected { data } => Said::Collected(data),
         Message::Error { .. } => Said::CollectionFailed,
         Message::Fetched { url, data, error } => Said::Fetched { url, data, error },
@@ -715,7 +719,7 @@ fn handle(session: &mut Option<Session>, message: Message) -> Option<Session> {
         }
         Message::Error { message } => script_failed(session, &message),
         // The synchronisation's window's messages: none of the import's.
-        Message::Tree { .. } | Message::Saisie(_) | Message::History(_) => None,
+        Message::Tree { .. } | Message::Saisie(_) | Message::History(_) | Message::Media(_) => None,
     }
 }
 

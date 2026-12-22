@@ -3,7 +3,7 @@
 //! `gw.geneanet.org`, reads its base name and Sosa reference from the page
 //! ([`script::TREE_PROBE`]), then runs each step's requests the server
 //! built — saisie calls and history pages on `gw.geneanet.org`, the media
-//! collection on `www.geneanet.org`, media bytes on Geneanet's hosts — and
+//! collection and the media writes on `www.geneanet.org`, media bytes on Geneanet's hosts — and
 //! hands each answer back to the UI.
 //!
 //! The requests run in the page, on the user's session: the UI hands over
@@ -88,13 +88,13 @@ pub fn opening(import_open: bool, sync: Option<bool>) -> Opening {
 enum Host {
     /// `gw.geneanet.org`: the saisie API, the histories, the renditions.
     Gw,
-    /// `www.geneanet.org`: the media collection.
+    /// `www.geneanet.org`: the media collection and the media writes.
     Www,
 }
 
 fn host_of(request: &GeneanetRequest) -> Host {
     match request.kind {
-        GeneanetRequestKind::MediaCollection => Host::Www,
+        GeneanetRequestKind::MediaCollection | GeneanetRequestKind::Media => Host::Www,
         _ => Host::Gw,
     }
 }
@@ -382,7 +382,9 @@ impl SyncWindow {
         for request in now {
             if matches!(
                 request.kind,
-                GeneanetRequestKind::Saisie | GeneanetRequestKind::History
+                GeneanetRequestKind::Saisie
+                    | GeneanetRequestKind::History
+                    | GeneanetRequestKind::Media
             ) {
                 self.sent.insert(request.id, Instant::now());
             }
@@ -397,6 +399,14 @@ impl SyncWindow {
                 }
                 GeneanetRequestKind::History => {
                     self.eval(&script::ipc_history_at(u64::from(request.id), &request.url));
+                }
+                GeneanetRequestKind::Media => {
+                    let form = request.body.as_deref().unwrap_or("");
+                    self.eval(&script::ipc_media_at(
+                        u64::from(request.id),
+                        &request.url,
+                        form,
+                    ));
                 }
                 GeneanetRequestKind::MediaCollection => {
                     self.collection = Some(request.id);
@@ -497,11 +507,13 @@ mod tests {
     }
 
     #[test]
-    fn the_collection_runs_on_www_and_everything_else_on_gw() {
-        assert_eq!(
-            host_of(&request(GeneanetRequestKind::MediaCollection)),
-            Host::Www
-        );
+    fn the_collection_and_media_writes_run_on_www_and_everything_else_on_gw() {
+        for kind in [
+            GeneanetRequestKind::MediaCollection,
+            GeneanetRequestKind::Media,
+        ] {
+            assert_eq!(host_of(&request(kind)), Host::Www);
+        }
         for kind in [
             GeneanetRequestKind::Saisie,
             GeneanetRequestKind::History,

@@ -238,6 +238,7 @@ impl MigrationTrait for Migration {
             SosaState::Table.into_table_ref(),
             RecordTag::Table.into_table_ref(),
             Tag::Table.into_table_ref(),
+            GeneanetHeld::Table.into_table_ref(),
             GeneanetBase::Table.into_table_ref(),
             GeneanetIdentity::Table.into_table_ref(),
             GeneanetLink::Table.into_table_ref(),
@@ -956,6 +957,19 @@ enum GeneanetBase {
     Waiting,
     RemoteRecord,
     Refusal,
+}
+
+#[derive(DeriveIden)]
+enum GeneanetHeld {
+    Table,
+    Id,
+    TreeId,
+    DepositId,
+    ViewId,
+    ReferenceId,
+    Label,
+    Boxed,
+    DeleteConfirmed,
 }
 
 #[derive(DeriveIden)]
@@ -2863,7 +2877,45 @@ async fn create_geneanet(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
             )
             .await?;
     }
-    Ok(())
+    create_geneanet_held(manager).await
+}
+
+/// The deposits and references a linked tree holds on Geneanet, which
+/// outlive their local records (docs/geneanet-sync.md §10.3).
+async fn create_geneanet_held(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
+    manager
+        .create_table(
+            Table::create()
+                .table(GeneanetHeld::Table)
+                .if_not_exists()
+                .col(uuid(GeneanetHeld::Id).primary_key())
+                .col(uuid(GeneanetHeld::TreeId))
+                .col(big_integer(GeneanetHeld::DepositId))
+                // Both null for the deposit itself.
+                .col(big_integer_null(GeneanetHeld::ViewId))
+                .col(big_integer_null(GeneanetHeld::ReferenceId))
+                .col(text_null(GeneanetHeld::Label))
+                .col(boolean(GeneanetHeld::Boxed).default(false))
+                .col(boolean(GeneanetHeld::DeleteConfirmed).default(false))
+                .foreign_key(
+                    ForeignKey::create()
+                        .name("fk_geneanet_held_tree")
+                        .from(GeneanetHeld::Table, GeneanetHeld::TreeId)
+                        .to(Tree::Table, Tree::Id)
+                        .on_delete(ForeignKeyAction::Cascade),
+                )
+                .to_owned(),
+        )
+        .await?;
+    manager
+        .create_index(
+            Index::create()
+                .name("idx_geneanet_held_tree")
+                .table(GeneanetHeld::Table)
+                .col(GeneanetHeld::TreeId)
+                .to_owned(),
+        )
+        .await
 }
 
 /// Background jobs and the person search table.

@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-22T09:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-22T15:00:00Z }
 ---
 
 
@@ -654,7 +654,7 @@ link of [Geneanet Synchronisation §5](geneanet-sync.md):
 ### Linked
 
 The card names the Geneanet tree, says when the last synchronisation ended
-and how many changes wait to be sent, and offers:
+and how many changes wait to be sent, those of media apart, and offers:
 
 - **Synchronise**: opens the window, then the review below; **Open the
   review** shows again a review held since the last **Synchronise**. The
@@ -733,16 +733,20 @@ each by first name, surname and occurrence, read again at the next sync
 Below the records, the media changes from Geneanet (new media, new or
 removed links, boxes moved, transcripts changed), each of which can be
 postponed, and the count of links to Geneanet's indexed records, which stay
-there. **Apply** is enabled once every conflict, deletion, merge and
+there. While the record-writes switch is on, two lists of checkboxes follow,
+none ticked at the start: the media deleted in OxidGene and still on
+Geneanet, to tick to delete there too, with the word that it is final; and
+the media Geneanet does not have, each with its title, the persons it shows
+and its number of pages, to tick to send as private documents, with **Tick
+all** and **Untick all** and a reminder that some media may not be shared
+([Geneanet Synchronisation §10.3](geneanet-sync.md)). **Apply** is enabled once every conflict, deletion, merge and
 created person is settled or postponed; **Later** leaves the review;
 **Replace my Geneanet tree** follows them when the review lists nothing
 for OxidGene and every person the history names was found. Apply
 writes Geneanet's changes into the tree and ends on a receipt: what changed
 in OxidGene, what waits for Geneanet, what was postponed, and what could not
 be applied. When the tree changed while the review was open, nothing is
-applied and the review, read again, marks the records concerned. Phases 2
-and 3 add the progress of each write to Geneanet and the writes Geneanet
-refused. Leaving
+applied and the review, read again, marks the records concerned. Leaving
 the page keeps the review until the next **Synchronise**; the changes it
 reads again are marked.
 

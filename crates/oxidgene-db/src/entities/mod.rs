@@ -14,6 +14,7 @@ pub mod family_child;
 pub mod family_spouse;
 pub mod gedcom_kept;
 pub mod geneanet_base;
+pub mod geneanet_held;
 pub mod geneanet_identity;
 pub mod geneanet_link;
 pub mod mail_outbox;

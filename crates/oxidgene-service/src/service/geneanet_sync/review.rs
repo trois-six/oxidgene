@@ -182,6 +182,10 @@ pub(super) struct Review {
     local_newest: Option<Uuid>,
     /// The media changes from Geneanet.
     pub(super) media: Vec<oxidgene_contract::geneanet_sync::GeneanetMediaChange>,
+    /// The media the user may send to Geneanet, and the deposits they may
+    /// delete there (§10.3).
+    unsent_media: Vec<oxidgene_contract::geneanet_sync::GeneanetUnsentMedium>,
+    orphan_deposits: Vec<oxidgene_contract::geneanet_sync::GeneanetOrphanDeposit>,
     /// The media history's links to indexed records (§10.4).
     pub(super) indexed_records: u32,
     /// What the sync read.
@@ -200,6 +204,8 @@ impl Review {
         GeneanetReview {
             records,
             media: self.media.clone(),
+            unsent_media: self.unsent_media.clone(),
+            orphan_deposits: self.orphan_deposits.clone(),
             indexed_records: self.indexed_records,
             read: self.read.clone(),
         }
@@ -258,7 +264,15 @@ impl Review {
                 )
             })
             .count();
+        let (unsent_media, orphan_deposits) = if link.record_writes {
+            let media = super::held::MediaState::load(db, tree_id).await?;
+            (media.unsent(|person| index.label(person)), media.orphans())
+        } else {
+            (Vec::new(), Vec::new())
+        };
         Ok(Self {
+            unsent_media,
+            orphan_deposits,
             items: builder.items,
             renames: builder.renamed,
             local_newest,
@@ -327,10 +341,7 @@ impl Review {
         let tree = TreeRecords::load(&txn, tree_id).await?;
         let index = Index::new(&tree);
         let identities = GeneanetRepo::identities_in_tree(&txn, tree_id).await?;
-        let mut refs = refs_of(&identities);
-        for (person, key) in &self.renames {
-            refs.rekey(key, *person);
-        }
+        let refs = self.renamed_refs(&identities);
         let (plans, mut postponed_entries) = self.plans(resolutions, &mut receipt)?;
         // A person Geneanet did not find by their key was not read: the
         // next sync reads their entries again (§6.2).
@@ -371,8 +382,19 @@ impl Review {
             .record(&txn)
             .await?;
         save_cursors(&txn, link, read, &postponed_entries, media_postponed).await?;
+        receipt.waiting_media = super::media_waiting(&txn, link).await?;
         commit_tx(txn).await?;
         Ok(receipt)
+    }
+
+    /// The references of the tree's records, under the keys Geneanet gave
+    /// the persons it renamed.
+    fn renamed_refs(&self, identities: &[GeneanetIdentity]) -> Refs {
+        let mut refs = refs_of(identities);
+        for (person, key) in &self.renames {
+            refs.rekey(key, *person);
+        }
+        refs
     }
 
     /// Fails unless every record needing a choice has one.
@@ -642,7 +664,9 @@ async fn apply_media(
     choices: &GeneanetApply,
     receipt: &mut GeneanetReceipt,
 ) -> Result<bool, OxidGeneError> {
+    super::held::choose(txn, tree_id, choices).await?;
     let Some(media) = read.media.as_ref() else {
+        super::held::reconcile(txn, tree_id, None).await?;
         return Ok(false);
     };
     let (applied, postponed) = super::media::apply(
@@ -654,6 +678,7 @@ async fn apply_media(
         &mut receipt.warnings,
     )
     .await?;
+    super::held::reconcile(txn, tree_id, Some(media.manifest())).await?;
     receipt.media_changes = applied;
     receipt.postponed += postponed;
     Ok(postponed > 0)

@@ -35,6 +35,10 @@ pub enum GeneanetRequestKind {
     /// A medium's bytes: `url` is absolute, on a Geneanet host; answered
     /// with the bytes, base64-encoded.
     Fetch,
+    /// A write of the media API on `www.geneanet.org`: `url` is its path,
+    /// `body` its method, fields and files as JSON; answered with the
+    /// answer's text, empty when Geneanet answers none.
+    Media,
 }
 
 /// One request for the window to send.
@@ -50,7 +54,7 @@ pub struct GeneanetRequest {
     pub kind: GeneanetRequestKind,
     /// See [`GeneanetRequestKind`]; empty for the media collection.
     pub url: String,
-    /// The form body of a saisie request.
+    /// The form body of a saisie request, the JSON of a media write.
     pub body: Option<String>,
 }
 
@@ -185,6 +189,9 @@ pub struct GeneanetStatus {
     /// The persons and families whose OxidGene changes wait to be sent to
     /// Geneanet.
     pub waiting: u32,
+    /// The media changes the record-by-record writes would send now
+    /// (docs/geneanet-sync.md §10.3); 0 while they are off.
+    pub waiting_media: u32,
     /// Whether a review is held, to show again until the next sync.
     pub review: bool,
     /// Whether the Geneanet tree can be replaced now: a review is held
@@ -210,7 +217,8 @@ pub struct GeneanetStatus {
     graphql(name = "GqlGeneanetRefusal")
 )]
 pub struct GeneanetRefusal {
-    /// The person or family in the tree; its last state once deleted.
+    /// The person, family or medium in the tree; its last state once
+    /// deleted.
     pub entity_id: Id,
     /// A person's name and years, a family's two spouses.
     pub label: String,
@@ -539,6 +547,40 @@ pub struct GeneanetMediaChange {
     pub person: Option<String>,
 }
 
+/// A medium of the tree Geneanet does not hold, which the user may choose
+/// to send there (docs/geneanet-sync.md §10.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetUnsentMedium")
+)]
+pub struct GeneanetUnsentMedium {
+    /// The medium in the tree.
+    pub media_id: Id,
+    /// Its title, else its file's name.
+    pub title: String,
+    /// The persons it shows that Geneanet holds, by name.
+    pub persons: Vec<String>,
+    /// How many pages would be sent.
+    pub pages: u32,
+}
+
+/// A deposit of Geneanet's whose medium was deleted in OxidGene: deleted
+/// there only once the user confirms it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetOrphanDeposit")
+)]
+pub struct GeneanetOrphanDeposit {
+    /// The deposit's id in the review, which a confirmation names.
+    pub id: String,
+    /// Its title on Geneanet.
+    pub title: Option<String>,
+}
+
 /// The review of a sync (docs/ui-settings.md §10b).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(
@@ -551,6 +593,14 @@ pub struct GeneanetReview {
     pub records: Vec<GeneanetReviewRecord>,
     /// The media changes from Geneanet.
     pub media: Vec<GeneanetMediaChange>,
+    /// The media Geneanet does not hold, none sent unless chosen; empty
+    /// while the record-by-record writes are off.
+    #[serde(default)]
+    pub unsent_media: Vec<GeneanetUnsentMedium>,
+    /// The deposits whose medium was deleted in OxidGene, none deleted
+    /// unless confirmed; empty while the record-by-record writes are off.
+    #[serde(default)]
+    pub orphan_deposits: Vec<GeneanetOrphanDeposit>,
     /// Links of the media history to Geneanet's indexed records, for
     /// information (§10.4).
     pub indexed_records: u32,
@@ -634,6 +684,13 @@ pub struct GeneanetApply {
     /// The media changes left out of this sync.
     #[cfg_attr(feature = "graphql", graphql(default))]
     pub postponed_media: Vec<String>,
+    /// The media to send to Geneanet, of [`GeneanetReview::unsent_media`].
+    #[cfg_attr(feature = "graphql", graphql(default))]
+    pub send_media: Vec<Id>,
+    /// The deposits to delete on Geneanet, of
+    /// [`GeneanetReview::orphan_deposits`].
+    #[cfg_attr(feature = "graphql", graphql(default))]
+    pub delete_deposits: Vec<String>,
 }
 
 /// What Apply did, or why it did nothing.
@@ -659,6 +716,8 @@ pub struct GeneanetReceipt {
     pub media_changes: u32,
     /// Records whose OxidGene changes wait to be sent to Geneanet.
     pub waiting: u32,
+    /// Media changes the record-by-record writes would send to Geneanet.
+    pub waiting_media: u32,
     /// Records and media changes postponed.
     pub postponed: u32,
     /// What could not be applied, one line each.

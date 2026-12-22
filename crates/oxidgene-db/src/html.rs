@@ -159,6 +159,32 @@ pub fn sanitize_note_html(text: &str) -> String {
     normalize_line_breaks(&NOTE_SANITIZER.clean(text).to_string())
 }
 
+/// The text of a note body without its markup, its line breaks as `\n`: what
+/// a destination that shows notes as they are is sent.
+#[must_use]
+pub fn plain_note_text(text: &str) -> String {
+    let clean = sanitize_note_html(text);
+    let mut out = String::with_capacity(clean.len());
+    for item in split_items(&clean) {
+        match item {
+            Item::Text(text) => out.push_str(text),
+            Item::Break { .. } => out.push('\n'),
+            Item::Tag { block: true, .. } if !out.is_empty() && !out.ends_with('\n') => {
+                out.push('\n');
+            }
+            Item::Tag { .. } => {}
+        }
+    }
+    // `&amp;` last, so that an escaped entity is not decoded twice.
+    out.replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&amp;", "&")
+        .trim()
+        .to_owned()
+}
+
 /// One piece of a sanitized note body.
 enum Item<'a> {
     /// Text with no newline in it — newlines become [`Item::Break`].
@@ -392,6 +418,14 @@ mod tests {
         let clean = sanitize_note_html(r#"<a href="https://example.org">x</a>"#);
         assert!(clean.contains("noopener"), "got: {clean}");
         assert!(clean.contains("noreferrer"), "got: {clean}");
+    }
+
+    #[test]
+    fn plain_text_drops_markup_and_entities_and_is_stable() {
+        let plain = plain_note_text("<div>A &amp; B</div><b>c</b><br>d");
+        assert_eq!(plain, "A & B\nc\nd");
+        assert_eq!(plain_note_text(&plain), plain);
+        assert_eq!(plain_note_text("Smith & Co\nline 2"), "Smith & Co\nline 2");
     }
 
     #[test]

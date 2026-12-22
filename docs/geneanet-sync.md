@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-22T09:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-22T15:00:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -29,8 +29,7 @@ the records they name, the merge, the review and Geneanet's changes applied
 to OxidGene. Phase 2, the full push, is implemented but not yet verified
 (§12, V5): it is not to be used on a real tree before. Phase 3, the
 record-by-record writes to Geneanet, writes the changes, deletions and
-creations of persons and families (§9.1); the media writes (§10.3) are not
-implemented yet, and wait or go by the full push.** The delivery phases are in §13
+creations of persons and families (§9.1), and the media (§10.3).** The delivery phases are in §13
 and in the [Roadmap](roadmap.md). The surfaces of §3 were observed in a
 browser on 2026-12-07 and are recorded, anonymized, in [Geneanet Upload API
 §14](geneanet-upload-api.md).
@@ -287,6 +286,15 @@ person identity without a key or an index, not local only, is a person
 created in OxidGene that waits to be created on Geneanet. A media base
 never recorded — media imported before the columns existed — is taken as it
 is at the next sync, without a change.
+
+**`geneanet_held`**: one per deposit and per reference Geneanet holds of
+the tree's media, by their Geneanet ids alone, so that it outlives the
+deletion of the local record, which takes the identity with it: the
+deposit's title, whether the reference has a box there, and whether the
+user confirmed the deletion of the deposit. The rows follow the identities
+at a link, at each sync's apply and at each pass of writes; a row whose
+deposit or reference is no longer in the media collection read goes. An
+unlink deletes them all.
 
 ## 5. Linking a tree
 
@@ -919,18 +927,44 @@ the note the import wrote of it.
 
 ### 10.3 Writing to Geneanet (phase 3)
 
-- a local medium linked to a linked person: uploaded as a new deposit, then
-  referenced on its page;
-- a link added or removed: `POST` or `DELETE` of the reference of its
-  view, a vignette with its box;
-- a transcript changed: `POST` of the view's transcript;
+The media are written in the same pass as the records (§9.1), after them:
+a person the pass created has a key by then. What is written is what the
+tree and what Geneanet holds (§4) differ by, computed again after each
+write, whose result is saved as its answer arrives: an interrupted pass
+goes on where it stopped.
+
+- a medium Geneanet does not hold, showing a person it holds: uploaded as
+  a new deposit, its pages in order, only once the user chose it. The
+  review lists these media while the switch of §11.1 is on, none ticked,
+  with a button that ticks them all: some may not be shared, an archive's
+  image under a licence that forbids it. Those left out are listed again
+  at the next sync. Once the deposit is made, its links and boxes follow;
+- a link added or removed on a medium Geneanet holds: `POST` or `DELETE`
+  of the reference of its view, a vignette with its box. A person has one
+  reference on a page, for their link and their box alike; a box given to
+  another person is the removal of one reference and the creation of
+  another;
+- a box moved by more than one percent of the page: removed, then drawn
+  again;
+- a transcript Geneanet holds, changed or deleted in OxidGene: `POST` of
+  the view's transcript, the note's text without its formatting. A note
+  written in OxidGene on a page without a transcript stays there, and so
+  does a confidential one;
 - a medium deleted locally: its deposit deleted, after the review's
   confirmation: the review lists the deposit, and only a deletion the user
   confirms there is sent; the others are asked again at the next sync.
 
 Every deposit OxidGene creates is private from its upload
 (`deposit[private]`): without it Geneanet publishes the medium at once.
-Making it public is the user's choice, on Geneanet.
+Making it public is the user's choice, on Geneanet. An upload answered as
+public is made private at once.
+
+A removal answered `404` is done: what it removes is gone already. A write
+Geneanet refuses is sent up to three times in a pass, after the others, as
+a deposit just made may not answer yet, then waits for the next pass; an
+upload is sent once, since a second one would make a second deposit, and
+one refused is listed with the records left waiting (§9.1). A `401` or a
+network failure ends the pass.
 
 What Geneanet holds outlives the local record: the identity of a medium or
 a link goes with its deletion, so the deposits and references the tree
@@ -943,7 +977,7 @@ the window's session:
 
 | Change | Request | Answer |
 |---|---|---|
-| Upload | `POST /media/api/deposits`, a multipart form: `deposit[type]` (`autres` from a person's form), `deposit[username]` (the account), `deposit[private]` (`1`; absent, the deposit is public), `deposit[title]`, `deposit[views][0][uploadedFile]` (the file) | `201`, the deposit: `id`, `slug`, `title` (the file's name), `type`, `private`, `views[]` (`id`, `page`, `files`), `date_create` |
+| Upload | `POST /media/api/deposits`, a multipart form: `deposit[type]` (`autres` from a person's form), `deposit[username]` (the account; not required), `deposit[private]` (`1`; absent, the deposit is public), `deposit[title]`, `deposit[views][<n>][uploadedFile]` (the file of each page, from 0) | `201`, the deposit: `id`, `slug`, `title` (the file's name), `type`, `private`, `views[]` (`id`, `page`, `files`), `date_create` |
 | Link to a person | `POST /media/api/deposits/<deposit>/views/<view>/references`, a form: `reference[firstname]`, `reference[lastname]`, `reference[geneweb][ref]` (the person's key `n\|p\|oc`), `reference[geneweb][public]` | `201`, the reference: `id`, names, `reference_extra_geneweb{id, ref, link_tree}` |
 | Link with a box | The same, with `reference[face][position][x1]`, `[y1]`, `[x2]`, `[y2]` (whole percentages of the page, rounded up) and `reference[face][image]=regenerate` | `201`, the reference with its `face` |
 | Box a reference without one | `PATCH …/references/<reference id>`, the same `reference[face]` fields | `200` |

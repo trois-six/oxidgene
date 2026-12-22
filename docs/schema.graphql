@@ -664,6 +664,15 @@ input GeneanetApplyInput {
 	The media changes left out of this sync.
 	"""
 	postponedMedia: [String!]! = []
+	"""
+	The media to send to Geneanet, of [`GeneanetReview::unsent_media`].
+	"""
+	sendMedia: [ID!]! = []
+	"""
+	The deposits to delete on Geneanet, of
+	[`GeneanetReview::orphan_deposits`].
+	"""
+	deleteDeposits: [String!]! = []
 }
 
 """
@@ -2889,6 +2898,21 @@ type GqlGeneanetNeededMedia {
 }
 
 """
+A deposit of Geneanet's whose medium was deleted in OxidGene: deleted
+there only once the user confirms it.
+"""
+type GqlGeneanetOrphanDeposit {
+	"""
+	The deposit's id in the review, which a confirmation names.
+	"""
+	id: String!
+	"""
+	Its title on Geneanet.
+	"""
+	title: String
+}
+
+"""
 Everything the preview step shows, computed with no further network access.
 """
 type GqlGeneanetPreview {
@@ -3057,6 +3081,10 @@ type GqlGeneanetReceipt {
 	"""
 	waiting: Int!
 	"""
+	Media changes the record-by-record writes would send to Geneanet.
+	"""
+	waitingMedia: Int!
+	"""
 	Records and media changes postponed.
 	"""
 	postponed: Int!
@@ -3109,7 +3137,8 @@ A waiting record the record-by-record writes left unwritten.
 """
 type GqlGeneanetRefusal {
 	"""
-	The person or family in the tree; its last state once deleted.
+	The person, family or medium in the tree; its last state once
+	deleted.
 	"""
 	entityId: ID!
 	"""
@@ -3166,7 +3195,7 @@ type GqlGeneanetRequest {
 	"""
 	url: String!
 	"""
-	The form body of a saisie request.
+	The form body of a saisie request, the JSON of a media write.
 	"""
 	body: String
 }
@@ -3196,6 +3225,12 @@ enum GqlGeneanetRequestKind {
 	with the bytes, base64-encoded.
 	"""
 	FETCH
+	"""
+	A write of the media API on `www.geneanet.org`: `url` is its path,
+	`body` its method, fields and files as JSON; answered with the
+	answer's text, empty when Geneanet answers none.
+	"""
+	MEDIA
 }
 
 """
@@ -3210,6 +3245,16 @@ type GqlGeneanetReview {
 	The media changes from Geneanet.
 	"""
 	media: [GqlGeneanetMediaChange!]!
+	"""
+	The media Geneanet does not hold, none sent unless chosen; empty
+	while the record-by-record writes are off.
+	"""
+	unsentMedia: [GqlGeneanetUnsentMedium!]!
+	"""
+	The deposits whose medium was deleted in OxidGene, none deleted
+	unless confirmed; empty while the record-by-record writes are off.
+	"""
+	orphanDeposits: [GqlGeneanetOrphanDeposit!]!
 	"""
 	Links of the media history to Geneanet's indexed records, for
 	information (§10.4).
@@ -3342,6 +3387,11 @@ type GqlGeneanetStatus {
 	Geneanet.
 	"""
 	waiting: Int!
+	"""
+	The media changes the record-by-record writes would send now
+	(docs/geneanet-sync.md §10.3); 0 while they are off.
+	"""
+	waitingMedia: Int!
 	"""
 	Whether a review is held, to show again until the next sync.
 	"""
@@ -3496,6 +3546,29 @@ type GqlGeneanetUnmatched {
 	Their name and years, as the matching read them.
 	"""
 	label: String!
+}
+
+"""
+A medium of the tree Geneanet does not hold, which the user may choose
+to send there (docs/geneanet-sync.md §10.3).
+"""
+type GqlGeneanetUnsentMedium {
+	"""
+	The medium in the tree.
+	"""
+	mediaId: ID!
+	"""
+	Its title, else its file's name.
+	"""
+	title: String!
+	"""
+	The persons it shows that Geneanet holds, by name.
+	"""
+	persons: [String!]!
+	"""
+	How many pages would be sent.
+	"""
+	pages: Int!
 }
 
 """

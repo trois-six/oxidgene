@@ -1,11 +1,11 @@
 //! Repository for the state of the synchronisation with a Geneanet tree
-//! (docs/geneanet-sync.md §4): `geneanet_link`, `geneanet_identity` and
-//! `geneanet_base`.
+//! (docs/geneanet-sync.md §4): `geneanet_link`, `geneanet_identity`,
+//! `geneanet_base` and `geneanet_held`.
 //!
 //! None of it is a domain record nor a cache: it is what a sync needs to
 //! find a record again on the other side, and the state both sides last
 //! agreed on. An identity goes with its record, by its foreign key's
-//! cascade; the three tables go with their tree.
+//! cascade; the four tables go with their tree.
 
 use chrono::{DateTime, NaiveDateTime, Utc};
 use oxidgene_core::collections::sorted_unique;
@@ -18,8 +18,8 @@ use uuid::Uuid;
 
 use crate::entities::sea_enums::GeneanetBaseKind;
 use crate::entities::{
-    audit_entry, citation, event, family_child, family_spouse, geneanet_base, geneanet_identity,
-    geneanet_link, record_version,
+    audit_entry, citation, event, family_child, family_spouse, geneanet_base, geneanet_held,
+    geneanet_identity, geneanet_link, record_version,
 };
 use crate::repo::db_err;
 
@@ -260,6 +260,23 @@ pub struct GeneanetBase {
     /// Geneanet's words, or what keeps it from being written, as a code
     /// starting with `@` (docs/geneanet-sync.md §9.1).
     pub refusal: Option<String>,
+}
+
+/// A deposit or a reference the tree holds on Geneanet, whatever becomes of
+/// its local record (docs/geneanet-sync.md §10.3).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GeneanetHeld {
+    pub id: Uuid,
+    pub tree_id: Uuid,
+    pub deposit_id: i64,
+    /// The reference and its view; `None` for the deposit itself.
+    pub reference: Option<(i64, i64)>,
+    /// The deposit's title.
+    pub label: Option<String>,
+    /// Whether the reference has a box on Geneanet.
+    pub boxed: bool,
+    /// The user confirmed the deletion of the deposit on Geneanet.
+    pub delete_confirmed: bool,
 }
 
 /// The records of a tree its change history names after a point
@@ -591,6 +608,76 @@ impl GeneanetRepo {
         Ok(())
     }
 
+    /// The deposits and references tree `tree_id` holds on Geneanet, in
+    /// creation order.
+    pub async fn held_in_tree(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+    ) -> Result<Vec<GeneanetHeld>, OxidGeneError> {
+        Ok(geneanet_held::Entity::find()
+            .filter(geneanet_held::Column::TreeId.eq(tree_id))
+            .order_by_asc(geneanet_held::Column::Id)
+            .all(db)
+            .await
+            .map_err(db_err)?
+            .into_iter()
+            .map(|model| GeneanetHeld {
+                id: model.id,
+                tree_id: model.tree_id,
+                deposit_id: model.deposit_id,
+                reference: model.view_id.zip(model.reference_id),
+                label: model.label,
+                boxed: model.boxed,
+                delete_confirmed: model.delete_confirmed,
+            })
+            .collect())
+    }
+
+    /// Write `rows` among the deposits and references held: each replaces
+    /// the row of its id, or is added.
+    pub async fn save_held(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+        rows: &[GeneanetHeld],
+    ) -> Result<(), OxidGeneError> {
+        let ids: Vec<Uuid> = rows.iter().map(|row| row.id).collect();
+        Self::delete_held(db, tree_id, &ids).await?;
+        for chunk in rows.chunks(INSERT_CHUNK) {
+            let models = chunk.iter().map(|row| geneanet_held::ActiveModel {
+                id: Set(row.id),
+                tree_id: Set(row.tree_id),
+                deposit_id: Set(row.deposit_id),
+                view_id: Set(row.reference.map(|(view, _)| view)),
+                reference_id: Set(row.reference.map(|(_, reference)| reference)),
+                label: Set(row.label.clone()),
+                boxed: Set(row.boxed),
+                delete_confirmed: Set(row.delete_confirmed),
+            });
+            geneanet_held::Entity::insert_many(models)
+                .exec(db)
+                .await
+                .map_err(db_err)?;
+        }
+        Ok(())
+    }
+
+    /// Delete the held rows `ids` of tree `tree_id`.
+    pub async fn delete_held(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+        ids: &[Uuid],
+    ) -> Result<(), OxidGeneError> {
+        for chunk in ids.chunks(INSERT_CHUNK) {
+            geneanet_held::Entity::delete_many()
+                .filter(geneanet_held::Column::TreeId.eq(tree_id))
+                .filter(geneanet_held::Column::Id.is_in(chunk.iter().copied()))
+                .exec(db)
+                .await
+                .map_err(db_err)?;
+        }
+        Ok(())
+    }
+
     /// Unlink tree `tree_id`: delete its link and the identities naming no
     /// Geneanet record (a person left local or waiting to be created, a
     /// family's index); keep what each other record is on Geneanet — a
@@ -612,6 +699,11 @@ impl GeneanetRepo {
                 Expr::value(Option::<String>::None),
             )
             .filter(geneanet_base::Column::TreeId.eq(tree_id))
+            .exec(db)
+            .await
+            .map_err(db_err)?;
+        geneanet_held::Entity::delete_many()
+            .filter(geneanet_held::Column::TreeId.eq(tree_id))
             .exec(db)
             .await
             .map_err(db_err)?;

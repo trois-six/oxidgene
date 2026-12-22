@@ -18,18 +18,21 @@
 //! its own, a code starting with `@`. Families are deleted before persons,
 //! as the website does. Every write's base is saved as its answer arrives,
 //! so that an interrupted pass loses nothing it wrote.
+//!
+//! The media follow the records ([`media`]): the persons a pass created are
+//! then known on Geneanet, for their pictures to name.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use oxidgene_contract::geneanet_sync::{
-    GeneanetAnswer, GeneanetRefusal, GeneanetRefusalReason, GeneanetStep, GeneanetSyncFailure,
-    GeneanetSyncPhase,
+    GeneanetAnswer, GeneanetRefusal, GeneanetRefusalReason, GeneanetRequestKind, GeneanetStep,
+    GeneanetSyncFailure, GeneanetSyncPhase,
 };
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_db::entities::sea_enums::GeneanetBaseKind;
 use oxidgene_db::html::sanitize_note_html;
 use oxidgene_db::repo::{
-    GeneanetBase, GeneanetIdentity, GeneanetLink, GeneanetRecord, GeneanetRepo,
+    GeneanetBase, GeneanetIdentity, GeneanetLink, GeneanetRecord, GeneanetRepo, MediaRepo,
 };
 use oxidgene_db::sea_orm::DatabaseConnection;
 use oxidgene_geneanet::key::RemoteKey;
@@ -41,11 +44,12 @@ use oxidgene_geneanet::sync::{local, remote};
 use uuid::Uuid;
 
 mod create;
+pub(super) mod media;
 
 use super::records::{Index, TreeRecords, remote_family, remote_person};
 use super::review::refs_of;
 use super::sync::decoded;
-use super::{Conversation, LANGUAGE, answer_failure};
+use super::{Conversation, LANGUAGE, SyncContext, answer_failure};
 
 /// Why OxidGene leaves a record unwritten, as `geneanet_base.refusal`
 /// stores it: a code the client words, where Geneanet's refusals are its
@@ -128,6 +132,8 @@ enum Ask {
     Reread,
     /// The child a family was created through, read for a parent.
     Parents,
+    /// A write of the media API.
+    Media,
 }
 
 impl Ask {
@@ -138,6 +144,7 @@ impl Ask {
             Self::Write => "write",
             Self::Reread => "read after a write",
             Self::Parents => "child read after a creation",
+            Self::Media => "media write",
         }
     }
 }
@@ -168,6 +175,9 @@ pub(super) struct WriteSession {
     /// The references of the persons this pass created: `@<person>` as the
     /// agreed records name them before, their key after.
     created: Vec<(GwRef, GwRef)>,
+    /// The media writes, once the records are done.
+    media: Option<media::MediaPass>,
+    over: bool,
     done: u32,
     total: u32,
     /// How many records Geneanet took, and how many were left waiting.
@@ -178,9 +188,10 @@ pub(super) struct WriteSession {
 impl WriteSession {
     /// Lists the records to write and asks for the first one.
     pub(super) async fn start(
-        db: &DatabaseConnection,
+        context: &SyncContext<'_>,
         link: &GeneanetLink,
     ) -> Result<(Self, GeneanetStep), OxidGeneError> {
+        let db = context.db;
         let tree_id = link.tree_id;
         let bases = GeneanetRepo::base_of_tree(db, tree_id).await?;
         let identities = GeneanetRepo::identities_in_tree(db, tree_id).await?;
@@ -227,18 +238,105 @@ impl WriteSession {
             identities,
             families,
             created: Vec::new(),
+            media: None,
+            over: false,
             done: 0,
             total,
             written: 0,
             left: 0,
         };
         let step = session.next_job();
+        let step = session.or_media(context, step).await?;
         Ok((session, step))
     }
 
     /// Whether the pass is over: no request is left to answer.
-    pub(super) fn finished(&self) -> bool {
-        self.current.is_none() && self.jobs.is_empty()
+    pub(super) const fn finished(&self) -> bool {
+        self.over
+    }
+
+    /// `step`, or once the records are done the first media write.
+    async fn or_media(
+        &mut self,
+        context: &SyncContext<'_>,
+        step: GeneanetStep,
+    ) -> Result<GeneanetStep, OxidGeneError> {
+        if step.failure.is_some() || self.current.is_some() || !self.jobs.is_empty() {
+            return Ok(step);
+        }
+        self.media = Some(media::MediaPass::new(context.db, self.tree_id).await?);
+        self.next_media(context).await
+    }
+
+    /// Asks for the next media write, or ends the pass.
+    async fn next_media(
+        &mut self,
+        context: &SyncContext<'_>,
+    ) -> Result<GeneanetStep, OxidGeneError> {
+        let call = match self.media.as_mut() {
+            Some(pass) => pass.next(context.db, context.media).await?,
+            None => None,
+        };
+        if let Some(call) = call {
+            let form = serde_json::to_string(&call.form)
+                .map_err(|error| OxidGeneError::Internal(error.to_string()))?;
+            self.conversation
+                .ask(Ask::Media, GeneanetRequestKind::Media, call.url, Some(form));
+        } else {
+            self.over = true;
+        }
+        let left = self.media.as_ref().map_or(0, |pass| pass.left);
+        self.total = self.done.saturating_add(left);
+        Ok(self.step())
+    }
+
+    /// Takes the answers of a media write and asks for the next one. A
+    /// signed-out window or a network failure ends the pass; any other
+    /// refusal leaves the write alone.
+    async fn answer_media(
+        &mut self,
+        context: &SyncContext<'_>,
+        answers: Vec<GeneanetAnswer>,
+    ) -> Result<GeneanetStep, OxidGeneError> {
+        for answer in answers {
+            if self.conversation.take(answer.id).is_none() {
+                continue;
+            }
+            let failure = match answer.status {
+                None => Some(GeneanetSyncFailure::Http),
+                Some(401) => Some(GeneanetSyncFailure::SignedOut),
+                Some(_) => None,
+            };
+            if let Some(failure) = failure {
+                self.over = true;
+                return Ok(super::failed(failure));
+            }
+            let Some(pass) = self.media.as_mut() else {
+                continue;
+            };
+            match pass.answered(context.db, &answer).await? {
+                media::Taken::Written => self.written += 1,
+                media::Taken::Left => {
+                    self.left += 1;
+                    tracing::warn!(status = answer.status, "Geneanet refused a media write");
+                }
+            }
+            self.done += 1;
+        }
+        self.next_media(context).await
+    }
+
+    /// Takes the answers of the last step and says what to send next.
+    pub(super) async fn answer(
+        &mut self,
+        context: &SyncContext<'_>,
+        answers: Vec<GeneanetAnswer>,
+    ) -> Result<GeneanetStep, OxidGeneError> {
+        if self.media.is_some() {
+            return self.answer_media(context, answers).await;
+        }
+        let step = Box::pin(self.answer_records(context.db, answers)).await?;
+        self.or_media(context, step).await
     }
 
     fn step(&mut self) -> GeneanetStep {
@@ -336,7 +434,7 @@ impl WriteSession {
         Outcome::Asked(job)
     }
 
-    pub(super) async fn answer(
+    async fn answer_records(
         &mut self,
         db: &DatabaseConnection,
         answers: Vec<GeneanetAnswer>,
@@ -376,7 +474,9 @@ impl WriteSession {
                     Ask::Resolve => self.resolved(job, &answer),
                     Ask::Read => self.read(job, &answer),
                     Ask::Write => self.written(db, job, &answer).await?,
-                    Ask::Reread | Ask::Parents => self.reread(db, job, &answer).await?,
+                    Ask::Reread | Ask::Parents | Ask::Media => {
+                        self.reread(db, job, &answer).await?
+                    }
                 }
             };
             match outcome {
@@ -849,7 +949,11 @@ pub(super) async fn refusals(
         })
         .collect();
     for (record, refusal) in to_create {
-        if let Some((entity, label)) = labels.of_record(record) {
+        if let GeneanetRecord::Media(media) = record {
+            let medium = MediaRepo::get(db, media).await?;
+            let label = medium.title.unwrap_or(medium.file_name);
+            out.push(refusal_of(media, label, refusal));
+        } else if let Some((entity, label)) = labels.of_record(record) {
             out.push(refusal_of(entity, label, refusal));
         }
     }

@@ -1,0 +1,227 @@
+//! The writes of the media API on `www.geneanet.org` (docs/geneanet-sync.md
+//! §10.3), as the website sends them: a deposit and its files, a reference
+//! and its box, a page's transcript. The window sends each
+//! ([`crate::script::ipc_media_at`]).
+
+use serde::{Deserialize, Serialize};
+
+use crate::model::FacePosition;
+
+/// The media API's path, the only one a [`MediaCall`] may name.
+pub const API: &str = "/media/api/";
+
+/// One write, ready for the window: its address, relative to
+/// `https://www.geneanet.org`, and its form.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MediaCall {
+    pub url: String,
+    pub form: MediaForm,
+}
+
+/// What a write sends, the JSON the window builds its request from.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaForm {
+    pub method: String,
+    pub fields: Vec<(String, String)>,
+    /// Files make the form a multipart one.
+    pub files: Vec<MediaFile>,
+}
+
+/// A file of a deposit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MediaFile {
+    pub field: String,
+    pub name: String,
+    pub mime: String,
+    /// The bytes, base64-encoded.
+    pub data: String,
+}
+
+/// Who a reference names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Referenced<'a> {
+    pub first_name: &'a str,
+    pub surname: &'a str,
+    /// The person's GeneWeb key, `n|p|oc`.
+    pub key: &'a str,
+    /// Whether Geneanet may show the person to anyone.
+    pub public: bool,
+}
+
+/// What Geneanet answers to an upload.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct Deposited {
+    pub id: i64,
+    #[serde(default)]
+    pub private: bool,
+    pub views: Vec<DepositedView>,
+}
+
+/// A page of a deposit just made.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct DepositedView {
+    pub id: i64,
+    pub page: i64,
+}
+
+/// What Geneanet answers to a new reference.
+#[derive(Clone, Debug, PartialEq, Eq, Deserialize)]
+pub struct NewReference {
+    pub id: i64,
+}
+
+fn call(method: &str, path: &str, fields: Vec<(String, String)>) -> MediaCall {
+    MediaCall {
+        url: format!("{API}deposits{path}"),
+        form: MediaForm {
+            method: method.to_owned(),
+            fields,
+            files: Vec::new(),
+        },
+    }
+}
+
+fn field(name: &str, value: impl Into<String>) -> (String, String) {
+    (name.to_owned(), value.into())
+}
+
+/// A box in the whole percentages Geneanet keeps.
+#[must_use]
+pub fn whole(face: &FacePosition) -> FacePosition {
+    let round = |value: f64| value.round().clamp(0.0, 100.0);
+    let (x1, y1) = (round(face.x1).min(99.0), round(face.y1).min(99.0));
+    FacePosition {
+        x1,
+        y1,
+        x2: round(face.x2).max(x1 + 1.0),
+        y2: round(face.y2).max(y1 + 1.0),
+    }
+}
+
+fn box_fields(face: &FacePosition) -> Vec<(String, String)> {
+    let face = whole(face);
+    let side = |name: &str, value: f64| {
+        field(
+            &format!("reference[face][position][{name}]"),
+            format!("{value:.0}"),
+        )
+    };
+    vec![
+        side("x1", face.x1),
+        side("y1", face.y1),
+        side("x2", face.x2),
+        side("y2", face.y2),
+        field("reference[face][image]", "regenerate"),
+    ]
+}
+
+/// A new deposit of `files`, one page each, private from its upload.
+#[must_use]
+pub fn upload(title: &str, files: Vec<(String, String, String)>) -> MediaCall {
+    let mut call = call(
+        "POST",
+        "",
+        vec![
+            field("deposit[type]", "autres"),
+            field("deposit[private]", "1"),
+            field("deposit[title]", title),
+        ],
+    );
+    call.form.files = files
+        .into_iter()
+        .enumerate()
+        .map(|(page, (name, mime, data))| MediaFile {
+            field: format!("deposit[views][{page}][uploadedFile]"),
+            name,
+            mime,
+            data,
+        })
+        .collect();
+    call
+}
+
+/// Makes a deposit private.
+#[must_use]
+pub fn make_private(deposit: i64, title: &str) -> MediaCall {
+    call(
+        "PUT",
+        &format!("/{deposit}"),
+        vec![
+            field("deposit[title]", title),
+            field("deposit[type]", "autres"),
+            field("deposit[private]", "1"),
+        ],
+    )
+}
+
+/// Deletes a deposit, its references with it.
+#[must_use]
+pub fn delete_deposit(deposit: i64) -> MediaCall {
+    call("DELETE", &format!("/{deposit}"), Vec::new())
+}
+
+/// Names a person on a page, boxed when `face` is given.
+#[must_use]
+pub fn link(
+    deposit: i64,
+    view: i64,
+    person: &Referenced<'_>,
+    face: Option<&FacePosition>,
+) -> MediaCall {
+    let mut fields = vec![
+        field("reference[firstname]", person.first_name),
+        field("reference[lastname]", person.surname),
+        field("reference[geneweb][ref]", person.key),
+        field(
+            "reference[geneweb][public]",
+            if person.public { "1" } else { "0" },
+        ),
+    ];
+    fields.extend(face.map(box_fields).unwrap_or_default());
+    call(
+        "POST",
+        &format!("/{deposit}/views/{view}/references"),
+        fields,
+    )
+}
+
+/// Boxes a reference that has no box: Geneanet keeps the box of one that
+/// has, which [`clear_box`] removes first.
+#[must_use]
+pub fn set_box(deposit: i64, view: i64, reference: i64, face: &FacePosition) -> MediaCall {
+    call(
+        "PATCH",
+        &format!("/{deposit}/views/{view}/references/{reference}"),
+        box_fields(face),
+    )
+}
+
+/// Removes the box of a reference.
+#[must_use]
+pub fn clear_box(deposit: i64, view: i64, reference: i64) -> MediaCall {
+    call(
+        "PATCH",
+        &format!("/{deposit}/views/{view}/references/{reference}"),
+        vec![field("reference[face]", "")],
+    )
+}
+
+/// Removes a reference.
+#[must_use]
+pub fn unlink(deposit: i64, view: i64, reference: i64) -> MediaCall {
+    call(
+        "DELETE",
+        &format!("/{deposit}/views/{view}/references/{reference}"),
+        Vec::new(),
+    )
+}
+
+/// Writes a page's transcript; an empty one clears it.
+#[must_use]
+pub fn transcript(deposit: i64, view: i64, text: &str) -> MediaCall {
+    call(
+        "POST",
+        &format!("/{deposit}/views/{view}/transcripts"),
+        vec![field("transcript[content]", text)],
+    )
+}

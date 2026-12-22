@@ -90,8 +90,8 @@ pub use family_child::FamilyChildRepo;
 pub use family_spouse::FamilySpouseRepo;
 pub use gedcom_kept::GedcomKeptRepo;
 pub use geneanet::{
-    GeneanetBase, GeneanetIdentity, GeneanetLink, GeneanetRecord, GeneanetRepo, HistoryCursor,
-    LocalChanges,
+    GeneanetBase, GeneanetHeld, GeneanetIdentity, GeneanetLink, GeneanetRecord, GeneanetRepo,
+    HistoryCursor, LocalChanges,
 };
 pub use history::{AuditFilter, HistoryRepo, NewRecordVersion, VersionHead};
 pub use invitation::{InvitationEnd, InvitationRepo, NewInvitation, TreeInvitation};

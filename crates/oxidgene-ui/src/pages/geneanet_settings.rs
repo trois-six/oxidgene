@@ -12,16 +12,17 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use dioxus::prelude::*;
 use futures_channel::mpsc::{UnboundedReceiver, unbounded};
+use oxidgene_core::id::Id;
 use uuid::Uuid;
 
 use crate::api::{
     ApiClient, GeneanetAnswer, GeneanetAnswers, GeneanetApply, GeneanetChangeKind,
     GeneanetEventLabel, GeneanetFieldChoice, GeneanetLinkChoices, GeneanetLinkProposal,
     GeneanetLinkStart, GeneanetManualMatch, GeneanetMediaChange, GeneanetMediaChangeKind,
-    GeneanetRead, GeneanetReceipt, GeneanetRecordChange, GeneanetRefusal, GeneanetRefusalReason,
-    GeneanetRequest, GeneanetRequestKind, GeneanetResolution, GeneanetReview, GeneanetReviewRecord,
-    GeneanetSide, GeneanetStatus, GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase,
-    GeneanetUnmatched,
+    GeneanetOrphanDeposit, GeneanetRead, GeneanetReceipt, GeneanetRecordChange, GeneanetRefusal,
+    GeneanetRefusalReason, GeneanetRequest, GeneanetRequestKind, GeneanetResolution,
+    GeneanetReview, GeneanetReviewRecord, GeneanetSide, GeneanetStatus, GeneanetStep,
+    GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched, GeneanetUnsentMedium,
 };
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::person_picker::PersonPicker;
@@ -266,7 +267,7 @@ async fn run_step(
     let (paced, bulk): (Vec<_>, Vec<_>) = requests.into_iter().partition(|request| {
         matches!(
             request.kind,
-            GeneanetRequestKind::Saisie | GeneanetRequestKind::History
+            GeneanetRequestKind::Saisie | GeneanetRequestKind::History | GeneanetRequestKind::Media
         )
     });
     let mut answers = Vec::with_capacity(wanted);
@@ -429,7 +430,9 @@ async fn apply_review(
         }
         Ok(receipt) => {
             let writes = (tools.status)()
-                .filter(|status| status.record_writes && receipt.waiting > 0)
+                .filter(|status| {
+                    status.record_writes && receipt.waiting + receipt.waiting_media > 0
+                })
                 .and_then(|status| status.base);
             view.set(View::Receipt(receipt));
             on_changed.call(());
@@ -572,7 +575,8 @@ fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>
     let tools_review = tools.clone();
     let tools_send = tools.clone();
     let base_send = base.clone();
-    let can_send = status.record_writes && status.waiting > 0;
+    let waiting_media = status.waiting_media;
+    let can_send = status.record_writes && status.waiting + waiting_media > 0;
     let refused = status.refused.clone();
     let tools_replace = tools.clone();
     let tree_id = tools.tree_id;
@@ -581,6 +585,11 @@ fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>
             h3 { class: "settings-card-title", {i18n.t_args("geneanet_sync.linked_title", &[("base", &base)])} }
             p { class: "settings-card-desc", {i18n.t_args("geneanet_sync.last_sync", &[("date", &synced)])} }
             p { class: "settings-card-desc", {i18n.t_args("geneanet_sync.waiting", &[("count", &waiting)])} }
+            if waiting_media > 0 {
+                p { class: "settings-card-desc",
+                    {i18n.t_args("geneanet_sync.waiting_media", &[("count", &waiting_media.to_string())])}
+                }
+            }
             YesNoOption {
                 label: i18n.t("geneanet_sync.record_writes"),
                 hint: i18n.t("geneanet_sync.record_writes_hint"),
@@ -1023,7 +1032,11 @@ fn ReviewCard(tools: Tools, review: GeneanetReview, on_changed: EventHandler<()>
     let opening = Filter::first_listing(&review.records);
     let mut filter = use_signal(move || opening);
     let mut choices = use_signal(HashMap::<String, Choice>::new);
-    let postponed_media = use_signal(HashSet::<String>::new);
+    let media_choices = MediaChoices {
+        postponed: use_signal(HashSet::new),
+        send: use_signal(HashSet::new),
+        delete: use_signal(HashSet::new),
+    };
     let mut working = use_signal(|| false);
     let records = review.records.clone();
     let count = |f: Filter| records.iter().filter(|r| f.shows(r)).count().to_string();
@@ -1046,7 +1059,7 @@ fn ReviewCard(tools: Tools, review: GeneanetReview, on_changed: EventHandler<()>
     let mut keep_all_geneanet = keep_all.clone();
     let tools_apply = tools.clone();
     let apply = move |_| {
-        let body = apply_body(&choices(), &postponed_media());
+        let body = apply_body(&choices(), &media_choices.picked());
         working.set(true);
         spawn(apply_review(
             api.clone(),
@@ -1067,7 +1080,7 @@ fn ReviewCard(tools: Tools, review: GeneanetReview, on_changed: EventHandler<()>
     rsx! {
         div { class: "settings-card geneanet-sync-review",
             h3 { class: "settings-card-title", {i18n.t("geneanet_sync.review_title")} }
-            if records.is_empty() && review.media.is_empty() {
+            if records.is_empty() && review.media.is_empty() && review.orphan_deposits.is_empty() {
                 p { class: "settings-card-desc", {i18n.t("geneanet_sync.review_empty")} }
             }
             ReadSummary { read: review.read.clone() }
@@ -1101,8 +1114,14 @@ fn ReviewCard(tools: Tools, review: GeneanetReview, on_changed: EventHandler<()>
             if !review.media.is_empty() {
                 h4 { class: "geneanet-sync-subtitle", {i18n.t("geneanet_sync.media_title")} }
                 for change in review.media.clone() {
-                    MediaReview { key: "{change.id}", change, postponed: postponed_media }
+                    MediaReview { key: "{change.id}", change, postponed: media_choices.postponed }
                 }
+            }
+            if !review.orphan_deposits.is_empty() {
+                OrphanDeposits { deposits: review.orphan_deposits.clone(), chosen: media_choices.delete }
+            }
+            if !review.unsent_media.is_empty() {
+                UnsentMedia { media: review.unsent_media.clone(), chosen: media_choices.send }
             }
             if review.indexed_records > 0 {
                 p { class: "settings-card-desc",
@@ -1215,7 +1234,7 @@ fn BusyButton(label: String, busy: bool, disabled: bool, onclick: EventHandler<(
 }
 
 /// What Apply sends.
-fn apply_body(choices: &HashMap<String, Choice>, postponed: &HashSet<String>) -> GeneanetApply {
+fn apply_body(choices: &HashMap<String, Choice>, media: &PickedMedia) -> GeneanetApply {
     GeneanetApply {
         resolutions: choices
             .iter()
@@ -1233,7 +1252,129 @@ fn apply_body(choices: &HashMap<String, Choice>, postponed: &HashSet<String>) ->
                     .collect(),
             })
             .collect(),
-        postponed_media: postponed.iter().cloned().collect(),
+        postponed_media: media.postponed.iter().cloned().collect(),
+        send_media: media.send.iter().copied().collect(),
+        delete_deposits: media.delete.iter().cloned().collect(),
+    }
+}
+
+/// The reader's choices on the review's media.
+#[derive(Clone, Copy)]
+struct MediaChoices {
+    /// Geneanet's changes left out of this sync.
+    postponed: Signal<HashSet<String>>,
+    /// The media to send to Geneanet.
+    send: Signal<HashSet<Id>>,
+    /// The deposits to delete on Geneanet.
+    delete: Signal<HashSet<String>>,
+}
+
+impl MediaChoices {
+    fn picked(&self) -> PickedMedia {
+        PickedMedia {
+            postponed: (self.postponed)(),
+            send: (self.send)(),
+            delete: (self.delete)(),
+        }
+    }
+}
+
+/// The choices of [`MediaChoices`] as Apply sends them.
+#[derive(Default)]
+struct PickedMedia {
+    postponed: HashSet<String>,
+    send: HashSet<Id>,
+    delete: HashSet<String>,
+}
+
+/// Adds `value` to `set`, or takes it out.
+fn toggle<T: Eq + std::hash::Hash + 'static>(mut set: Signal<HashSet<T>>, value: T) {
+    let mut set = set.write();
+    if !set.remove(&value) {
+        set.insert(value);
+    }
+}
+
+/// The deposits whose medium was deleted in OxidGene: each deleted on
+/// Geneanet only when ticked (docs/geneanet-sync.md §10.3).
+#[component]
+fn OrphanDeposits(
+    deposits: Vec<GeneanetOrphanDeposit>,
+    chosen: Signal<HashSet<String>>,
+) -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        h4 { class: "geneanet-sync-subtitle", {i18n.t("geneanet_sync.orphans_title")} }
+        p { class: "settings-card-desc", {i18n.t("geneanet_sync.orphans_desc")} }
+        ul { class: "geneanet-sync-picks",
+            for deposit in deposits {
+                li { key: "{deposit.id}",
+                    label {
+                        input {
+                            r#type: "checkbox",
+                            checked: chosen.read().contains(&deposit.id),
+                            onchange: {
+                                let id = deposit.id.clone();
+                                move |_| toggle(chosen, id.clone())
+                            },
+                        }
+                        span { {deposit.title.clone().unwrap_or_else(|| i18n.t("geneanet_sync.untitled"))} }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The media Geneanet does not hold: none is sent unless ticked, and each
+/// is sent private (docs/geneanet-sync.md §10.3).
+#[component]
+fn UnsentMedia(media: Vec<GeneanetUnsentMedium>, chosen: Signal<HashSet<Id>>) -> Element {
+    let i18n = use_i18n();
+    let mut chosen_all = chosen;
+    let mut chosen_none = chosen;
+    let all: HashSet<Id> = media.iter().map(|medium| medium.media_id).collect();
+    let count = media.len().to_string();
+    let picked = chosen.read().len().to_string();
+    rsx! {
+        h4 { class: "geneanet-sync-subtitle",
+            {i18n.t_args("geneanet_sync.unsent_title", &[("count", &count), ("picked", &picked)])}
+        }
+        p { class: "settings-card-desc", {i18n.t("geneanet_sync.unsent_desc")} }
+        div { class: "geneanet-sync-actions",
+            button {
+                class: "btn btn-sm btn-outline",
+                r#type: "button",
+                onclick: move |_| chosen_all.set(all.clone()),
+                {i18n.t("geneanet_sync.pick_all")}
+            }
+            button {
+                class: "btn btn-sm btn-outline",
+                r#type: "button",
+                onclick: move |_| chosen_none.set(HashSet::new()),
+                {i18n.t("geneanet_sync.pick_none")}
+            }
+        }
+        ul { class: "geneanet-sync-picks",
+            for medium in media {
+                li { key: "{medium.media_id}",
+                    label {
+                        input {
+                            r#type: "checkbox",
+                            checked: chosen.read().contains(&medium.media_id),
+                            onchange: move |_| toggle(chosen, medium.media_id),
+                        }
+                        span { "{medium.title}" }
+                        span { class: "text-muted", {medium.persons.join(", ")} }
+                        if medium.pages > 1 {
+                            span { class: "text-muted",
+                                {i18n.t_args("geneanet_sync.unsent_pages", &[("count", &medium.pages.to_string())])}
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -1690,8 +1831,17 @@ mod tests {
                 ..Choice::default()
             },
         );
-        let body = apply_body(&choices, &HashSet::from(["m:d1".to_owned()]));
+        let body = apply_body(
+            &choices,
+            &PickedMedia {
+                postponed: HashSet::from(["m:d1".to_owned()]),
+                delete: HashSet::from(["m:o5".to_owned()]),
+                ..PickedMedia::default()
+            },
+        );
         assert_eq!(body.resolutions[0].fields[0].path, "notes");
         assert_eq!(body.postponed_media, ["m:d1"]);
+        assert_eq!(body.delete_deposits, ["m:o5"]);
+        assert!(body.send_media.is_empty());
     }
 }

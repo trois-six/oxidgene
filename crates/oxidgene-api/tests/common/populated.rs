@@ -18,7 +18,7 @@ use axum::http::{Method, Request, header};
 use http_body_util::BodyExt;
 use oxidgene_db::entities::sea_enums::GeneanetBaseKind;
 use oxidgene_db::repo::{
-    GeneanetBase, GeneanetIdentity, GeneanetLink, GeneanetRecord, GeneanetRepo,
+    GeneanetBase, GeneanetHeld, GeneanetIdentity, GeneanetLink, GeneanetRecord, GeneanetRepo,
 };
 use oxidgene_db::sea_orm::DatabaseConnection;
 use serde_json::{Value, json};
@@ -311,6 +311,18 @@ impl Builder<'_> {
         )
         .await
         .expect("links the tree");
+        let held = GeneanetHeld {
+            id: Uuid::now_v7(),
+            tree_id,
+            deposit_id: 1,
+            reference: None,
+            label: Some("Deposit A".to_owned()),
+            boxed: false,
+            delete_confirmed: false,
+        };
+        GeneanetRepo::save_held(db, tree_id, &[held])
+            .await
+            .expect("a held deposit");
         let identity = |record| GeneanetIdentity {
             deposit_id: Some(1),
             view_id: Some(10),

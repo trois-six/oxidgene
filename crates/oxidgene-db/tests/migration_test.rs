@@ -37,6 +37,7 @@ const TABLES: &[&str] = &[
     "geneanet_link",
     "geneanet_identity",
     "geneanet_base",
+    "geneanet_held",
 ];
 
 #[tokio::test]
@@ -210,6 +211,10 @@ async fn assert_tables_and_columns(db: &DatabaseConnection) {
         (
             "geneanet_base",
             "id, tree_id, kind, entity_id, remote_key, remote_index, record, format_version, digest",
+        ),
+        (
+            "geneanet_held",
+            "id, tree_id, deposit_id, view_id, reference_id, label, boxed, delete_confirmed",
         ),
         ("note", "media_id"),
         (

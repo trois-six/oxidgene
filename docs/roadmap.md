@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-12-22T09:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-22T15:00:00Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -774,8 +774,11 @@ the desktop ([Geneanet Synchronisation](geneanet-sync.md)):
 - [x] Phase 3, creations: the persons and families created in OxidGene
   created on Geneanet through a relative it holds, as the website creates
   them, then written whole.
-- [ ] Phase 3, the rest: the media writes (deposit, link, unlink,
-  deletion).
+- [x] Phase 3, media: the media chosen in the review uploaded as private
+  deposits, links, boxes and transcripts following OxidGene's, and a
+  deleted medium's deposit deleted once confirmed.
+- [ ] Verify the media writes from the desktop on a real account, private
+  deposits only.
 
 ## 13. Definition of done
 

@@ -2,7 +2,9 @@
 //! and replies (docs/geneanet-sync.md §3).
 
 use oxidgene_geneanet::key::RemoteKey;
-use oxidgene_geneanet::script::{HistoryFeed, SyncReply, ipc_history, ipc_saisie};
+use oxidgene_geneanet::model::FacePosition;
+use oxidgene_geneanet::script::{HistoryFeed, SyncReply, ipc_history, ipc_media_at, ipc_saisie};
+use oxidgene_geneanet::sync::media;
 use oxidgene_geneanet::sync::proto::{read, write};
 use oxidgene_geneanet::sync::request::{self, Base, Mode};
 use prost::Message;
@@ -324,4 +326,71 @@ fn the_window_replies_parse_into_bytes_or_an_error() {
         panic!("a history reply");
     };
     assert!(answer.data().unwrap_err().to_string().contains("HTTP 403"));
+}
+
+#[test]
+fn an_upload_is_private_and_carries_its_pages_in_order() {
+    let page = |name: &str| (name.to_owned(), "image/png".to_owned(), "AAAA".to_owned());
+    let call = media::upload("Letter", vec![page("a.png"), page("b.png")]);
+    assert_eq!(call.url, "/media/api/deposits");
+    assert_eq!(call.form.method, "POST");
+    let private = ("deposit[private]".to_owned(), "1".to_owned());
+    assert!(call.form.fields.contains(&private), "{call:?}");
+    let files: Vec<(&str, &str)> = call
+        .form
+        .files
+        .iter()
+        .map(|file| (file.field.as_str(), file.name.as_str()))
+        .collect();
+    assert_eq!(
+        files,
+        [
+            ("deposit[views][0][uploadedFile]", "a.png"),
+            ("deposit[views][1][uploadedFile]", "b.png"),
+        ]
+    );
+}
+
+#[test]
+fn a_reference_carries_its_person_and_its_box_in_whole_percentages() {
+    let person = media::Referenced {
+        first_name: "Person A",
+        surname: "Branch A",
+        key: "branch a|person a|0",
+        public: false,
+    };
+    let face = FacePosition {
+        x1: 10.4,
+        y1: 20.6,
+        x2: 30.0,
+        y2: 140.0,
+    };
+    let call = media::link(5, 50, &person, Some(&face));
+    assert_eq!(call.url, "/media/api/deposits/5/views/50/references");
+    let value = |name: &str| {
+        let field = call.form.fields.iter().find(|(field, _)| field == name);
+        field.map(|(_, value)| value.as_str())
+    };
+    assert_eq!(
+        value("reference[geneweb][ref]"),
+        Some("branch a|person a|0")
+    );
+    assert_eq!(value("reference[geneweb][public]"), Some("0"));
+    assert_eq!(value("reference[face][position][x1]"), Some("10"));
+    assert_eq!(value("reference[face][position][y1]"), Some("21"));
+    assert_eq!(value("reference[face][position][y2]"), Some("100"));
+}
+
+#[test]
+fn the_media_script_sends_to_the_media_api_alone() {
+    let form = serde_json::to_string(&media::delete_deposit(5).form).unwrap();
+    let script = ipc_media_at(7, "/media/api/deposits/5", &form);
+    assert!(script.contains(r#"const url = "/media/api/deposits/5""#));
+    assert!(script.contains("kind: 'media', id: 7"));
+    assert!(script.contains("window.__oxidgeneSync"));
+    for elsewhere in ["https://example.com/", "/media/api/../account"] {
+        let script = ipc_media_at(7, elsewhere, &form);
+        assert!(script.contains(r#"const url = """#), "{elsewhere}");
+        assert!(!script.contains(elsewhere));
+    }
 }

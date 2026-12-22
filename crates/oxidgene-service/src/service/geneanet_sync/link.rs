@@ -579,6 +579,7 @@ impl LinkSession {
         GeneanetRepo::save_base(txn, tree_id, &rewrites).await?;
         GeneanetRepo::insert_base(txn, &inserts).await?;
         self.save_link(txn, tree_id).await?;
+        super::held::reconcile(txn, tree_id, None).await?;
 
         let touched: Vec<Uuid> = writer.touched.iter().copied().collect();
         let affected = invalidation::affected_persons_of_all(txn, &touched).await?;

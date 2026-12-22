@@ -17,8 +17,8 @@ use oxidgene_contract::geneanet_sync::{
 };
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_db::repo::{
-    GeneanetIdentity, GeneanetRecord, GeneanetRepo, MediaLinkRepo, MediaRepo, NoteFilter, NoteRepo,
-    VignettePatch, VignetteRepo,
+    GeneanetHeld, GeneanetIdentity, GeneanetRecord, GeneanetRepo, MediaLinkRepo, MediaRepo,
+    NoteFilter, NoteRepo, VignettePatch, VignetteRepo,
 };
 use oxidgene_db::sea_orm::ConnectionTrait;
 use oxidgene_geneanet::Manifest;
@@ -88,13 +88,14 @@ enum Action {
 }
 
 /// The base of a box: Geneanet's rectangle.
-fn box_text(face: &FacePosition) -> String {
+pub(super) fn box_text(face: &FacePosition) -> String {
     serde_json::to_string(&[face.x1, face.y1, face.x2, face.y2]).unwrap_or_default()
 }
 
-/// The base of a transcript: its text's hash.
-fn hash(text: &str) -> String {
-    Sha256::digest(text.trim().as_bytes())
+/// The base of a transcript: the hash of its text, the same for Geneanet's
+/// plain text and the note OxidGene stores of it.
+pub(super) fn hash(text: &str) -> String {
+    Sha256::digest(oxidgene_db::html::plain_note_text(text).as_bytes())
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect()
@@ -121,7 +122,9 @@ impl MediaSession {
         tree_id: Uuid,
     ) -> Result<Vec<String>, OxidGeneError> {
         let identities = GeneanetRepo::identities_in_tree(db, tree_id).await?;
-        let known = Known::of(&identities);
+        let held = GeneanetRepo::held_in_tree(db, tree_id).await?;
+        let mut known = Known::of(&identities);
+        known.hold(&held);
         self.keys.clone_from(&known.keys);
         self.persons.clone_from(&known.persons);
         let urls = self.new_deposits(&known);
@@ -225,6 +228,11 @@ impl MediaSession {
 }
 
 impl MediaRead {
+    /// The collection read.
+    pub(super) const fn manifest(&self) -> &Manifest {
+        &self.manifest
+    }
+
     /// The changes the review lists.
     pub(super) fn view(&self) -> Vec<GeneanetMediaChange> {
         self.changes
@@ -286,6 +294,8 @@ struct Known<'a> {
     deposits: HashSet<i64>,
     by_reference: HashMap<i64, Vec<&'a GeneanetIdentity>>,
     pages: HashMap<(i64, i64), &'a GeneanetIdentity>,
+    /// The references whose link and box were deleted in OxidGene.
+    unlinked: HashSet<i64>,
 }
 
 impl<'a> Known<'a> {
@@ -297,11 +307,26 @@ impl<'a> Known<'a> {
             deposits: HashSet::new(),
             by_reference: HashMap::new(),
             pages: HashMap::new(),
+            unlinked: HashSet::new(),
         };
         for identity in identities {
             known.add(identity);
         }
         known
+    }
+
+    /// What the tree held and deleted is no news from Geneanet: its
+    /// deposits are known, its references wait to be removed there
+    /// (docs/geneanet-sync.md §10.3).
+    fn hold(&mut self, held: &[GeneanetHeld]) {
+        for row in held {
+            self.deposits.insert(row.deposit_id);
+            if let Some((_, reference)) = row.reference
+                && !self.by_reference.contains_key(&reference)
+            {
+                self.unlinked.insert(reference);
+            }
+        }
     }
 
     fn add(&mut self, identity: &'a GeneanetIdentity) {
@@ -369,6 +394,9 @@ fn reference_changes(
     let Some(reference_id) = reference.id else {
         return Vec::new();
     };
+    if known.unlinked.contains(&reference_id) {
+        return Vec::new();
+    }
     let key = reference.geneweb_ref.clone();
     let name = name_of(
         reference.firstname.as_deref(),

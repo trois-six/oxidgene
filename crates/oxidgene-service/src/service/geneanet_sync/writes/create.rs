@@ -312,6 +312,8 @@ impl WriteSession {
                 Ok(Outcome::Asked(job))
             }
             Ask::Reread => Box::pin(self.recorded(db, job, answer)).await,
+            // The media are written once no record is left.
+            Ask::Media => Ok(Outcome::Done),
         }
     }
 
