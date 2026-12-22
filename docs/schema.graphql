@@ -3105,6 +3105,50 @@ enum GqlGeneanetRecordKind {
 }
 
 """
+A waiting record the record-by-record writes left unwritten.
+"""
+type GqlGeneanetRefusal {
+	"""
+	The person or family in the tree; its last state once deleted.
+	"""
+	entityId: ID!
+	"""
+	A person's name and years, a family's two spouses.
+	"""
+	label: String!
+	"""
+	Why it was left.
+	"""
+	reason: GqlGeneanetRefusalReason!
+	"""
+	Geneanet's own words, when it refused the write.
+	"""
+	message: String
+}
+
+"""
+Why a waiting record was left unwritten.
+"""
+enum GqlGeneanetRefusalReason {
+	"""
+	Geneanet refused the write.
+	"""
+	GENEANET
+	"""
+	The record names a person Geneanet does not hold yet.
+	"""
+	NOT_ON_GENEANET
+	"""
+	A family's spouses changed, which no write of the family makes.
+	"""
+	SPOUSES_CHANGED
+	"""
+	A person to delete still has families on Geneanet.
+	"""
+	FAMILIES_REMAIN
+}
+
+"""
 One request for the window to send.
 """
 type GqlGeneanetRequest {
@@ -3314,6 +3358,11 @@ type GqlGeneanetStatus {
 	a switch the user turns on themselves (docs/geneanet-sync.md §11.1).
 	"""
 	recordWrites: Boolean!
+	"""
+	The waiting records the last writes left unwritten, and why
+	(docs/geneanet-sync.md §9.1).
+	"""
+	refused: [GqlGeneanetRefusal!]!
 }
 
 """
@@ -3414,6 +3463,11 @@ enum GqlGeneanetSyncPhase {
 	The new media's bytes: `done` of `total`.
 	"""
 	FETCHING
+	"""
+	The record-by-record writes on Geneanet: `done` of `total`
+	(docs/geneanet-sync.md §9.1).
+	"""
+	WRITING
 	"""
 	Nothing more to read: the matching or the review is ready.
 	"""
@@ -7048,6 +7102,11 @@ type MutationRoot {
 	as `PUT /trees/{treeId}/geneanet/sync/record-writes` does.
 	"""
 	setGeneanetRecordWrites(treeId: ID!, enabled: Boolean!): GqlGeneanetStatus!
+	"""
+	Start writing tree `treeId`'s waiting records on Geneanet, as
+	`POST /trees/{treeId}/geneanet/sync/writes` does.
+	"""
+	startGeneanetWrites(treeId: ID!, base: String!): GqlGeneanetStep!
 	"""
 	Start a synchronisation of tree `treeId`, as
 	`POST /trees/{treeId}/geneanet/sync/start` does.

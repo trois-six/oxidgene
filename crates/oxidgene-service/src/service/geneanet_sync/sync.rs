@@ -325,7 +325,9 @@ impl SyncSession {
                     self.read.media = self.media.take().map(MediaSession::finish);
                     self.review = Some(Review::build(context.db, &self.link, &self.read).await?);
                 }
-                GeneanetSyncPhase::Ready => return Ok(self.step()),
+                // A sync never writes: its pass of writes is a session of
+                // its own.
+                GeneanetSyncPhase::Ready | GeneanetSyncPhase::Writing => return Ok(self.step()),
             }
             if !self.conversation.idle() {
                 return Ok(self.step());

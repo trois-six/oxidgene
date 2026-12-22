@@ -33,6 +33,10 @@ pub struct Model {
     /// an import recorded before it.
     #[sea_orm(column_type = "Text", nullable)]
     pub remote_record: Option<String>,
+    /// Why Geneanet refused OxidGene's last write of the record, or what
+    /// keeps it from being written (docs/geneanet-sync.md §9.1).
+    #[sea_orm(column_type = "Text", nullable)]
+    pub refusal: Option<String>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

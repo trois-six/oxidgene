@@ -151,6 +151,7 @@ async fn a_base_row_outlives_its_record() {
         digest: Some("fixture-digest".to_owned()),
         waiting: false,
         remote_record: None,
+        refusal: None,
     };
     GeneanetRepo::insert_base(&db, std::slice::from_ref(&row))
         .await
@@ -211,6 +212,7 @@ async fn an_identity_is_rewritten_in_place_and_unlinking_keeps_what_names_a_gene
         digest: None,
         waiting: false,
         remote_record: None,
+        refusal: None,
     };
     GeneanetRepo::save_base(&db, tree, std::slice::from_ref(&row))
         .await
@@ -269,6 +271,7 @@ async fn an_identity_is_rewritten_in_place_and_unlinking_keeps_what_names_a_gene
             remote_index: None,
             waiting: false,
             remote_record: None,
+            refusal: None,
             ..row
         }]
     );

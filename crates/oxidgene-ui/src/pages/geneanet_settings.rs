@@ -18,9 +18,10 @@ use crate::api::{
     ApiClient, GeneanetAnswer, GeneanetAnswers, GeneanetApply, GeneanetChangeKind,
     GeneanetEventLabel, GeneanetFieldChoice, GeneanetLinkChoices, GeneanetLinkProposal,
     GeneanetLinkStart, GeneanetManualMatch, GeneanetMediaChange, GeneanetMediaChangeKind,
-    GeneanetRead, GeneanetReceipt, GeneanetRecordChange, GeneanetRequest, GeneanetRequestKind,
-    GeneanetResolution, GeneanetReview, GeneanetReviewRecord, GeneanetSide, GeneanetStatus,
-    GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,
+    GeneanetRead, GeneanetReceipt, GeneanetRecordChange, GeneanetRefusal, GeneanetRefusalReason,
+    GeneanetRequest, GeneanetRequestKind, GeneanetResolution, GeneanetReview, GeneanetReviewRecord,
+    GeneanetSide, GeneanetStatus, GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase,
+    GeneanetUnmatched,
 };
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::person_picker::PersonPicker;
@@ -155,6 +156,10 @@ fn progress_line(i18n: &I18n, progress: &Progress) -> String {
         ),
         GeneanetSyncPhase::Fetching if progress.total > 0 => i18n.t_args(
             "geneanet_sync.reading_media",
+            &[("done", &done), ("total", &total)],
+        ),
+        GeneanetSyncPhase::Writing => i18n.t_args(
+            "geneanet_sync.writing",
             &[("done", &done), ("total", &total)],
         ),
         GeneanetSyncPhase::Media => i18n.t("geneanet_sync.reading_collection"),
@@ -403,6 +408,64 @@ async fn synchronise(api: ApiClient, tools: Tools, i18n: I18n, base: String) {
     }
 }
 
+/// Applies the review: its receipt, or the review again when the tree
+/// changed meanwhile. With the record-by-record writes on, what then waits
+/// for Geneanet is written there at once.
+async fn apply_review(
+    api: ApiClient,
+    tools: Tools,
+    i18n: I18n,
+    body: GeneanetApply,
+    on_changed: EventHandler<()>,
+    mut working: Signal<bool>,
+) {
+    let (mut view, mut error) = (tools.view, tools.error);
+    match api.apply_geneanet_sync(tools.tree_id, &body).await {
+        Ok(receipt) if receipt.review_changed => {
+            if let Ok(review) = api.geneanet_review(tools.tree_id).await {
+                view.set(View::Review(review));
+            }
+            error.set(Some(i18n.t("geneanet_sync.review_changed")));
+        }
+        Ok(receipt) => {
+            let writes = (tools.status)()
+                .filter(|status| status.record_writes && receipt.waiting > 0)
+                .and_then(|status| status.base);
+            view.set(View::Receipt(receipt));
+            on_changed.call(());
+            working.set(false);
+            if let Some(base) = writes {
+                write_waiting(api.clone(), tools.clone(), i18n, base).await;
+            }
+        }
+        Err(_) => error.set(Some(i18n.t("geneanet_sync.failure_server"))),
+    }
+    working.set(false);
+}
+
+/// The waiting records written on Geneanet, one at a time
+/// (docs/geneanet-sync.md §9.1); the status is read again after.
+async fn write_waiting(api: ApiClient, tools: Tools, i18n: I18n, base: String) {
+    let mut status = tools.status;
+    if !begin(&tools) {
+        return;
+    }
+    let outcome = async {
+        let (mut rx, read, _) =
+            open_window(&tools.bridge, window_strings(&i18n), Some(base)).await?;
+        let step = api
+            .start_geneanet_writes(tools.tree_id, &read)
+            .await
+            .map_err(|_| "geneanet_sync.failure_server")?;
+        converse(&api, &tools, &mut rx, step).await
+    }
+    .await;
+    finish(&tools, &i18n, outcome);
+    if let Ok(read) = api.geneanet_sync_status(tools.tree_id).await {
+        status.set(Some(read));
+    }
+}
+
 /// The replacement of the Geneanet tree (docs/geneanet-sync.md §9.2): the
 /// file, saved where the user chooses, then Geneanet's page for them to send
 /// it. Saving nothing cancels it.
@@ -505,7 +568,12 @@ fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>
     let review_held = status.review;
     let api_review = api.clone();
     let api_writes = api.clone();
+    let api_send = api.clone();
     let tools_review = tools.clone();
+    let tools_send = tools.clone();
+    let base_send = base.clone();
+    let can_send = status.record_writes && status.waiting > 0;
+    let refused = status.refused.clone();
     let tools_replace = tools.clone();
     let tree_id = tools.tree_id;
     rsx! {
@@ -526,12 +594,31 @@ fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>
                     });
                 },
             }
+            if !refused.is_empty() {
+                h4 { class: "geneanet-sync-subtitle", {i18n.t("geneanet_sync.refused_title")} }
+                ul { class: "geneanet-sync-warnings",
+                    for refusal in refused {
+                        li { key: "{refusal.entity_id}", {refusal_line(&i18n, &refusal)} }
+                    }
+                }
+            }
             div { class: "geneanet-sync-actions",
                 BusyButton {
                     label: i18n.t("geneanet_sync.synchronise"),
                     busy: running,
                     disabled: busy,
                     onclick: move |()| { spawn(synchronise(api.clone(), tools.clone(), i18n, base.clone())); },
+                }
+                if can_send {
+                    button {
+                        class: "btn btn-outline",
+                        r#type: "button",
+                        disabled: busy,
+                        onclick: move |_| {
+                            spawn(write_waiting(api_send.clone(), tools_send.clone(), i18n, base_send.clone()));
+                        },
+                        {i18n.t("geneanet_sync.send_waiting")}
+                    }
                 }
                 if review_held {
                     button {
@@ -957,27 +1044,18 @@ fn ReviewCard(tools: Tools, review: GeneanetReview, on_changed: EventHandler<()>
         }
     };
     let mut keep_all_geneanet = keep_all.clone();
+    let tools_apply = tools.clone();
     let apply = move |_| {
-        let api = api.clone();
-        let (mut view, mut error) = (tools.view, tools.error);
         let body = apply_body(&choices(), &postponed_media());
         working.set(true);
-        spawn(async move {
-            match api.apply_geneanet_sync(tools.tree_id, &body).await {
-                Ok(receipt) if receipt.review_changed => {
-                    if let Ok(review) = api.geneanet_review(tools.tree_id).await {
-                        view.set(View::Review(review));
-                    }
-                    error.set(Some(i18n.t("geneanet_sync.review_changed")));
-                }
-                Ok(receipt) => {
-                    view.set(View::Receipt(receipt));
-                    on_changed.call(());
-                }
-                Err(_) => error.set(Some(i18n.t("geneanet_sync.failure_server"))),
-            }
-            working.set(false);
-        });
+        spawn(apply_review(
+            api.clone(),
+            tools_apply.clone(),
+            i18n,
+            body,
+            on_changed,
+            working,
+        ));
     };
     let replaceable = replaceable(&review);
     let tools_replace = tools.clone();
@@ -1447,6 +1525,26 @@ fn ReceiptCard(tools: Tools, receipt: GeneanetReceipt) -> Element {
             }
         }
     }
+}
+
+/// A record the writes left waiting, and why, in a line.
+fn refusal_line(i18n: &I18n, refusal: &GeneanetRefusal) -> String {
+    let why = match (refusal.reason, refusal.message.as_deref()) {
+        (GeneanetRefusalReason::Geneanet, Some(message)) => {
+            i18n.t_args("geneanet_sync.refused_by_geneanet", &[("message", message)])
+        }
+        (GeneanetRefusalReason::Geneanet, None) => i18n.t("geneanet_sync.refused_without_reason"),
+        (GeneanetRefusalReason::NotOnGeneanet, _) => {
+            i18n.t("geneanet_sync.refused_not_on_geneanet")
+        }
+        (GeneanetRefusalReason::SpousesChanged, _) => {
+            i18n.t("geneanet_sync.refused_spouses_changed")
+        }
+        (GeneanetRefusalReason::FamiliesRemain, _) => {
+            i18n.t("geneanet_sync.refused_families_remain")
+        }
+    };
+    format!("{} — {why}", refusal.label)
 }
 
 fn change_key(change: GeneanetRecordChange) -> &'static str {

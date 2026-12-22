@@ -139,6 +139,20 @@ pub async fn start(
     ))
 }
 
+/// POST /api/v1/trees/:tree_id/geneanet/sync/writes
+///
+/// Start writing the waiting records on Geneanet, one at a time. Answers
+/// the first step's requests; the answers go to `…/sync/answers`.
+pub async fn start_writes(
+    State(state): State<AppState>,
+    Path(tree_id): Path<Uuid>,
+    Json(body): Json<StartSync>,
+) -> Result<Json<GeneanetStep>, ApiError> {
+    Ok(Json(
+        geneanet_sync::start_writes(&context(&state), tree_id, &body.base).await?,
+    ))
+}
+
 /// POST /api/v1/trees/:tree_id/geneanet/sync/answers
 ///
 /// The answers to the last step's requests. Answers the next step.

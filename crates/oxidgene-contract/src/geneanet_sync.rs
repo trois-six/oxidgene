@@ -105,6 +105,9 @@ pub enum GeneanetSyncPhase {
     Media,
     /// The new media's bytes: `done` of `total`.
     Fetching,
+    /// The record-by-record writes on Geneanet: `done` of `total`
+    /// (docs/geneanet-sync.md §9.1).
+    Writing,
     /// Nothing more to read: the matching or the review is ready.
     Ready,
 }
@@ -194,6 +197,46 @@ pub struct GeneanetStatus {
     /// Whether OxidGene writes its changes on Geneanet record by record,
     /// a switch the user turns on themselves (docs/geneanet-sync.md §11.1).
     pub record_writes: bool,
+    /// The waiting records the last writes left unwritten, and why
+    /// (docs/geneanet-sync.md §9.1).
+    pub refused: Vec<GeneanetRefusal>,
+}
+
+/// A waiting record the record-by-record writes left unwritten.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetRefusal")
+)]
+pub struct GeneanetRefusal {
+    /// The person or family in the tree; its last state once deleted.
+    pub entity_id: Id,
+    /// A person's name and years, a family's two spouses.
+    pub label: String,
+    /// Why it was left.
+    pub reason: GeneanetRefusalReason,
+    /// Geneanet's own words, when it refused the write.
+    pub message: Option<String>,
+}
+
+/// Why a waiting record was left unwritten.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::Enum),
+    graphql(name = "GqlGeneanetRefusalReason")
+)]
+#[serde(rename_all = "snake_case")]
+pub enum GeneanetRefusalReason {
+    /// Geneanet refused the write.
+    Geneanet,
+    /// The record names a person Geneanet does not hold yet.
+    NotOnGeneanet,
+    /// A family's spouses changed, which no write of the family makes.
+    SpousesChanged,
+    /// A person to delete still has families on Geneanet.
+    FamiliesRemain,
 }
 
 /// The file that replaces the Geneanet tree, or why there is none

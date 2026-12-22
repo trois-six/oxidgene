@@ -26,6 +26,7 @@ mod media;
 mod records;
 mod review;
 mod sync;
+mod writes;
 
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -81,6 +82,7 @@ impl std::fmt::Debug for Sessions {
 enum Session {
     Link(Box<link::LinkSession>),
     Sync(Box<sync::SyncSession>),
+    Write(Box<writes::WriteSession>),
 }
 
 impl Sessions {
@@ -244,6 +246,7 @@ pub async fn status(
         can_replace: link.replaced_at.is_none() && sessions.review_settled(tree_id),
         replaced_at: link.replaced_at,
         record_writes: link.record_writes,
+        refused: writes::refusals(db, tree_id).await?,
     })
 }
 
@@ -405,6 +408,18 @@ pub async fn answer(
             let step = sync.answer(context, tree_id, answers).await;
             (Session::Sync(sync), step)
         }
+        Session::Write(mut writes) => {
+            let step = writes.answer(context.db, answers).await;
+            if writes.finished() {
+                tracing::info!(
+                    written = writes.written,
+                    left = writes.left,
+                    "a pass of Geneanet writes ended"
+                );
+                return step;
+            }
+            (Session::Write(writes), step)
+        }
     };
     match step {
         Ok(step) if step.failure.is_none() => {
@@ -413,6 +428,41 @@ pub async fn answer(
         }
         other => other,
     }
+}
+
+/// Starts writing tree `tree_id`'s waiting records on Geneanet, one at a
+/// time (docs/geneanet-sync.md §9.1). `base` is the base name the window
+/// read, which must be the linked tree's; the record-by-record writes must
+/// be on. A review held is dropped: the writes change the bases it was
+/// built on.
+pub async fn start_writes(
+    context: &SyncContext<'_>,
+    tree_id: Uuid,
+    base: &str,
+) -> Result<GeneanetStep, OxidGeneError> {
+    TreeRepo::get(context.db, tree_id).await?;
+    let Some(link) = GeneanetRepo::link(context.db, tree_id).await? else {
+        return Err(not_linked());
+    };
+    if !link.record_writes {
+        return Err(OxidGeneError::Conflict(
+            "the record-by-record writes on Geneanet are off".to_owned(),
+        ));
+    }
+    context.sessions.forget(tree_id);
+    if link.replaced_at.is_some() {
+        return Ok(failed(GeneanetSyncFailure::ReplacementPending));
+    }
+    if link.base != base {
+        return Ok(failed(GeneanetSyncFailure::WrongTree));
+    }
+    let (session, step) = writes::WriteSession::start(context.db, &link).await?;
+    if !session.finished() {
+        context
+            .sessions
+            .put(tree_id, Session::Write(Box::new(session)));
+    }
+    Ok(step)
 }
 
 /// The review of the sync under way.

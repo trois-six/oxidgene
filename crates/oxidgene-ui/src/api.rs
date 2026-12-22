@@ -64,10 +64,10 @@ pub use oxidgene_contract::geneanet_sync::{
     GeneanetAnswer, GeneanetAnswers, GeneanetApply, GeneanetChangeKind, GeneanetEventLabel,
     GeneanetFieldChoice, GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart,
     GeneanetManualMatch, GeneanetMediaChange, GeneanetMediaChangeKind, GeneanetPush, GeneanetRead,
-    GeneanetReceipt, GeneanetRecordChange, GeneanetRecordKind, GeneanetRequest,
-    GeneanetRequestKind, GeneanetResolution, GeneanetReview, GeneanetReviewLine,
-    GeneanetReviewRecord, GeneanetSide, GeneanetStatus, GeneanetStep, GeneanetSyncFailure,
-    GeneanetSyncPhase, GeneanetUnmatched,
+    GeneanetReceipt, GeneanetRecordChange, GeneanetRecordKind, GeneanetRefusal,
+    GeneanetRefusalReason, GeneanetRequest, GeneanetRequestKind, GeneanetResolution,
+    GeneanetReview, GeneanetReviewLine, GeneanetReviewRecord, GeneanetSide, GeneanetStatus,
+    GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched,
 };
 pub use oxidgene_contract::import::{GeneanetImportSummary, ImportSummary, IsolatedPerson};
 pub use oxidgene_contract::job::{
@@ -4117,6 +4117,20 @@ impl ApiClient {
         self.put(
             &format!("/api/v1/trees/{tree_id}/geneanet/sync/record-writes"),
             &serde_json::json!({ "enabled": enabled }),
+        )
+        .await
+    }
+
+    /// Starts writing the waiting records on the Geneanet tree `base`
+    /// names, one at a time.
+    pub async fn start_geneanet_writes(
+        &self,
+        tree_id: Uuid,
+        base: &str,
+    ) -> Result<GeneanetStep, ApiError> {
+        self.post(
+            &format!("/api/v1/trees/{tree_id}/geneanet/sync/writes"),
+            &serde_json::json!({ "base": base }),
         )
         .await
     }

@@ -325,6 +325,11 @@ const REST: &[(&str, &str, Requirement)] = &[
         Tree(P::Import),
     ),
     (
+        "POST",
+        "/trees/{tree_id}/geneanet/sync/writes",
+        Tree(P::Import),
+    ),
+    (
         "GET",
         "/trees/{tree_id}/geneanet/sync/review",
         Tree(P::Import),
@@ -939,6 +944,7 @@ const GRAPHQL: &[(&str, Requirement)] = &[
     ("confirmGeneanetLink", Tree(P::Import)),
     ("startGeneanetSync", Tree(P::Import)),
     ("setGeneanetRecordWrites", Tree(P::Import)),
+    ("startGeneanetWrites", Tree(P::Import)),
     ("answerGeneanet", Tree(P::Import)),
     ("geneanetReview", Tree(P::Import)),
     ("applyGeneanetSync", Tree(P::Import)),

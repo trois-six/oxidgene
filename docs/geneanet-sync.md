@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-21T19:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-21T23:30:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -28,7 +28,10 @@ the identities imports record, the link, the reading of both histories and
 the records they name, the merge, the review and Geneanet's changes applied
 to OxidGene. Phase 2, the full push, is implemented but not yet verified
 (§12, V5): it is not to be used on a real tree before. Phase 3, the
-record-by-record writes to Geneanet, is not implemented.** The delivery phases are in §13
+record-by-record writes to Geneanet, writes the changes and deletions of
+persons and families (§9.1); the creation of persons and families on
+Geneanet and the media writes (§10.3) are not implemented yet, and wait
+or go by the full push.** The delivery phases are in §13
 and in the [Roadmap](roadmap.md). The surfaces of §3 were observed in a
 browser on 2026-12-07 and are recorded, anonymized, in [Geneanet Upload API
 §14](geneanet-upload-api.md).
@@ -744,7 +747,33 @@ differences found at the link are settled at once.
 ### 9.1 Record by record (phase 3)
 
 When `record_writes` is on, each person or family to write is sent with the
-mode of §3 that matches the change, one request at a time. A person write
+mode of §3 that matches the change, one request at a time. The records
+written are those whose base waits (§6.5), that Geneanet holds and whose
+Geneanet state is not left to review (`remote_record`): a pass of writes
+starts after **Apply** when the switch is on, and from the card's **Send
+the waiting changes**, in the Geneanet window as a sync runs
+(`POST …/geneanet/sync/writes`, `oxidgene-service`'s
+`geneanet_sync::writes`). Families are deleted first, then persons and
+families written, then persons deleted, as the website deletes a person
+only once their families are gone. Each record goes through:
+
+1. its index, when its identity has none (a link from an export, which
+   carries no index, leaves them unknown): the graph of the person's key,
+   or of a family's first spouse, whose other spouse's node names the
+   family (§6.2); a record Geneanet does not find so waits;
+2. a read just before the write: a person whose `digest` is not the base's,
+   or a family whose state is not the base's, changed on Geneanet since,
+   and is left waiting for the next sync, which merges it — nothing is
+   overwritten;
+3. the write, sent again once when the base answers `409` (§6.4);
+4. after a write Geneanet took, another read: the base takes Geneanet's
+   state and `digest` as written, waiting still when it differs from
+   OxidGene's, and the person's identity the key and index it then has (a
+   write may rename them). A deletion's base goes.
+
+Every base is saved as its answer arrives: a pass interrupted keeps what
+it wrote, and the next one goes on from the records still waiting. A person
+write
 sends the whole `Person` read at step 2 with the changed fields replaced;
 links to other persons use `PersonLink` with the index of the linked person,
 or `create_link = create` for a person created by the same sync. A write
@@ -779,9 +808,12 @@ holds and the canonical form does not goes back as it came:
   a change of spouse is no write of the family alone and waits, as does a
   record naming a person Geneanet does not hold yet.
 
-A failed write leaves the record pending with Geneanet's warnings, shown in
-the review at the next sync; the others go on. An interrupted sync resumes
-from its pending writes.
+A write Geneanet refuses leaves the record waiting with Geneanet's
+reason (`geneanet_base.refusal`, its `base_warnings` in its own words);
+one OxidGene cannot make yet keeps a reason of its own: a record naming a
+person not on Geneanet, a family whose spouses changed, a person whose
+families remain on Geneanet. The others go on. The status lists them
+(`refused`), and the card shows them until a pass writes them.
 
 ### 9.2 Full push (phase 2)
 

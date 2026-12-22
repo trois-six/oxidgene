@@ -954,6 +954,7 @@ enum GeneanetBase {
     Digest,
     Waiting,
     RemoteRecord,
+    Refusal,
 }
 
 #[derive(DeriveIden)]
@@ -2822,6 +2823,9 @@ async fn create_geneanet(manager: &SchemaManager<'_>) -> Result<(), DbErr> {
                 // yet reviewed: the export's record at a link whose base an
                 // import recorded before it.
                 .col(text_null(GeneanetBase::RemoteRecord))
+                // Why Geneanet refused OxidGene's last write of the record,
+                // or what keeps it from being written (phase 3).
+                .col(text_null(GeneanetBase::Refusal))
                 .check(enum_check::<sea_enums::GeneanetBaseKind>(
                     "geneanet_base",
                     "kind",

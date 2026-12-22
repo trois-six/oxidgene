@@ -828,6 +828,7 @@ impl Writes {
             digest: item.digest.clone(),
             waiting: is_waiting,
             remote_record: None,
+            refusal: None,
         });
         let person = record.kind == GeneanetBaseKind::Person;
         let key = item.key.clone().filter(|_| person);

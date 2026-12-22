@@ -249,6 +249,10 @@ pub struct GeneanetBase {
     /// reviewed, in the same form: the export's record at a link whose base
     /// an import recorded before it (docs/geneanet-sync.md §4).
     pub remote_record: Option<String>,
+    /// Why Geneanet refused OxidGene's last write of the record, in
+    /// Geneanet's words, or what keeps it from being written, as a code
+    /// starting with `@` (docs/geneanet-sync.md §9.1).
+    pub refusal: Option<String>,
 }
 
 /// The records of a tree its change history names after a point
@@ -464,6 +468,7 @@ impl GeneanetRepo {
                 digest: Set(row.digest.clone()),
                 waiting: Set(row.waiting),
                 remote_record: Set(row.remote_record.clone()),
+                refusal: Set(row.refusal.clone()),
             });
             geneanet_base::Entity::insert_many(models)
                 .exec(db)
@@ -497,6 +502,7 @@ impl GeneanetRepo {
                 digest: model.digest,
                 waiting: model.waiting,
                 remote_record: model.remote_record,
+                refusal: model.refusal,
             })
             .collect())
     }

@@ -349,6 +349,7 @@ impl Builder<'_> {
                 digest: Some("fixture-digest".to_owned()),
                 waiting: false,
                 remote_record: None,
+                refusal: None,
             }],
         )
         .await

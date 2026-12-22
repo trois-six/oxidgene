@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-12-13T11:55:19Z }
+generated: { by: human:maintainer, at: 2026-12-21T23:30:00Z }
 ---
 
 
@@ -881,6 +881,7 @@ unlink.
 | `digest` | String? | The Geneanet `digest` read with the record |
 | `waiting` | bool | OxidGene's state differs from `record` and waits to be sent to Geneanet; `false` by default |
 | `remote_record` | Text? | Geneanet's state found since `record` and not yet reviewed, in the same form: the export's record at a link whose base predates it |
+| `refusal` | Text? | Why Geneanet refused OxidGene's last write of the record, in Geneanet's words, or what keeps it from being written, as a code starting with `@` ([Geneanet Synchronisation §9.1](geneanet-sync.md)) |
 
 Indexes, each led by `tree_id`: `entity_id`, `remote_key`, `remote_index`.
 

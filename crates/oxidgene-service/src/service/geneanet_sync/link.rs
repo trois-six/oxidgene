@@ -1226,6 +1226,7 @@ pub(super) fn base_row<T: canonical::Canonical>(
         digest: None,
         waiting: false,
         remote_record: None,
+        refusal: None,
     }
 }
 
@@ -1246,6 +1247,7 @@ mod tests {
             digest: None,
             waiting: false,
             remote_record: None,
+            refusal: None,
         }
     }
 
