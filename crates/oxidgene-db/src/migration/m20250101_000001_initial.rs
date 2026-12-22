@@ -1,10 +1,10 @@
 //! Initial migration: create the full OxidGene schema in one shot.
 //!
-//! The product is unreleased and its databases are recreated from source
-//! imports, so this migration is the complete current schema — tables,
-//! columns, indexes and the backend-specific search table — rather than an
-//! incremental history of intermediate representations. A schema change
-//! edits it; nothing converts data from an earlier shape.
+//! Frozen on 2026-12-22: tables, columns, indexes and the backend-specific
+//! search table as they were that day. It is never edited; a schema change
+//! is a migration after it. The `CHECK` lists it builds from the enums of
+//! the code are part of it: a change of such an enum spells out here the
+//! values it had.
 
 use oxidgene_core::access::AuthorKind;
 use oxidgene_core::enums::{DocumentCategory, ExclusionKind};

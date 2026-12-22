@@ -269,7 +269,7 @@ fn is_file_backed_sqlite(database_url: &str) -> bool {
 }
 
 /// Bring the database to this build's schema: [`schema_state`], which
-/// refuses a SQLite file created with another schema, then
+/// refuses a SQLite file whose schema this build does not know, then
 /// [`apply_migrations`].
 ///
 /// Spanned as `startup.migrate`: it runs before any request, and without a
@@ -283,14 +283,14 @@ pub async fn run_migrations(db: &DatabaseConnection) -> Result<(), MigrationErro
 /// Apply the pending migrations to `db`, which [`schema_state`] found in
 /// `state`: the second step of [`run_migrations`], for a caller with
 /// something to do between the two — the desktop, which copies the file
-/// before a migration changes it. A database this run creates records the
-/// digest of its schema.
+/// before a migration changes it. A SQLite database records the digest of
+/// the schema it is left with.
 pub async fn apply_migrations(
     db: &DatabaseConnection,
     state: SchemaState,
 ) -> Result<(), MigrationError> {
     migrate(db).await?;
-    if state == SchemaState::Fresh {
+    if state != SchemaState::Unchecked {
         record_schema(db).await?;
     }
     info!("Migrations applied successfully");

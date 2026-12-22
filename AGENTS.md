@@ -180,11 +180,12 @@ before adding a crate or a dependency between crates.
   place search, is released after the same idle delay. Cache nothing else,
   there or elsewhere, without specifying what, its bound and its
   invalidation first.
-- Until the first release, the schema is the single initial migration
-  (`m20250101_000001_initial.rs`): a schema change edits it, with no dated
-  migration and no data conversion, and existing databases are recreated and
-  reimported. The migration mechanism stays for the incremental migrations
-  that follow the release.
+- A schema change is a new migration, `mYYYYMMDD_NNNNNN_<what>.rs`, appended
+  to `Migrator` and `SCHEMA_DIGESTS` (`oxidgene-db/src/migration/mod.rs`),
+  for SQLite and PostgreSQL. It upgrades existing databases in place, keeps
+  their data, and is tested on the rows it changes. Never edit a migration
+  already committed, nor a list of the code it reads: a test compares the
+  schema each one leaves with its digest (`architecture.md` §9).
 - All primary keys use UUID v7.
 - Collection list endpoints use cursor-based pagination; the exceptions,
   such as offset-paged person search, are listed in `api.md` (Pagination).

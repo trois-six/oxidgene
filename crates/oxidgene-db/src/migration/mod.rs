@@ -1,10 +1,9 @@
 //! Database migrations for OxidGene.
 //!
-//! While the product is unreleased, the schema is one consolidated initial
-//! migration: a schema change edits it, and existing databases are recreated
-//! and their genealogy reimported. The migrator and its `seaql_migrations`
-//! table stay so that, once released, changes can ship as incremental
-//! migrations appended here.
+//! A schema change is a new migration (docs/architecture.md §9): a file
+//! `mYYYYMMDD_NNNNNN_<what>.rs`, `NNNNNN` following the last one's, appended
+//! to [`Migrator`] and to [`SCHEMA_DIGESTS`]. A migration here is never
+//! edited again: databases it was applied to are upgraded in place.
 
 pub mod m20250101_000001_initial;
 
@@ -18,3 +17,12 @@ impl MigratorTrait for Migrator {
         vec![Box::new(m20250101_000001_initial::Migration)]
     }
 }
+
+/// Each migration, in order, with the digest of the SQLite schema it leaves
+/// (`oxidgene_db::repo::schema_digest`): what tells the files this build may
+/// open. A test migrates an empty database step by step and compares; a
+/// digest here changes only with a migration no one has applied yet.
+pub const SCHEMA_DIGESTS: &[(&str, &str)] = &[(
+    "m20250101_000001_initial",
+    "4469e5b5c9348c395d609992d9f363bc00a39030c8f2a8f93b707c6cf9d6926b",
+)];

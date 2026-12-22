@@ -3,7 +3,7 @@ type: "API Specification"
 title: "Assistant Access (MCP)"
 description: "Model Context Protocol server built into the desktop binary: tools that each name their tree, read-only by default and writing only when the launch command opts in, stdio transport, consent, history, and its relation to REST and GraphQL."
 tags: [oxidgene, specification, api, mcp, privacy]
-generated: { by: human:maintainer, at: 2026-12-03T06:56:43Z }
+generated: { by: human:maintainer, at: 2026-12-22T17:00:00Z }
 ---
 
 # Assistant Access (MCP)
@@ -103,9 +103,9 @@ subcommand is part of it, not a separate binary.
 1. Resolve the platform data directory, as the desktop application does, and
    open `oxidgene.db` read-write **without creating it**. A missing database
    is a startup error.
-2. Apply the same migrations as desktop startup. Applied migrations are
-   recorded, so this does nothing on a database the desktop has already
-   opened. A file created with another schema than this version's is a
+2. Check the file's schema. The session applies no migration: a file with a
+   pending one, which the application applies after copying it, or whose
+   schema this version does not know, is a
    startup error that tells the user to open the application
    ([Architecture §8.4](architecture.md#84-desktop-database-safety)); the
    session takes no snapshot and runs no integrity check.

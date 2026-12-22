@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-12-22T15:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-22T17:00:00Z }
 ---
 
 
@@ -12,23 +12,19 @@ generated: { by: human:maintainer, at: 2026-12-22T15:00:00Z }
 > Part of the [OxidGene Specifications](index.md).
 > See also: [Architecture](architecture.md) · [API Contract](api.md)
 
-Source of truth in code: `crates/oxidgene-core/src/types/` (domain structs), `crates/oxidgene-core/src/enums.rs` (enums), `crates/oxidgene-db/src/entities/` (SeaORM entities), `crates/oxidgene-db/src/migration/m20250101_000001_initial.rs` (the complete current schema).
+Source of truth in code: `crates/oxidgene-core/src/types/` (domain structs), `crates/oxidgene-core/src/enums.rs` (enums), `crates/oxidgene-db/src/entities/` (SeaORM entities), `crates/oxidgene-db/src/migration/m20250101_000001_initial.rs` and the migrations after it (the schema).
 
-While the product is unreleased, the migrator registers only this initial
-migration, including all current tables, indexes, the person search's
-tables, and background-job trace context; a schema change edits it.
-Databases created with an earlier schema must be recreated and their genealogy
-reimported; running the consolidated migration is not an in-place upgrade. A
-SQLite file says which schema it was created with — `schema_meta` holds,
-under the key `schema_digest`, the digest of the schema at its creation —
-and one created with another than the running build's is refused rather
-than opened ([Architecture §8.4](architecture.md#84-desktop-database-safety)).
+The initial migration creates every current table, index, the person
+search's tables, and background-job trace context; a schema change is a new
+migration after it, which upgrades existing databases in place and keeps
+their data ([Architecture §9](architecture.md#9-project-structure)). A SQLite
+file says which schema it holds — `schema_meta` holds, under the key
+`schema_digest`, the digest of the schema its last migration left — and one
+whose schema this version does not know is refused rather than opened
+([Architecture §8.4](architecture.md#84-desktop-database-safety)).
 `schema_meta` exists on SQLite only: a PostgreSQL schema is the migrator's
 alone.
-Once the product is released, changes ship as incremental migrations instead
-([Architecture §9](architecture.md)), after the steps the first release must
-take first ([Development §6.1](development.md#61-first-release-the-schema)).
-Runtime projection versioning remains independent of this schema reset (see
+Runtime projection versioning remains independent of the migrations (see
 §4.1).
 
 ---
@@ -1925,9 +1921,8 @@ The tables of EPIC G, specified in [Authentication](authentication.md),
 the access scopes (§6.5), `access_event` (§6.7), `person_visibility`
 (§6.8), the exclusions (§6.9), the authors, actors and tree visibility
 of §6.10, and the notifications, their preferences and the mail outbox of
-§6.11 exist; the others are planned and arrive with their phase. Until the first
-release they are added to the single initial migration, like every schema
-change, and databases are recreated. They are part of the one schema both
+§6.11 exist; the others are planned and arrive with their phase. Each
+is added by a migration. They are part of the one schema both
 backends share; only the web build writes them, and they stay empty on the
 desktop ([Authentication §7](authentication.md#7-web-build-only-the-desktop-is-unchanged)).
 Every key is a UUID v7. The enumerated columns access is decided on —

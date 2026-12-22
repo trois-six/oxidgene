@@ -215,7 +215,7 @@ pub async fn open_local_database(
 }
 
 /// What the desktop's file holds, once it is safe to migrate: its schema
-/// is this build's, and a file about to be changed by a migration has been
+/// is one this build knows, and a file about to be changed by a migration has been
 /// copied. Otherwise, why it is not opened.
 async fn local_schema(
     db: &DatabaseConnection,
@@ -227,8 +227,8 @@ async fn local_schema(
         Err(MigrationError::SchemaMismatch) => {
             error!(
                 error = "database_incompatible",
-                "The database file was created with another schema than this version's: \
-                 it is left as it is, to be recreated and its genealogy reimported"
+                "The database file holds a schema this version does not know, a later \
+                 version's or one that never shipped: it is left as it is"
             );
             return Err(DatabaseHealth::incompatible());
         }

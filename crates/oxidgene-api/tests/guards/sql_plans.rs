@@ -31,8 +31,8 @@
 //! same searches' plans are checked on PostgreSQL by the repository tests
 //! `just test-postgres` runs (`person_search_test`).
 //!
-//! Fixing a failure: add the index the statement needs (in the initial
-//! migration while the product is unreleased), or filter by an indexed
+//! Fixing a failure: add the index the statement needs (in a new
+//! migration), or filter by an indexed
 //! column; declare a read that must see every row in `WHOLE_TREE_READS`
 //! with why. For a sorted page, add the index whose columns are the
 //! filter's equalities then the order's (`(tree_id, id)`), or declare in

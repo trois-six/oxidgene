@@ -12,7 +12,7 @@
 use std::path::Path;
 
 use oxidgene_api::mcp::Access;
-use oxidgene_db::repo::{MigrationError, connect, run_migrations};
+use oxidgene_db::repo::{MigrationError, SchemaState, connect, schema_state};
 
 /// Serve MCP until the client closes standard input. Returns the exit status.
 ///
@@ -40,10 +40,16 @@ pub fn run(db_path: &Path, access: Access) -> i32 {
             eprintln!("oxidgene-desktop mcp: failed to open the database");
             return 1;
         };
-        // The same single migration the application applies at startup; on a
-        // database it has already opened this changes nothing.
-        match run_migrations(&db).await {
-            Ok(()) => {}
+        // Only the application migrates the file, after copying it.
+        match schema_state(&db).await {
+            Ok(SchemaState::Existing { pending: false }) => {}
+            Ok(_) => {
+                eprintln!(
+                    "oxidgene-desktop mcp: the database is not up to date with this version \
+                     of OxidGene; open the application once first"
+                );
+                return 1;
+            }
             Err(MigrationError::SchemaMismatch) => {
                 eprintln!(
                     "oxidgene-desktop mcp: the database was created by another version of \
@@ -52,7 +58,7 @@ pub fn run(db_path: &Path, access: Access) -> i32 {
                 return 1;
             }
             Err(MigrationError::Database(_)) => {
-                eprintln!("oxidgene-desktop mcp: failed to prepare the database");
+                eprintln!("oxidgene-desktop mcp: failed to read the database");
                 return 1;
             }
         }

@@ -7232,7 +7232,7 @@
     "error.database_damaged": "Die Datenbankdatei ist beschädigt, daher ändert OxidGene sie nicht mehr. Sie können Ihre Stammbäume noch exportieren; schließen Sie danach OxidGene und stellen Sie den neuesten Schnappschuss wieder her.",
     "database.dangling_one": "Die Prüfung der Datenbankdatei hat {count} Zeile gefunden, die auf einen nicht vorhandenen Datensatz verweist. OxidGene speichert Ihre Änderungen weiterhin und kopiert die Datei täglich; das Protokoll der Anwendung nennt die Zeile.",
     "database.dangling_other": "Die Prüfung der Datenbankdatei hat {count} Zeilen gefunden, die auf nicht vorhandene Datensätze verweisen. OxidGene speichert Ihre Änderungen weiterhin und kopiert die Datei täglich; das Protokoll der Anwendung nennt die Zeilen.",
-    "error.database_incompatible": "Diese Datenbank wurde von einer anderen Version von OxidGene erstellt und kann von dieser Version nicht geöffnet werden. Ihre Datei wurde nicht verändert: Erstellen Sie die Datenbank neu und importieren Sie Ihre Genealogie erneut.",
+    "error.database_incompatible": "Diese Datenbank wurde von einer anderen Version von OxidGene erstellt, und diese Version kann sie nicht öffnen. Ihre Datei wurde nicht verändert. Installieren Sie die neueste Version von OxidGene; wenn Sie sie bereits haben, legen Sie die Datenbank neu an und importieren Sie Ihre Genealogie erneut.",
     "error.conflict": "Diese Änderung steht im Widerspruch zum aktuellen Stand des Stammbaums oder zu einer anderen laufenden Aufgabe. Laden Sie die Seite neu und versuchen Sie es erneut.",
     "error.forbidden": "Sie sind dazu nicht berechtigt.",
     "error.invalid_file": "Diese Datei konnte nicht gelesen werden: Sie ist beschädigt oder ihr Format wird nicht unterstützt.",

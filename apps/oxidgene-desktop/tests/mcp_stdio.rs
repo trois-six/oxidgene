@@ -30,6 +30,17 @@ fn mcp_command(data_home: &std::path::Path, args: &[&str]) -> Command {
     command
 }
 
+/// The database the application creates at its first launch.
+fn create_database(data_home: &std::path::Path) {
+    let file = data_home.join("oxidgene/oxidgene.db");
+    let url = format!("sqlite://{}?mode=rwc", file.display());
+    tokio::runtime::Runtime::new().unwrap().block_on(async {
+        let db = oxidgene_db::repo::connect(&url).await.unwrap();
+        oxidgene_db::repo::run_migrations(&db).await.unwrap();
+        db.close().await.unwrap();
+    });
+}
+
 /// Run a session of the command line `args` over a fresh database:
 /// initialize, then send each of `requests` (a method and its params) with
 /// ids from 2 on.
@@ -40,9 +51,7 @@ fn mcp_command(data_home: &std::path::Path, args: &[&str]) -> Command {
 fn session(args: &[&str], requests: &[&str]) -> Vec<Value> {
     let data_home = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(data_home.path().join("oxidgene")).unwrap();
-    // An empty file stands for a database the application created: the
-    // subcommand applies the migrations to it.
-    std::fs::File::create(data_home.path().join("oxidgene/oxidgene.db")).unwrap();
+    create_database(data_home.path());
 
     let mut child = mcp_command(data_home.path(), args).spawn().unwrap();
     // Drained as it comes: at debug level the server logs every answer, a
@@ -168,4 +177,21 @@ fn no_database_is_created_where_the_application_never_ran() {
     assert_eq!(output.status.code(), Some(1));
     assert!(output.stdout.is_empty());
     assert!(!data_home.path().join("oxidgene/oxidgene.db").exists());
+}
+
+#[test]
+fn a_database_not_migrated_is_left_to_the_application() {
+    let data_home = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(data_home.path().join("oxidgene")).unwrap();
+    std::fs::File::create(data_home.path().join("oxidgene/oxidgene.db")).unwrap();
+
+    let output = mcp_command(data_home.path(), &["mcp"]).output().unwrap();
+
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.is_empty());
+    let errors = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        errors.contains("open the application once first"),
+        "{errors}"
+    );
 }

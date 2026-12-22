@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-12-07T21:14:41Z }
+generated: { by: human:maintainer, at: 2026-12-22T17:00:00Z }
 ---
 
 
@@ -1692,29 +1692,25 @@ its database is PostgreSQL's, which its operator backs up and restores
 with PostgreSQL's own tools (dumps, base backups and write-ahead log
 archiving), and whose schema the migrator alone manages.
 
-**Schema identity.** While the product is unreleased the schema is the
-single initial migration, edited in place
-([Data Model](data-model.md)): a file created by an earlier edit of it
-counts as migrated and would be opened with a schema the code no longer
-matches. A SQLite database therefore records, when it is created, the
-digest of its schema in `schema_meta` — the SHA-256 of every object of
-`sqlite_master` but SQLite's own, in name order — and an existing file is
-opened only when the digest it recorded is the one this build creates,
-which is computed at start by migrating a scratch in-memory database: no
-value is kept by hand, and editing the migration is all it takes to refuse
-the files of the previous edit. A file that recorded another digest, or
-none, is left untouched. A server or a worker on a SQLite file ends with
+**Schema identity.** A migration is never edited once committed
+([§9](#9-project-structure)): the digest of the SQLite schema each one leaves —
+the SHA-256 of every object of `sqlite_master` but SQLite's own, in name
+order — is kept beside it (`oxidgene_db::migration::SCHEMA_DIGESTS`), and a
+test migrates an empty database step by step and compares. A SQLite
+database records in `schema_meta` the digest of the last migration it was
+given, and an existing file is opened only when every migration applied to
+it is one this build knows and the digest it recorded is one of theirs. A
+file of an earlier version is then upgraded in place, after its copy
+(below). Any other — a later version's, or one made by an edit that never
+shipped — is left untouched. A server or a worker on such a SQLite file ends with
 `database_migration` (`error.kind = schema_mismatch`); the desktop starts on an empty in-memory database that no request reaches
 and answers every request `503 database_incompatible`, which the UI
-translates: the database must be recreated and the genealogy imported
-again. The assistant's session (`oxidgene-desktop mcp`, [MCP](mcp.md))
-refuses such a file too, telling its user to open the application; it
-takes no snapshot and runs no integrity check, which are the
-application's. The check holds while the initial migration is the only
-one: once an incremental migration exists, a migrated file's schema no
-longer reads like a freshly created one's, and the first release has to
-replace the comparison
-([Development §6.1](development.md#61-first-release-the-schema)).
+translates: install the latest version, or else recreate the database and
+import the genealogy again. The assistant's session (`oxidgene-desktop
+mcp`, [MCP](mcp.md)) refuses such a file too, and one with a pending
+migration, telling its user to open the application: the session migrates
+nothing, takes no snapshot and runs no integrity check, which are the
+application's.
 
 **Snapshots.** A snapshot is a consistent copy of the database written with
 `VACUUM INTO` to `snapshots/oxidgene-<UTC time>.db` in the state directory
@@ -1965,17 +1961,29 @@ shipped application: it generates the [place dictionary](place-dictionary.md)
 from open data and is never linked into a product binary. There is no
 separate command-line application.
 
-**Migrations.** While the product is unreleased, the schema is one
-consolidated initial migration
-(`oxidgene-db/src/migration/m20250101_000001_initial.rs`) that creates the
-complete current SQLite or PostgreSQL schema: tables, columns, indexes, the
-backend-specific search storage, the history, and durable background jobs. A
-schema change edits that migration; no dated migration is added and no data
-is converted. A database created with an earlier schema is deleted and its
-genealogy reimported, not upgraded in place. The mechanism stays — the
-`Migrator`, `run_migrations` at every start, `rollback_migrations`, and the
-`seaql_migrations` table recording what ran — so that once the product is
-released, schema changes ship as incremental migrations appended after the
-initial one and existing installs upgrade in place. This policy does not
+**Migrations.** A schema change is a new migration, a file
+`mYYYYMMDD_NNNNNN_<what>.rs` of `oxidgene-db/src/migration/`, numbered after
+the last one and appended to `Migrator` and to `SCHEMA_DIGESTS`
+([§8.4](#84-desktop-database-safety)). The first,
+`m20250101_000001_initial.rs`, creates the complete schema of the day it was
+frozen (2026-12-22): tables, columns, indexes, the backend-specific search
+storage, the history, and durable background jobs. `run_migrations` applies
+the pending ones at every start, and `seaql_migrations` records what ran.
+
+- A migration committed is never edited, nor what it reads from the code: a
+  `CHECK` built from an enum's values would change with the enum. Adding a
+  value to such an enum is a migration that rewrites the constraint, and the
+  earlier migration then spells out the values it was written with.
+- It upgrades existing databases in place, on SQLite and PostgreSQL, and
+  keeps their data: a new column has a default or is filled, a change of
+  what a column means converts its rows.
+- It ships with a test that stops the migrator just before it, writes
+  fictitious rows of the kinds it changes, applies it, and checks that they
+  survived, converted.
+- On the web it runs while older replicas still serve
+  ([§4](#4-backend-architecture)): it adds before it removes.
+- It implements `down`, which the tests run.
+
+Migrations do not
 replace runtime `PROJECTION_SCHEMA_VERSION` checks and lazy rebuilding of
 stale person projections (see [Data Model §4](data-model.md)).

@@ -3,7 +3,7 @@ type: "Product Specification"
 title: "Messaging and Notifications"
 description: "Communication between the users of a web deployment: in-app notifications and their preferences and email sent through the operator's SMTP relay from a worker-processed outbox, with translated templates, daily digests and one-click unsubscribe, implemented; and, planned, end-to-end encrypted one-to-one and group conversations over Messaging Layer Security with per-device browser keys, a public key directory, passphrase-protected key backup and key verification, delivered by long poll, with blocking, reporting, moderation, rate limits, retention, erasure, API, interface outline, dependencies and tests."
 tags: [oxidgene, specification, messaging, notifications, email, encryption, mls, privacy, api, ui]
-generated: { by: human:maintainer, at: 2026-12-07T06:06:21Z }
+generated: { by: human:maintainer, at: 2026-12-22T17:00:00Z }
 ---
 
 # Messaging and Notifications
@@ -477,8 +477,7 @@ Past a limit, `429 rate_limited`
 
 ## 10. Data model
 
-The tables, added to the single initial migration until the first
-release ([Data Model §6.11](data-model.md#611-notifications-mail-and-messaging)).
+The tables, each added by a migration ([Data Model §6.11](data-model.md#611-notifications-mail-and-messaging)).
 Every key is a UUID v7. `notification`, `notification_preference` and
 `mail_outbox` exist; the others are planned.
 

@@ -7232,7 +7232,7 @@
     "error.database_damaged": "Il file del database è danneggiato, quindi OxidGene non lo modifica più. Puoi ancora esportare i tuoi alberi; poi chiudi OxidGene e ripristina l’istantanea più recente.",
     "database.dangling_one": "Il controllo del file del database ha trovato {count} riga che punta a un record inesistente. OxidGene continua a salvare le tue modifiche e a copiare il file ogni giorno; il registro dell’applicazione indica la riga.",
     "database.dangling_other": "Il controllo del file del database ha trovato {count} righe che puntano a record inesistenti. OxidGene continua a salvare le tue modifiche e a copiare il file ogni giorno; il registro dell’applicazione indica le righe.",
-    "error.database_incompatible": "Questo database è stato creato da un’altra versione di OxidGene e questa versione non può aprirlo. Il tuo file non è stato modificato: ricrea il database e importa di nuovo la tua genealogia.",
+    "error.database_incompatible": "Questo database è stato creato da un’altra versione di OxidGene e questa versione non può aprirlo. Il file non è stato modificato. Installare l’ultima versione di OxidGene; se è già installata, ricreare il database e importare di nuovo la genealogia.",
     "error.conflict": "Questa modifica è in conflitto con lo stato attuale dell’albero o con un’altra attività in corso. Ricarica la pagina e riprova.",
     "error.forbidden": "Non hai il permesso di farlo.",
     "error.invalid_file": "Impossibile leggere questo file: è danneggiato o il suo formato non è supportato.",

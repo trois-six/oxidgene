@@ -7232,7 +7232,7 @@
     "error.database_damaged": "Het databasebestand is beschadigd, daarom wijzigt OxidGene het niet meer. U kunt uw stambomen nog exporteren; sluit daarna OxidGene en zet de meest recente momentopname terug.",
     "database.dangling_one": "De controle van het databasebestand vond {count} rij die verwijst naar een record dat niet bestaat. OxidGene slaat uw wijzigingen nog steeds op en kopieert het bestand dagelijks; het logboek van de toepassing noemt de rij.",
     "database.dangling_other": "De controle van het databasebestand vond {count} rijen die verwijzen naar records die niet bestaan. OxidGene slaat uw wijzigingen nog steeds op en kopieert het bestand dagelijks; het logboek van de toepassing noemt de rijen.",
-    "error.database_incompatible": "Deze database is gemaakt door een andere versie van OxidGene en kan door deze versie niet worden geopend. Uw bestand is niet gewijzigd: maak de database opnieuw aan en importeer uw genealogie opnieuw.",
+    "error.database_incompatible": "Deze database is gemaakt door een andere versie van OxidGene en deze versie kan haar niet openen. Uw bestand is niet gewijzigd. Installeer de nieuwste versie van OxidGene; als u die al hebt, maak de database dan opnieuw aan en importeer uw genealogie opnieuw.",
     "error.conflict": "Deze wijziging botst met de huidige staat van de stamboom of met een andere taak die bezig is. Laad de pagina opnieuw en probeer het opnieuw.",
     "error.forbidden": "U hebt geen toestemming om dit te doen.",
     "error.invalid_file": "Dit bestand kon niet worden gelezen: het is beschadigd of de indeling wordt niet ondersteund.",

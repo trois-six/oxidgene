@@ -5,7 +5,9 @@ use oxidgene_db::repo::{
     MigrationError, SchemaState, TreeRepo, check_integrity, connect, run_migrations, schema_digest,
     schema_state, snapshot_into,
 };
+use oxidgene_db::{Migrator, migration::SCHEMA_DIGESTS};
 use sea_orm::{ConnectionTrait, DatabaseConnection};
+use sea_orm_migration::MigratorTrait;
 use uuid::Uuid;
 
 use crate::common::setup_sqlite_db;
@@ -61,6 +63,26 @@ async fn a_database_records_the_digest_of_the_schema_it_was_created_with() {
     assert_ne!(schema_digest(&second).await.expect("digest"), digest);
 }
 
+/// Each migration leaves the schema its digest names. A failure on a
+/// migration already committed means it was edited, by itself or through a
+/// list it reads from the code: restore it, and write the change as a new
+/// migration (docs/architecture.md §9).
+#[tokio::test]
+async fn each_migration_leaves_the_schema_its_digest_names() {
+    let db = connect("sqlite::memory:").await.expect("connect");
+    let migrations = Migrator::migrations();
+    assert_eq!(migrations.len(), SCHEMA_DIGESTS.len(), "one digest each");
+    for (migration, (name, digest)) in migrations.iter().zip(SCHEMA_DIGESTS) {
+        assert_eq!(migration.name(), *name);
+        Migrator::up(&db, Some(1)).await.expect("one migration");
+        assert_eq!(
+            schema_digest(&db).await.expect("digest"),
+            *digest,
+            "the schema {name} leaves"
+        );
+    }
+}
+
 /// A file this build created opens again; one that recorded another digest,
 /// or none, is refused before anything is written to it.
 #[tokio::test]
@@ -79,7 +101,7 @@ async fn a_file_created_with_another_schema_is_refused() {
     );
     run_migrations(&db).await.expect("the file opens again");
 
-    // As an earlier edit of the initial migration left it.
+    // As an edit of a migration that never shipped left it.
     db.execute_unprepared("UPDATE schema_meta SET value = 'another' WHERE key = 'schema_digest'")
         .await
         .expect("another digest");

@@ -7232,7 +7232,7 @@
     "error.database_damaged": "O ficheiro da base de dados está danificado, pelo que o OxidGene já não o altera. Ainda pode exportar as suas árvores; depois feche o OxidGene e restaure o instantâneo mais recente.",
     "database.dangling_one": "A verificação do ficheiro da base de dados encontrou {count} linha que aponta para um registo inexistente. O OxidGene continua a guardar as suas alterações e a copiar o ficheiro todos os dias; o diário da aplicação indica a linha.",
     "database.dangling_other": "A verificação do ficheiro da base de dados encontrou {count} linhas que apontam para registos inexistentes. O OxidGene continua a guardar as suas alterações e a copiar o ficheiro todos os dias; o diário da aplicação indica as linhas.",
-    "error.database_incompatible": "Esta base de dados foi criada por outra versão do OxidGene e esta versão não a consegue abrir. O seu ficheiro não foi alterado: volte a criar a base de dados e importe novamente a sua genealogia.",
+    "error.database_incompatible": "Esta base de dados foi criada por outra versão do OxidGene e esta versão não a consegue abrir. O seu ficheiro não foi alterado. Instale a versão mais recente do OxidGene; se já a tem, recrie a base de dados e volte a importar a sua genealogia.",
     "error.conflict": "Esta alteração entra em conflito com o estado atual da árvore ou com outra tarefa em curso. Recarregue a página e tente novamente.",
     "error.forbidden": "Não tem permissão para fazer isto.",
     "error.invalid_file": "Não foi possível ler este ficheiro: está danificado ou o formato não é suportado.",

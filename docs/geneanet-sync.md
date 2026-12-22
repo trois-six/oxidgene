@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-22T15:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-22T17:00:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -208,7 +208,7 @@ value.
 
 ## 4. Data kept by OxidGene
 
-Three tables, in the initial migration, deleted with their tree and purged
+Four tables, in the initial migration, deleted with their tree and purged
 with it; none of them is a cache ([Architecture §4.1](architecture.md#41-tree-cache)): they are the
 synchronisation's own state.
 

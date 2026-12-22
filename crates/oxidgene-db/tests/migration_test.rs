@@ -1,6 +1,7 @@
-//! Verify the consolidated schema on SQLite and, explicitly, PostgreSQL.
+//! Verify the migrations' schema on SQLite and, explicitly, PostgreSQL.
 
 use oxidgene_db::Migrator;
+use oxidgene_db::migration::SCHEMA_DIGESTS;
 use oxidgene_db::repo::{connect, rollback_migrations, run_migrations};
 use sea_orm::{ConnectionTrait, DatabaseConnection, Statement};
 use sea_orm_migration::{MigratorTrait, SchemaManager};
@@ -76,8 +77,7 @@ async fn test_migrate_up_and_down_postgres() {
 async fn assert_migration_lifecycle(db: &DatabaseConnection) {
     assert_no_table(db, "exists").await;
 
-    // The one consolidated migration creates the whole current schema, and
-    // running the migrator again finds nothing left to apply.
+    // The migrations create the whole current schema, and running the migrator again finds nothing left to apply.
     run_migrations(db).await.expect("Migration up failed");
     assert_current_schema(db).await;
     run_migrations(db).await.expect("Repeated migration failed");
@@ -131,11 +131,12 @@ async fn assert_current_schema(db: &DatabaseConnection) {
     assert_person_search(db).await;
 }
 
-/// The consolidated initial migration is the only one, and it ran.
+/// Every migration ran, in order.
 async fn assert_applied_migrations(db: &DatabaseConnection) {
     let applied = Migrator::get_applied_migrations(db).await.unwrap();
     let applied: Vec<&str> = applied.iter().map(|m| m.name()).collect();
-    assert_eq!(applied, vec!["m20250101_000001_initial"]);
+    let known: Vec<&str> = SCHEMA_DIGESTS.iter().map(|(name, _)| *name).collect();
+    assert_eq!(applied, known);
 }
 
 /// Every table exists with its current columns, and the dropped ones are

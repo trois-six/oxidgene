@@ -2,14 +2,14 @@
 //! the identity of its schema, a copy of the file, and a check of its
 //! integrity (docs/architecture.md §8.4).
 //!
-//! **Schema identity.** While the product is unreleased the schema is the
-//! single initial migration, edited in place: a file created by an earlier
-//! edit of it counts as migrated and silently holds another schema. So a
-//! file records, when it is created, the digest of the schema this build
-//! created in it ([`record_schema`]); and a file that already exists is
-//! opened only when the digest it recorded is the one this build creates
-//! ([`schema_state`]), which is computed by migrating a scratch in-memory
-//! database, never kept by hand. PostgreSQL databases are not checked.
+//! **Schema identity.** A migration that shipped is never edited: the
+//! digest of the schema each one leaves is kept with it
+//! ([`crate::migration::SCHEMA_DIGESTS`]). A file records the digest of the
+//! last migration it was given ([`record_schema`]), and an existing one is
+//! opened only when the digest it recorded is that of a migration applied
+//! to it ([`schema_state`]): a file made by an unreleased edit of a
+//! migration, or by a later version, is refused before anything is written
+//! to it. PostgreSQL databases are not checked.
 //!
 //! **Copies and checks.** [`snapshot_into`] writes a consistent copy of the
 //! database with `VACUUM INTO`, and [`check_integrity`] runs `PRAGMA
@@ -18,14 +18,12 @@
 
 use std::path::Path;
 
-use sea_orm::{
-    ConnectOptions, ConnectionTrait, Database, DatabaseBackend, DatabaseConnection, DbErr,
-    Statement,
-};
+use sea_orm::{ConnectionTrait, DatabaseBackend, DatabaseConnection, DbErr, Statement};
 use sea_orm_migration::MigratorTrait;
 use sha2::{Digest, Sha256};
 
 use crate::Migrator;
+use crate::migration::SCHEMA_DIGESTS;
 
 /// The key of the schema's digest in `schema_meta`.
 const SCHEMA_DIGEST: &str = "schema_digest";
@@ -35,9 +33,9 @@ const SCHEMA_DIGEST: &str = "schema_digest";
 pub enum MigrationError {
     /// A statement failed.
     Database(DbErr),
-    /// The database file was created by another version of the schema than
-    /// the one this build creates: it must be recreated and its genealogy
-    /// reimported (docs/data-model.md, Migrations).
+    /// The database file holds a schema no migration of this build leaves:
+    /// one of a later version, or one that never shipped
+    /// (docs/architecture.md §8.4).
     SchemaMismatch,
 }
 
@@ -73,7 +71,7 @@ pub enum SchemaState {
     /// No migration was ever applied: this run creates the schema.
     Fresh,
     /// A SQLite file that already holds this build's schema, or an earlier
-    /// released one with `pending` migrations to apply.
+    /// one with `pending` migrations to apply.
     Existing { pending: bool },
     /// A PostgreSQL database: its schema's identity is not checked, and
     /// whether it is new is the migrator's to find under its lock.
@@ -108,31 +106,10 @@ pub async fn schema_digest(db: &impl ConnectionTrait) -> Result<String, DbErr> {
     Ok(digest)
 }
 
-/// The digest of the schema this build creates, computed by migrating a
-/// scratch in-memory database: a few tens of milliseconds, paid once, when
-/// an existing file is opened.
-pub async fn expected_digest() -> Result<String, DbErr> {
-    let mut options = ConnectOptions::new("sqlite::memory:");
-    options.sqlx_logging(false);
-    let scratch = Database::connect(options).await?;
-    Migrator::up(&scratch, None).await?;
-    let digest = schema_digest(&scratch).await?;
-    scratch.close().await?;
-    Ok(digest)
-}
-
-/// Whether the identity of a file's schema is checked at all: while the
-/// schema is still the single initial migration. Once an incremental
-/// migration exists the initial one is frozen, a migrated file's schema no
-/// longer reads like a fresh one's, and the check gives way to the golden
-/// digests of the released schemas (docs/development.md, First release).
-fn is_checked() -> bool {
-    Migrator::migrations().len() == 1
-}
-
-/// Whether SQLite database `db` holds a schema already: a migration was
-/// recorded in it.
-async fn is_migrated(db: &DatabaseConnection) -> Result<bool, DbErr> {
+/// The names of the migrations applied to SQLite database `db`, none for a
+/// new file. Read as they are: the migrator fails on a name it does not
+/// know, which a later version's file holds.
+async fn applied_migrations(db: &DatabaseConnection) -> Result<Vec<String>, DbErr> {
     let recorded = db
         .query_one_raw(Statement::from_string(
             DatabaseBackend::Sqlite,
@@ -140,12 +117,33 @@ async fn is_migrated(db: &DatabaseConnection) -> Result<bool, DbErr> {
         ))
         .await?;
     if recorded.is_none() {
-        return Ok(false);
+        return Ok(Vec::new());
     }
-    Ok(!Migrator::get_applied_migrations(db).await?.is_empty())
+    db.query_all_raw(Statement::from_string(
+        DatabaseBackend::Sqlite,
+        "SELECT version FROM seaql_migrations ORDER BY version",
+    ))
+    .await?
+    .iter()
+    .map(|row| row.try_get::<String>("", "version"))
+    .collect()
 }
 
-/// The digest `db` recorded when it was created, if it recorded one. A file
+/// Whether a file that was given the migrations `applied` and recorded the
+/// digest `recorded` holds a schema of `known`, the migrations of this
+/// build and the digest each leaves. The digest may be that of any applied
+/// migration: a run that stopped between a migration and its record left
+/// the one before.
+fn is_known(applied: &[String], recorded: Option<&str>, known: &[(&str, &str)]) -> bool {
+    let digest_of = |name: &String| {
+        let found = known.iter().find(|(migration, _)| migration == name);
+        found.map(|(_, digest)| *digest)
+    };
+    let digests: Option<Vec<&str>> = applied.iter().map(digest_of).collect();
+    digests.is_some_and(|digests| recorded.is_some_and(|digest| digests.contains(&digest)))
+}
+
+/// The digest `db` recorded, if it recorded one. A file
 /// that predates the record has no `schema_meta`: the query fails, which is
 /// as much a mismatch as another digest.
 async fn recorded_digest(db: &DatabaseConnection) -> Option<String> {
@@ -164,34 +162,41 @@ async fn recorded_digest(db: &DatabaseConnection) -> Option<String> {
 ///
 /// # Errors
 ///
-/// [`MigrationError::SchemaMismatch`] for a SQLite file created with
-/// another schema than this build's.
+/// [`MigrationError::SchemaMismatch`] for a SQLite file whose schema no
+/// migration of this build leaves.
 pub async fn schema_state(db: &DatabaseConnection) -> Result<SchemaState, MigrationError> {
     if db.get_database_backend() != DatabaseBackend::Sqlite {
         return Ok(SchemaState::Unchecked);
     }
-    if !is_migrated(db).await? {
+    let applied = applied_migrations(db).await?;
+    if applied.is_empty() {
         return Ok(SchemaState::Fresh);
     }
-    if is_checked() && recorded_digest(db).await != Some(expected_digest().await?) {
+    if !is_known(
+        &applied,
+        recorded_digest(db).await.as_deref(),
+        SCHEMA_DIGESTS,
+    ) {
         return Err(MigrationError::SchemaMismatch);
     }
     let pending = !Migrator::get_pending_migrations(db).await?.is_empty();
     Ok(SchemaState::Existing { pending })
 }
 
-/// Record in the SQLite database `db`, just created, the digest of its
-/// schema.
+/// Record in SQLite database `db`, just migrated, the digest of this
+/// build's schema.
 pub(crate) async fn record_schema(db: &DatabaseConnection) -> Result<(), DbErr> {
-    if !is_checked() {
+    let Some((_, digest)) = SCHEMA_DIGESTS.last() else {
+        return Ok(());
+    };
+    if recorded_digest(db).await.as_deref() == Some(*digest) {
         return Ok(());
     }
-    let digest = schema_digest(db).await?;
     db.execute_raw(Statement::from_sql_and_values(
         DatabaseBackend::Sqlite,
         "INSERT INTO schema_meta (key, value) VALUES (?, ?) \
          ON CONFLICT (key) DO UPDATE SET value = excluded.value",
-        [SCHEMA_DIGEST.into(), digest.into()],
+        [SCHEMA_DIGEST.into(), (*digest).into()],
     ))
     .await?;
     Ok(())
@@ -322,4 +327,34 @@ pub async fn snapshot_into(db: &DatabaseConnection, destination: &Path) -> Resul
     db.execute_unprepared(&format!("VACUUM INTO '{literal}'"))
         .await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const KNOWN: &[(&str, &str)] = &[("m1", "digest 1"), ("m2", "digest 2")];
+
+    fn known(applied: &[&str], recorded: Option<&str>) -> bool {
+        let applied: Vec<String> = applied.iter().map(|&name| name.to_owned()).collect();
+        is_known(&applied, recorded, KNOWN)
+    }
+
+    #[test]
+    fn a_file_of_this_version_or_an_earlier_one_is_known() {
+        assert!(known(&["m1"], Some("digest 1")));
+        assert!(known(&["m1", "m2"], Some("digest 2")));
+        // Stopped between the second migration and its record.
+        assert!(known(&["m1", "m2"], Some("digest 1")));
+    }
+
+    #[test]
+    fn a_file_no_migration_of_this_version_left_is_not_known() {
+        assert!(!known(&["m1"], None));
+        assert!(!known(&["m1"], Some("an edit that never shipped")));
+        assert!(!known(&["m1"], Some("digest 2")));
+        // A later version's file.
+        assert!(!known(&["m1", "m2", "m3"], Some("digest 3")));
+        assert!(!known(&["m1", "m2", "m3"], Some("digest 2")));
+    }
 }

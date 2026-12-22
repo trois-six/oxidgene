@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-12-07T21:44:12Z }
+generated: { by: human:maintainer, at: 2026-12-22T17:00:00Z }
 ---
 
 # Development Environment and Workflows
@@ -751,7 +751,7 @@ failing).
 |---|---|---|---|---|
 | Layering | 1 | `just test` (`oxidgene-guards`) | Repository guards | `oxidgene-service`, `oxidgene-config` and `oxidgene-worker` name no transport crate (`axum`, `tower`, `tower-http`, `http`, `async-graphql`, `async-graphql-axum`, `rmcp`) nor `oxidgene-api`, in their manifests (and `oxidgene-service` in its sources), and their resolved graphs with every feature reach none of them but below the HTTP clients they speak to other servers through (`reqwest`, `object_store`, `opentelemetry-otlp`); REST handlers and GraphQL mutations call no repository write and open no transaction |
 | One declaration per wire type | 1 | `just test` (`oxidgene-guards`) | Repository guards | No crate speaking the API declares a type under the name of one of `oxidgene-contract`'s, nor the API, its services or the UI under the name of an enum `oxidgene-core` derives GraphQL on; no GraphQL enum is derived in `oxidgene-api/src/graphql/` but the GraphQL-only ones the guard lists, no GraphQL input object there is declared but the ones the guard lists (a file sent as base64, which REST takes as a multipart upload) and none converts into a contract type, and no output object named after a core or contract record (`GqlPerson`) declares any of that record's fields beside the flattened record; the UI client declares no response it deserializes, REST no response body and GraphQL no output object of fields of its own (a wrapper flattens or skips what it shows), beyond the few the guard lists with their reason: REST's error envelope, the connection envelopes, GraphQL's view of the archives crate's union and the shapes only GraphQL has ([API Contract, Contract types](api.md#contract-types)) |
-| Migration policy | 1 | `just test` (`oxidgene-guards`) | Repository guards | The initial migration is the only one until a release (`RELEASED` lifts it) |
+| Migration policy | 1 | `just test` (`oxidgene-guards`) | Repository guards | Every migration file is registered, in the order of its number; `oxidgene-db`'s `safety_test` checks that none already committed is edited |
 | Web-only features | 1 | `just test` (`oxidgene-guards`) | Repository guards | The desktop's resolved dependency graph enables neither `oxidgene-api`'s `auth` nor its `graphql` feature, nor `oxidgene-service`'s `auth`, and links neither `jsonwebtoken` nor `redis` ([Authentication §7](authentication.md#7-web-build-only-the-desktop-is-unchanged)) |
 | Lint discipline | 1 | `just test` (`oxidgene-guards`), `just clippy` | Repository guards, Clippy | Every crate takes the workspace lints; no `#[allow]` (Clippy's `allow_attributes`), no crate-wide allow or cap; every `#[ignore]` names an existing `just` recipe |
 | Specification format | 1 | `just test` (`oxidgene-guards`) | Repository guards | `docs/` is a conformant OKF bundle; every link, `#anchor` and `§N` resolves; on a pull request, an edited specification carries a new `generated.at` |
@@ -1557,35 +1557,21 @@ the README publishes, linked from each release's notes.
 
 ### 6.1 First Release: the Schema
 
-Until the first release the schema is the single initial migration, edited
-in place, and a database of an earlier edit is recreated and its genealogy
-imported again ([Data Model](data-model.md)). Nothing in the code prepares
-an in-place upgrade beyond what this policy needs. From the first release
-on, a user's database outlives the build that created it, and the release
-that ships it must first:
+Schema changes are migrations that upgrade existing databases in place
+([Architecture §9](architecture.md#9-project-structure)). What the first
+release must still add, as from then on databases outlive the build that
+created them on machines nobody here can reach:
 
-1. **Freeze the initial migration.** Set `RELEASED` in the migration policy
-   guard (§2.8): from then on a schema change is a new migration, and the
-   initial one is never edited again.
-2. **Freeze the schema's digest.** A SQLite file is opened today only when
-   the digest it recorded at its creation is the one this build creates,
-   computed by migrating a scratch database
-   ([Architecture §8.4](architecture.md#84-desktop-database-safety)); the
-   comparison stops as soon as a second migration exists, since a migrated
-   file's schema then no longer reads like a fresh one's. Replace it by
-   golden values: the digest of the schema at the end of each released
-   migration, kept in the code and checked by a test that migrates an empty
-   database; each migration records its digest in `schema_meta`, and a file
-   whose digest is none of the released ones is refused as today.
-3. **Test the upgrade on a populated database, on both backends.** The
-   populated migration test (§2.7) gives every table of the schema a row and
-   runs the migrations over them; it builds the current schema only. Keep,
-   for each released schema N, a populated fixture of fictitious data — a
-   SQLite file and a PostgreSQL dump made by release N — and a test that
-   upgrades each to N+1, checks that every row survived with its
-   constraints, and runs the functional checks of the derived rows on it.
-   It joins `just test` for SQLite and `just test-postgres` for PostgreSQL.
-4. **Introduce one derived epoch.** The search rows (`person_search`, `person_search_token`),
+1. **Test the upgrade on a populated database, on both backends.** The
+   populated migration test (§2.7) gives every table of the schema a row,
+   on the current schema only, and each migration tests the rows it
+   changes. Keep, for each released schema N, a populated fixture of
+   fictitious data — a SQLite file and a PostgreSQL dump made by release N —
+   and a test that upgrades each to N+1, checks that every row survived with
+   its constraints, and runs the functional checks of the derived rows on
+   it. It joins `just test` for SQLite and `just test-postgres` for
+   PostgreSQL.
+2. **Introduce one derived epoch.** The search rows (`person_search`, `person_search_token`),
    the visibility rows (`person_visibility`) and the SOSA rows
    (`sosa_ancestor`) are derived from the records, as the projections are,
    which `PROJECTION_SCHEMA_VERSION` already rebuilds when their shape
@@ -1594,17 +1580,6 @@ that ships it must first:
    computed changes, and which a process finding it above the epoch its
    derived rows were built at answers by rebuilding all three for every
    tree.
-5. **Migrate nothing unseen.** The desktop already copies its file before a
-   pending migration ([Architecture §8.4](architecture.md#84-desktop-database-safety)).
-   The assistant's session (`oxidgene-desktop mcp`) applies migrations
-   itself and takes no copy: make it refuse a file with a pending
-   migration, telling the user to open the application. On the web, the
-   migrations run under an advisory lock while older replicas still serve
-   ([Architecture §4](architecture.md#4-backend-architecture)): a migration
-   adds before it removes, so that the previous release runs on the new
-   schema until it is replaced.
-6. **Say it.** Remove the recreate-and-reimport rule from the Data Model and
-   the user guide, and describe the upgrade and its copy instead.
 
 ## 7. Documentation Site
 
