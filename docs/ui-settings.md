@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-22T15:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-24T10:00:00Z }
 ---
 
 
@@ -749,6 +749,12 @@ be applied. When the tree changed while the review was open, nothing is
 applied and the review, read again, marks the records concerned. Leaving
 the page keeps the review until the next **Synchronise**; the changes it
 reads again are marked.
+
+Each screen of the section (the card, the matching, the review, the
+receipt) opens at its top, wherever the one before was scrolled to, and the
+page goes back to its top when a failure is said there. A screen that
+shortens, as when another filter lists fewer records, never leaves the page
+scrolled past its end.
 
 Every string goes through the i18n tables; the window's own pages are
 Geneanet's.

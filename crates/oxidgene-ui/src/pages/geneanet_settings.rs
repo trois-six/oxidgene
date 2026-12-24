@@ -24,6 +24,7 @@ use crate::api::{
     GeneanetReview, GeneanetReviewRecord, GeneanetSide, GeneanetStatus, GeneanetStep,
     GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched, GeneanetUnsentMedium,
 };
+use crate::components::clamp;
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::person_picker::PersonPicker;
 use crate::geneanet::{
@@ -79,6 +80,7 @@ pub(crate) fn GeneanetSection(tree_id: Uuid) -> Element {
             known.set(Some(read));
         }
     });
+    use_screen_scroll(view, error);
     let Some(bridge) = bridge else {
         return rsx! {};
     };
@@ -122,6 +124,28 @@ pub(crate) fn GeneanetSection(tree_id: Uuid) -> Element {
             }
         }
     }
+}
+
+/// The scrolling box the section is drawn in.
+const PAGE_BODY: &str = ".sub-page-content";
+
+/// Keeps what the section shows on screen. The page's box outlives each
+/// screen, and the desktop's webview keeps its offset when a long review
+/// gives way to a short receipt: the page would read as blank. A new screen
+/// opens at its top, where a failure is said too, the buttons being at the
+/// end of the review; a screen that only shortens, as under another filter,
+/// is clamped.
+fn use_screen_scroll(view: Signal<View>, error: Signal<Option<String>>) {
+    use_effect(|| clamp::content(PAGE_BODY));
+    use_effect(move || {
+        let _screen = view.read();
+        clamp::top(PAGE_BODY);
+    });
+    use_effect(move || {
+        if error.read().is_some() {
+            clamp::top(PAGE_BODY);
+        }
+    });
 }
 
 /// What every part of the section shares.
