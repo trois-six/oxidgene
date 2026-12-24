@@ -186,11 +186,11 @@ pub struct GeneanetStatus {
     pub base: Option<String>,
     /// When the last synchronisation ended.
     pub synced_at: Option<DateTime<Utc>>,
-    /// The persons and families whose OxidGene changes wait to be sent to
-    /// Geneanet.
+    /// The persons and families the user chose to send to Geneanet, not
+    /// sent yet.
     pub waiting: u32,
-    /// The media changes the record-by-record writes would send now
-    /// (docs/geneanet-sync.md §10.3); 0 while they are off.
+    /// The media writes the user chose, not sent yet
+    /// (docs/geneanet-sync.md §10.3).
     pub waiting_media: u32,
     /// Whether a review is held, to show again until the next sync.
     pub review: bool,
@@ -204,6 +204,10 @@ pub struct GeneanetStatus {
     /// Whether OxidGene writes its changes on Geneanet record by record,
     /// a switch the user turns on themselves (docs/geneanet-sync.md §11.1).
     pub record_writes: bool,
+    /// Whether a sync imports the persons Geneanet's media name outside
+    /// the tree, and the media that show only them; off, it leaves them
+    /// out (docs/geneanet-sync.md §10.1).
+    pub outside_tree: bool,
     /// The waiting records the last writes left unwritten, and why
     /// (docs/geneanet-sync.md §9.1).
     pub refused: Vec<GeneanetRefusal>,
@@ -462,6 +466,26 @@ pub struct GeneanetReviewLine {
     pub oxidgene_event: Option<GeneanetEventLabel>,
     #[serde(default)]
     pub geneanet_event: Option<GeneanetEventLabel>,
+    /// The event the changed field belongs to: a note, a date, a place, a
+    /// source or the witnesses of an event.
+    #[serde(default)]
+    pub of_event: Option<GeneanetEventOf>,
+}
+
+/// The event a line's field belongs to: its type and date.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetEventOf")
+)]
+pub struct GeneanetEventOf {
+    pub event: GeneanetEventLabel,
+    /// Its date, in the columns an event stores it in.
+    pub date_value: Option<String>,
+    pub date_value2: Option<String>,
+    pub date_qualifier: oxidgene_core::enums::DateQualifier,
+    pub calendar: oxidgene_core::enums::Calendar,
 }
 
 /// An event's type in a line of the review: OxidGene's type, and the
@@ -493,13 +517,15 @@ pub struct GeneanetReviewRecord {
     pub label: String,
     /// The local person or family, when it exists.
     pub entity_id: Option<Id>,
-    /// Whether a choice of the reader's is needed: a conflict, or a
-    /// deletion or merge to confirm.
-    pub needs_choice: bool,
-    /// Whether it has changes for OxidGene.
+    /// Whether both sides changed the same thing, or one deleted what the
+    /// other changed: either direction gives up a change.
+    pub conflict: bool,
+    /// Whether it can go to OxidGene: Geneanet has something it has not.
     pub to_oxidgene: bool,
-    /// Whether it has changes waiting for Geneanet.
+    /// Whether it can go to Geneanet: OxidGene has something it has not.
     pub to_geneanet: bool,
+    /// Whether the user already chose to send it, and it is not sent yet.
+    pub chosen: bool,
     /// Whether OxidGene changed it again while the review was open: its
     /// lines were read again.
     pub marked: bool,
@@ -564,6 +590,31 @@ pub struct GeneanetUnsentMedium {
     pub persons: Vec<String>,
     /// How many pages would be sent.
     pub pages: u32,
+    /// Whether the user already chose to send it, and it is not sent yet.
+    pub chosen: bool,
+}
+
+/// A medium Geneanet holds whose links, boxes or transcripts OxidGene
+/// changed: sent only once the user chooses it (docs/geneanet-sync.md
+/// §10.3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetChangedMedium")
+)]
+pub struct GeneanetChangedMedium {
+    /// The medium in the tree.
+    pub media_id: Id,
+    /// Its title, else its file's name.
+    pub title: String,
+    /// The persons it shows that Geneanet holds, by name.
+    pub persons: Vec<String>,
+    /// How many writes would send its changes.
+    pub changes: u32,
+    /// Whether the user already chose to send them, and they are not sent
+    /// yet.
+    pub chosen: bool,
 }
 
 /// A deposit of Geneanet's whose medium was deleted in OxidGene: deleted
@@ -589,16 +640,20 @@ pub struct GeneanetOrphanDeposit {
     graphql(name = "GqlGeneanetReview")
 )]
 pub struct GeneanetReview {
-    /// The records that changed, those needing a choice first.
+    /// The records that changed, the conflicts first. None is applied
+    /// unless the user gives it a direction.
     pub records: Vec<GeneanetReviewRecord>,
-    /// The media changes from Geneanet.
+    /// The media changes from Geneanet, none taken unless chosen.
     pub media: Vec<GeneanetMediaChange>,
-    /// The media Geneanet does not hold, none sent unless chosen; empty
-    /// while the record-by-record writes are off.
+    /// The media Geneanet does not hold, none sent unless chosen.
     #[serde(default)]
     pub unsent_media: Vec<GeneanetUnsentMedium>,
+    /// The media Geneanet holds that OxidGene changed, none sent unless
+    /// chosen.
+    #[serde(default)]
+    pub changed_media: Vec<GeneanetChangedMedium>,
     /// The deposits whose medium was deleted in OxidGene, none deleted
-    /// unless confirmed; empty while the record-by-record writes are off.
+    /// unless confirmed.
     #[serde(default)]
     pub orphan_deposits: Vec<GeneanetOrphanDeposit>,
     /// Links of the media history to Geneanet's indexed records, for
@@ -647,7 +702,8 @@ pub struct GeneanetFieldChoice {
     pub side: GeneanetSide,
 }
 
-/// How the reader settled one record.
+/// The direction the reader gave one record. A record without one is left
+/// as it is on both sides, and comes back at the next sync.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(
     feature = "graphql",
@@ -657,11 +713,9 @@ pub struct GeneanetFieldChoice {
 pub struct GeneanetResolution {
     /// The record's [`GeneanetReviewRecord::id`].
     pub record: String,
-    /// Left out of this sync, to come back at the next.
-    #[serde(default)]
-    #[cfg_attr(feature = "graphql", graphql(default))]
-    pub postpone: bool,
-    /// The side the whole record keeps.
+    /// The side whose changes go to the other: `geneanet` brings the
+    /// record to OxidGene, `oxidgene` sends it to Geneanet. A conflict
+    /// `fields` does not name keeps this side.
     #[serde(default)]
     pub side: Option<GeneanetSide>,
     /// The side each conflict keeps.
@@ -670,7 +724,8 @@ pub struct GeneanetResolution {
     pub fields: Vec<GeneanetFieldChoice>,
 }
 
-/// What Apply sends: every choice of the review.
+/// What Apply sends: every choice of the review. What it does not name is
+/// left as it is, a choice of an earlier review not sent yet included.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(
     feature = "graphql",
@@ -681,10 +736,12 @@ pub struct GeneanetResolution {
 pub struct GeneanetApply {
     #[cfg_attr(feature = "graphql", graphql(default))]
     pub resolutions: Vec<GeneanetResolution>,
-    /// The media changes left out of this sync.
+    /// The media changes of Geneanet to take, of
+    /// [`GeneanetReview::media`].
     #[cfg_attr(feature = "graphql", graphql(default))]
-    pub postponed_media: Vec<String>,
-    /// The media to send to Geneanet, of [`GeneanetReview::unsent_media`].
+    pub take_media: Vec<String>,
+    /// The media to send to Geneanet, of [`GeneanetReview::unsent_media`]
+    /// and [`GeneanetReview::changed_media`].
     #[cfg_attr(feature = "graphql", graphql(default))]
     pub send_media: Vec<Id>,
     /// The deposits to delete on Geneanet, of
@@ -714,12 +771,12 @@ pub struct GeneanetReceipt {
     pub families_deleted: u32,
     /// Media changes applied in OxidGene.
     pub media_changes: u32,
-    /// Records whose OxidGene changes wait to be sent to Geneanet.
+    /// Records chosen to be sent to Geneanet.
     pub waiting: u32,
-    /// Media changes the record-by-record writes would send to Geneanet.
+    /// Media writes chosen to be sent to Geneanet.
     pub waiting_media: u32,
-    /// Records and media changes postponed.
-    pub postponed: u32,
+    /// Records and media changes of Geneanet left as they were.
+    pub untouched: u32,
     /// What could not be applied, one line each.
     pub warnings: Vec<String>,
 }

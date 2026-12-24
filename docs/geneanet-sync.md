@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-22T17:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-24T22:00:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -208,7 +208,7 @@ value.
 
 ## 4. Data kept by OxidGene
 
-Four tables, in the initial migration, deleted with their tree and purged
+Four tables, deleted with their tree and purged
 with it; none of them is a cache ([Architecture §4.1](architecture.md#41-tree-cache)): they are the
 synchronisation's own state.
 
@@ -223,6 +223,7 @@ synchronisation's own state.
 | `local_cursor` | The id of the newest `audit_entry` of the tree the last sync covered |
 | `synced_at` | When the last sync finished, or `null` before the first |
 | `record_writes` | Whether phase 3's record-by-record writes are enabled (§11.1) |
+| `outside_tree` | Whether a sync imports the persons Geneanet's media identify outside the tree (§10.2, §11.1) |
 | `place_format` | Geneanet's place format for the tree, from `API_GET_CONFIG` (`gwf_place_format`); none for a link an import made without the window, which the first write to Geneanet (phase 3) reads |
 | `replaced_at` | When OxidGene handed the user the file that replaces the Geneanet tree, until the link after the replacement or its cancellation (§9.2) |
 
@@ -283,7 +284,9 @@ left out of the synchronisation at the link) and the media base
 of a page's transcript), and on `geneanet_base`, `waiting`: OxidGene's state
 differs from the base, which is Geneanet's, and waits to be sent (§6.5). A
 person identity without a key or an index, not local only, is a person
-created in OxidGene that waits to be created on Geneanet. A media base
+created in OxidGene that Geneanet does not hold. `chosen`, on both tables,
+says that the user asked for the record, the medium or the deposit's changes
+to be sent to Geneanet (§6.5): what waits without it is only listed. A media base
 never recorded — media imported before the columns existed — is taken as it
 is at the next sync, without a change.
 
@@ -475,7 +478,7 @@ answer that is no graph, which the log describes by its structure) is not
 read:
 the review lists them by key, a replacement waits (§9.2), and applying
 keeps the edit history's cursor before the oldest entry naming them, as for
-a postponed record (§6.5), so that the next sync reads them again. The
+a record left alone (§6.5), so that the next sync reads them again. The
 review also says what the sync read: the date its edit history was read
 back to, the number of new entries of the edit history and the media
 history, and the persons and families read.
@@ -502,8 +505,11 @@ The local changes are the persons and families the change history names
 after `local_cursor`: as an entry's entity or subject, by a version it
 stored, through a place or a source it wrote (their users), and the families
 of every person named. Add the records whose base waits (§6.5) and the
-persons created in OxidGene that wait to be created on Geneanet. With no
-`local_cursor`, the first sync after a link, every linked record.
+persons and families created in OxidGene that Geneanet does not hold. With no
+`local_cursor`, the first sync after a link, every linked record, those
+deleted since the link included. A person of no name (`? ?`) Geneanet does
+not hold is not listed: no key names them, and they are created with their
+family. Neither is a family with a spouse kept in OxidGene only.
 
 ### 6.3 Finding a record again
 
@@ -538,20 +544,39 @@ The review takes time, during which either side may change.
 - A base locked by another write answers `409`: the write waits and is
   retried once, then left pending.
 
-### 6.5 Applying in phase 1
+### 6.5 Applying the review
 
-Phase 1 writes nothing to Geneanet. A record OxidGene takes is written to
-the tree from its agreed state (§7). Its base then becomes Geneanet's
-state as read, with its `digest` and index; when OxidGene's state differs —
-a change of OxidGene's, kept — the base is marked `waiting`, and the next
-sync compares it again, so that the change waits for phases 2 and 3 instead
-of being forgotten. A record deleted in OxidGene and still on Geneanet keeps
-its base, waiting; one Geneanet deleted and OxidGene kept loses its base and
-its identity's key, and waits to be created there. A record postponed keeps
-its base, waiting when OxidGene has it, and the edit history's cursor stops
-before the oldest entry naming it, so that the next sync reads it again; a
-postponed media change keeps the media history's cursor. The change history
-cursor then takes the sync's own entry.
+Nothing is synchronised unless the reader chose it. A record of the review
+is given one direction, to OxidGene or to Geneanet, or none:
+
+- **None**, the default: the record stays as it is on both sides. Its base
+  is kept, `waiting` and not `chosen`, or, for one created in OxidGene, its
+  identity, so that the next sync lists it again; when Geneanet changed it,
+  the edit history's cursor stops before the oldest entry naming it, which
+  the next sync reads again.
+- **To OxidGene** (`side` `geneanet`): the record is written to the tree
+  from its agreed state (§7). Its base becomes Geneanet's state as read,
+  with its `digest` and index.
+- **To Geneanet** (`side` `oxidgene`): the same, and what OxidGene's state
+  then has that Geneanet's does not is `chosen`: the writes of §9 send it.
+
+A direction settles the conflicts of a record both sides hold, and only
+those: what the other side alone changed is kept, never reverted. A record
+created, deleted or merged on one side goes whole. A direction in which the
+record has nothing to send is refused, as is a choice by line that leaves a
+conflict without a side. A record changed alike on both sides is not listed,
+and its base moves alone.
+
+A change left in OxidGene's favour without being sent — the record went to
+OxidGene, one line kept — stays `waiting`, and is asked again. A record
+deleted in OxidGene and still on Geneanet keeps its base; one Geneanet
+deleted and OxidGene kept loses its base and its identity's key, and is
+created there again. A choice not sent yet, the writes being off, is shown
+chosen at the next review, unless Geneanet changed the record since.
+
+The media work alike (§10): a change from Geneanet is applied when ticked,
+one left keeping the media history's cursor, and a medium is sent when
+ticked. The change history cursor then takes the sync's own entry.
 
 ## 7. The canonical form
 
@@ -721,6 +746,9 @@ differently on both, the order is a conflict; an element added keeps its
 place before the element that followed it. A record found on both sides
 without a base, alike, only becomes the base.
 
+A change inside an event — its date, place, note, source or witnesses —
+carries the event it belongs to, so that the review names it.
+
 Record-level cases:
 
 - created on one side: created on the other, with its families as far as
@@ -739,15 +767,14 @@ Record-level cases:
 
 A conflict is settled per field or per list element by keeping the
 OxidGene value or the Geneanet value; a record can also be settled whole.
-A record can be postponed: it is left out of this sync, its base unchanged,
-and comes back at the next. Nothing is merged by guesswork, notably no two
+A record given no direction is left out of this sync and comes back at the
+next (§6.5). Nothing is merged by guesswork, notably no two
 texts.
 
 ### 8.3 Direction of a whole sync
 
-The review can turn every change of one direction into its opposite (keep
-OxidGene's state, or Geneanet's, for everything listed), which is how the
-differences found at the link are settled at once.
+The review can give one direction to every record it lists, which is how
+the differences found at the link are settled at once.
 
 ## 9. Writing to Geneanet
 
@@ -755,8 +782,8 @@ differences found at the link are settled at once.
 
 When `record_writes` is on, each person or family to write is sent with the
 mode of §3 that matches the change, one request at a time. The records
-written are those whose base waits (§6.5), that Geneanet holds and whose
-Geneanet state is not left to review (`remote_record`): a pass of writes
+written are those the user chose (`chosen`, §6.5), that Geneanet holds and
+whose Geneanet state is not left to review (`remote_record`): a pass of writes
 starts after **Apply** when the switch is on, and from the card's **Send
 the waiting changes**, in the Geneanet window as a sync runs
 (`POST …/geneanet/sync/writes`, `oxidgene-service`'s
@@ -775,8 +802,8 @@ only once their families are gone. Each record goes through:
 3. the write, sent again once when the base answers `409` (§6.4);
 4. after a write Geneanet took, another read: the base takes Geneanet's
    state and `digest` as written, waiting still when it differs from
-   OxidGene's, and the person's identity the key and index it then has (a
-   write may rename them). A deletion's base goes.
+   OxidGene's — to be chosen again — and the person's identity the key and
+index it then has (a write may rename them). A deletion's base goes.
 
 Every base is saved as its answer arrives: a pass interrupted keeps what
 it wrote, and the next one goes on from the records still waiting. A person
@@ -816,14 +843,17 @@ holds and the canonical form does not goes back as it came:
   record naming a person Geneanet does not hold yet.
 
 The persons and families OxidGene created, which Geneanet does not hold
-(identities without key, index nor base, not kept local), are created
-there as the website creates them, before the other writes of the pass
+(identities without key, index nor base, not kept local), and which the user
+chose, are created there as the website creates them, before the other writes of the pass
 (`geneanet_sync::writes::create`): no mode creates a lone person.
 
 - A child created in a family Geneanet holds is created in it with
   `API_ADD_CHILD_OK`, the family's index found on the other parent's node
   of the graph of one parent's key; this comes first, so that a family of
   the child's own, created after, links them.
+- A person chosen whom only a new family relates to Geneanet brings that
+  family, chosen or not, with its two spouses; its other new children are
+  created only if chosen.
 - A family created is created with `API_ADD_FAMILY_OK` through a spouse
   Geneanet holds, read just before and sent back as read; without one, with
   `API_ADD_PARENTS_OK` through a child Geneanet holds, linked with it;
@@ -872,7 +902,7 @@ may be lost. Record-by-record writes (§9.1) touch none of them.
 
 1. **Nothing of Geneanet's is lost.** The file is written only while the
    review of the sync just run is held and lists nothing for OxidGene: no
-   record changed on Geneanet or needing a choice, no rename, no media
+   record changed on Geneanet, no rename, no media
    change, no person Geneanet did not find by their key (otherwise
    `review_pending`). The user synchronises and applies
    first; a review listing only OxidGene's changes is the one to replace
@@ -923,7 +953,15 @@ rules. A reference new on a known page becomes a link of the medium (and
 the box drawn round the person); a reference gone removes its link or box
 unless another reference holds it; a reference naming another person moves
 its link; a box redrawn moves its vignette; a transcript changed replaces
-the note the import wrote of it.
+the note the import wrote of it. Each of these is applied when the reader
+ticked it.
+
+A photograph may identify somebody outside the Geneanet tree, by a name
+without a key. Unless the link's `outside_tree` is set (§11.1), those
+identifications are left out of a new medium, and a medium with no other is
+not listed. When it is set, each becomes the tree's person of that name
+already outside the tree, or a new one without family, kept in OxidGene
+only (`local_only`).
 
 ### 10.3 Writing to Geneanet (phase 3)
 
@@ -935,10 +973,12 @@ goes on where it stopped.
 
 - a medium Geneanet does not hold, showing a person it holds: uploaded as
   a new deposit, its pages in order, only once the user chose it. The
-  review lists these media while the switch of §11.1 is on, none ticked,
-  with a button that ticks them all: some may not be shared, an archive's
-  image under a licence that forbids it. Those left out are listed again
-  at the next sync. Once the deposit is made, its links and boxes follow;
+  review lists these media, whether or not the switch of §11.1 is on, none
+  ticked: some may not be shared, an archive's image under a licence that
+  forbids it. Those left out are listed again at the next sync. Once the
+  deposit is made, its links and boxes follow;
+- of a medium Geneanet holds, the changes below are sent once the user
+  ticked the medium, which the review lists with how many there are;
 - a link added or removed on a medium Geneanet holds: `POST` or `DELETE`
   of the reference of its view, a vignette with its box. A person has one
   reference on a page, for their link and their box alike; a box given to
@@ -995,8 +1035,10 @@ state before it, a `404` for a new private deposit included: what a write
 did is read from its own answer. A private deposit takes references, boxes
 and transcripts as a public one does, and answers anyone else `403`.
 
-Geneanet links media to persons only. A local link of a medium to an event,
-a family or a source stays local.
+Geneanet links media to persons only. A medium linked to an event is linked
+there to the event's person, or to both spouses for a family's event, each
+once whatever the number of links that name them; the references of a link
+go with it. A local link of a medium to a family or a source stays local.
 
 ### 10.4 Indexed records
 
@@ -1009,8 +1051,10 @@ event to its register is the roadmap's separate item.
 ### 11.1 Settings
 
 The Geneanet section of the tree's settings links and unlinks the tree,
-starts a sync, and holds the record-writes switch, off by default, beside
-Geneanet's article 4 quoted in the user's language.
+starts a sync, and holds two switches: the record writes, off by default,
+beside Geneanet's article 4 quoted in the user's language, and the import of
+the persons identified outside the tree (`outside_tree`), off by default and
+kept by a new link.
 
 ### 11.2 Privacy
 

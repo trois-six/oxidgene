@@ -22,11 +22,13 @@ use oxidgene_db::repo::{
 };
 use oxidgene_db::sea_orm::ConnectionTrait;
 use oxidgene_geneanet::Manifest;
+use oxidgene_geneanet::key::geneanet_key;
 use oxidgene_geneanet::model::{FacePosition, ManifestDeposit};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::SyncContext;
+use super::records::TreeRecords;
 use crate::service::geneanet as import;
 use crate::workdir::WorkDir;
 
@@ -115,11 +117,15 @@ impl MediaSession {
     }
 
     /// Compares the collection with the identities; returns the renditions
-    /// to fetch for the new deposits.
+    /// to fetch for the new deposits. Unless the tree takes the persons
+    /// `outside_tree`, the identifications of a new deposit that name nobody
+    /// of the Geneanet tree are left out: they create no person, and a
+    /// deposit showing only such persons is no news.
     pub(super) async fn plan(
         &mut self,
         db: &impl ConnectionTrait,
         tree_id: Uuid,
+        outside_tree: bool,
     ) -> Result<Vec<String>, OxidGeneError> {
         let identities = GeneanetRepo::identities_in_tree(db, tree_id).await?;
         let held = GeneanetRepo::held_in_tree(db, tree_id).await?;
@@ -127,6 +133,15 @@ impl MediaSession {
         known.hold(&held);
         self.keys.clone_from(&known.keys);
         self.persons.clone_from(&known.persons);
+        if !outside_tree {
+            let new = self.manifest.deposits.iter_mut();
+            for view in new
+                .filter(|deposit| !known.deposits.contains(&deposit.id))
+                .flat_map(|deposit| &mut deposit.views)
+            {
+                view.references.retain(|r| r.geneweb_ref.is_some());
+            }
+        }
         let urls = self.new_deposits(&known);
         let mut changes = Vec::new();
         let mut present: HashSet<i64> = HashSet::new();
@@ -498,23 +513,25 @@ fn removed_references(
         .collect()
 }
 
-/// Applies the media changes not postponed; returns how many were applied
-/// and how many postponed.
+/// Applies the media changes `taken` names; returns how many were applied
+/// and how many left alone.
 pub(super) async fn apply(
     context: &SyncContext<'_>,
     txn: &impl ConnectionTrait,
     tree_id: Uuid,
     media: &MediaRead,
-    postponed: &[String],
+    taken: &[String],
     warnings: &mut Vec<String>,
 ) -> Result<(u32, u32), OxidGeneError> {
-    let postponed: HashSet<&str> = postponed.iter().map(String::as_str).collect();
+    let taken: HashSet<&str> = taken.iter().map(String::as_str).collect();
     let (mut applied, mut left) = (0u32, 0u32);
     warnings.extend(media.warnings.iter().cloned());
     let identities = GeneanetRepo::identities_in_tree(txn, tree_id).await?;
     let mut new_deposits = Vec::new();
     for change in &media.changes {
-        if postponed.contains(change.id.as_str()) {
+        // A base to record is no change: nothing to ask.
+        let adopted = matches!(change.action, Action::Adopt(_));
+        if !adopted && !taken.contains(change.id.as_str()) {
             left += 1;
             continue;
         }
@@ -531,7 +548,7 @@ pub(super) async fn apply(
             Action::MoveBox { identity, face } => applier.move_box(identity, face).await?,
             Action::Transcript { identity, text } => applier.transcript(identity, text).await?,
         }
-        applied += u32::from(!matches!(change.action, Action::Adopt(_)));
+        applied += u32::from(!adopted);
     }
     if !new_deposits.is_empty() {
         import_new(context, txn, tree_id, media, &new_deposits, warnings).await?;
@@ -698,8 +715,29 @@ impl<C: ConnectionTrait> Applier<'_, C> {
     }
 }
 
+/// The persons of the tree identified outside the Geneanet tree, by the key
+/// of the name they have.
+async fn outside_by_name(
+    txn: &impl ConnectionTrait,
+    tree_id: Uuid,
+) -> Result<HashMap<String, Uuid>, OxidGeneError> {
+    let tree = TreeRecords::load(txn, tree_id).await?;
+    let identities = GeneanetRepo::identities_in_tree(txn, tree_id).await?;
+    let outside = super::link::outside_of(txn, &tree, &identities).await?;
+    let names = tree.names.iter().filter(|name| name.is_primary);
+    Ok(names
+        .filter(|name| outside.contains(&name.person_id))
+        .filter_map(|name| {
+            let key = geneanet_key(&name.full_surname()?, name.given_names.as_deref()?, 0);
+            Some((key, name.person_id))
+        })
+        .collect())
+}
+
 /// Imports the new deposits as the import does, then records the base of
-/// their pages' transcripts.
+/// their pages' transcripts. The persons they identify outside the tree,
+/// left only when the tree takes them ([`MediaSession::plan`]), are the
+/// tree's own of that name outside it, or created, and kept local.
 async fn import_new(
     context: &SyncContext<'_>,
     txn: &impl ConnectionTrait,
@@ -718,16 +756,38 @@ async fn import_new(
             .collect(),
         ..media.manifest.clone()
     };
+    let names_outside = manifest
+        .deposits
+        .iter()
+        .flat_map(|deposit| &deposit.views)
+        .flat_map(|view| &view.references)
+        .any(|reference| reference.geneweb_ref.is_none());
+    let outside = if names_outside {
+        outside_by_name(txn, tree_id).await?
+    } else {
+        HashMap::new()
+    };
     let summary = import::import_synced_media(
         txn,
         context.media,
         tree_id,
         &manifest,
-        &media.keys,
-        &media.persons,
+        import::SyncedPersons {
+            keys: &media.keys,
+            persons: &media.persons,
+            outside,
+        },
         &media.fetched,
     )
     .await?;
+    let kept_local = summary
+        .isolated_people
+        .iter()
+        .map(|person| GeneanetIdentity {
+            local_only: true,
+            ..GeneanetIdentity::new(tree_id, GeneanetRecord::Person(person.person_id))
+        });
+    GeneanetRepo::insert_identities(txn, kept_local.collect()).await?;
     warnings.extend(summary.skipped);
     warnings.extend(summary.receipt.warnings);
     for identity in GeneanetRepo::identities_in_tree(txn, tree_id).await? {

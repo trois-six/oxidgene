@@ -36,6 +36,16 @@
         align-items: baseline;
         margin-bottom: var(--space-3);
     }
+    .geneanet-sync-search {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-4);
+        margin-top: var(--space-6);
+        font-size: var(--text-85);
+        color: var(--text-secondary);
+    }
+    .geneanet-sync-search-input { flex: 1; min-width: 12rem; }
     .geneanet-sync-filters {
         display: flex;
         flex-wrap: wrap;
@@ -95,8 +105,6 @@
         list-style: none;
         margin: 0 0 var(--space-4);
         padding: 0;
-        max-height: 24rem;
-        overflow-y: auto;
 
         label {
             display: flex;

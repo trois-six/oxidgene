@@ -211,9 +211,9 @@ impl WriteSession {
         let held_families = held_families(&bases);
         let mut jobs: Vec<Job> = bases
             .into_iter()
-            // A base with Geneanet's state still to review is the next
-            // sync's.
-            .filter(|base| base.waiting && base.remote_record.is_none())
+            // Only what the user chose is sent. A base with Geneanet's state
+            // still to review is the next sync's.
+            .filter(|base| base.waiting && base.chosen && base.remote_record.is_none())
             .filter_map(|base| job_of(base, &index, &named, &index_of))
             .collect();
         let (creations, unplaced) =
@@ -532,6 +532,7 @@ impl WriteSession {
             _ => {
                 let row = GeneanetBase {
                     waiting: true,
+                    chosen: true,
                     refusal: Some(why),
                     ..job.base
                 };
@@ -649,7 +650,7 @@ impl WriteSession {
 
     /// The record read after its write: its base takes Geneanet's state
     /// and `digest` as written, waiting still when they differ from
-    /// OxidGene's.
+    /// OxidGene's: the difference is asked again at the next review.
     async fn reread(
         &mut self,
         db: &DatabaseConnection,
@@ -676,6 +677,7 @@ impl WriteSession {
                     waiting: state != **agreed,
                     refusal: None,
                     remote_record: None,
+                    chosen: false,
                     ..job.base
                 }
             }
@@ -691,6 +693,7 @@ impl WriteSession {
                     waiting: state != *agreed,
                     refusal: None,
                     remote_record: None,
+                    chosen: false,
                     ..job.base
                 }
             }
@@ -718,9 +721,14 @@ impl WriteSession {
             return Ok(());
         };
         let index = Some(i64::from(index));
-        if (key.is_none() || identity.remote_key == key) && identity.remote_index == index {
+        if (key.is_none() || identity.remote_key == key)
+            && identity.remote_index == index
+            && !identity.chosen
+        {
             return Ok(());
         }
+        // Held there now: what waits is on its base.
+        identity.chosen = false;
         if key.is_some() {
             identity.remote_key = key;
         }
@@ -923,12 +931,12 @@ pub(super) async fn refusals(
     let refused: Vec<GeneanetBase> = GeneanetRepo::base_of_tree(db, tree_id)
         .await?
         .into_iter()
-        .filter(|base| base.waiting && base.refusal.is_some())
+        .filter(|base| base.waiting && base.chosen && base.refusal.is_some())
         .collect();
     let identities = GeneanetRepo::identities_in_tree(db, tree_id).await?;
     let to_create: Vec<(GeneanetRecord, String)> = identities
         .iter()
-        .filter(|identity| !identity.local_only && identity.remote_key.is_none())
+        .filter(|identity| identity.chosen && identity.remote_key.is_none())
         .filter_map(|identity| Some((identity.record, identity.refusal.clone()?)))
         .collect();
     if refused.is_empty() && to_create.is_empty() {

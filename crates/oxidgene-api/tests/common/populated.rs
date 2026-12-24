@@ -307,6 +307,7 @@ impl Builder<'_> {
                 record_writes: true,
                 place_format: None,
                 replaced_at: None,
+                outside_tree: false,
             },
         )
         .await
@@ -362,6 +363,7 @@ impl Builder<'_> {
                 waiting: false,
                 remote_record: None,
                 refusal: None,
+                chosen: false,
             }],
         )
         .await

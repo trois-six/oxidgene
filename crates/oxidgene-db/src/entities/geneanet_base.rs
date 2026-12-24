@@ -37,6 +37,8 @@ pub struct Model {
     /// keeps it from being written (docs/geneanet-sync.md §9.1).
     #[sea_orm(column_type = "Text", nullable)]
     pub refusal: Option<String>,
+    /// The user chose to send OxidGene's change.
+    pub chosen: bool,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

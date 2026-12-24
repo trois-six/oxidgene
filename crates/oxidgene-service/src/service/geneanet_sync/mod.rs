@@ -250,21 +250,17 @@ pub async fn status(
         can_replace: link.replaced_at.is_none() && sessions.review_settled(tree_id),
         replaced_at: link.replaced_at,
         record_writes: link.record_writes,
+        outside_tree: link.outside_tree,
         refused: writes::refusals(db, tree_id).await?,
     })
 }
 
-/// The media changes the record-by-record writes of `link`'s tree would
-/// send now; none while they are off.
+/// The media writes the user chose for `link`'s tree, not sent yet.
 async fn media_waiting(
     db: &impl oxidgene_db::sea_orm::ConnectionTrait,
     link: &GeneanetLink,
 ) -> Result<u32, OxidGeneError> {
-    if link.record_writes {
-        writes::media::waiting(db, link.tree_id).await
-    } else {
-        Ok(0)
-    }
+    writes::media::waiting(db, link.tree_id).await
 }
 
 /// Turns tree `tree_id`'s record-by-record writes on or off
@@ -275,19 +271,34 @@ pub async fn set_record_writes(
     tree_id: Uuid,
     enabled: bool,
 ) -> Result<GeneanetStatus, OxidGeneError> {
+    change_link(db, sessions, tree_id, |link| link.record_writes = enabled).await
+}
+
+/// Says whether the syncs of tree `tree_id` import the persons Geneanet's
+/// media name outside the tree (docs/geneanet-sync.md §10.1), and answers
+/// the status it then has.
+pub async fn set_outside_tree(
+    db: &DatabaseConnection,
+    sessions: &Sessions,
+    tree_id: Uuid,
+    enabled: bool,
+) -> Result<GeneanetStatus, OxidGeneError> {
+    change_link(db, sessions, tree_id, |link| link.outside_tree = enabled).await
+}
+
+async fn change_link(
+    db: &DatabaseConnection,
+    sessions: &Sessions,
+    tree_id: Uuid,
+    change: impl FnOnce(&mut GeneanetLink),
+) -> Result<GeneanetStatus, OxidGeneError> {
     TreeRepo::get(db, tree_id).await?;
     let txn = crate::service::scope::begin_tree_write(db, tree_id).await?;
-    let Some(link) = GeneanetRepo::link(&txn, tree_id).await? else {
+    let Some(mut link) = GeneanetRepo::link(&txn, tree_id).await? else {
         return Err(not_linked());
     };
-    GeneanetRepo::save_link(
-        &txn,
-        &GeneanetLink {
-            record_writes: enabled,
-            ..link
-        },
-    )
-    .await?;
+    change(&mut link);
+    GeneanetRepo::save_link(&txn, &link).await?;
     crate::service::scope::commit_tx(txn).await?;
     status(db, sessions, tree_id).await
 }

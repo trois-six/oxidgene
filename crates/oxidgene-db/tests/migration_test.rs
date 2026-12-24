@@ -100,6 +100,63 @@ async fn assert_migration_lifecycle(db: &DatabaseConnection) {
     rollback_migrations(db).await.expect("cleanup failed");
 }
 
+/// The rows of a synchronisation started before the choices existed survive
+/// their migration: a record that waited was chosen by nobody, a medium
+/// already picked for upload keeps its choice, and a rollback keeps them too.
+#[tokio::test]
+async fn a_synchronisation_keeps_its_rows_when_the_choices_are_added() {
+    let db = connect("sqlite::memory:").await.expect("connect");
+    let before = Migrator::migrations()
+        .iter()
+        .position(|migration| migration.name() == "m20261224_000002_geneanet_choices")
+        .expect("the migration is listed");
+    let steps = u32::try_from(before).unwrap();
+    Migrator::up(&db, Some(steps)).await.expect("up to it");
+    execute(&db, "PRAGMA foreign_keys = OFF").await.unwrap();
+    for sql in [
+        "INSERT INTO geneanet_link (tree_id, base, editing_cursor_count, media_cursor_count, \
+         record_writes) VALUES ('t', 'base_a', 0, 0, true)",
+        "INSERT INTO geneanet_base (id, tree_id, kind, entity_id, record, format_version, waiting) \
+         VALUES ('b', 't', 'person', 'p', '{}', 1, true)",
+        "INSERT INTO geneanet_identity (id, tree_id, person_id, local_only) \
+         VALUES ('person', 't', 'p', false)",
+        "INSERT INTO geneanet_identity (id, tree_id, media_id, local_only) \
+         VALUES ('picked', 't', 'm1', false)",
+        "INSERT INTO geneanet_identity (id, tree_id, media_id, deposit_id, local_only) \
+         VALUES ('sent', 't', 'm2', 5, false)",
+    ] {
+        execute(&db, sql)
+            .await
+            .expect("a row of the earlier schema");
+    }
+    Migrator::up(&db, Some(1)).await.expect("the migration");
+    for (sql, expected) in [
+        (
+            "SELECT outside_tree AS v FROM geneanet_link WHERE record_writes",
+            false,
+        ),
+        ("SELECT chosen AS v FROM geneanet_base WHERE waiting", false),
+        (
+            "SELECT chosen AS v FROM geneanet_identity WHERE id = 'person'",
+            false,
+        ),
+        (
+            "SELECT chosen AS v FROM geneanet_identity WHERE id = 'picked'",
+            true,
+        ),
+        (
+            "SELECT chosen AS v FROM geneanet_identity WHERE id = 'sent'",
+            false,
+        ),
+    ] {
+        let value: bool = query_one(&db, sql).await.try_get("", "v").unwrap();
+        assert_eq!(value, expected, "{sql}");
+    }
+    Migrator::down(&db, Some(1)).await.expect("the rollback");
+    let row = query_one(&db, "SELECT COUNT(*) AS n FROM geneanet_identity").await;
+    assert_eq!(row.try_get::<i64>("", "n").unwrap(), 3);
+}
+
 /// None of the schema's tables exists; `state` names the failure.
 async fn assert_no_table(db: &DatabaseConnection, state: &str) {
     let manager = SchemaManager::new(db);

@@ -656,16 +656,19 @@ input GeneanetAnswersInput {
 }
 
 """
-What Apply sends: every choice of the review.
+What Apply sends: every choice of the review. What it does not name is
+left as it is, a choice of an earlier review not sent yet included.
 """
 input GeneanetApplyInput {
 	resolutions: [GeneanetResolutionInput!]! = []
 	"""
-	The media changes left out of this sync.
+	The media changes of Geneanet to take, of
+	[`GeneanetReview::media`].
 	"""
-	postponedMedia: [String!]! = []
+	takeMedia: [String!]! = []
 	"""
-	The media to send to Geneanet, of [`GeneanetReview::unsent_media`].
+	The media to send to Geneanet, of [`GeneanetReview::unsent_media`]
+	and [`GeneanetReview::changed_media`].
 	"""
 	sendMedia: [ID!]! = []
 	"""
@@ -749,7 +752,8 @@ input GeneanetPreviewInput {
 }
 
 """
-How the reader settled one record.
+The direction the reader gave one record. A record without one is left
+as it is on both sides, and comes back at the next sync.
 """
 input GeneanetResolutionInput {
 	"""
@@ -757,11 +761,9 @@ input GeneanetResolutionInput {
 	"""
 	record: String!
 	"""
-	Left out of this sync, to come back at the next.
-	"""
-	postpone: Boolean! = false
-	"""
-	The side the whole record keeps.
+	The side whose changes go to the other: `geneanet` brings the
+	record to OxidGene, `oxidgene` sends it to Geneanet. A conflict
+	`fields` does not name keeps this side.
 	"""
 	side: GqlGeneanetSide
 	"""
@@ -2666,6 +2668,35 @@ enum GqlGeneanetChangeKind {
 }
 
 """
+A medium Geneanet holds whose links, boxes or transcripts OxidGene
+changed: sent only once the user chooses it (docs/geneanet-sync.md
+§10.3).
+"""
+type GqlGeneanetChangedMedium {
+	"""
+	The medium in the tree.
+	"""
+	mediaId: ID!
+	"""
+	Its title, else its file's name.
+	"""
+	title: String!
+	"""
+	The persons it shows that Geneanet holds, by name.
+	"""
+	persons: [String!]!
+	"""
+	How many writes would send its changes.
+	"""
+	changes: Int!
+	"""
+	Whether the user already chose to send them, and they are not sent
+	yet.
+	"""
+	chosen: Boolean!
+}
+
+"""
 The size of a single-page deposit, as a pair: GraphQL has no map, which
 REST writes the sizes as.
 """
@@ -2681,6 +2712,20 @@ description of an event of no type of OxidGene's.
 type GqlGeneanetEventLabel {
 	eventType: GqlEventType!
 	description: String
+}
+
+"""
+The event a line's field belongs to: its type and date.
+"""
+type GqlGeneanetEventOf {
+	event: GqlGeneanetEventLabel!
+	"""
+	Its date, in the columns an event stores it in.
+	"""
+	dateValue: String
+	dateValue2: String
+	dateQualifier: GqlDateQualifier!
+	calendar: GqlCalendar!
 }
 
 """
@@ -3077,17 +3122,17 @@ type GqlGeneanetReceipt {
 	"""
 	mediaChanges: Int!
 	"""
-	Records whose OxidGene changes wait to be sent to Geneanet.
+	Records chosen to be sent to Geneanet.
 	"""
 	waiting: Int!
 	"""
-	Media changes the record-by-record writes would send to Geneanet.
+	Media writes chosen to be sent to Geneanet.
 	"""
 	waitingMedia: Int!
 	"""
-	Records and media changes postponed.
+	Records and media changes of Geneanet left as they were.
 	"""
-	postponed: Int!
+	untouched: Int!
 	"""
 	What could not be applied, one line each.
 	"""
@@ -3238,21 +3283,26 @@ The review of a sync (docs/ui-settings.md §10b).
 """
 type GqlGeneanetReview {
 	"""
-	The records that changed, those needing a choice first.
+	The records that changed, the conflicts first. None is applied
+	unless the user gives it a direction.
 	"""
 	records: [GqlGeneanetReviewRecord!]!
 	"""
-	The media changes from Geneanet.
+	The media changes from Geneanet, none taken unless chosen.
 	"""
 	media: [GqlGeneanetMediaChange!]!
 	"""
-	The media Geneanet does not hold, none sent unless chosen; empty
-	while the record-by-record writes are off.
+	The media Geneanet does not hold, none sent unless chosen.
 	"""
 	unsentMedia: [GqlGeneanetUnsentMedium!]!
 	"""
+	The media Geneanet holds that OxidGene changed, none sent unless
+	chosen.
+	"""
+	changedMedia: [GqlGeneanetChangedMedium!]!
+	"""
 	The deposits whose medium was deleted in OxidGene, none deleted
-	unless confirmed; empty while the record-by-record writes are off.
+	unless confirmed.
 	"""
 	orphanDeposits: [GqlGeneanetOrphanDeposit!]!
 	"""
@@ -3295,6 +3345,11 @@ type GqlGeneanetReviewLine {
 	baseEvent: GqlGeneanetEventLabel
 	oxidgeneEvent: GqlGeneanetEventLabel
 	geneanetEvent: GqlGeneanetEventLabel
+	"""
+	The event the changed field belongs to: a note, a date, a place, a
+	source or the witnesses of an event.
+	"""
+	ofEvent: GqlGeneanetEventOf
 }
 
 """
@@ -3316,18 +3371,22 @@ type GqlGeneanetReviewRecord {
 	"""
 	entityId: ID
 	"""
-	Whether a choice of the reader's is needed: a conflict, or a
-	deletion or merge to confirm.
+	Whether both sides changed the same thing, or one deleted what the
+	other changed: either direction gives up a change.
 	"""
-	needsChoice: Boolean!
+	conflict: Boolean!
 	"""
-	Whether it has changes for OxidGene.
+	Whether it can go to OxidGene: Geneanet has something it has not.
 	"""
 	toOxidgene: Boolean!
 	"""
-	Whether it has changes waiting for Geneanet.
+	Whether it can go to Geneanet: OxidGene has something it has not.
 	"""
 	toGeneanet: Boolean!
+	"""
+	Whether the user already chose to send it, and it is not sent yet.
+	"""
+	chosen: Boolean!
 	"""
 	Whether OxidGene changed it again while the review was open: its
 	lines were read again.
@@ -3383,13 +3442,13 @@ type GqlGeneanetStatus {
 	"""
 	syncedAt: DateTime
 	"""
-	The persons and families whose OxidGene changes wait to be sent to
-	Geneanet.
+	The persons and families the user chose to send to Geneanet, not
+	sent yet.
 	"""
 	waiting: Int!
 	"""
-	The media changes the record-by-record writes would send now
-	(docs/geneanet-sync.md §10.3); 0 while they are off.
+	The media writes the user chose, not sent yet
+	(docs/geneanet-sync.md §10.3).
 	"""
 	waitingMedia: Int!
 	"""
@@ -3412,6 +3471,12 @@ type GqlGeneanetStatus {
 	a switch the user turns on themselves (docs/geneanet-sync.md §11.1).
 	"""
 	recordWrites: Boolean!
+	"""
+	Whether a sync imports the persons Geneanet's media name outside
+	the tree, and the media that show only them; off, it leaves them
+	out (docs/geneanet-sync.md §10.1).
+	"""
+	outsideTree: Boolean!
 	"""
 	The waiting records the last writes left unwritten, and why
 	(docs/geneanet-sync.md §9.1).
@@ -3569,6 +3634,10 @@ type GqlGeneanetUnsentMedium {
 	How many pages would be sent.
 	"""
 	pages: Int!
+	"""
+	Whether the user already chose to send it, and it is not sent yet.
+	"""
+	chosen: Boolean!
 }
 
 """
@@ -7179,6 +7248,12 @@ type MutationRoot {
 	as `PUT /trees/{treeId}/geneanet/sync/record-writes` does.
 	"""
 	setGeneanetRecordWrites(treeId: ID!, enabled: Boolean!): GqlGeneanetStatus!
+	"""
+	Say whether the syncs of tree `treeId` import the persons Geneanet's
+	media name outside the tree, as
+	`PUT /trees/{treeId}/geneanet/sync/outside-tree` does.
+	"""
+	setGeneanetOutsideTree(treeId: ID!, enabled: Boolean!): GqlGeneanetStatus!
 	"""
 	Start writing tree `treeId`'s waiting records on Geneanet, as
 	`POST /trees/{treeId}/geneanet/sync/writes` does.

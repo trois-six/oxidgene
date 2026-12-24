@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-24T10:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-24T22:00:00Z }
 ---
 
 
@@ -654,7 +654,8 @@ link of [Geneanet Synchronisation §5](geneanet-sync.md):
 ### Linked
 
 The card names the Geneanet tree, says when the last synchronisation ended
-and how many changes wait to be sent, those of media apart, and offers:
+and how many changes chosen for Geneanet wait to be sent, those of media
+apart, and offers:
 
 - **Synchronise**: opens the window, then the review below; **Open the
   review** shows again a review held since the last **Synchronise**. The
@@ -669,14 +670,19 @@ and how many changes wait to be sent, those of media apart, and offers:
   link, with Geneanet's article 4 quoted beside it in the user's language
   ("any automatic access tool"), and that turning it on is the user's
   decision. Off, the changes for Geneanet wait, or go by **Replace my
-  Geneanet tree**. On, **Apply** of a review writes what waits for
+  Geneanet tree**. On, **Apply** of a review writes what was chosen for
   Geneanet at once, with the window and the progress line of a sync
   ("Writing on Geneanet: N of M"), and **Send the waiting changes** does
-  so from the card while changes wait. The records a pass left waiting are
+  so from the card while chosen changes wait. The records a pass left waiting are
   listed under "Left waiting by the last writes", each with why: Geneanet's
   reason in its own words, or a person not yet on Geneanet (nothing
   Geneanet holds is related to them), a change of spouses that only the
   replacement sends, families to delete first, a family of one spouse.
+- **Import the persons outside the tree**, Yes or No (the status's
+  `outside_tree`), off by default: whether a sync creates the persons
+  Geneanet's photographs identify outside the tree, or leaves them out with
+  the media showing only them ([Geneanet Synchronisation
+  §10.2](geneanet-sync.md)).
 - **Replace my Geneanet tree**, an outline danger button shown once a
   review is held that lists nothing for OxidGene (the status's
   `can_replace`), here and in the review: the replacement of [Geneanet
@@ -704,51 +710,75 @@ Geneanet page**, **Cancel the replacement** and **Unlink**.
 ### Review
 
 While the window reads, a progress line says what it reads (the histories,
-then N records of M). The review then lists the persons and families that
-changed, conflicts first, under three filters with their counts:
-**Conflicts**, **To OxidGene**, **To Geneanet**, opening on the first that
-lists a record.
+then N records of M). The review opens on nothing chosen, and says so:
+nothing is synchronised unless the reader chooses it, and the rest stays as
+it is on both sides and comes back at the next sync ([Geneanet
+Synchronisation §6.5](geneanet-sync.md#65-applying-the-review)). What an
+earlier review chose to send and is not sent yet opens chosen.
+
+A line says what the sync read on Geneanet: since when its edit history was
+read (the whole history when it had no cursor), and how many new entries,
+persons and families; below it, when there are any, the persons the history
+names that Geneanet did not find by their key, each by first name, surname
+and occurrence, read again at the next sync ([Geneanet Synchronisation
+§6.2](geneanet-sync.md#62-reading-the-remote-changes)).
+
+Then a search field narrows every list below to the persons and media whose
+name, title or persons hold all its words, accents and case aside; beside
+it, how many records and media are chosen, and **Nothing**, which drops
+every choice. Every list is shown a page at a time ([shared
+pager](ui-common.md)).
+
+The persons and families that changed come first, conflicts before the
+others, under three filters with their counts: **Conflicts**, **To
+OxidGene**, **To Geneanet**, opening on the first that lists a record.
 
 - Each record shows its name and dates, and one line per changed field or
   list element: its value in the base, in OxidGene and on Geneanet, the
   side that changed it marked, and a note rendered with its line breaks
-  and characters as the person page shows it. A side without a value the
-  base had says **Deleted**; a dash marks a value that never was there,
-  such as an event added on the other side. The record says the editor and date of its
-  newest entry in Geneanet's history, and is marked when OxidGene changed
-  it again while the review was open.
-- A conflict line has two choices, **Keep OxidGene** and **Keep Geneanet**;
-  the record has the same two for all its lines, and **Postpone**.
-- Deletions, merges and created persons are lines of their own, which the
-  user confirms.
-- Above the list, **Keep OxidGene for all** and **Keep Geneanet for all**
-  settle every line of the filter shown.
+  and characters as the person page shows it. A field of an event is named
+  after the event and its date: « Birth (14 July 1810) — Notes ». A side
+  without a value the base had says **Deleted**; a dash marks a value that
+  never was there, such as an event added on the other side. The record says
+  the editor and date of its newest entry in Geneanet's history, and is
+  marked when OxidGene changed it again while the review was open.
+- Below its lines, the record's direction: **Nothing**, the default, **To
+  OxidGene** or **To Geneanet**, those it has something to send in. A
+  deletion, a merge or a created person takes one as any record does.
+- A conflict line has two choices, **Keep OxidGene** and **Keep Geneanet**,
+  which replace the record's direction on that line, or do without one once
+  every conflict of the record has its own.
+- Above the list, **All listed to OxidGene** and **All listed to Geneanet**
+  give that direction to every record of the filter and the search that can
+  take it, on every page.
 
-Above the filters, a line says what the sync read on Geneanet: since
-when its edit history was read (the whole history when it had no cursor),
-and how many new entries, persons and families; below it, when there are
-any, the persons the history names that Geneanet did not find by their key,
-each by first name, surname and occurrence, read again at the next sync
-([Geneanet Synchronisation §6.2](geneanet-sync.md#62-reading-the-remote-changes)).
-Below the records, the media changes from Geneanet (new media, new or
-removed links, boxes moved, transcripts changed), each of which can be
-postponed, and the count of links to Geneanet's indexed records, which stay
-there. While the record-writes switch is on, two lists of checkboxes follow,
-none ticked at the start: the media deleted in OxidGene and still on
-Geneanet, to tick to delete there too, with the word that it is final; and
-the media Geneanet does not have, each with its title, the persons it shows
-and its number of pages, to tick to send as private documents, with **Tick
-all** and **Untick all** and a reminder that some media may not be shared
-([Geneanet Synchronisation §10.3](geneanet-sync.md)). **Apply** is enabled once every conflict, deletion, merge and
-created person is settled or postponed; **Later** leaves the review;
-**Replace my Geneanet tree** follows them when the review lists nothing
-for OxidGene and every person the history names was found. Apply
-writes Geneanet's changes into the tree and ends on a receipt: what changed
-in OxidGene, what waits for Geneanet, what was postponed, and what could not
-be applied. When the tree changed while the review was open, nothing is
-applied and the review, read again, marks the records concerned. Leaving
-the page keeps the review until the next **Synchronise**; the changes it
-reads again are marked.
+Four lists of checkboxes follow, none ticked at the start, each shown when
+it has something, with **Tick all**, which ticks what the search finds on
+every page, and **Untick all**:
+
+- the media changed on Geneanet (new media, new or removed links, boxes
+  moved, transcripts changed), to take to OxidGene;
+- the media deleted in OxidGene and still on Geneanet, to delete there too,
+  with the word that it is final;
+- the media on Geneanet whose links, boxes or transcripts changed in
+  OxidGene, each with how many changes, to update there;
+- the media Geneanet does not have, each with its title, the persons it
+  shows — those of its events included — and its number of pages, to send as
+  private documents, with a reminder that some media may not be shared
+  ([Geneanet Synchronisation §10.3](geneanet-sync.md)).
+
+Then the count of links to Geneanet's indexed records, which stay there, and,
+when something is chosen for Geneanet while the record-writes switch is off,
+that it waits for the switch. **Apply** is enabled unless a record settled
+line by line lacks a choice, which a line says; **Later** leaves the review;
+**Replace my Geneanet tree** follows them when the review lists nothing for
+OxidGene and every person the history names was found. Apply writes what was
+chosen for OxidGene into the tree and ends on a receipt: what changed in
+OxidGene, what waits for Geneanet, how much was left alone, and what could
+not be applied. When the tree changed while the review was open, nothing is
+applied and the review, read again, marks the records concerned. Leaving the
+page keeps the review until the next **Synchronise**; the changes it reads
+again are marked.
 
 Each screen of the section (the card, the matching, the review, the
 receipt) opens at its top, wherever the one before was scrolled to, and the

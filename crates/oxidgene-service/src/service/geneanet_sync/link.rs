@@ -787,6 +787,7 @@ impl LinkSession {
                         remote_index: identity.remote_index.filter(|_| key.is_some()),
                         remote_key: key,
                         local_only,
+                        chosen: false,
                         ..identity
                     };
                     GeneanetRepo::update_identity(txn, &identity).await?;
@@ -819,6 +820,11 @@ impl LinkSession {
                 count: i32::try_from(c.count).unwrap_or(i32::MAX),
             })
         };
+        // The writes are off again after a link; the user's choice about the
+        // persons outside the tree is kept.
+        let outside_tree = GeneanetRepo::link(txn, tree_id)
+            .await?
+            .is_some_and(|link| link.outside_tree);
         let (editing_since, media_since) = self.since.map(history::since_day).unzip();
         GeneanetRepo::save_link(
             txn,
@@ -838,6 +844,7 @@ impl LinkSession {
                 record_writes: false,
                 place_format: self.place_format.clone(),
                 replaced_at: None,
+                outside_tree,
             },
         )
         .await
@@ -939,7 +946,7 @@ pub(crate) async fn link_at_import(
 
 /// The tree's persons Geneanet identifies on its media outside its tree,
 /// kept local at a link (§5, step 3).
-async fn outside_of(
+pub(super) async fn outside_of(
     db: &impl ConnectionTrait,
     tree: &TreeRecords,
     identities: &[GeneanetIdentity],
@@ -1198,6 +1205,7 @@ fn keep_agreed_bases(
                     rewrites.push(GeneanetBase {
                         remote_key: row.remote_key,
                         remote_record,
+                        chosen: false,
                         ..(*agreed).clone()
                     });
                 }
@@ -1228,6 +1236,7 @@ pub(super) fn base_row<T: canonical::Canonical>(
         waiting: false,
         remote_record: None,
         refusal: None,
+        chosen: false,
     }
 }
 
@@ -1249,6 +1258,7 @@ mod tests {
             waiting: false,
             remote_record: None,
             refusal: None,
+            chosen: false,
         }
     }
 

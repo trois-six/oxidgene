@@ -777,6 +777,9 @@ the desktop ([Geneanet Synchronisation](geneanet-sync.md)):
 - [x] Phase 3, media: the media chosen in the review uploaded as private
   deposits, links, boxes and transcripts following OxidGene's, and a
   deleted medium's deposit deleted once confirmed.
+- [x] The review synchronises only what is chosen: a direction for each
+  record, the media ticked, those of an event included, a search over all it
+  lists, and the persons outside the tree left out unless asked for.
 - [ ] Verify the media writes from the desktop on a real account, private
   deposits only.
 

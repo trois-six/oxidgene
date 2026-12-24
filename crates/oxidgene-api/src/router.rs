@@ -638,6 +638,10 @@ pub fn build_router(state: AppState) -> Router {
             put(geneanet_sync::set_record_writes),
         )
         .route(
+            "/{tree_id}/geneanet/sync/outside-tree",
+            put(geneanet_sync::set_outside_tree),
+        )
+        .route(
             "/{tree_id}/geneanet/sync/writes",
             post(geneanet_sync::start_writes),
         )

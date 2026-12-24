@@ -119,6 +119,28 @@ pub async fn set_record_writes(
     ))
 }
 
+/// The body of `PUT …/geneanet/sync/outside-tree`.
+#[derive(Debug, Deserialize)]
+pub struct OutsideTree {
+    /// Whether a sync imports the persons media name outside the tree.
+    pub enabled: bool,
+}
+
+/// PUT /api/v1/trees/:tree_id/geneanet/sync/outside-tree
+///
+/// Say whether a sync imports the persons media name outside the tree.
+/// Answers the status.
+pub async fn set_outside_tree(
+    State(state): State<AppState>,
+    Path(tree_id): Path<Uuid>,
+    Json(body): Json<OutsideTree>,
+) -> Result<Json<GeneanetStatus>, ApiError> {
+    Ok(Json(
+        geneanet_sync::set_outside_tree(&state.db, &state.geneanet_sync, tree_id, body.enabled)
+            .await?,
+    ))
+}
+
 /// The body of `POST …/geneanet/sync/start`.
 #[derive(Debug, Deserialize)]
 pub struct StartSync {

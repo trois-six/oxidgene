@@ -73,6 +73,10 @@ pub struct FieldChange {
     pub local: Value,
     /// Geneanet's value.
     pub remote: Value,
+    /// The event a change of one of its fields belongs to, whole: as
+    /// OxidGene has it, else Geneanet; `null` for any other change.
+    #[serde(default)]
+    pub event: Value,
 }
 
 /// What a record does as a whole.
@@ -372,6 +376,7 @@ impl<'a> Engine<'a> {
             base,
             local,
             remote,
+            event: Value::Null,
         });
     }
 
@@ -477,6 +482,7 @@ impl<'a> Engine<'a> {
         let mut merged: Vec<(String, Value)> = Vec::new();
         for id in ids.union() {
             let element = format!("{path}[{id}]");
+            let before = self.changes.len();
             let value = self.value(
                 &element,
                 "",
@@ -484,6 +490,15 @@ impl<'a> Engine<'a> {
                 ids.local.get(&id).map(|&i| &l[i]),
                 ids.remote.get(&id).map(|&i| &r[i]),
             );
+            if path == "events" {
+                let event = ids.local.get(&id).map(|&i| &l[i]);
+                let event = event.or_else(|| ids.remote.get(&id).map(|&i| &r[i]));
+                for change in &mut self.changes[before..] {
+                    if change.path != element {
+                        change.event = event.cloned().unwrap_or(Value::Null);
+                    }
+                }
+            }
             if let Some(value) = value {
                 merged.push((id, value));
             }

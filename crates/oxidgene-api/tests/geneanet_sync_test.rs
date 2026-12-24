@@ -1108,7 +1108,7 @@ async fn a_sync_applies_geneanet_keeps_oxidgene_waiting_and_settles_conflicts() 
     };
     // Conflicts first.
     assert_eq!(records[0]["entity_id"], c.to_string(), "{review}");
-    assert_eq!(record(c)["needs_choice"], true);
+    assert_eq!(record(c)["conflict"], true);
     assert_eq!(record(c)["lines"][0]["kind"], "conflict");
     assert_eq!(record(c)["lines"][0]["field"], "notes");
     assert_eq!(record(c)["lines"][0]["geneanet"], "Remote note.");
@@ -1124,23 +1124,24 @@ async fn a_sync_applies_geneanet_keeps_oxidgene_waiting_and_settles_conflicts() 
     );
     assert_eq!(review["media"][0]["kind"], "new_medium", "{review}");
 
-    // Apply refuses an unsettled conflict.
-    let (code, _) = send(
-        &fixture.app,
-        Method::POST,
-        &fixture.uri("/geneanet/sync/apply"),
-        Some(json!({})),
-    )
-    .await;
-    assert_eq!(code, StatusCode::BAD_REQUEST);
-    let receipt = fixture
-        .call(
+    // Refused, and nothing applied: a record the review does not list, a
+    // direction with nothing to send, a conflict without a side.
+    for resolution in [
+        json!({ "record": Uuid::now_v7().to_string(), "side": "geneanet" }),
+        json!({ "record": record(b)["id"], "side": "geneanet" }),
+        json!({ "record": record(c)["id"], "fields": [{ "path": "sex", "side": "geneanet" }] }),
+    ] {
+        let (code, _) = send(
+            &fixture.app,
             Method::POST,
-            "/geneanet/sync/apply",
-            Some(json!({ "resolutions": [
-                { "record": record(c)["id"], "side": "geneanet" },
-            ]})),
+            &fixture.uri("/geneanet/sync/apply"),
+            Some(json!({ "resolutions": [resolution] })),
         )
+        .await;
+        assert_eq!(code, StatusCode::BAD_REQUEST, "{resolution}");
+    }
+    let receipt = fixture
+        .apply(all_of(&review, &[(&record(c)["id"], "geneanet")]))
         .await;
     assert_eq!(receipt["review_changed"], false, "{receipt}");
     assert_eq!(receipt["persons_changed"], 2, "{receipt}");
@@ -1282,7 +1283,7 @@ async fn a_sync_applies_geneanet_keeps_oxidgene_waiting_and_settles_conflicts() 
         .iter()
         .find(|r| r["entity_id"] == b.to_string())
         .unwrap();
-    assert_eq!(conflict["needs_choice"], true);
+    assert_eq!(conflict["conflict"], true);
     let deleted = records
         .iter()
         .find(|r| r["entity_id"] == d.to_string())
@@ -1298,14 +1299,10 @@ async fn a_sync_applies_geneanet_keeps_oxidgene_waiting_and_settles_conflicts() 
     assert_eq!(renamed["lines"][0]["field"], "first_name", "{renamed}");
 
     let receipt = fixture
-        .call(
-            Method::POST,
-            "/geneanet/sync/apply",
-            Some(json!({ "resolutions": [
-                { "record": conflict["id"], "side": "oxidgene" },
-                { "record": deleted["id"], "side": "geneanet" },
-            ]})),
-        )
+        .apply(all_of(
+            &review,
+            &[(&conflict["id"], "oxidgene"), (&deleted["id"], "geneanet")],
+        ))
         .await;
     assert_eq!(receipt["persons_deleted"], 1, "{receipt}");
     assert_eq!(given_names(&fixture, c).await, "person_g");
@@ -1328,7 +1325,7 @@ async fn a_sync_applies_geneanet_keeps_oxidgene_waiting_and_settles_conflicts() 
 }
 
 #[tokio::test]
-async fn a_postponed_record_comes_back_at_the_next_sync() {
+async fn a_record_left_alone_comes_back_at_the_next_sync() {
     let fixture = Fixture::new().await;
     fixture.import_gw(FAMILY_GW).await;
     fixture.link(FAMILY_GW, Vec::new()).await;
@@ -1359,16 +1356,14 @@ async fn a_postponed_record_comes_back_at_the_next_sync() {
             .find(|r| r["entity_id"] == a.to_string())
             .unwrap_or_else(|| panic!("round {round}: {review}"))
             .clone();
-        let receipt = fixture
-            .call(
-                Method::POST,
-                "/geneanet/sync/apply",
-                Some(json!({ "resolutions": [
-                    { "record": record["id"], "postpone": round == 0 },
-                ]})),
-            )
-            .await;
-        assert_eq!(receipt["postponed"], u32::from(round == 0), "{receipt}");
+        let choices = match round {
+            0 => json!({}),
+            _ => all_of(&review, &[]),
+        };
+        let receipt = fixture.apply(choices).await;
+        assert_eq!(receipt["untouched"], u32::from(round == 0), "{receipt}");
+        assert_eq!(receipt["persons_changed"], round, "{receipt}");
+        assert!(record["chosen"] == false);
     }
     let events = fixture
         .call(
@@ -1566,6 +1561,40 @@ async fn record_writes_are_turned_on_and_off_over_rest_and_graphql() {
     assert_eq!(data["geneanetSyncStatus"]["recordWrites"], false);
 }
 
+/// The persons outside the tree are left out unless asked for, over REST
+/// and GraphQL alike.
+#[tokio::test]
+async fn the_persons_outside_the_tree_are_asked_for_over_rest_and_graphql() {
+    let fixture = Fixture::new().await;
+    let enabled = Some(json!({ "enabled": true }));
+    let (refused, _) = send(
+        &fixture.app,
+        Method::PUT,
+        &fixture.uri("/geneanet/sync/outside-tree"),
+        enabled.clone(),
+    )
+    .await;
+    assert_eq!(refused, StatusCode::CONFLICT);
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let status = fixture.call(Method::GET, "/geneanet/sync", None).await;
+    assert_eq!(status["outside_tree"], false, "off by default: {status}");
+    let status = fixture
+        .call(Method::PUT, "/geneanet/sync/outside-tree", enabled)
+        .await;
+    assert_eq!(status["outside_tree"], true);
+    assert_eq!(status["record_writes"], false, "the other switch is kept");
+    let data = gql_ok(
+        &fixture.app,
+        "mutation($t: ID!) {
+            setGeneanetOutsideTree(treeId: $t, enabled: false) { outsideTree linked }
+        }",
+        json!({ "t": fixture.tree }),
+    )
+    .await;
+    assert_eq!(data["setGeneanetOutsideTree"]["outsideTree"], false);
+}
+
 /// Person b made private in OxidGene, a sync applied: b waits for
 /// Geneanet. With the record-by-record writes on, the pass finds b by key,
 /// reads them, writes them and reads them again: Geneanet holds the change
@@ -1600,9 +1629,7 @@ async fn waiting_records_are_written_on_geneanet_one_at_a_time() {
         )
         .await;
     fixture.converse(step, &remote).await;
-    let receipt = fixture
-        .call(Method::POST, "/geneanet/sync/apply", Some(json!({})))
-        .await;
+    let receipt = fixture.apply_all().await;
     assert_eq!(receipt["waiting"], 2, "{receipt}");
 
     // Off, nothing is written.
@@ -1737,9 +1764,7 @@ async fn a_family_is_written_and_a_record_changed_on_geneanet_is_left_alone() {
             )
             .await;
         fixture.converse(step, remote).await;
-        fixture
-            .call(Method::POST, "/geneanet/sync/apply", Some(json!({})))
-            .await;
+        fixture.apply_all().await;
         let step = fixture
             .call(
                 Method::POST,
@@ -1788,9 +1813,7 @@ async fn a_family_is_written_and_a_record_changed_on_geneanet_is_left_alone() {
         )
         .await;
     fixture.converse(step, &remote).await;
-    fixture
-        .call(Method::POST, "/geneanet/sync/apply", Some(json!({})))
-        .await;
+    fixture.apply_all().await;
     remote.person_mut(KEY_B).occupation = Some("Weaver".to_owned());
     remote.person_mut(KEY_B).digest = "changed-on-geneanet".to_owned();
     let step = fixture
@@ -1898,9 +1921,7 @@ async fn created_records_are_created_on_geneanet_through_a_held_relative() {
         )
         .await;
     fixture.converse(step, &remote).await;
-    let receipt = fixture
-        .call(Method::POST, "/geneanet/sync/apply", Some(json!({})))
-        .await;
+    let receipt = fixture.apply_all().await;
     assert!(receipt["waiting"].as_u64().unwrap() >= 3, "{receipt}");
     let step = fixture
         .call(
@@ -2595,13 +2616,7 @@ async fn a_sync_leaves_no_source_or_place_it_made_unused() {
         )
         .await;
     fixture.converse(step, &remote).await;
-    let receipt = fixture
-        .call(
-            Method::POST,
-            "/geneanet/sync/apply",
-            Some(json!({ "resolutions": [] })),
-        )
-        .await;
+    let receipt = fixture.apply_all().await;
     assert_eq!(receipt["persons_changed"], 3, "{receipt}");
 
     assert_eq!(
@@ -2671,7 +2686,7 @@ async fn a_link_merges_from_the_records_as_imported() {
         assert_eq!(records[&family]["to_geneanet"], false, "{records:?}");
         assert_eq!(records[&b.to_string()]["to_geneanet"], true, "{records:?}");
         assert_eq!(records[&b.to_string()]["to_oxidgene"], false, "{records:?}");
-        assert_eq!(records[&d.to_string()]["needs_choice"], true, "{records:?}");
+        assert_eq!(records[&d.to_string()]["conflict"], true, "{records:?}");
         assert_eq!(records.len(), 3, "{records:?}");
     };
     check(&first_review(&fixture, CHANGED_GW).await);
@@ -2957,7 +2972,34 @@ async fn graphql_replaces_and_cancels_as_rest_does() {
     assert!(data["cancelGeneanetPush"]["replacedAt"].is_null());
 }
 
+/// The choices taking everything of `review`: each record to Geneanet when
+/// OxidGene has something to send, to OxidGene otherwise, or from the side
+/// `sides` gives it, and every change of the media.
+fn all_of(review: &Value, sides: &[(&Value, &str)]) -> Value {
+    let list = |of: &str| review[of].as_array().unwrap().clone();
+    let resolutions: Vec<Value> = list("records")
+        .iter()
+        .map(|record| {
+            let given = sides.iter().find(|(id, _)| **id == record["id"]);
+            let side = match given {
+                Some((_, side)) => side,
+                None if record["to_geneanet"] == true => "oxidgene",
+                None => "geneanet",
+            };
+            json!({ "record": record["id"], "side": side })
+        })
+        .collect();
+    let media: Vec<Value> = list("media").iter().map(|m| m["id"].clone()).collect();
+    json!({ "resolutions": resolutions, "take_media": media })
+}
+
 impl Fixture {
+    /// Applies the review open, everything taken ([`all_of`]).
+    async fn apply_all(&self) -> Value {
+        let review = self.call(Method::GET, "/geneanet/sync/review", None).await;
+        self.apply(all_of(&review, &[])).await
+    }
+
     async fn record_writes_on(&self) {
         self.call(
             Method::PUT,
@@ -2995,6 +3037,13 @@ impl Fixture {
             .await;
         self.converse_writes(step, remote).await;
         assert_eq!(self.waiting_media().await, 0);
+    }
+
+    /// Chooses to send medium `document`, `writes` writes then waiting.
+    async fn send_media(&self, remote: &Remote, document: &str, writes: u64) {
+        self.review(remote).await;
+        let receipt = self.apply(json!({ "send_media": [document] })).await;
+        assert_eq!(receipt["waiting_media"], writes, "{receipt}");
     }
 
     async fn waiting_media(&self) -> u64 {
@@ -3048,11 +3097,9 @@ async fn a_medium_is_sent_once_chosen_and_deleted_once_confirmed() {
         .unwrap()
         .to_owned();
 
-    // Off, nothing is offered.
+    // Offered while the writes are off too: they send, they do not list.
     let review = fixture.review(&remote).await;
-    assert_eq!(review["unsent_media"], json!([]), "{review}");
     fixture.record_writes_on().await;
-    let review = fixture.review(&remote).await;
     let unsent = &review["unsent_media"][0];
     assert_eq!(unsent["media_id"], document, "{review}");
     assert_eq!(unsent["title"], "Group picture");
@@ -3087,7 +3134,7 @@ async fn a_medium_is_sent_once_chosen_and_deleted_once_confirmed() {
     ]);
     assert_eq!(faces(&remote), expected);
 
-    // A box moved, then a link removed.
+    // A box moved, then a link removed: each change is chosen again.
     fixture
         .call(
             Method::PUT,
@@ -3095,7 +3142,16 @@ async fn a_medium_is_sent_once_chosen_and_deleted_once_confirmed() {
             Some(json!({ "x": 100, "y": 50, "width": 40, "height": 30 })),
         )
         .await;
-    assert_eq!(fixture.waiting_media().await, 1);
+    let review = fixture.review(&remote).await;
+    assert_eq!(review["unsent_media"], json!([]), "{review}");
+    let changed = &review["changed_media"][0];
+    assert_eq!(changed["media_id"], document, "{review}");
+    assert_eq!(changed["changes"], 1, "{review}");
+    assert_eq!(changed["chosen"], false, "{review}");
+    fixture.apply(json!({})).await;
+    fixture.write(&mut remote).await;
+    assert_eq!(faces(&remote), expected, "not chosen");
+    fixture.send_media(&remote, &document, 1).await;
     fixture.write(&mut remote).await;
     assert_eq!(faces(&remote)[KEY_B], Some([50, 50, 70, 80]));
     let (gone, _) = send(
@@ -3106,6 +3162,7 @@ async fn a_medium_is_sent_once_chosen_and_deleted_once_confirmed() {
     )
     .await;
     assert!(gone.is_success(), "{gone}");
+    fixture.send_media(&remote, &document, 1).await;
     fixture.write(&mut remote).await;
     assert_eq!(
         faces(&remote).into_keys().collect::<Vec<_>>(),
@@ -3188,6 +3245,10 @@ async fn a_transcript_follows_its_note_and_a_deleted_link_stays_deleted() {
     );
     fixture.review(&remote).await;
     let receipt = fixture.apply(json!({})).await;
+    assert_eq!(receipt["media_changes"], 0, "not taken: {receipt}");
+    assert_eq!(receipt["untouched"], 1, "{receipt}");
+    fixture.review(&remote).await;
+    let receipt = fixture.apply_all().await;
     assert_eq!(receipt["media_changes"], 1, "{receipt}");
     assert_eq!(receipt["waiting_media"], 0, "as read: {receipt}");
 
@@ -3227,15 +3288,283 @@ async fn a_transcript_follows_its_note_and_a_deleted_link_stays_deleted() {
     )
     .await;
     assert!(gone.is_success(), "{gone}");
-    assert_eq!(fixture.waiting_media().await, 2);
+    assert_eq!(fixture.waiting_media().await, 0, "not chosen");
 
     // The media history moved, the reference still there: no news.
     remote.media.insert(0, entry("2026-01-03 11:00:00"));
     let review = fixture.review(&remote).await;
     assert_eq!(review["media"], json!([]), "{review}");
+    let changed = &review["changed_media"][0];
+    assert_eq!(changed["changes"], 2, "{review}");
+    let receipt = fixture
+        .apply(json!({ "send_media": [changed["media_id"]] }))
+        .await;
+    assert_eq!(receipt["waiting_media"], 2, "{receipt}");
 
     fixture.write(&mut remote).await;
     let deposit = &remote.deposits[&5];
     assert_eq!(deposit.transcripts[&50], "Text & more");
     assert!(deposit.references.is_empty(), "{deposit:?}");
+}
+
+/// Only the record given a direction is sent: another person changed, one
+/// created and one deleted in OxidGene stay as they are on both sides, and
+/// come back at the next sync. A choice not sent yet is shown again.
+#[tokio::test]
+async fn only_the_records_given_a_direction_are_sent() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    fixture.record_writes_on().await;
+    let (a, b, d) = (
+        fixture.person(KEY_A).await,
+        fixture.person(KEY_B).await,
+        fixture.person(KEY_D).await,
+    );
+    for person in [a, b] {
+        fixture
+            .call(
+                Method::PUT,
+                &format!("/persons/{person}"),
+                Some(json!({ "privacy": "private" })),
+            )
+            .await;
+    }
+    fixture
+        .call(Method::DELETE, &format!("/persons/{d}"), None)
+        .await;
+    let mut remote = fixture.remote().await;
+    let count = remote.persons.len();
+    let review = fixture.review(&remote).await;
+    let ids = |review: &Value| -> HashSet<String> {
+        let records = review["records"].as_array().unwrap().iter();
+        records
+            .map(|r| r["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let listed = ids(&review);
+    let records = review["records"].as_array().unwrap();
+    let id_of = |person: Uuid| {
+        let mut of = records
+            .iter()
+            .filter(|r| r["entity_id"] == person.to_string());
+        of.next().unwrap()["id"].as_str().unwrap().to_owned()
+    };
+    let (of_a, of_b) = (id_of(a), id_of(b));
+    assert!(listed.contains(&of_a), "{review}");
+    assert!(
+        records.iter().any(|r| r["change"] == "deleted_in_oxidgene"),
+        "{review}"
+    );
+
+    let choice = json!({ "resolutions": [{ "record": of_b, "side": "oxidgene" }] });
+    let receipt = fixture.apply(choice.clone()).await;
+    assert_eq!(receipt["waiting"], 1, "{receipt}");
+    assert_eq!(receipt["untouched"], listed.len() - 1, "{receipt}");
+    // Not sent yet, the choice is shown again.
+    let review = fixture.review(&remote).await;
+    assert_eq!(ids(&review), listed);
+    for record in review["records"].as_array().unwrap() {
+        assert_eq!(record["chosen"], record["id"] == of_b, "{record}");
+    }
+    fixture.apply(choice).await;
+    fixture.write(&mut remote).await;
+    let access = |remote: &mut Remote, key: &str| remote.person_mut(key).access;
+    let private = Some(write::Access::AccessPrivate as i32);
+    assert_eq!(access(&mut remote, KEY_B), private);
+    assert_ne!(access(&mut remote, KEY_A), private);
+    assert_eq!(remote.persons.len(), count, "nobody deleted");
+    let status = fixture.call(Method::GET, "/geneanet/sync", None).await;
+    assert_eq!(status["waiting"], 0, "{status}");
+
+    let review = fixture.review(&remote).await;
+    let mut left = listed;
+    left.remove(&of_b);
+    assert_eq!(ids(&review), left, "{review}");
+}
+
+/// A line of a review says which event its field belongs to, with its date.
+#[tokio::test]
+async fn a_line_names_the_event_its_note_belongs_to() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(SOURCED_GW).await;
+    fixture.link(SOURCED_GW, Vec::new()).await;
+    let d = fixture.person(KEY_D).await;
+    let events = fixture
+        .call(
+            Method::GET,
+            &format!("/events?person_id={d}&first=50"),
+            None,
+        )
+        .await;
+    let birth = events["edges"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["node"]["event_type"] == "birth")
+        .unwrap()["node"]
+        .clone();
+    for note in [
+        json!({ "event_id": birth["id"], "text": "Of the birth." }),
+        json!({ "person_id": d, "text": "Of the person." }),
+    ] {
+        fixture.call(Method::POST, "/notes", Some(note)).await;
+    }
+    let review = fixture.review(&fixture.remote().await).await;
+    let record = review["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["entity_id"] == d.to_string())
+        .unwrap();
+    let line = |text: &str| {
+        let lines = record["lines"].as_array().unwrap().iter();
+        let mut of = lines.filter(|l| l["oxidgene"].as_str().is_some_and(|v| v.contains(text)));
+        of.next()
+            .unwrap_or_else(|| panic!("{text} in {record}"))
+            .clone()
+    };
+    assert!(line("Of the person.")["of_event"].is_null());
+    let of_event = &line("Of the birth.")["of_event"];
+    assert_eq!(of_event["event"]["event_type"], "birth", "{record}");
+    assert_eq!(of_event["date_value"], birth["date_value"], "{record}");
+}
+
+/// A medium linked to a couple's event only is sent with both spouses, once
+/// each, and is then in step.
+#[tokio::test]
+async fn a_medium_of_a_family_event_is_sent_with_both_spouses() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    fixture.record_writes_on().await;
+    let family = fixture
+        .bases()
+        .await
+        .into_iter()
+        .find(|base| base.kind == GeneanetBaseKind::Family)
+        .unwrap()
+        .entity_id;
+    let events = fixture
+        .call(
+            Method::GET,
+            &format!("/events?family_id={family}&first=50"),
+            None,
+        )
+        .await;
+    let marriage = events["edges"][0]["node"]["id"].clone();
+    let document = fixture
+        .call(
+            Method::POST,
+            "/media/document",
+            Some(json!({ "title": "Marriage record" })),
+        )
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    upload_page(&fixture.app, &fixture.tree, &document, &png(200, 100)).await;
+    let link = fixture
+        .call(
+            Method::POST,
+            "/media-links",
+            Some(json!({ "media_id": document, "event_id": marriage })),
+        )
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut remote = fixture.remote().await;
+    let review = fixture.review(&remote).await;
+    let unsent = &review["unsent_media"][0];
+    assert_eq!(unsent["media_id"], document, "{review}");
+    assert_eq!(unsent["persons"].as_array().unwrap().len(), 2, "{review}");
+    let receipt = fixture.apply(json!({ "send_media": [document] })).await;
+    assert_eq!(receipt["waiting_media"], 1, "{receipt}");
+    fixture.write(&mut remote).await;
+    let keys = |remote: &Remote| {
+        let deposit = remote.deposits.values().next().unwrap();
+        let mut keys: Vec<String> = deposit.references.values().map(|r| r.key.clone()).collect();
+        keys.sort();
+        keys
+    };
+    assert_eq!(keys(&remote), [KEY_A, KEY_B]);
+    let review = fixture.review(&remote).await;
+    assert_eq!(review["unsent_media"], json!([]), "{review}");
+    assert_eq!(review["changed_media"], json!([]), "{review}");
+
+    // The link gone, both references go.
+    let (gone, _) = send(
+        &fixture.app,
+        Method::DELETE,
+        &fixture.uri(&format!("/media-links/{link}")),
+        None,
+    )
+    .await;
+    assert!(gone.is_success(), "{gone}");
+    fixture.apply(json!({})).await;
+    fixture.send_media(&remote, &document, 2).await;
+    fixture.write(&mut remote).await;
+    assert_eq!(keys(&remote), Vec::<String>::new());
+}
+
+/// Unless the tree takes the persons outside it, a photograph brings none
+/// of those it identifies outside the Geneanet tree, and one showing only
+/// such persons is no news.
+#[tokio::test]
+async fn the_persons_outside_the_tree_come_only_when_asked_for() {
+    for outside in [false, true] {
+        let fixture = Fixture::new().await;
+        fixture.import_gw(FAMILY_GW).await;
+        fixture.link(FAMILY_GW, Vec::new()).await;
+        if outside {
+            fixture
+                .call(
+                    Method::PUT,
+                    "/geneanet/sync/outside-tree",
+                    Some(json!({ "enabled": true })),
+                )
+                .await;
+        }
+        let mut remote = fixture.remote().await;
+        let rendition =
+            |view: i64| format!("https://gw.geneanet.org/public/img/media/view{view}/normal.png");
+        for view in [50, 60] {
+            remote.files.insert(rendition(view), png(60, 40));
+        }
+        remote.media = vec![json!({
+            "modification_type": "ADD_MEDIA_PORTRAIT",
+            "editor": "account-a",
+            "date": "2026-01-02 11:00:00",
+            "person": {"n": "branch a", "p": "person a", "oc": "", "ref": KEY_A},
+        })];
+        let deposit = |id: i64, view: i64| {
+            json!({"id": id, "title": format!("Group {id}"), "type": "portraits", "private": true,
+                   "views": [{"id": view, "page": 1, "files": {"normal": rendition(view)}}]})
+        };
+        let stranger = |id: i64, deposit: i64, view: i64| {
+            json!({"id": id, "deposit": {"id": deposit, "views": [{"id": view}]},
+                   "firstname": "person_x", "lastname": "BRANCH_X"})
+        };
+        remote.collection = Some(json!({
+            "deposits": [deposit(5, 50), deposit(6, 60)],
+            "references": [
+                {"id": 501, "deposit": {"id": 5, "views": [{"id": 50}]},
+                 "firstname": "person_a", "lastname": "BRANCH_A",
+                 "reference_extra_geneweb": {"ref": KEY_A}},
+                stranger(502, 5, 50),
+                stranger(601, 6, 60),
+            ],
+            "view_references": {},
+        }));
+        let review = fixture.review(&remote).await;
+        let count = if outside { 2 } else { 1 };
+        let media = review["media"].as_array().unwrap();
+        assert_eq!(media.len(), count, "{review}");
+        let receipt = fixture.apply_all().await;
+        assert_eq!(receipt["media_changes"], count, "{receipt}");
+        let persons = fixture.call(Method::GET, "/persons?first=50", None).await;
+        let persons = persons["edges"].as_array().unwrap().len();
+        assert_eq!(persons > 4, outside, "{persons} persons");
+    }
 }

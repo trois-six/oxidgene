@@ -1869,6 +1869,28 @@ impl TreeMutation {
         .await
     }
 
+    /// Say whether the syncs of tree `treeId` import the persons Geneanet's
+    /// media name outside the tree, as
+    /// `PUT /trees/{treeId}/geneanet/sync/outside-tree` does.
+    async fn set_geneanet_outside_tree(
+        &self,
+        ctx: &Context<'_>,
+        tree_id: ID,
+        enabled: bool,
+    ) -> Result<oxidgene_contract::geneanet_sync::GeneanetStatus> {
+        boxed(async move {
+            let tree_id = live_tree(ctx, &tree_id).await?;
+            Ok(oxidgene_service::service::geneanet_sync::set_outside_tree(
+                db_from_ctx(ctx),
+                super::types::geneanet_sync_from_ctx(ctx),
+                tree_id,
+                enabled,
+            )
+            .await?)
+        })
+        .await
+    }
+
     /// Start writing tree `treeId`'s waiting records on Geneanet, as
     /// `POST /trees/{treeId}/geneanet/sync/writes` does.
     async fn start_geneanet_writes(

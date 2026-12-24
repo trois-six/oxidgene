@@ -9,9 +9,11 @@
 
 use std::collections::{HashMap, HashSet};
 
-use oxidgene_contract::geneanet_sync::GeneanetAnswer;
+use oxidgene_contract::geneanet_sync::{
+    GeneanetAnswer, GeneanetChangedMedium, GeneanetOrphanDeposit, GeneanetUnsentMedium,
+};
 use oxidgene_core::error::OxidGeneError;
-use oxidgene_core::types::{Media, Note, Vignette};
+use oxidgene_core::types::{Media, MediaLink, Note, Vignette};
 use oxidgene_db::html::plain_note_text;
 use oxidgene_db::repo::{GeneanetHeld, GeneanetIdentity, GeneanetRecord, GeneanetRepo, NoteRepo};
 use oxidgene_db::sea_orm::{ConnectionTrait, DatabaseConnection};
@@ -82,6 +84,18 @@ impl Write {
         }
     }
 
+    /// The deposit it changes; none for one that makes or deletes a deposit.
+    const fn changes(&self) -> Option<i64> {
+        match self {
+            Self::Unlink(at, _)
+            | Self::ClearBox(at, _)
+            | Self::SetBox { at, .. }
+            | Self::Link { at, .. }
+            | Self::Transcript { at, .. } => Some(at.deposit),
+            Self::DeleteDeposit(_) | Self::Upload(_) | Self::MakePrivate(..) => None,
+        }
+    }
+
     /// Whether what it removes being gone already is what it wanted.
     const fn removes(&self) -> bool {
         matches!(
@@ -100,7 +114,9 @@ fn plan(state: &MediaState, notes: &[Note]) -> Vec<Write> {
     writes.extend(planner.transcripts(notes));
     writes.extend(state.identities.iter().filter_map(|identity| {
         match (identity.record, identity.deposit_id) {
-            (GeneanetRecord::Media(media), None) if !state.files_of(media).is_empty() => {
+            (GeneanetRecord::Media(media), None)
+                if identity.chosen && !state.files_of(media).is_empty() =>
+            {
                 Some(Write::Upload(media))
             }
             _ => None,
@@ -284,13 +300,7 @@ impl<'a> Planner<'a> {
     /// The boxes and links no reference stands for: a reference each, or
     /// the box of the person's reference on the page.
     fn links(&self) -> Vec<Write> {
-        let known: HashSet<Uuid> = self
-            .state
-            .identities
-            .iter()
-            .filter(|identity| identity.reference_id.is_some())
-            .map(|identity| identity.record.id())
-            .collect();
+        let known = Referenced::of(&self.state.identities);
         let references = self.kept_references();
         let mut linked: HashSet<(i64, &str)> = references
             .iter()
@@ -310,7 +320,7 @@ impl<'a> Planner<'a> {
             ) else {
                 continue;
             };
-            if known.contains(&vignette.id) || !boxed.insert((at, key)) {
+            if known.records.contains(&vignette.id) || !boxed.insert((at, key)) {
                 continue;
             }
             let own = references
@@ -332,26 +342,30 @@ impl<'a> Planner<'a> {
                         at,
                         person,
                         key: key.to_owned(),
-                        links: self.links_of(person, at.deposit, &known),
+                        links: self.links_of((person, key), at.deposit, &known),
                         boxed: Some((vignette.id, face)),
                     });
                 }
             }
         }
-        for link in &self.state.links {
+        let ties = self.state.links.iter().flat_map(|link| {
+            let persons = self.state.persons_of(link).into_iter();
+            persons.map(move |person| (link, person))
+        });
+        for (link, person) in ties {
             let (Some(at), Some((person, key))) =
-                (self.view_of(link.media_id), self.named(link.person_id))
+                (self.view_of(link.media_id), self.named(Some(person)))
             else {
                 continue;
             };
-            if known.contains(&link.id) || !linked.insert((at.deposit, key)) {
+            if known.holds(link, key) || !linked.insert((at.deposit, key)) {
                 continue;
             }
             writes.push(Write::Link {
                 at,
                 person,
                 key: key.to_owned(),
-                links: self.links_of(person, at.deposit, &known),
+                links: self.links_of((person, key), at.deposit, &known),
                 boxed: None,
             });
         }
@@ -373,11 +387,16 @@ impl<'a> Planner<'a> {
     }
 
     /// The links of `person` on `deposit` no reference stands for.
-    fn links_of(&self, person: Uuid, deposit: i64, known: &HashSet<Uuid>) -> Vec<Uuid> {
+    fn links_of(
+        &self,
+        (person, key): (Uuid, &str),
+        deposit: i64,
+        known: &Referenced<'_>,
+    ) -> Vec<Uuid> {
         self.state
             .links
             .iter()
-            .filter(|link| link.person_id == Some(person) && !known.contains(&link.id))
+            .filter(|link| self.state.persons_of(link).contains(&person) && !known.holds(link, key))
             .filter(|link| {
                 self.view_of(link.media_id)
                     .is_some_and(|at| at.deposit == deposit)
@@ -415,6 +434,35 @@ impl<'a> Planner<'a> {
     }
 }
 
+/// The links and boxes a reference stands for.
+struct Referenced<'a> {
+    records: HashSet<Uuid>,
+    /// With the person each reference names: a link to a family's event has
+    /// one for each spouse.
+    named: HashSet<(Uuid, &'a str)>,
+}
+
+impl<'a> Referenced<'a> {
+    fn of(identities: &'a [GeneanetIdentity]) -> Self {
+        let referenced = || identities.iter().filter(|i| i.reference_id.is_some());
+        Self {
+            records: referenced().map(|i| i.record.id()).collect(),
+            named: referenced()
+                .filter_map(|i| Some((i.record.id(), i.reference_person.as_deref()?)))
+                .collect(),
+        }
+    }
+
+    /// Whether a reference stands for `link` with the person of `key`.
+    fn holds(&self, link: &MediaLink, key: &str) -> bool {
+        if link.person_id.is_some() {
+            self.records.contains(&link.id)
+        } else {
+            self.named.contains(&(link.id, key))
+        }
+    }
+}
+
 /// Whether a box is elsewhere than its base, Geneanet's whole percentages
 /// apart.
 fn moved(base: &str, face: &FacePosition) -> bool {
@@ -449,13 +497,92 @@ async fn planned(
     Ok((state, writes))
 }
 
-/// How many writes the media of tree `tree_id` wait for.
+/// The writes the user chose: every upload and deletion planned, which are
+/// planned once chosen only, and the changes of the deposits chosen.
+fn chosen(state: &MediaState, writes: Vec<Write>) -> Vec<Write> {
+    let chosen: HashSet<i64> = state
+        .identities
+        .iter()
+        .filter(|identity| identity.chosen && matches!(identity.record, GeneanetRecord::Media(_)))
+        .filter_map(|identity| identity.deposit_id)
+        .collect();
+    writes
+        .into_iter()
+        .filter(|write| {
+            write
+                .changes()
+                .is_none_or(|deposit| chosen.contains(&deposit))
+        })
+        .collect()
+}
+
+/// How many media writes of tree `tree_id` the user chose, not sent yet.
 pub(in super::super) async fn waiting(
     db: &impl ConnectionTrait,
     tree_id: Uuid,
 ) -> Result<u32, OxidGeneError> {
-    let (_, writes) = planned(db, tree_id).await?;
-    Ok(u32::try_from(writes.len()).unwrap_or(u32::MAX))
+    let (state, writes) = planned(db, tree_id).await?;
+    Ok(u32::try_from(chosen(&state, writes).len()).unwrap_or(u32::MAX))
+}
+
+/// The tree's media, and the deposits OxidGene changed something of.
+pub(in super::super) async fn changed_deposits(
+    db: &impl ConnectionTrait,
+    tree_id: Uuid,
+) -> Result<(MediaState, HashSet<i64>), OxidGeneError> {
+    let (state, writes) = planned(db, tree_id).await?;
+    let changed = writes.iter().filter_map(Write::changes).collect();
+    Ok((state, changed))
+}
+
+/// What a review offers to send of the media.
+pub(in super::super) struct Offered {
+    pub(in super::super) unsent: Vec<GeneanetUnsentMedium>,
+    pub(in super::super) changed: Vec<GeneanetChangedMedium>,
+    pub(in super::super) orphans: Vec<GeneanetOrphanDeposit>,
+}
+
+/// What the review of tree `tree_id` offers to send of its media, each
+/// person named by `name`.
+pub(in super::super) async fn offered(
+    db: &impl ConnectionTrait,
+    tree_id: Uuid,
+    name: impl Fn(Uuid) -> String,
+) -> Result<Offered, OxidGeneError> {
+    let (state, writes) = planned(db, tree_id).await?;
+    let mut changes: HashMap<i64, u32> = HashMap::new();
+    for deposit in writes.iter().filter_map(Write::changes) {
+        *changes.entry(deposit).or_default() += 1;
+    }
+    let shown = state.shown();
+    let mut listed = HashSet::new();
+    let mut changed = Vec::new();
+    for identity in &state.identities {
+        let (GeneanetRecord::Media(media), Some(deposit)) = (identity.record, identity.deposit_id)
+        else {
+            continue;
+        };
+        let (Some(document), Some(count)) = (state.document(media), changes.get(&deposit)) else {
+            continue;
+        };
+        if !listed.insert(document) {
+            continue;
+        }
+        let persons = shown.get(&document).cloned().unwrap_or_default();
+        changed.push(GeneanetChangedMedium {
+            media_id: document.into(),
+            title: state.title(document),
+            persons: persons.into_iter().map(&name).collect(),
+            changes: *count,
+            chosen: identity.chosen,
+        });
+    }
+    changed.sort_by(|a, b| a.title.cmp(&b.title));
+    Ok(Offered {
+        unsent: state.unsent(name),
+        changed,
+        orphans: state.orphans(),
+    })
 }
 
 /// How Geneanet names a person on a medium.
@@ -525,6 +652,8 @@ impl MediaPass {
     ) -> Result<Option<MediaCall>, OxidGeneError> {
         loop {
             let (state, writes) = planned(db, self.tree_id).await?;
+            let writes = chosen(&state, writes);
+            let unsent: HashSet<i64> = writes.iter().filter_map(Write::changes).collect();
             let mut open: Vec<Write> = self
                 .follow
                 .take()
@@ -535,6 +664,7 @@ impl MediaPass {
             open.sort_by_key(|write| self.attempts(write));
             self.left = u32::try_from(open.len()).unwrap_or(u32::MAX);
             let Some(write) = open.into_iter().next() else {
+                settled(db, &state, &unsent).await?;
                 return Ok(None);
             };
             *self.sent.entry(write.name()).or_default() += 1;
@@ -714,6 +844,8 @@ impl MediaPass {
         let page = |record, view: Option<i64>| GeneanetIdentity {
             deposit_id: Some(made.id),
             view_id: view,
+            // Its links and boxes follow.
+            chosen: true,
             ..GeneanetIdentity::new(tree_id, GeneanetRecord::Media(record))
         };
         let files = state.files_of(media);
@@ -735,6 +867,25 @@ impl MediaPass {
         }
         Ok(Taken::Written)
     }
+}
+
+/// Forgets the choice of the deposits all of whose changes are sent: a later
+/// change is chosen again. Those of `unsent` keep it for the next pass.
+async fn settled(
+    db: &DatabaseConnection,
+    state: &MediaState,
+    unsent: &HashSet<i64>,
+) -> Result<(), OxidGeneError> {
+    for identity in &state.identities {
+        if identity.chosen && identity.deposit_id.is_some_and(|d| !unsent.contains(&d)) {
+            let identity = GeneanetIdentity {
+                chosen: false,
+                ..identity.clone()
+            };
+            GeneanetRepo::update_identity(db, &identity).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Forgets a reference removed on Geneanet, and the identities it left.

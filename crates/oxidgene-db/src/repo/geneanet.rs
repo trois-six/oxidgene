@@ -95,6 +95,9 @@ pub struct GeneanetIdentity {
     /// Geneanet, Geneanet's words or a code starting with `@`
     /// (docs/geneanet-sync.md §9.1).
     pub refusal: Option<String>,
+    /// The user chose to create the record on Geneanet, or to send the
+    /// medium or its changes; `false` once that is done.
+    pub chosen: bool,
 }
 
 impl GeneanetIdentity {
@@ -115,6 +118,7 @@ impl GeneanetIdentity {
             reference_box: None,
             transcript_hash: None,
             refusal: None,
+            chosen: false,
         }
     }
 
@@ -146,6 +150,7 @@ impl GeneanetIdentity {
             reference_box: Set(self.reference_box),
             transcript_hash: Set(self.transcript_hash),
             refusal: Set(self.refusal),
+            chosen: Set(self.chosen),
         }
     }
 
@@ -183,6 +188,7 @@ impl GeneanetIdentity {
             reference_box: model.reference_box,
             transcript_hash: model.transcript_hash,
             refusal: model.refusal,
+            chosen: model.chosen,
         })
     }
 }
@@ -215,6 +221,9 @@ pub struct GeneanetLink {
     /// tree, until the link after the replacement (docs/geneanet-sync.md
     /// §9.2).
     pub replaced_at: Option<DateTime<Utc>>,
+    /// Whether a sync imports the persons media name outside the tree
+    /// (docs/geneanet-sync.md §10.1).
+    pub outside_tree: bool,
 }
 
 impl GeneanetLink {
@@ -230,6 +239,7 @@ impl GeneanetLink {
             record_writes: model.record_writes,
             place_format: model.place_format,
             replaced_at: model.replaced_at,
+            outside_tree: model.outside_tree,
         }
     }
 }
@@ -260,6 +270,9 @@ pub struct GeneanetBase {
     /// Geneanet's words, or what keeps it from being written, as a code
     /// starting with `@` (docs/geneanet-sync.md §9.1).
     pub refusal: Option<String>,
+    /// The user chose to send OxidGene's change; nothing waiting is sent
+    /// otherwise.
+    pub chosen: bool,
 }
 
 /// A deposit or a reference the tree holds on Geneanet, whatever becomes of
@@ -423,6 +436,7 @@ impl GeneanetRepo {
             record_writes: Set(link.record_writes),
             place_format: Set(link.place_format.clone()),
             replaced_at: Set(link.replaced_at),
+            outside_tree: Set(link.outside_tree),
         };
         geneanet_link::Entity::insert(model)
             .on_conflict(
@@ -438,6 +452,7 @@ impl GeneanetRepo {
                         Column::RecordWrites,
                         Column::PlaceFormat,
                         Column::ReplacedAt,
+                        Column::OutsideTree,
                     ])
                     .to_owned(),
             )
@@ -493,6 +508,7 @@ impl GeneanetRepo {
                 waiting: Set(row.waiting),
                 remote_record: Set(row.remote_record.clone()),
                 refusal: Set(row.refusal.clone()),
+                chosen: Set(row.chosen),
             });
             geneanet_base::Entity::insert_many(models)
                 .exec(db)
@@ -527,6 +543,7 @@ impl GeneanetRepo {
                 waiting: model.waiting,
                 remote_record: model.remote_record,
                 refusal: model.refusal,
+                chosen: model.chosen,
             })
             .collect())
     }
@@ -555,6 +572,7 @@ impl GeneanetRepo {
                 Expr::value(identity.transcript_hash.clone()),
             )
             .col_expr(Column::Refusal, Expr::value(identity.refusal.clone()))
+            .col_expr(Column::Chosen, Expr::value(identity.chosen))
             .filter(Column::Id.eq(identity.id))
             .exec(db)
             .await

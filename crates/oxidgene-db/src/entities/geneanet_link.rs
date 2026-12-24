@@ -27,6 +27,8 @@ pub struct Model {
     /// When OxidGene handed the user the file that replaces the Geneanet
     /// tree, until the link after the replacement; `None` otherwise.
     pub replaced_at: Option<DateTimeUtc>,
+    /// Whether a sync imports the persons media name outside the tree.
+    pub outside_tree: bool,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

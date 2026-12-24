@@ -4122,6 +4122,20 @@ impl ApiClient {
         .await
     }
 
+    /// Says whether a sync imports the persons media name outside the
+    /// Geneanet tree; the status the tree then has.
+    pub async fn set_geneanet_outside_tree(
+        &self,
+        tree_id: Uuid,
+        enabled: bool,
+    ) -> Result<GeneanetStatus, ApiError> {
+        self.put(
+            &format!("/api/v1/trees/{tree_id}/geneanet/sync/outside-tree"),
+            &serde_json::json!({ "enabled": enabled }),
+        )
+        .await
+    }
+
     /// Starts writing the waiting records on the Geneanet tree `base`
     /// names, one at a time.
     pub async fn start_geneanet_writes(

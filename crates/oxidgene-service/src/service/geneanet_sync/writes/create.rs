@@ -486,6 +486,7 @@ impl WriteSession {
             waiting: true,
             remote_record: None,
             refusal: None,
+            chosen: true,
         };
         GeneanetRepo::save_base(db, self.tree_id, std::slice::from_ref(&base)).await?;
         self.jobs.push_front(Job {
@@ -517,6 +518,7 @@ impl WriteSession {
         if let Some(identity) = self.families.get_mut(&entity) {
             identity.remote_index = Some(i64::from(index));
             identity.refusal = None;
+            identity.chosen = false;
             GeneanetRepo::update_identity(db, identity).await?;
         }
         let state = remote_family(family);
@@ -534,6 +536,7 @@ impl WriteSession {
             waiting,
             remote_record: None,
             refusal: None,
+            chosen: waiting,
         };
         GeneanetRepo::save_base(db, self.tree_id, std::slice::from_ref(&base)).await?;
         if waiting {
@@ -632,12 +635,55 @@ pub(super) fn placeholder(entity: Uuid) -> GeneanetBase {
         waiting: true,
         remote_record: None,
         refusal: None,
+        chosen: true,
     }
 }
 
-/// The creations a pass makes of the records OxidGene created and
-/// Geneanet does not hold — identities without key, index nor base, not
-/// kept local — and the records none can reach, with why.
+/// The records OxidGene created and Geneanet does not hold: identities
+/// without key, index nor base, not kept local.
+struct New<'a> {
+    /// Each one, and whether the user chose it.
+    records: HashMap<Uuid, bool>,
+    held_families: &'a HashMap<Uuid, Option<i32>>,
+}
+
+impl New<'_> {
+    fn is_chosen(&self, entity: Uuid) -> bool {
+        self.records.get(&entity).copied().unwrap_or(false)
+    }
+
+    /// Whether Geneanet holds the person, or the user chose them.
+    fn is_wanted(&self, person: Uuid) -> bool {
+        self.records.get(&person).copied().unwrap_or(true)
+    }
+
+    /// The family Geneanet holds a person is a child of.
+    fn held_parents(&self, index: &Index<'_>, person: Uuid) -> Option<(Uuid, Option<i32>)> {
+        self.held_families
+            .iter()
+            .find(|(family, _)| {
+                let children = index.children_of(**family);
+                children.iter().any(|child| child.person_id == person)
+            })
+            .map(|(family, family_index)| (*family, *family_index))
+    }
+
+    /// Whether a new family is created: chosen, or the only way to create
+    /// a person chosen, whom Geneanet creates with a family alone.
+    fn creates(&self, index: &Index<'_>, family: Uuid) -> bool {
+        let (father, mother) = index.couple(family);
+        let children = index.children_of(family);
+        let children = children.iter().map(|c| c.person_id);
+        let mut members = [father, mother].into_iter().flatten().chain(children);
+        self.is_chosen(family)
+            || members
+                .any(|person| self.is_chosen(person) && self.held_parents(index, person).is_none())
+    }
+}
+
+/// The creations a pass makes of the records OxidGene created that the user
+/// chose, and those none can reach, with why. A family is created with its
+/// two spouses, chosen or not, and with the children chosen.
 pub(super) fn creations(
     identities: &[GeneanetIdentity],
     based: &HashSet<Uuid>,
@@ -645,11 +691,18 @@ pub(super) fn creations(
     index: &Index<'_>,
     named: &impl Fn(Uuid) -> GwRef,
 ) -> (Vec<Job>, Vec<(GeneanetRecord, &'static str)>) {
-    let new = |identity: &&GeneanetIdentity, entity: Uuid| {
-        !identity.local_only
-            && identity.remote_key.is_none()
-            && identity.remote_index.is_none()
-            && !based.contains(&entity)
+    let new = New {
+        records: identities
+            .iter()
+            .filter(|identity| {
+                !identity.local_only
+                    && identity.remote_key.is_none()
+                    && identity.remote_index.is_none()
+                    && !based.contains(&identity.record.id())
+            })
+            .map(|identity| (identity.record.id(), identity.chosen))
+            .collect(),
+        held_families,
     };
     let member = |person: Uuid| {
         Some(Relative {
@@ -665,7 +718,10 @@ pub(super) fn creations(
         let GeneanetRecord::Family(family) = identity.record else {
             continue;
         };
-        if !new(&identity, family) || !index.is_family(family) {
+        if !new.records.contains_key(&family)
+            || !index.is_family(family)
+            || !new.creates(index, family)
+        {
             continue;
         }
         let (Some(father), Some(mother)) = index.couple(family) else {
@@ -682,6 +738,7 @@ pub(super) fn creations(
         let children: Vec<Relative> = index
             .children_of(family)
             .iter()
+            .filter(|child| new.is_wanted(child.person_id))
             .filter_map(|child| member(child.person_id))
             .collect();
         covered.extend([father.person, mother.person]);
@@ -710,17 +767,13 @@ pub(super) fn creations(
         let GeneanetRecord::Person(person) = identity.record else {
             continue;
         };
-        if !new(&identity, person) || !index.has_person(person) || covered.contains(&person) {
+        if !new.is_chosen(person) || !index.has_person(person) || covered.contains(&person) {
             continue;
         }
         // A child of a family Geneanet holds is created in it.
-        let parents = held_families.iter().find_map(|(family, family_index)| {
-            index
-                .children_of(*family)
-                .iter()
-                .any(|child| child.person_id == person)
-                .then(|| (*family, index.couple(*family), *family_index))
-        });
+        let parents = new
+            .held_parents(index, person)
+            .map(|(family, family_index)| (family, index.couple(family), family_index));
         match (parents, member(person)) {
             (Some((family, (Some(parent), other), family_index)), Some(child)) => {
                 jobs.push(new_child_job(child, family, family_index, parent, other));

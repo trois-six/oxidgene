@@ -15,12 +15,12 @@
 //! Geneanet's state, marked waiting, so that the next sync finds the
 //! difference again.
 
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use chrono::{DateTime, Utc};
 use oxidgene_contract::geneanet_sync::{
-    GeneanetApply, GeneanetChangeKind, GeneanetEventLabel, GeneanetRead, GeneanetReceipt,
-    GeneanetRecordChange, GeneanetRecordKind, GeneanetResolution, GeneanetReview,
+    GeneanetApply, GeneanetChangeKind, GeneanetEventLabel, GeneanetEventOf, GeneanetRead,
+    GeneanetReceipt, GeneanetRecordChange, GeneanetRecordKind, GeneanetResolution, GeneanetReview,
     GeneanetReviewLine, GeneanetReviewRecord, GeneanetSide,
 };
 use oxidgene_core::access::ViewerContext;
@@ -56,7 +56,6 @@ use crate::service::scope::{begin_tree_write, commit_tx};
 struct Three<T: Canonical> {
     merge: RecordMerge<T>,
     remote: Option<T>,
-    local: Option<T>,
 }
 
 #[derive(Clone)]
@@ -77,13 +76,6 @@ impl Merged {
         match self {
             Self::Person(three) => &three.merge.changes,
             Self::Family(three) => &three.merge.changes,
-        }
-    }
-
-    fn has_local(&self) -> bool {
-        match self {
-            Self::Person(three) => three.local.is_some(),
-            Self::Family(three) => three.local.is_some(),
         }
     }
 }
@@ -111,17 +103,89 @@ struct Item {
     /// The positions in the edit history of the entries naming it.
     entries: Vec<usize>,
     marked: bool,
+    /// The user chose, at an earlier review, to send it to Geneanet.
+    chosen: bool,
 }
 
 impl Item {
-    fn needs_choice(&self) -> bool {
+    fn conflict(&self) -> bool {
         self.merged.outcome() == Outcome::Conflict
-            || matches!(
-                self.change,
-                GeneanetRecordChange::DeletedOnGeneanet
-                    | GeneanetRecordChange::MergedOnGeneanet
-                    | GeneanetRecordChange::CreatedOnGeneanet
-            )
+    }
+
+    fn has(&self, kind: ChangeKind) -> bool {
+        self.changes_shown().any(|change| change.kind == kind)
+    }
+
+    /// Whether Geneanet changed something since the base.
+    fn changed_there(&self) -> bool {
+        self.has(ChangeKind::TakeRemote) || self.conflict()
+    }
+
+    /// Whether the record can go to `side`'s other side: something there
+    /// would change.
+    fn can_go(&self, from: GeneanetSide) -> bool {
+        match (self.change, from) {
+            (GeneanetRecordChange::Changed, GeneanetSide::Geneanet) => self.changed_there(),
+            (GeneanetRecordChange::Changed, GeneanetSide::Oxidgene) => {
+                self.has(ChangeKind::TakeLocal) || self.conflict()
+            }
+            (GeneanetRecordChange::CreatedInOxidgene, GeneanetSide::Geneanet)
+            | (GeneanetRecordChange::CreatedOnGeneanet, GeneanetSide::Oxidgene) => false,
+            _ => true,
+        }
+    }
+
+    /// How the merge settles under the reader's `choice`; `None` when it
+    /// gives no direction, which leaves the record alone.
+    ///
+    /// A record both sides hold is merged: the direction settles its
+    /// conflicts, and what the other side alone changed is kept. One a side
+    /// lacks goes whole.
+    fn direction(&self, choice: &GeneanetResolution) -> Result<Option<Resolution>, OxidGeneError> {
+        if choice.side.is_none() && choice.fields.is_empty() {
+            return Ok(None);
+        }
+        let refused = |why: &str| {
+            Err(OxidGeneError::Validation(format!(
+                "record {}: {why}",
+                self.id
+            )))
+        };
+        if choice.side.is_some_and(|side| !self.can_go(side)) {
+            return refused("it has nothing to send in this direction");
+        }
+        let side = |side: GeneanetSide| match side {
+            GeneanetSide::Oxidgene => Side::Local,
+            GeneanetSide::Geneanet => Side::Remote,
+        };
+        if self.change != GeneanetRecordChange::Changed {
+            return match choice.side {
+                Some(whole) => Ok(Some(Resolution::whole(side(whole)))),
+                None => refused("it goes whole, in one direction"),
+            };
+        }
+        let mut fields: BTreeMap<String, Side> = BTreeMap::new();
+        if let Some(from) = choice.side {
+            let conflicts = self
+                .changes_shown()
+                .filter(|change| change.kind == ChangeKind::Conflict);
+            fields.extend(conflicts.map(|change| (change.path.clone(), side(from))));
+        }
+        for field in &choice.fields {
+            fields.insert(field.path.clone(), side(field.side));
+        }
+        Ok(Some(Resolution {
+            whole: None,
+            fields,
+        }))
+    }
+
+    /// What names it in the tree: `entity`, of the item's kind.
+    fn record(&self, entity: Uuid) -> GeneanetRecord {
+        match self.merged {
+            Merged::Person(_) => GeneanetRecord::Person(entity),
+            Merged::Family(_) => GeneanetRecord::Family(entity),
+        }
     }
 
     fn shown(&self) -> bool {
@@ -136,7 +200,6 @@ impl Item {
     }
 
     fn view(&self) -> GeneanetReviewRecord {
-        let kinds = |kind| self.changes_shown().any(|c| c.kind == kind);
         GeneanetReviewRecord {
             id: self.id.clone(),
             kind: match self.merged {
@@ -146,9 +209,11 @@ impl Item {
             change: self.change,
             label: self.label.clone(),
             entity_id: self.entity.map(Id),
-            needs_choice: self.needs_choice(),
-            to_oxidgene: kinds(ChangeKind::TakeRemote),
-            to_geneanet: kinds(ChangeKind::TakeLocal),
+            conflict: self.conflict(),
+            to_oxidgene: self.can_go(GeneanetSide::Geneanet),
+            to_geneanet: self.can_go(GeneanetSide::Oxidgene),
+            // Chosen before Geneanet changed it too, it is asked again.
+            chosen: self.chosen && !self.changed_there(),
             marked: self.marked,
             editor: self.editor.clone(),
             edited_at: self.edited_at,
@@ -185,6 +250,7 @@ pub(super) struct Review {
     /// The media the user may send to Geneanet, and the deposits they may
     /// delete there (§10.3).
     unsent_media: Vec<oxidgene_contract::geneanet_sync::GeneanetUnsentMedium>,
+    changed_media: Vec<oxidgene_contract::geneanet_sync::GeneanetChangedMedium>,
     orphan_deposits: Vec<oxidgene_contract::geneanet_sync::GeneanetOrphanDeposit>,
     /// The media history's links to indexed records (§10.4).
     pub(super) indexed_records: u32,
@@ -200,11 +266,12 @@ impl Review {
             .filter(|item| item.shown())
             .map(Item::view)
             .collect();
-        records.sort_by_key(|record| !record.needs_choice);
+        records.sort_by_key(|record| !record.conflict);
         GeneanetReview {
             records,
             media: self.media.clone(),
             unsent_media: self.unsent_media.clone(),
+            changed_media: self.changed_media.clone(),
             orphan_deposits: self.orphan_deposits.clone(),
             indexed_records: self.indexed_records,
             read: self.read.clone(),
@@ -212,19 +279,14 @@ impl Review {
     }
 
     /// Whether the review lists nothing for OxidGene: no record changed on
-    /// Geneanet or needing a choice, no rename and no media change — what a
+    /// Geneanet, no rename and no media change — what a
     /// replacement of the Geneanet tree would otherwise lose
     /// (docs/geneanet-sync.md §9.2).
     pub(super) fn leaves_nothing_for_oxidgene(&self) -> bool {
         self.media.is_empty()
             && self.renames.is_empty()
             && self.read.not_found.is_empty()
-            && self.items.iter().filter(|item| item.shown()).all(|item| {
-                !item.needs_choice()
-                    && !item
-                        .changes_shown()
-                        .any(|change| change.kind == ChangeKind::TakeRemote)
-            })
+            && !self.items.iter().any(Item::changed_there)
     }
 
     /// Merges every record either side names.
@@ -244,10 +306,20 @@ impl Review {
                 let changes = GeneanetRepo::changed_since(db, tree_id, cursor).await?;
                 (changes.persons, changes.families)
             }
-            None => (
-                tree.persons.iter().map(|p| p.id).collect(),
-                index.family_ids(),
-            ),
+            // The first sync compares every record: the tree's, and those
+            // of a base OxidGene deleted since the link.
+            None => {
+                let based = |kind| {
+                    let of_kind = bases.iter().filter(move |base| base.kind == kind);
+                    of_kind.map(|base| base.entity_id)
+                };
+                let persons = tree.persons.iter().map(|p| p.id);
+                let families = index.family_ids().into_iter();
+                (
+                    persons.chain(based(GeneanetBaseKind::Person)).collect(),
+                    families.chain(based(GeneanetBaseKind::Family)).collect(),
+                )
+            }
         };
         let mut builder = Builder::new(read, &identities, &bases, &index);
         builder.renames();
@@ -264,15 +336,11 @@ impl Review {
                 )
             })
             .count();
-        let (unsent_media, orphan_deposits) = if link.record_writes {
-            let media = super::held::MediaState::load(db, tree_id).await?;
-            (media.unsent(|person| index.label(person)), media.orphans())
-        } else {
-            (Vec::new(), Vec::new())
-        };
+        let offered = super::writes::media::offered(db, tree_id, |id| index.label(id)).await?;
         Ok(Self {
-            unsent_media,
-            orphan_deposits,
+            unsent_media: offered.unsent,
+            changed_media: offered.changed,
+            orphan_deposits: offered.orphans,
             items: builder.items,
             renames: builder.renamed,
             local_newest,
@@ -301,7 +369,7 @@ impl Review {
             .iter()
             .map(|resolution| (resolution.record.as_str(), resolution))
             .collect();
-        self.check_settled(&resolutions)?;
+        self.check_directions(&resolutions)?;
         if self
             .reread_if_moved(context.db, tree_id, link, read)
             .await?
@@ -342,10 +410,10 @@ impl Review {
         let index = Index::new(&tree);
         let identities = GeneanetRepo::identities_in_tree(&txn, tree_id).await?;
         let refs = self.renamed_refs(&identities);
-        let (plans, mut postponed_entries) = self.plans(resolutions, &mut receipt)?;
+        let (plans, mut unread_entries) = self.plans(resolutions, &mut receipt)?;
         // A person Geneanet did not find by their key was not read: the
         // next sync reads their entries again (§6.2).
-        postponed_entries.extend(read.edits.iter().enumerate().filter_map(|(at, entry)| {
+        unread_entries.extend(read.edits.iter().enumerate().filter_map(|(at, entry)| {
             let key = entry.person.as_ref()?.key();
             read.not_found.contains(&key).then_some(at)
         }));
@@ -374,14 +442,13 @@ impl Review {
             read,
         };
         receipt.waiting = state.record(&txn, &plans, &self.renames).await?;
-        let media_postponed =
-            apply_media(context, &txn, tree_id, read, choices, &mut receipt).await?;
+        let media_left = apply_media(context, &txn, tree_id, read, choices, &mut receipt).await?;
         let written = receipt.persons_created + receipt.persons_changed;
         pending
             .details(sync_details(usize::try_from(written).unwrap_or(usize::MAX)))
             .record(&txn)
             .await?;
-        save_cursors(&txn, link, read, &postponed_entries, media_postponed).await?;
+        save_cursors(&txn, link, read, &unread_entries, media_left).await?;
         receipt.waiting_media = super::media_waiting(&txn, link).await?;
         commit_tx(txn).await?;
         Ok(receipt)
@@ -397,30 +464,29 @@ impl Review {
         refs
     }
 
-    /// Fails unless every record needing a choice has one.
-    fn check_settled(
+    /// Fails when a choice names no record of the review, a direction its
+    /// record cannot take, or some of its conflicts only.
+    fn check_directions(
         &self,
         resolutions: &HashMap<&str, &GeneanetResolution>,
     ) -> Result<(), OxidGeneError> {
-        let unsettled: Vec<String> = self
+        let items: HashMap<&str, &Item> = self
             .items
             .iter()
-            .filter(|item| item.needs_choice() && item.shown())
-            .filter(|item| {
-                !resolutions
-                    .get(item.id.as_str())
-                    .is_some_and(|r| r.postpone || r.side.is_some() || !r.fields.is_empty())
-            })
-            .map(|item| item.id.clone())
+            .filter(|item| item.shown())
+            .map(|item| (item.id.as_str(), item))
             .collect();
-        if unsettled.is_empty() {
-            Ok(())
-        } else {
-            Err(OxidGeneError::Validation(format!(
-                "unsettled records of the review: {}",
-                unsettled.join(", ")
-            )))
+        for (record, choice) in resolutions {
+            let Some(item) = items.get(record) else {
+                return Err(OxidGeneError::Validation(format!(
+                    "record {record} is not in the review"
+                )));
+            };
+            if let Some(resolution) = item.direction(choice)? {
+                settle(item, &resolution)?;
+            }
         }
+        Ok(())
     }
 
     /// When OxidGene moved while the review was open, reads it again and
@@ -455,27 +521,42 @@ impl Review {
         Ok(true)
     }
 
-    /// The state each record takes, and the history entries of those
-    /// postponed.
+    /// The state each record takes, and the history entries of those left
+    /// alone that Geneanet changed, which the next sync reads again.
     fn plans<'s>(
         &'s self,
         resolutions: &HashMap<&str, &GeneanetResolution>,
         receipt: &mut GeneanetReceipt,
     ) -> Result<(Vec<Plan<'s>>, Vec<usize>), OxidGeneError> {
         let mut plans = Vec::new();
-        let mut postponed_entries = Vec::new();
+        let mut unread_entries = Vec::new();
         for item in &self.items {
-            let resolution = resolutions.get(item.id.as_str());
-            if resolution.is_some_and(|r| r.postpone) {
-                receipt.postponed += 1;
-                postponed_entries.extend(item.entries.iter().copied());
-                plans.push(Plan::Postponed(item));
+            if !item.shown() {
+                // Both sides hold the same: the base alone moves.
+                plans.push(Plan::Settled(
+                    item,
+                    settle(item, &Resolution::default())?,
+                    false,
+                ));
                 continue;
             }
-            let resolution = resolution.map_or_else(Resolution::default, |r| to_resolution(r));
-            plans.push(Plan::Settled(item, settle(item, &resolution)?));
+            let choice = resolutions.get(item.id.as_str());
+            let direction = match choice {
+                Some(choice) => item.direction(choice)?,
+                None => None,
+            };
+            let Some(resolution) = direction else {
+                receipt.untouched += 1;
+                if item.changed_there() {
+                    unread_entries.extend(item.entries.iter().copied());
+                }
+                plans.push(Plan::Untouched(item));
+                continue;
+            };
+            let send = choice.is_some_and(|c| c.side != Some(GeneanetSide::Geneanet));
+            plans.push(Plan::Settled(item, settle(item, &resolution)?, send));
         }
-        Ok((plans, postponed_entries))
+        Ok((plans, unread_entries))
     }
 }
 
@@ -496,7 +577,7 @@ fn deletions(plans: &[Plan<'_>]) -> Vec<(Uuid, Option<Uuid>)> {
     plans
         .iter()
         .filter_map(|plan| match plan {
-            Plan::Settled(item, Agreed::Person(None, true)) => {
+            Plan::Settled(item, Agreed::Person(None, true), _) => {
                 Some((item.entity?, item.merged_into))
             }
             _ => None,
@@ -516,7 +597,7 @@ async fn prepare_change(
     let mut named: BTreeSet<Uuid> = BTreeSet::new();
     let mut families: BTreeSet<Uuid> = BTreeSet::new();
     for plan in plans {
-        let Plan::Settled(item, agreed) = plan else {
+        let Plan::Settled(item, agreed, _) = plan else {
             continue;
         };
         match (&item.merged, item.entity) {
@@ -560,7 +641,7 @@ async fn write_plans<C: ConnectionTrait>(
 ) -> Result<HashMap<String, Uuid>, OxidGeneError> {
     let mut entity_of: HashMap<String, Uuid> = HashMap::new();
     for plan in plans {
-        if let Plan::Settled(item, Agreed::Person(Some(record), true)) = plan
+        if let Plan::Settled(item, Agreed::Person(Some(record), true), _) = plan
             && item.entity.is_none()
         {
             let person = writer.create_person(record).await?;
@@ -572,7 +653,7 @@ async fn write_plans<C: ConnectionTrait>(
         }
     }
     for plan in plans {
-        let Plan::Settled(item, Agreed::Person(Some(record), true)) = plan else {
+        let Plan::Settled(item, Agreed::Person(Some(record), true), _) = plan else {
             continue;
         };
         let Some(person) = item.entity.or_else(|| entity_of.get(&item.id).copied()) else {
@@ -582,7 +663,7 @@ async fn write_plans<C: ConnectionTrait>(
         receipt.persons_changed += u32::from(item.entity.is_some());
     }
     for plan in plans {
-        let Plan::Settled(item, Agreed::Family(record, true)) = plan else {
+        let Plan::Settled(item, Agreed::Family(record, true), _) = plan else {
             continue;
         };
         match (record, item.entity) {
@@ -655,7 +736,8 @@ async fn refresh_and_delete<C: ConnectionTrait>(
     writer.drop_unused(pending).await
 }
 
-/// Applies the media changes; whether any was postponed.
+/// Applies the media changes chosen, and records which media the user sends;
+/// whether a change of Geneanet's was left.
 async fn apply_media(
     context: &SyncContext<'_>,
     txn: &impl ConnectionTrait,
@@ -664,46 +746,52 @@ async fn apply_media(
     choices: &GeneanetApply,
     receipt: &mut GeneanetReceipt,
 ) -> Result<bool, OxidGeneError> {
-    super::held::choose(txn, tree_id, choices).await?;
     let Some(media) = read.media.as_ref() else {
         super::held::reconcile(txn, tree_id, None).await?;
+        super::held::choose(txn, tree_id, choices).await?;
         return Ok(false);
     };
-    let (applied, postponed) = super::media::apply(
+    let (applied, left) = super::media::apply(
         context,
         txn,
         tree_id,
         media,
-        &choices.postponed_media,
+        &choices.take_media,
         &mut receipt.warnings,
     )
     .await?;
     super::held::reconcile(txn, tree_id, Some(media.manifest())).await?;
+    super::held::choose(txn, tree_id, choices).await?;
     receipt.media_changes = applied;
-    receipt.postponed += postponed;
-    Ok(postponed > 0)
+    receipt.untouched += left;
+    Ok(left > 0)
 }
 
 /// Advances the cursors: the histories' to the newest entry read, but for
-/// a postponed record's oldest entry and every newer one, read again at the
-/// next sync; the change history's to the sync's own entry.
+/// the oldest entry of a record left alone and every newer one, read again
+/// at the next sync; the change history's to the sync's own entry.
 async fn save_cursors(
     txn: &impl ConnectionTrait,
     link: &GeneanetLink,
     read: &Read,
-    postponed_entries: &[usize],
-    media_postponed: bool,
+    unread_entries: &[usize],
+    media_left: bool,
 ) -> Result<(), OxidGeneError> {
-    let editing = match postponed_entries.iter().max() {
+    let editing = match unread_entries.iter().max() {
         Some(oldest) => history::cursor_before(&read.edits, *oldest, stored(link.editing_cursor)),
         None => read.editing_cursor.or(stored(link.editing_cursor)),
     };
-    let media = if media_postponed {
+    let media = if media_left {
         stored(link.media_cursor)
     } else {
         read.media_cursor.or(stored(link.media_cursor))
     };
     let local_cursor = GeneanetRepo::newest_audit_entry(txn, link.tree_id).await?;
+    // The link as it is now: its settings may have changed while the review
+    // was open.
+    let current = GeneanetRepo::link(txn, link.tree_id)
+        .await?
+        .unwrap_or_else(|| link.clone());
     GeneanetRepo::save_link(
         txn,
         &GeneanetLink {
@@ -711,7 +799,7 @@ async fn save_cursors(
             media_cursor: kept(media),
             local_cursor,
             synced_at: Some(Utc::now()),
-            ..link.clone()
+            ..current
         },
     )
     .await
@@ -731,23 +819,10 @@ impl Agreed {
 }
 
 enum Plan<'a> {
-    Settled(&'a Item, Agreed),
-    Postponed(&'a Item),
-}
-
-fn to_resolution(choice: &GeneanetResolution) -> Resolution {
-    let side = |side: GeneanetSide| match side {
-        GeneanetSide::Oxidgene => Side::Local,
-        GeneanetSide::Geneanet => Side::Remote,
-    };
-    Resolution {
-        whole: choice.side.map(side),
-        fields: choice
-            .fields
-            .iter()
-            .map(|field| (field.path.clone(), side(field.side)))
-            .collect(),
-    }
+    /// Its agreed state, and whether the user sends it to Geneanet.
+    Settled(&'a Item, Agreed, bool),
+    /// Left as it is on both sides.
+    Untouched(&'a Item),
 }
 
 fn settle(item: &Item, resolution: &Resolution) -> Result<Agreed, OxidGeneError> {
@@ -798,15 +873,8 @@ struct Settled<'a> {
     remote: Option<String>,
     /// The local record once applied, when it exists.
     entity: Option<Uuid>,
-}
-
-impl Settled<'_> {
-    fn record(&self, id: Uuid) -> GeneanetRecord {
-        match self.kind {
-            GeneanetBaseKind::Person => GeneanetRecord::Person(id),
-            GeneanetBaseKind::Family => GeneanetRecord::Family(id),
-        }
-    }
+    /// Whether the user sends it to Geneanet.
+    send: bool,
 }
 
 impl Writes {
@@ -815,15 +883,38 @@ impl Writes {
         self.updates.push(identity);
     }
 
-    /// A postponed record keeps its base, marked waiting when OxidGene
-    /// still has it, so that the next sync reads it again.
-    fn postponed(&mut self, item: &Item) {
-        if let Some(base) = &item.base
-            && item.merged.has_local()
+    /// A record left alone keeps its base, marked waiting so that the next
+    /// sync lists it again, and nothing sends it.
+    fn untouched(&mut self, item: &Item) {
+        if let Some(base) = &item.base {
+            self.save.push(GeneanetBase {
+                waiting: true,
+                refusal: None,
+                chosen: false,
+                ..base.clone()
+            });
+        } else if let Some(entity) = item.entity
+            && item.change == GeneanetRecordChange::CreatedInOxidgene
         {
-            let mut row = base.clone();
-            row.waiting = true;
-            self.save.push(row);
+            self.create_there(item.record(entity), false);
+        }
+    }
+
+    /// The identity of a record Geneanet does not hold, without key or
+    /// index, created there when `chosen`.
+    fn create_there(&mut self, record: GeneanetRecord, chosen: bool) {
+        match self.identity_of.get(&record).cloned() {
+            Some(identity) => self.push_update(GeneanetIdentity {
+                remote_key: None,
+                remote_index: None,
+                refusal: identity.refusal.clone().filter(|_| chosen),
+                chosen,
+                ..identity
+            }),
+            None => self.inserts.push(GeneanetIdentity {
+                chosen,
+                ..GeneanetIdentity::new(self.tree_id, record)
+            }),
         }
     }
 
@@ -840,7 +931,8 @@ impl Writes {
     fn held_remotely(&mut self, record: &Settled<'_>, remote: &str, entity: Uuid) {
         let item = record.item;
         let is_waiting = record.agreed.as_deref() != Some(remote);
-        self.waiting += u32::from(is_waiting);
+        let chosen = is_waiting && record.send;
+        self.waiting += u32::from(chosen);
         self.save.push(GeneanetBase {
             id: item.base.as_ref().map_or_else(Uuid::now_v7, |b| b.id),
             tree_id: self.tree_id,
@@ -854,11 +946,12 @@ impl Writes {
             waiting: is_waiting,
             remote_record: None,
             refusal: None,
+            chosen,
         });
         let person = record.kind == GeneanetBaseKind::Person;
         let key = item.key.clone().filter(|_| person);
         let index = item.index.map(i64::from);
-        match self.identity_of.get(&record.record(entity)).cloned() {
+        match self.identity_of.get(&record.item.record(entity)).cloned() {
             Some(mut identity) => {
                 let changed = (person && identity.remote_key != key)
                     || (index.is_some() && identity.remote_index != index);
@@ -873,7 +966,7 @@ impl Writes {
             None => self.inserts.push(GeneanetIdentity {
                 remote_key: key,
                 remote_index: index,
-                ..GeneanetIdentity::new(self.tree_id, record.record(entity))
+                ..GeneanetIdentity::new(self.tree_id, record.item.record(entity))
             }),
         }
     }
@@ -883,19 +976,7 @@ impl Writes {
     fn kept_locally(&mut self, record: &Settled<'_>, entity: Uuid) {
         self.waiting += 1;
         self.delete.extend(record.item.base.as_ref().map(|b| b.id));
-        match self.identity_of.get(&record.record(entity)).cloned() {
-            Some(identity) if identity.remote_key.is_some() || identity.remote_index.is_some() => {
-                self.push_update(GeneanetIdentity {
-                    remote_key: None,
-                    remote_index: None,
-                    ..identity
-                });
-            }
-            Some(_) => {}
-            None => self
-                .inserts
-                .push(GeneanetIdentity::new(self.tree_id, record.record(entity))),
-        }
+        self.create_there(record.item.record(entity), true);
     }
 
     /// Deleted in OxidGene: still on Geneanet, the base waits; else the
@@ -904,9 +985,11 @@ impl Writes {
         match &item.base {
             Some(base) if on_geneanet => {
                 self.waiting += 1;
-                let mut row = base.clone();
-                row.waiting = true;
-                self.save.push(row);
+                self.save.push(GeneanetBase {
+                    waiting: true,
+                    chosen: true,
+                    ..base.clone()
+                });
             }
             Some(base) => self.delete.push(base.id),
             None => {}
@@ -954,9 +1037,9 @@ impl State<'_> {
         }
         for plan in plans {
             match plan {
-                Plan::Postponed(item) => writes.postponed(item),
-                Plan::Settled(item, agreed) => {
-                    if let Some(settled) = self.settled(item, agreed) {
+                Plan::Untouched(item) => writes.untouched(item),
+                Plan::Settled(item, agreed, send) => {
+                    if let Some(settled) = self.settled(item, agreed, *send) {
                         writes.settled(&settled);
                     }
                 }
@@ -990,7 +1073,7 @@ impl State<'_> {
             .collect()
     }
 
-    fn settled<'a>(&self, item: &'a Item, agreed: &Agreed) -> Option<Settled<'a>> {
+    fn settled<'a>(&self, item: &'a Item, agreed: &Agreed, send: bool) -> Option<Settled<'a>> {
         let entity = item
             .entity
             .or_else(|| self.entity_of.get(&item.id).copied());
@@ -1013,30 +1096,28 @@ impl State<'_> {
             entity: entity.filter(|_| agreed.is_some()),
             agreed,
             remote,
+            send,
         })
     }
 }
 
-/// The persons and families whose OxidGene changes wait for Geneanet.
+/// The persons and families the user chose to send to Geneanet, not sent
+/// yet.
 pub(super) async fn waiting_count(
     db: &impl ConnectionTrait,
     tree_id: Uuid,
 ) -> Result<u32, OxidGeneError> {
     let bases = GeneanetRepo::base_of_tree(db, tree_id).await?;
     let identities = GeneanetRepo::identities_in_tree(db, tree_id).await?;
-    let based: HashSet<Uuid> = bases.iter().map(|b| b.entity_id).collect();
-    let waiting_bases = bases.iter().filter(|b| b.waiting).count();
-    let new = identities
-        .iter()
-        .filter(|identity| {
-            !identity.local_only
-                && identity.remote_key.is_none()
-                && identity.remote_index.is_none()
-                && matches!(identity.record, GeneanetRecord::Person(_))
-                && !based.contains(&identity.record.id())
-        })
-        .count();
-    Ok(u32::try_from(waiting_bases + new).unwrap_or(u32::MAX))
+    let held = bases.iter().filter(|base| base.waiting && base.chosen);
+    let new = identities.iter().filter(|identity| {
+        identity.chosen
+            && matches!(
+                identity.record,
+                GeneanetRecord::Person(_) | GeneanetRecord::Family(_)
+            )
+    });
+    Ok(u32::try_from(held.count() + new.count()).unwrap_or(u32::MAX))
 }
 
 fn stored(cursor: Option<HistoryCursor>) -> Option<Cursor> {
@@ -1092,7 +1173,22 @@ fn line(change: &FieldChange) -> GeneanetReviewLine {
         base_event: event_label(&change.base),
         oxidgene_event: event_label(&change.local),
         geneanet_event: event_label(&change.remote),
+        of_event: event_of(&change.event),
     }
+}
+
+/// The event a change of one of its fields belongs to.
+fn event_of(value: &Value) -> Option<GeneanetEventOf> {
+    use oxidgene_geneanet::sync::vocabulary;
+    let event = serde_json::from_value::<canonical::GwEvent>(value.clone()).ok()?;
+    let date = event.date.as_ref().and_then(vocabulary::date_columns);
+    Some(GeneanetEventOf {
+        event: event_label(value)?,
+        date_qualifier: date.as_ref().map(|d| d.qualifier).unwrap_or_default(),
+        calendar: date.as_ref().map(|d| d.calendar).unwrap_or_default(),
+        date_value2: date.as_ref().and_then(|d| d.value2.clone()),
+        date_value: date.and_then(|d| d.value),
+    })
 }
 
 /// The type of a value that is an event, or an event's type, as OxidGene
@@ -1244,6 +1340,37 @@ impl<'a> Builder<'a> {
         self.person_identity
             .get(&person)
             .is_some_and(|identity| identity.local_only)
+    }
+
+    /// Whether a spouse of the family is kept in OxidGene only: Geneanet
+    /// cannot hold the family then.
+    fn kept_local(&self, family: Uuid) -> bool {
+        let (father, mother) = self.index.couple(family);
+        [father, mother]
+            .into_iter()
+            .flatten()
+            .any(|person| self.local_only(person))
+    }
+
+    fn has_key(&self, person: Uuid) -> bool {
+        self.base_of
+            .contains_key(&(GeneanetBaseKind::Person, person))
+            || self.refs.key(person).is_some()
+    }
+
+    /// Whether the person has a name, GeneWeb's `?` being none.
+    fn named(&self, person: Uuid) -> bool {
+        self.local_person(person).is_some_and(|record| {
+            [&record.first_name, &record.surname]
+                .into_iter()
+                .any(|part| !matches!(part.trim(), "" | "?"))
+        })
+    }
+
+    /// Whether the user chose to send the record.
+    fn chosen(&self, base: Option<&GeneanetBase>, identity: Option<&&GeneanetIdentity>) -> bool {
+        base.is_some_and(|base| base.waiting && base.chosen)
+            || (base.is_none() && identity.is_some_and(|identity| identity.chosen))
     }
 
     /// Finds renamed persons again (§6.3): a vanished key and a key no
@@ -1457,10 +1584,13 @@ impl<'a> Builder<'a> {
             .filter(|(_, i)| !i.local_only && i.remote_key.is_none())
             .map(|(id, _)| *id)
             .collect();
+        // A person of no name is Geneanet's unknown spouse, which no key
+        // names and nothing creates.
         let mut local_ids: Vec<Uuid> = changed
             .iter()
-            .chain(&waiting)
             .chain(&pending)
+            .filter(|person| self.has_key(**person) || self.named(**person))
+            .chain(&waiting)
             .copied()
             .collect();
         local_ids.sort();
@@ -1582,7 +1712,6 @@ impl<'a> Builder<'a> {
             merged: Merged::Person(Box::new(Three {
                 merge,
                 remote: remote_state,
-                local: local_record,
             })),
             change,
             merged_into,
@@ -1591,6 +1720,7 @@ impl<'a> Builder<'a> {
             edited_at,
             entries,
             marked: false,
+            chosen: self.chosen(base, local.and_then(|id| self.person_identity.get(&id))),
         });
     }
 
@@ -1634,9 +1764,24 @@ impl<'a> Builder<'a> {
                 self.family_item(local.or(Some(family)), Some(base), None, None);
             }
         }
-        // OxidGene's changes, and what waits.
+        self.local_families(changed);
+    }
+
+    /// The families OxidGene changed or created, and those that wait.
+    fn local_families(&mut self, changed: &[Uuid]) {
+        let pending: Vec<Uuid> = self
+            .family_identity
+            .iter()
+            .filter(|(id, identity)| {
+                !identity.local_only
+                    && identity.remote_index.is_none()
+                    && !self.base_of.contains_key(&(GeneanetBaseKind::Family, **id))
+            })
+            .map(|(id, _)| *id)
+            .collect();
         let mut local_ids: Vec<Uuid> = changed
             .iter()
+            .chain(&pending)
             .copied()
             .chain(
                 self.bases
@@ -1655,7 +1800,7 @@ impl<'a> Builder<'a> {
                 .base_of
                 .get(&(GeneanetBaseKind::Family, family))
                 .copied();
-            if base.is_none() && !self.index.is_family(family) {
+            if base.is_none() && (!self.index.is_family(family) || self.kept_local(family)) {
                 continue;
             }
             let remote = base.and_then(unreviewed_remote::<GwFamily>);
@@ -1752,11 +1897,7 @@ impl<'a> Builder<'a> {
             }),
             digest: None,
             base: base.cloned(),
-            merged: Merged::Family(Box::new(Three {
-                merge,
-                remote,
-                local: local_record,
-            })),
+            merged: Merged::Family(Box::new(Three { merge, remote })),
             change,
             merged_into: None,
             label,
@@ -1764,6 +1905,7 @@ impl<'a> Builder<'a> {
             edited_at,
             entries,
             marked: false,
+            chosen: self.chosen(base, local.and_then(|id| self.family_identity.get(&id))),
         });
     }
 
@@ -1862,6 +2004,7 @@ mod tests {
             base: value.clone(),
             local: value,
             remote: Value::Null,
+            event: Value::Null,
         });
         assert_eq!(line.base.as_deref(), Some("Town A"));
         assert_eq!(

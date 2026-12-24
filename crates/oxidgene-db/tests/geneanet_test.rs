@@ -115,6 +115,7 @@ async fn a_link_is_written_once_per_tree_and_replaced() {
         record_writes: false,
         place_format: None,
         replaced_at: None,
+        outside_tree: false,
     };
     GeneanetRepo::save_link(&db, &link).await.expect("links");
     link.editing_cursor = Some(HistoryCursor {
@@ -152,6 +153,7 @@ async fn a_base_row_outlives_its_record() {
         waiting: false,
         remote_record: None,
         refusal: None,
+        chosen: false,
     };
     GeneanetRepo::insert_base(&db, std::slice::from_ref(&row))
         .await
@@ -213,6 +215,7 @@ async fn an_identity_is_rewritten_in_place_and_unlinking_keeps_what_names_a_gene
         waiting: false,
         remote_record: None,
         refusal: None,
+        chosen: false,
     };
     GeneanetRepo::save_base(&db, tree, std::slice::from_ref(&row))
         .await
@@ -237,6 +240,7 @@ async fn an_identity_is_rewritten_in_place_and_unlinking_keeps_what_names_a_gene
         record_writes: false,
         place_format: None,
         replaced_at: None,
+        outside_tree: false,
     };
     GeneanetRepo::save_link(&db, &link).await.expect("links");
 
@@ -272,6 +276,7 @@ async fn an_identity_is_rewritten_in_place_and_unlinking_keeps_what_names_a_gene
             waiting: false,
             remote_record: None,
             refusal: None,
+            chosen: false,
             ..row
         }]
     );

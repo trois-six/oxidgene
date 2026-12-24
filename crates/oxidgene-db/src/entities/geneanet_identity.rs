@@ -39,6 +39,9 @@ pub struct Model {
     /// (docs/geneanet-sync.md §9.1).
     #[sea_orm(column_type = "Text", nullable)]
     pub refusal: Option<String>,
+    /// The user chose to create the record on Geneanet, or to send the
+    /// medium or its changes.
+    pub chosen: bool,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

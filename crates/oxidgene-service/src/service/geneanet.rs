@@ -584,7 +584,8 @@ pub async fn import(
     // dropping them the import creates each one as an isolated `Person`: no
     // events, no family links, just a name and their photographs. A photograph
     // naming nobody else is imported for them all the same.
-    let isolated = create_isolated_people(db, tree_id, &joined, &mut summary).await?;
+    let isolated =
+        create_isolated_people(db, tree_id, &joined, HashMap::new(), &mut summary).await?;
 
     let identities = Identities {
         person_by_xref: &person_by_xref,
@@ -611,25 +612,39 @@ pub async fn import(
     Ok((summary, person_by_xref))
 }
 
+/// The persons a synchronisation joins the media onto.
+pub(crate) struct SyncedPersons<'a> {
+    /// The GeneWeb keys of `persons`, in their order.
+    pub keys: &'a [String],
+    pub persons: &'a [Uuid],
+    /// Those outside the Geneanet tree, by the key of their name.
+    pub outside: HashMap<String, Uuid>,
+}
+
 /// Imports the deposits of `manifest` a synchronisation found new, as the
 /// import imports them (docs/geneanet-sync.md §10.2): joined onto the
-/// tree's persons by the keys their identities hold, `keys[i]` naming
-/// `persons[i]`, each page stored from the rendition `fetched` maps to a
-/// file, linked to the persons it names, boxed where Geneanet boxed them,
-/// and each recorded as an identity. A reference to nobody of the tree is
-/// left out; an event a reference names is not looked for, the link going
-/// to the person.
+/// tree's persons by the keys their identities hold, each page stored from
+/// the rendition `fetched` maps to a file, linked to the persons it names,
+/// boxed where Geneanet boxed them, and each recorded as an identity. A
+/// reference with no key names a person outside the tree, found by name or
+/// created; an event a reference names is not looked for, the link going to
+/// the person.
 pub(crate) async fn import_synced_media(
     db: &impl ConnectionTrait,
     store: &dyn MediaStore,
     tree_id: Uuid,
     manifest: &Manifest,
-    keys: &[String],
-    persons: &[Uuid],
+    SyncedPersons {
+        keys,
+        persons,
+        outside,
+    }: SyncedPersons<'_>,
     fetched: &HashMap<String, String>,
 ) -> Result<GeneanetImportSummary, OxidGeneError> {
     let index = join::PersonIndex::from_keys(keys);
     let joined = join::join(manifest, &index);
+    let mut summary = GeneanetImportSummary::default();
+    let isolated = create_isolated_people(db, tree_id, &joined, outside, &mut summary).await?;
     let person_by_xref: HashMap<String, Uuid> = persons
         .iter()
         .enumerate()
@@ -640,10 +655,9 @@ pub(crate) async fn import_synced_media(
         event_matcher: &GeneanetEventMatcher {
             candidates_by_person: HashMap::new(),
         },
-        isolated: &HashMap::new(),
+        isolated: &isolated,
         portraits: &HashMap::new(),
     };
-    let mut summary = GeneanetImportSummary::default();
     attach_media(
         db,
         store,
@@ -1939,16 +1953,17 @@ async fn document(
 /// account that is 19 people carrying 33 identifications.
 ///
 /// Keyed by folded name so the same person named on six photographs is created
-/// once. Sex is unknown: Geneanet's identification records a name and nothing
+/// once, and one the tree has already (`known`) not again. Sex is unknown: Geneanet's identification records a name and nothing
 /// else about them.
 #[tracing::instrument(name = "import.identities", skip_all)]
 async fn create_isolated_people(
     db: &impl ConnectionTrait,
     tree_id: Uuid,
     joined: &join::Join,
+    known: HashMap<String, Uuid>,
     summary: &mut GeneanetImportSummary,
 ) -> Result<HashMap<String, Uuid>, OxidGeneError> {
-    let mut created: HashMap<String, Uuid> = HashMap::new();
+    let mut created = known;
 
     for unjoined in &joined.unjoined {
         let Some((lastname, firstname)) = unjoined.outside_tree_name() else {

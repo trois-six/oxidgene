@@ -442,7 +442,7 @@ impl SyncSession {
         let Some(media) = self.media.as_mut() else {
             return Ok(());
         };
-        let urls = media.plan(db, tree_id).await?;
+        let urls = media.plan(db, tree_id, self.link.outside_tree).await?;
         self.done = 0;
         self.total = u32::try_from(urls.len()).unwrap_or(u32::MAX);
         for url in urls {

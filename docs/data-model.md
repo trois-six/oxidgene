@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-12-22T17:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-24T22:00:00Z }
 ---
 
 
@@ -830,6 +830,7 @@ agreed on. They have no REST, GraphQL or MCP surface.
 | `local_cursor` | UUID v7? | The newest `audit_entry` of the tree the last sync covered, by ID alone |
 | `synced_at` | DateTime? | When the last sync finished |
 | `record_writes` | bool | Whether record-by-record writes to Geneanet are on; `false` by default |
+| `outside_tree` | bool | Whether a sync imports the persons Geneanet's media identify outside the tree; `false` by default |
 | `place_format` | String? | Geneanet's place format for the tree |
 | `replaced_at` | DateTime? | When OxidGene handed the user the file that replaces the Geneanet tree; set until the tree is linked again after the replacement or the replacement is cancelled, the tree syncing meanwhile no more ([Geneanet Synchronisation §9.2](geneanet-sync.md)) |
 
@@ -847,6 +848,7 @@ agreed on. They have no REST, GraphQL or MCP surface.
 | `reference_person`, `reference_box` | String?, String? | A link's or a box's base: the key of the person its reference names, and the box as Geneanet draws it (JSON `[x1, y1, x2, y2]`, percentages) |
 | `transcript_hash` | String? | A page's base: the SHA-256 of its transcript's text |
 | `refusal` | Text? | What keeps a person or family OxidGene created from being created on Geneanet, in Geneanet's words or as a code starting with `@` ([Geneanet Synchronisation §9.1](geneanet-sync.md)) |
+| `chosen` | bool | The user asked for it to be sent: a person or family to create on Geneanet, a medium to upload, or the changes of a medium it holds; `false` by default, and once sent |
 
 Indexes: one per record column, which is a record's identities and what the
 cascade of its deletion reads; and, each led by `tree_id`, `remote_key`,
@@ -879,6 +881,7 @@ unlink.
 | `waiting` | bool | OxidGene's state differs from `record` and waits to be sent to Geneanet; `false` by default |
 | `remote_record` | Text? | Geneanet's state found since `record` and not yet reviewed, in the same form: the export's record at a link whose base predates it |
 | `refusal` | Text? | Why Geneanet refused OxidGene's last write of the record, in Geneanet's words, or what keeps it from being written, as a code starting with `@` ([Geneanet Synchronisation §9.1](geneanet-sync.md)) |
+| `chosen` | bool | The user asked for the waiting change to be sent; `false` by default, and once written |
 
 Indexes, each led by `tree_id`: `entity_id`, `remote_key`, `remote_index`.
 
