@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-25T18:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T20:30:00Z }
 ---
 
 
@@ -725,8 +725,8 @@ and occurrence, read again at the next sync ([Geneanet Synchronisation
 
 Then a search field narrows every list below to the persons and media whose
 name, title or persons hold all its words, accents and case aside; beside
-it, how many records and media are chosen, and **Nothing**, which drops
-every choice. Every list is shown a page at a time ([shared
+it, how many records and media are chosen, and **Clear all
+choices**, which drops them, of the media too. Every list is shown a page at a time ([shared
 pager](ui-common.md)).
 
 The review lists the persons and families that changed or whose media
@@ -752,9 +752,15 @@ there are some, else on all.
 - A conflict line has two choices, **Keep OxidGene** and **Keep Geneanet**,
   which replace the record's direction on that line, or do without one once
   every conflict of the record has its own.
-- Above the list, **All listed to OxidGene** and **All listed to Geneanet**
-  give that direction to every record of the filter and the search that can
-  take it, on every page.
+- Above the list, after the filters, which only show records, **Whole
+  list** has the same choice — **Nothing**, **To OxidGene**, **To
+  Geneanet** — and gives it to every record of the filter and the search
+  that can take it, on every page. **With the media**, a checkbox beside it,
+  ticks or unticks all their media; **Nothing** unticks them too. A record or
+  a medium changed afterwards alone keeps its own choice and leaves the
+  others as they are: the row then shows no direction or no tick, and
+  **Custom**. The conflict lines of a record show the side its direction
+  keeps.
 
 - Under its lines and its direction, the record's **media**, each a checkbox
   not ticked at the start, whose tick is apart from the direction, with
@@ -767,9 +773,7 @@ there are some, else on all.
   family's event is under the family; one of several records is under each,
   and ticking it under one ticks it under all
   ([Geneanet Synchronisation §10.3](geneanet-sync.md)).
-- Under **With media**, **Tick the media listed** and **Untick the media
-  listed** do so for every record of the filter and the search, on every
-  page. When Geneanet lacks some media, a line above the cards recalls that
+- When Geneanet lacks some media, a line above the cards recalls that
   they are sent as private documents and that some may not be shared.
 
 What no card can hold follows, in lists of checkboxes, none ticked at the

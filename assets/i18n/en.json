@@ -7496,13 +7496,13 @@
     "geneanet.window_heading": "OxidGene is reading your Geneanet media",
     "geneanet.window_idle": "OxidGene has your media list. Leave this window open — the import still needs it.",
     "geneanet.window_title": "OxidGene — Geneanet",
-    "geneanet_sync.all_to_geneanet": "All listed to Geneanet",
-    "geneanet_sync.all_to_oxidgene": "All listed to OxidGene",
     "geneanet_sync.changed_title": "Media on Geneanet that show nobody any more: {picked} of {count} to update",
     "geneanet_sync.choose_each_conflict": "A record settled line by line needs a choice on each of its conflicts.",
-    "geneanet_sync.choose_nothing": "Nothing",
+    "geneanet_sync.choose_nothing": "Clear all choices",
     "geneanet_sync.chosen": "Chosen: {records} records, {media} media",
+    "geneanet_sync.custom": "Custom",
     "geneanet_sync.direction": "Direction of the synchronisation",
+    "geneanet_sync.direction_all": "Whole list:",
     "geneanet_sync.direction_geneanet": "To Geneanet",
     "geneanet_sync.direction_none": "Nothing",
     "geneanet_sync.direction_oxidgene": "To OxidGene",
@@ -7512,6 +7512,8 @@
     "geneanet_sync.outside_tree_hint": "On Geneanet, a photograph can identify somebody who is not in your tree. On, a synchronisation creates these persons in OxidGene, without a family. Off, it leaves them out, and the media showing only them.",
     "geneanet_sync.receipt_untouched": "Left alone, to choose at the next synchronisation: {count}",
     "geneanet_sync.review_desc": "Nothing is synchronised unless you choose it. Give a direction to the records you want, and tick the media; everything else stays as it is on both sides and comes back at the next synchronisation.",
+    "geneanet_sync.show": "Show:",
+    "geneanet_sync.with_media": "With the media",
     "geneanet_sync.search": "Search a person or a medium…",
     "geneanet_sync.search_none": "None matches the search.",
     "geneanet_sync.title": "Geneanet",
@@ -9460,8 +9462,6 @@
     "geneanet_sync.card_media": "Media",
     "geneanet_sync.medium_to_take": "to take from Geneanet",
     "geneanet_sync.medium_to_send": "to send to Geneanet",
-    "geneanet_sync.medium_to_update": "to update on Geneanet",
-    "geneanet_sync.tick_listed": "Tick the media listed",
-    "geneanet_sync.untick_listed": "Untick the media listed"
+    "geneanet_sync.medium_to_update": "to update on Geneanet"
   }
 }

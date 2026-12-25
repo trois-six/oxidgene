@@ -52,6 +52,22 @@
         gap: var(--space-3);
         margin-top: var(--space-6);
     }
+    /* The choice of the whole list: its direction, its media. */
+    .geneanet-sync-whole {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-4);
+        margin-top: var(--space-6);
+        font-size: var(--text-85);
+    }
+    .geneanet-sync-whole > .geneanet-sync-actions { margin-top: 0; }
+    /* What the buttons of a row are for: showing records, or choosing. */
+    .geneanet-sync-choice-label {
+        align-self: center;
+        font-size: var(--text-85);
+        color: var(--text-secondary);
+    }
     .geneanet-sync-record {
         margin-top: var(--space-8);
         padding: var(--space-6);

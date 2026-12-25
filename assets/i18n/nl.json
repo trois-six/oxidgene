@@ -7496,13 +7496,13 @@
     "geneanet.window_heading": "OxidGene leest uw Geneanet-media",
     "geneanet.window_idle": "OxidGene heeft uw medialijst. Laat dit venster open — de import heeft het nog nodig.",
     "geneanet.window_title": "OxidGene — Geneanet",
-    "geneanet_sync.all_to_geneanet": "De hele lijst naar Geneanet",
-    "geneanet_sync.all_to_oxidgene": "De hele lijst naar OxidGene",
     "geneanet_sync.changed_title": "Media op Geneanet die niemand meer tonen: {picked} van {count} bij te werken",
     "geneanet_sync.choose_each_conflict": "Een fiche die regel voor regel wordt beslist, vraagt een keuze voor elk conflict.",
-    "geneanet_sync.choose_nothing": "Niets",
+    "geneanet_sync.choose_nothing": "Alle keuzes wissen",
     "geneanet_sync.chosen": "Gekozen: {records} fiches, {media} media",
+    "geneanet_sync.custom": "Aangepast",
     "geneanet_sync.direction": "Richting van de synchronisatie",
+    "geneanet_sync.direction_all": "Hele lijst:",
     "geneanet_sync.direction_geneanet": "Naar Geneanet",
     "geneanet_sync.direction_none": "Niets",
     "geneanet_sync.direction_oxidgene": "Naar OxidGene",
@@ -7512,6 +7512,8 @@
     "geneanet_sync.outside_tree_hint": "Op Geneanet kan een foto iemand benoemen die niet in uw stamboom staat. Ingeschakeld maakt een synchronisatie deze personen in OxidGene aan, zonder gezin. Uitgeschakeld laat ze hen weg, net als de media die alleen hen tonen.",
     "geneanet_sync.receipt_untouched": "Ongemoeid gelaten, te kiezen bij de volgende synchronisatie: {count}",
     "geneanet_sync.review_desc": "Er wordt niets gesynchroniseerd wat u niet kiest. Geef de gewenste fiches een richting en vink de media aan; al het andere blijft aan beide kanten zoals het is en komt bij de volgende synchronisatie terug.",
+    "geneanet_sync.show": "Tonen:",
+    "geneanet_sync.with_media": "Met de media",
     "geneanet_sync.search": "Een persoon of medium zoeken…",
     "geneanet_sync.search_none": "Geen enkel resultaat voor de zoekopdracht.",
     "geneanet_sync.title": "Geneanet",
@@ -9460,8 +9462,6 @@
     "geneanet_sync.card_media": "Media",
     "geneanet_sync.medium_to_take": "over te nemen van Geneanet",
     "geneanet_sync.medium_to_send": "te verzenden naar Geneanet",
-    "geneanet_sync.medium_to_update": "bij te werken op Geneanet",
-    "geneanet_sync.tick_listed": "Vermelde media aanvinken",
-    "geneanet_sync.untick_listed": "Vermelde media uitvinken"
+    "geneanet_sync.medium_to_update": "bij te werken op Geneanet"
   }
 }

@@ -65,6 +65,55 @@ fn can_keep(record: &GeneanetReviewRecord, side: GeneanetSide) -> bool {
     }
 }
 
+/// The direction every one of `records` takes among those it can take, for
+/// the choice of the whole list to show: `None` when they differ, or when a
+/// conflict is settled line by line.
+fn shared_direction<'r>(
+    records: impl Iterator<Item = &'r GeneanetReviewRecord>,
+    choices: &Choices,
+) -> Option<Option<GeneanetSide>> {
+    let sides = [GeneanetSide::Geneanet, GeneanetSide::Oxidgene];
+    let (mut nothing, mut taken) = (true, [true; 2]);
+    for record in records {
+        let choice = choices.get(&record.id);
+        let side = choice.and_then(|choice| choice.side);
+        nothing &= choice.is_none_or(Choice::is_nothing);
+        for (all, of) in taken.iter_mut().zip(sides) {
+            *all &= side == Some(of) || (side.is_none() && !can_keep(record, of));
+        }
+    }
+    if nothing {
+        return Some(None);
+    }
+    let shared = sides.into_iter().zip(taken).find(|(_, all)| *all);
+    shared.map(|(side, _)| Some(side))
+}
+
+/// What the choice of the whole list shows of the records and media listed.
+#[derive(Clone, Copy, PartialEq)]
+struct Whole {
+    /// The direction every record takes; nothing means no medium either.
+    direction: Option<Option<GeneanetSide>>,
+    /// Whether every medium is ticked; `None` without a medium.
+    media: Option<bool>,
+    /// Whether a record or a medium was chosen apart from the others.
+    custom: bool,
+}
+
+impl Whole {
+    fn of(direction: Option<Option<GeneanetSide>>, ticked: impl Iterator<Item = bool>) -> Self {
+        let (mut all, mut some, mut listed) = (true, false, false);
+        for ticked in ticked {
+            (all, some, listed) = (all && ticked, some || ticked, true);
+        }
+        Self {
+            direction: direction.filter(|side| side.is_some() || !some),
+            media: listed.then_some(all),
+            custom: direction.is_none() || (some && !all),
+        }
+    }
+}
+
 /// Which persons and families the review lists.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Filter {
@@ -734,30 +783,51 @@ fn Records(
     let (page, pages, range) = paging.page(shown.len());
     let listed = review.read();
     let listed_cards = cards.read();
-    if listed_cards.is_empty() {
-        return rsx! {};
-    }
     let allowed = |side| {
         let mut records = shown.iter().filter_map(|at| listed_cards[*at].at);
         records.any(|at| can_keep(&listed.records[at], side))
     };
+    let whole = use_memo(move || {
+        let (review, cards) = (review.read(), cards.read());
+        let shown = of(filter());
+        let records = shown.iter().filter_map(|at| cards[*at].at);
+        let direction = shared_direction(records.map(|at| &review.records[at]), &choices.read());
+        let listed = shown.iter().flat_map(|at| &cards[*at].media);
+        Whole::of(direction, listed.map(|medium| media.is_ticked(medium)))
+    });
     let tick_all = move |on: bool| {
         let cards = cards.peek();
         media.tick(of(filter()).iter().flat_map(|at| &cards[*at].media), on);
     };
-    let mut take_all = move |side: GeneanetSide| {
+    let take_all = move |side: Option<GeneanetSide>| {
         let (review, cards) = (review.peek(), cards.peek());
         let mut all = choices.write();
         let shown = of(filter());
         let records = shown.iter().filter_map(|at| cards[*at].at);
         for record in records.map(|at| &review.records[at]) {
-            if can_keep(record, side) {
-                all.insert(record.id.clone(), Choice::from_side(side));
+            match side {
+                Some(side) if can_keep(record, side) => {
+                    all.insert(record.id.clone(), Choice::from_side(side));
+                }
+                Some(_) => {}
+                None => {
+                    all.remove(&record.id);
+                }
             }
         }
+        if side.is_none() {
+            tick_all(false);
+        }
     };
+    if listed_cards.is_empty() {
+        return rsx! {};
+    }
     rsx! {
-        div { class: "geneanet-sync-filters", role: "tablist",
+        div {
+            class: "geneanet-sync-filters",
+            role: "tablist",
+            aria_label: i18n.t("geneanet_sync.show"),
+            span { class: "geneanet-sync-choice-label", {i18n.t("geneanet_sync.show")} }
             for tab in Filter::ALL {
                 button {
                     class: if filter() == tab { "btn btn-sm btn-primary" } else { "btn btn-sm btn-outline" },
@@ -773,37 +843,14 @@ fn Records(
             }
         }
         if !shown.is_empty() {
+            WholeList {
+                whole: whole(),
+                to_oxidgene: allowed(GeneanetSide::Geneanet),
+                to_geneanet: allowed(GeneanetSide::Oxidgene),
+                on_pick: take_all,
+                on_media: tick_all,
+            }
             div { class: "geneanet-sync-actions",
-                if allowed(GeneanetSide::Geneanet) {
-                    button {
-                        class: "btn btn-sm btn-outline",
-                        r#type: "button",
-                        onclick: move |_| take_all(GeneanetSide::Geneanet),
-                        {i18n.t("geneanet_sync.all_to_oxidgene")}
-                    }
-                }
-                if allowed(GeneanetSide::Oxidgene) {
-                    button {
-                        class: "btn btn-sm btn-outline",
-                        r#type: "button",
-                        onclick: move |_| take_all(GeneanetSide::Oxidgene),
-                        {i18n.t("geneanet_sync.all_to_geneanet")}
-                    }
-                }
-                if filter() == Filter::WithMedia {
-                    button {
-                        class: "btn btn-sm btn-outline",
-                        r#type: "button",
-                        onclick: move |_| tick_all(true),
-                        {i18n.t("geneanet_sync.tick_listed")}
-                    }
-                    button {
-                        class: "btn btn-sm btn-outline",
-                        r#type: "button",
-                        onclick: move |_| tick_all(false),
-                        {i18n.t("geneanet_sync.untick_listed")}
-                    }
-                }
                 {paging.size_select(shown.len())}
             }
         } else {
@@ -1020,20 +1067,21 @@ fn RecordReview(record: GeneanetReviewRecord, choices: Signal<Choices>) -> Eleme
         )),
         _ => None,
     };
-    let directions = [
-        (None, "geneanet_sync.direction_none"),
-        (
-            Some(GeneanetSide::Geneanet),
-            "geneanet_sync.direction_oxidgene",
-        ),
-        (
-            Some(GeneanetSide::Oxidgene),
-            "geneanet_sync.direction_geneanet",
-        ),
-    ];
-    let offered = directions
-        .into_iter()
-        .filter(|(side, _)| side.is_none_or(|side| can_keep(&record, side)));
+    let held = if choice.side.is_some() || choice.is_nothing() {
+        Some(choice.side)
+    } else {
+        None
+    };
+    let picked = id.clone();
+    let on_pick = move |side: Option<GeneanetSide>| {
+        let mut all = choices.write();
+        match side {
+            Some(side) => all.entry(picked.clone()).or_default().side = Some(side),
+            None => {
+                all.remove(&picked);
+            }
+        }
+    };
     rsx! {
         div { class: "geneanet-sync-record-head",
             strong { "{record.label}" }
@@ -1061,31 +1109,97 @@ fn RecordReview(record: GeneanetReviewRecord, choices: Signal<Choices>) -> Eleme
                 }
             }
         }
+        Directions {
+            label: i18n.t("geneanet_sync.direction"),
+            to_oxidgene: record.to_oxidgene,
+            to_geneanet: record.to_geneanet,
+            held,
+            on_pick,
+        }
+    }
+}
+
+/// The choice given to every record listed at once: a direction, and their
+/// media.
+#[component]
+fn WholeList(
+    whole: Whole,
+    to_oxidgene: bool,
+    to_geneanet: bool,
+    on_pick: EventHandler<Option<GeneanetSide>>,
+    on_media: EventHandler<bool>,
+) -> Element {
+    let i18n = use_i18n();
+    rsx! {
+        div { class: "geneanet-sync-whole",
+            Directions {
+                label: i18n.t("geneanet_sync.direction_all"),
+                titled: true,
+                to_oxidgene,
+                to_geneanet,
+                held: whole.direction,
+                on_pick,
+            }
+            if let Some(ticked) = whole.media {
+                label {
+                    input {
+                        r#type: "checkbox",
+                        checked: ticked,
+                        onchange: move |event: FormEvent| on_media.call(event.checked()),
+                    }
+                    {i18n.t("geneanet_sync.with_media")}
+                }
+            }
+            if whole.custom {
+                span { class: "geneanet-sync-badge", role: "status", {i18n.t("geneanet_sync.custom")} }
+            }
+        }
+    }
+}
+
+/// The choice of a direction, or of none, of one record or of the whole
+/// list: `held` is the one taken, if there is one.
+#[component]
+fn Directions(
+    label: String,
+    #[props(default)] titled: bool,
+    to_oxidgene: bool,
+    to_geneanet: bool,
+    held: Option<Option<GeneanetSide>>,
+    on_pick: EventHandler<Option<GeneanetSide>>,
+) -> Element {
+    let i18n = use_i18n();
+    let directions = [
+        (true, None, "geneanet_sync.direction_none"),
+        (
+            to_oxidgene,
+            Some(GeneanetSide::Geneanet),
+            "geneanet_sync.direction_oxidgene",
+        ),
+        (
+            to_geneanet,
+            Some(GeneanetSide::Oxidgene),
+            "geneanet_sync.direction_geneanet",
+        ),
+    ];
+    let offered = directions.into_iter().filter(|(offered, ..)| *offered);
+    rsx! {
         div {
             class: "geneanet-sync-actions",
             role: "radiogroup",
-            aria_label: i18n.t("geneanet_sync.direction"),
-            for (side , key) in offered {
-                {
-                    let on = choice.side == side && (side.is_some() || choice.is_nothing());
-                    let id = id.clone();
-                    rsx! {
-                        button {
-                            key: "{key}",
-                            class: if on { "btn btn-sm btn-primary" } else { "btn btn-sm btn-outline" },
-                            r#type: "button",
-                            role: "radio",
-                            aria_checked: on,
-                            onclick: move |_| {
-                                let mut all = choices.write();
-                                match side {
-                                    Some(side) => all.entry(id.clone()).or_default().side = Some(side),
-                                    None => { all.remove(&id); }
-                                }
-                            },
-                            {i18n.t(key)}
-                        }
-                    }
+            aria_label: "{label}",
+            if titled {
+                span { class: "geneanet-sync-choice-label", "{label}" }
+            }
+            for (_ , side , key) in offered {
+                button {
+                    key: "{key}",
+                    class: if held == Some(side) { "btn btn-sm btn-primary" } else { "btn btn-sm btn-outline" },
+                    r#type: "button",
+                    role: "radio",
+                    aria_checked: held == Some(side),
+                    onclick: move |_| on_pick.call(side),
+                    {i18n.t(key)}
                 }
             }
         }
@@ -1093,7 +1207,7 @@ fn RecordReview(record: GeneanetReviewRecord, choices: Signal<Choices>) -> Eleme
 }
 
 /// One changed field or element: its three values, and for a conflict
-/// the side it keeps.
+/// the side it keeps, its own or the record's.
 #[component]
 fn LineReview(record: String, line: GeneanetReviewLine, choices: Signal<Choices>) -> Element {
     let i18n = use_i18n();
@@ -1101,7 +1215,7 @@ fn LineReview(record: String, line: GeneanetReviewLine, choices: Signal<Choices>
     let kept = choices
         .read()
         .get(&record)
-        .and_then(|c| c.fields.get(&line.path).copied());
+        .and_then(|c| c.fields.get(&line.path).copied().or(c.side));
     let conflict = line.kind == GeneanetChangeKind::Conflict;
     let path = line.path.clone();
     let mut keep = move |side: GeneanetSide| {
@@ -1470,6 +1584,45 @@ mod tests {
         ]));
         assert_eq!(choices.len(), 1);
         assert!(choices["p:chosen"] == Choice::from_side(GeneanetSide::Oxidgene));
+    }
+
+    /// The choice of the whole list shows what every record listed takes, one
+    /// that cannot take it left aside, and nothing once they differ.
+    #[test]
+    fn the_whole_list_shows_the_direction_its_records_share() {
+        let mut only_local = record(&[GeneanetChangeKind::ToOxidgene]);
+        only_local.id = "p:b".to_owned();
+        let records = [record(&[GeneanetChangeKind::Conflict]), only_local];
+        let shared = |choices: &Choices| shared_direction(records.iter(), choices);
+        let mut choices = Choices::new();
+        assert!(shared(&choices) == Some(None));
+        choices.insert("p:a".to_owned(), Choice::from_side(GeneanetSide::Oxidgene));
+        assert!(shared(&choices) == Some(Some(GeneanetSide::Oxidgene)));
+        choices.insert("p:b".to_owned(), Choice::from_side(GeneanetSide::Geneanet));
+        assert!(shared(&choices).is_none());
+        choices.insert("p:a".to_owned(), Choice::from_side(GeneanetSide::Geneanet));
+        assert!(shared(&choices) == Some(Some(GeneanetSide::Geneanet)));
+    }
+
+    /// The whole list is no longer of one piece once a medium or a record is
+    /// chosen apart; nothing is held only while no medium is ticked.
+    #[test]
+    fn a_medium_or_a_record_apart_makes_the_whole_list_custom() {
+        let whole = |direction, ticked: &[bool]| Whole::of(direction, ticked.iter().copied());
+        let to_geneanet = Some(Some(GeneanetSide::Oxidgene));
+        let state = |w: Whole| (w.media, w.custom);
+        assert!(whole(Some(None), &[false, false]).direction == Some(None));
+        assert_eq!(state(whole(to_geneanet, &[])), (None, false));
+        assert_eq!(
+            state(whole(to_geneanet, &[true, true])),
+            (Some(true), false)
+        );
+        assert_eq!(
+            state(whole(to_geneanet, &[true, false])),
+            (Some(false), true)
+        );
+        assert_eq!(state(whole(None, &[true, true])), (Some(true), true));
+        assert!(whole(Some(None), &[true, true]).direction.is_none());
     }
 
     /// What a review holds each time it is drawn: how many media of each

@@ -7496,13 +7496,13 @@
     "geneanet.window_heading": "OxidGene lit vos médias Geneanet",
     "geneanet.window_idle": "OxidGene a votre liste de médias. Laissez cette fenêtre ouverte — l’import en a encore besoin.",
     "geneanet.window_title": "OxidGene — Geneanet",
-    "geneanet_sync.all_to_geneanet": "Toute la liste vers Geneanet",
-    "geneanet_sync.all_to_oxidgene": "Toute la liste vers OxidGene",
     "geneanet_sync.changed_title": "Médias sur Geneanet qui ne montrent plus personne : {picked} sur {count} à mettre à jour",
     "geneanet_sync.choose_each_conflict": "Une fiche réglée ligne par ligne demande un choix sur chacun de ses conflits.",
-    "geneanet_sync.choose_nothing": "Rien",
+    "geneanet_sync.choose_nothing": "Annuler tous les choix",
     "geneanet_sync.chosen": "Choix : {records} fiches, {media} médias",
+    "geneanet_sync.custom": "Personnalisé",
     "geneanet_sync.direction": "Sens de la synchronisation",
+    "geneanet_sync.direction_all": "Toute la liste :",
     "geneanet_sync.direction_geneanet": "Vers Geneanet",
     "geneanet_sync.direction_none": "Rien",
     "geneanet_sync.direction_oxidgene": "Vers OxidGene",
@@ -7512,6 +7512,8 @@
     "geneanet_sync.outside_tree_hint": "Sur Geneanet, une photo peut identifier quelqu’un qui n’est pas dans votre arbre. Activé, une synchronisation crée ces personnes dans OxidGene, sans famille. Désactivé, elle les laisse de côté, ainsi que les médias qui ne montrent qu’elles.",
     "geneanet_sync.receipt_untouched": "Laissées telles quelles, à choisir à la prochaine synchronisation : {count}",
     "geneanet_sync.review_desc": "Rien n’est synchronisé sans que vous l’ayez choisi. Donnez un sens aux fiches voulues et cochez les médias ; tout le reste demeure inchangé des deux côtés et reviendra à la prochaine synchronisation.",
+    "geneanet_sync.show": "Afficher :",
+    "geneanet_sync.with_media": "Avec les médias",
     "geneanet_sync.search": "Chercher une personne ou un média…",
     "geneanet_sync.search_none": "Aucun ne correspond à la recherche.",
     "geneanet_sync.title": "Geneanet",
@@ -9460,8 +9462,6 @@
     "geneanet_sync.card_media": "Médias",
     "geneanet_sync.medium_to_take": "à reprendre de Geneanet",
     "geneanet_sync.medium_to_send": "à envoyer sur Geneanet",
-    "geneanet_sync.medium_to_update": "à mettre à jour sur Geneanet",
-    "geneanet_sync.tick_listed": "Cocher les médias listés",
-    "geneanet_sync.untick_listed": "Décocher les médias listés"
+    "geneanet_sync.medium_to_update": "à mettre à jour sur Geneanet"
   }
 }

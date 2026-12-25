@@ -7581,13 +7581,13 @@
     "geneanet.window_heading": "OxidGene odczytuje Twoje multimedia z Geneanet",
     "geneanet.window_idle": "OxidGene ma już listę Twoich multimediów. Nie zamykaj tego okna — import nadal go potrzebuje.",
     "geneanet.window_title": "OxidGene — Geneanet",
-    "geneanet_sync.all_to_geneanet": "Cała lista do Geneanet",
-    "geneanet_sync.all_to_oxidgene": "Cała lista do OxidGene",
     "geneanet_sync.changed_title": "Media na Geneanet, które nikogo już nie przedstawiają: {picked} z {count} do zaktualizowania",
     "geneanet_sync.choose_each_conflict": "Karta rozstrzygana wiersz po wierszu wymaga wyboru dla każdego konfliktu.",
-    "geneanet_sync.choose_nothing": "Nic",
+    "geneanet_sync.choose_nothing": "Wyczyść wszystkie wybory",
     "geneanet_sync.chosen": "Wybrano: karty – {records}, multimedia – {media}",
+    "geneanet_sync.custom": "Niestandardowe",
     "geneanet_sync.direction": "Kierunek synchronizacji",
+    "geneanet_sync.direction_all": "Cała lista:",
     "geneanet_sync.direction_geneanet": "Do Geneanet",
     "geneanet_sync.direction_none": "Nic",
     "geneanet_sync.direction_oxidgene": "Do OxidGene",
@@ -7599,6 +7599,8 @@
     "geneanet_sync.outside_tree_hint": "W Geneanet zdjęcie może wskazywać kogoś spoza drzewa. Po włączeniu synchronizacja tworzy te osoby w OxidGene, bez rodziny. Po wyłączeniu pomija je, podobnie jak multimedia przedstawiające tylko je.",
     "geneanet_sync.receipt_untouched": "Pozostawione bez zmian, do wyboru przy następnej synchronizacji: {count}",
     "geneanet_sync.review_desc": "Nic nie jest synchronizowane bez wyboru. Wybranym kartom należy nadać kierunek, a multimedia zaznaczyć; cała reszta pozostaje bez zmian po obu stronach i wróci przy następnej synchronizacji.",
+    "geneanet_sync.show": "Pokaż:",
+    "geneanet_sync.with_media": "Z multimediami",
     "geneanet_sync.search": "Szukaj osoby lub multimediów…",
     "geneanet_sync.search_none": "Żadne nie pasuje do wyszukiwania.",
     "geneanet_sync.title": "Geneanet",
@@ -9665,8 +9667,6 @@
     "geneanet_sync.card_media": "Media",
     "geneanet_sync.medium_to_take": "do pobrania z Geneanet",
     "geneanet_sync.medium_to_send": "do wysłania na Geneanet",
-    "geneanet_sync.medium_to_update": "do zaktualizowania na Geneanet",
-    "geneanet_sync.tick_listed": "Zaznacz wymienione media",
-    "geneanet_sync.untick_listed": "Odznacz wymienione media"
+    "geneanet_sync.medium_to_update": "do zaktualizowania na Geneanet"
   }
 }
