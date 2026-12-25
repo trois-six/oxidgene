@@ -232,14 +232,17 @@ pub trait GeneanetCollector: Send + Sync {
     /// finishes rather than closing it after collection.
     fn fetch(&self, urls: Vec<String>, events: UnboundedSender<GeneanetEvent>);
 
-    /// Closes the window, the synchronisation's parked one included, with
-    /// its session.
+    /// Closes the window, the synchronisation's parked one included; the
+    /// profile keeps the sign-in.
     ///
     /// It is deliberately *not* closed when collection ends — the import
     /// fetches through the same session — so the wizard says when it is done
-    /// with it: the import finished, or the modal was dismissed. Unlinking
-    /// closes the synchronisation's.
+    /// with it: the import finished, or the modal was dismissed.
     fn close(&self);
+
+    /// Closes the window and deletes its profile, the sign-in to Geneanet
+    /// with it: unlinking the tree signs out (docs/geneanet-sync.md §11.2).
+    fn sign_out(&self);
 }
 
 /// Context handle the wizard looks for.
@@ -269,6 +272,10 @@ impl GeneanetBridge {
 
     pub fn close(&self) {
         self.0.close();
+    }
+
+    pub fn sign_out(&self) {
+        self.0.sign_out();
     }
 
     pub fn open_sync(

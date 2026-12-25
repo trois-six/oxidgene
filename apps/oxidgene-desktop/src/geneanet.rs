@@ -34,12 +34,13 @@
 //! up on the next event.
 
 use std::collections::HashMap;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use dioxus::desktop::tao::event::{Event, WindowEvent};
 use dioxus::desktop::tao::event_loop::EventLoopWindowTarget;
 use dioxus::desktop::tao::window::Window;
-use dioxus::desktop::wry::{WebView, WebViewBuilder};
+use dioxus::desktop::wry::{WebContext, WebView, WebViewBuilder};
 use dioxus::desktop::{LogicalSize, WindowBuilder};
 use futures_channel::mpsc::UnboundedSender;
 use oxidgene_geneanet::{is_geneanet_host, script};
@@ -148,6 +149,8 @@ enum Request {
     ParkSync,
     /// Show it as a browser on the page where Geneanet replaces the tree.
     OpenReplacement(WindowStrings),
+    /// Close the windows and forget the account signed in to.
+    SignOut,
 }
 
 /// Requests from the UI, waiting for the event loop to pick them up.
@@ -209,6 +212,12 @@ impl GeneanetCollector for QueueingCollector {
         }
     }
 
+    fn sign_out(&self) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.push(Request::SignOut);
+        }
+    }
+
     fn open_replacement(&self, strings: WindowStrings) {
         if let Ok(mut pending) = self.0.lock() {
             pending.push(Request::OpenReplacement(strings));
@@ -242,6 +251,42 @@ struct Session {
     work_dir: WorkDir,
     /// How many have been written, which is also how they are named.
     written: usize,
+}
+
+/// The Geneanet windows' web profile, apart from the application's: the
+/// sign-in it keeps, in the user's own state directory, serves until
+/// Geneanet ends it or the tree is unlinked (docs/geneanet-sync.md §11.2).
+struct Profile {
+    directory: PathBuf,
+    context: Option<WebContext>,
+}
+
+impl Profile {
+    fn new(directory: PathBuf) -> Self {
+        Self {
+            directory,
+            context: None,
+        }
+    }
+
+    fn context(&mut self) -> &mut WebContext {
+        self.context
+            .get_or_insert_with(|| WebContext::new(Some(self.directory.clone())))
+    }
+
+    /// Deletes the profile, no window using it any more.
+    fn forget(&mut self) {
+        drop(self.context.take());
+        if let Err(failure) = std::fs::remove_dir_all(&self.directory)
+            && failure.kind() != std::io::ErrorKind::NotFound
+        {
+            warn!(
+                error = "geneanet_profile",
+                kind = ?failure.kind(),
+                "could not delete the Geneanet window's profile"
+            );
+        }
+    }
 }
 
 struct Staging(tempfile::TempDir);
@@ -389,6 +434,7 @@ impl Session {
 /// and `dioxus-desktop` does not export the type it uses.
 pub fn install<T: 'static>(
     work_dir: WorkDir,
+    profile: PathBuf,
 ) -> (
     GeneanetBridge,
     impl FnMut(&Event<'_, T>, &EventLoopWindowTarget<T>) + 'static,
@@ -403,6 +449,7 @@ pub fn install<T: 'static>(
         sync: None,
         inbox: Arc::clone(&inbox),
         work_dir,
+        profile: Profile::new(profile),
     };
     let handler_pending = Arc::clone(&pending);
     let handler_inbox = Arc::clone(&inbox);
@@ -449,6 +496,7 @@ struct Windows {
     sync: Option<SyncWindow>,
     inbox: Inbox,
     work_dir: WorkDir,
+    profile: Profile,
 }
 
 impl Windows {
@@ -471,6 +519,7 @@ impl Windows {
                 }
                 self.session = open(
                     target,
+                    &mut self.profile,
                     events,
                     strings,
                     collect,
@@ -492,8 +541,14 @@ impl Windows {
                     }
                     Opening::New => {
                         drop(self.sync.take());
-                        self.sync =
-                            open_sync(target, events, strings, base, Arc::clone(&self.inbox));
+                        self.sync = open_sync(
+                            target,
+                            &mut self.profile,
+                            events,
+                            strings,
+                            base,
+                            Arc::clone(&self.inbox),
+                        );
                     }
                 }
             }
@@ -512,6 +567,11 @@ impl Windows {
             Request::Close => {
                 drop(self.session.take());
                 drop(self.sync.take());
+            }
+            Request::SignOut => {
+                drop(self.session.take());
+                drop(self.sync.take());
+                self.profile.forget();
             }
             Request::Fetch(urls, events) => match self.session.as_mut() {
                 Some(open) => open.begin_fetch(urls, events),
@@ -541,7 +601,14 @@ impl Windows {
             None => {
                 // Nobody listens to a window the user browses.
                 let (events, _) = futures_channel::mpsc::unbounded();
-                self.sync = open_sync(target, events, strings, None, Arc::clone(&self.inbox));
+                self.sync = open_sync(
+                    target,
+                    &mut self.profile,
+                    events,
+                    strings,
+                    None,
+                    Arc::clone(&self.inbox),
+                );
                 if let Some(sync) = self.sync.as_mut() {
                     sync.browse_replacement();
                 }
@@ -838,13 +905,14 @@ fn deliver(inbox: &Inbox, body: &str) {
 /// Builds the login window and wires its scripts up.
 fn open<T: 'static>(
     target: &EventLoopWindowTarget<T>,
+    profile: &mut Profile,
     events: UnboundedSender<GeneanetEvent>,
     strings: WindowStrings,
     collect: Collect,
     inbox: Inbox,
     work_dir: WorkDir,
 ) -> Option<Session> {
-    let (window, webview) = build_window(target, inbox, &[])?;
+    let (window, webview) = build_window(target, profile, inbox, &[])?;
     let _ = events.unbounded_send(GeneanetEvent::Opened);
 
     Some(Session {
@@ -867,25 +935,30 @@ fn open<T: 'static>(
 /// that reads the user's tree from its pages.
 fn open_sync<T: 'static>(
     target: &EventLoopWindowTarget<T>,
+    profile: &mut Profile,
     events: UnboundedSender<SyncWindowEvent>,
     strings: WindowStrings,
     base: Option<String>,
     inbox: Inbox,
 ) -> Option<SyncWindow> {
-    let Some((window, webview)) =
-        build_window(target, inbox, &[script::STARTED, script::TREE_PROBE])
-    else {
+    let Some((window, webview)) = build_window(
+        target,
+        profile,
+        inbox,
+        &[script::STARTED, script::TREE_PROBE],
+    ) else {
         let _ = events.unbounded_send(SyncWindowEvent::Failed(GeneanetFailure::WindowClosed));
         return None;
     };
     Some(SyncWindow::new(window, webview, events, strings, base))
 }
 
-/// A Geneanet window on the media manager, in an ephemeral context, with
-/// the sign-in probe, the remember-me script and `scripts`, its IPC
+/// A Geneanet window on the media manager, on the kept profile, with the
+/// sign-in probe, the remember-me script and `scripts`, its IPC
 /// delivering to `inbox`.
 fn build_window<T: 'static>(
     target: &EventLoopWindowTarget<T>,
+    profile: &mut Profile,
     inbox: Inbox,
     scripts: &[&str],
 ) -> Option<(Window, WebView)> {
@@ -901,23 +974,15 @@ fn build_window<T: 'static>(
         })
         .ok()?;
 
-    let builder = WebViewBuilder::new()
+    let builder = WebViewBuilder::new_with_web_context(profile.context())
         .with_url(START_URL)
-        // An ephemeral context. The login form's "remember me" box is
-        // pre-ticked so a long collection survives a `gntsess5` expiry, and
-        // that token is valid for months — leaving it in the app's cookie jar
-        // afterwards would mean a one-off import left a long-lived credential
-        // to the user's Geneanet account sitting on disk. Incognito makes the
-        // whole jar die with the window. (wry ignores any `WebContext` when
-        // this is set, which is exactly the intent.)
-        .with_incognito(true)
         // Runs at document start on every navigation, including the ones a
         // login and a Cloudflare challenge cause. Each says only "does the
         // media API answer yet", which is the one thing the next step needs.
         .with_initialization_script(script::PROBE)
         // Pre-checks "Remember me" on the login form: the window goes
         // headless once signed in, and a session nobody can see should not
-        // expire under the collection.
+        // expire under the collection; the profile keeps it for the next run.
         .with_initialization_script(script::REMEMBER_ME)
         .with_ipc_handler(move |request| {
             if !is_geneanet_url(&request.uri().to_string()) {

@@ -461,7 +461,8 @@ fn main() {
     // The Geneanet import wizard's login step needs a second browser window on
     // geneanet.org, which only the event loop can create — so the bridge the
     // UI talks to and the handler that services it are installed together.
-    let (geneanet_bridge, mut geneanet_handler) = geneanet::install(work_dir);
+    let (geneanet_bridge, mut geneanet_handler) =
+        geneanet::install(work_dir, app_dirs.geneanet_webview());
     let (archive_viewer, mut archive_viewer_handler) =
         archives::install(app_dirs.archives_webview());
     let theme_loader =

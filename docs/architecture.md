@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-12-22T17:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T22:00:00Z }
 ---
 
 
@@ -1642,7 +1642,7 @@ directory.
 |---|---|---|---|
 | Data | `~/.local/share/oxidgene/` | `oxidgene.db` (with its `-wal` and `-shm`), `media/` | No: the user's genealogy, irreplaceable |
 | Config | `~/.config/oxidgene/` | `themes/` and `languages/`, personal JSON theme and locale documents ([App Settings](ui-app-settings.md)) | No: written by the user |
-| State | `~/.local/state/oxidgene/` | `webview/`: the desktop window's cookies, local storage (the UI preferences: language, theme, pedigree defaults), media keys, storage; `archives-webview/`: the archive windows' own profile, the portals' cookies ([Archive Portals §6.1](archives.md#61-desktop)); `snapshots/`: the last copies of the database ([§8.4](#84-desktop-database-safety)) | While the application is closed; the UI preferences reset, a portal asks again for its reuse licence or challenge, and the copies to go back to are gone |
+| State | `~/.local/state/oxidgene/` | `webview/`: the desktop window's cookies, local storage (the UI preferences: language, theme, pedigree defaults), media keys, storage; `archives-webview/`: the archive windows' own profile, the portals' cookies ([Archive Portals §6.1](archives.md#61-desktop)); `geneanet-webview/`: the Geneanet window's own profile, its sign-in ([Geneanet Synchronisation §11.2](geneanet-sync.md)); `snapshots/`: the last copies of the database ([§8.4](#84-desktop-database-safety)) | While the application is closed; the UI preferences reset, a portal asks again for its reuse licence or challenge, Geneanet for its sign-in, and the copies to go back to are gone |
 | Cache | `~/.cache/oxidgene/` | `jobs/` (each running job's scratch: staged source, a Geneanet import's archives and pages, an export's media and archive), `staging/` (uploads, a decoded Geneanet session's media, the pages the Geneanet window fetched, a media archive being streamed), and WebKitGTK's `WebKitCache/` and `CacheStorage/` | Yes, while the application is closed |
 
 The desktop creates the four directories for its user alone at each start
@@ -1677,9 +1677,7 @@ installation that predates this layout keeps its database and media where
 they were; its custom themes must be moved from
 `~/.local/share/oxidgene/themes/` to `~/.config/oxidgene/themes/`, and its
 web profile starts empty under the state directory, so the UI preferences
-(language, theme) are chosen again. The Geneanet window is incognito and never
-kept its sign-in ([Import §9.6](ui-import.md#96-authenticated-collection)),
-so a Geneanet import asks for it as it always did; the old
+(language, theme) are chosen again; the old
 `~/.local/share/oxidgene/webview/` can be deleted.
 
 ### 8.4 Desktop Database Safety

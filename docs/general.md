@@ -3,7 +3,7 @@ type: "Product Specification"
 title: "General — Vision, Users & Features"
 description: "Product vision, target users, feature scope, and MVP boundaries for OxidGene."
 tags: [oxidgene, specification, product, mvp]
-generated: { by: human:maintainer, at: 2026-11-21T14:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T22:00:00Z }
 ---
 
 
@@ -123,7 +123,7 @@ accounts and keeps a single local user with full access.
     ordinary storage, validation, thumbnail, and linking pipeline; missing or
     unsupported files produce warnings without discarding valid genealogy.
 - Recover Geneanet media links through a guided desktop flow. Authentication
-    and collection run in an incognito browser window, media shared by several
+    and collection run in a browser window of its own, media shared by several
     people are stored once, and event evidence links are created only on an
     unambiguous match. The web version imports a connection saved by that
     flow, its media included.

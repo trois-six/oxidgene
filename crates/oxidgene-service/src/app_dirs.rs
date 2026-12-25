@@ -100,6 +100,13 @@ impl AppDirs {
         self.state.join("archives-webview")
     }
 
+    /// The Geneanet window's web profile, apart from the application's: its
+    /// sign-in, kept until Geneanet ends it or the tree is unlinked.
+    #[must_use]
+    pub fn geneanet_webview(&self) -> PathBuf {
+        self.state.join("geneanet-webview")
+    }
+
     /// The snapshots of the database (see [`crate::backup`]): apart from
     /// the data directory, so that what removes or fills one leaves the
     /// other.
@@ -177,6 +184,10 @@ mod tests {
         assert_eq!(
             dirs.archives_webview(),
             Path::new("/s/oxidgene/archives-webview")
+        );
+        assert_eq!(
+            dirs.geneanet_webview(),
+            Path::new("/s/oxidgene/geneanet-webview")
         );
         assert_eq!(dirs.snapshots(), Path::new("/s/oxidgene/snapshots"));
         assert_eq!(dirs.work(), Path::new("/k/oxidgene"));

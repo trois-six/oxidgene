@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Import"
 description: "The import modal for GEDCOM, GEDZIP, GeneWeb, and Geneanet trees with media."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-15T09:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T22:00:00Z }
 ---
 
 
@@ -554,17 +554,17 @@ indexed without reading media bytes.
 
 ### 9.6 Authenticated collection
 
-The desktop app opens an incognito Geneanet WebView at the media manager. The
+The desktop app opens a Geneanet WebView at the media manager. The
 user authenticates directly in that window, including any captcha or
 Cloudflare challenge. OxidGene never receives or stores the password.
 
 - Requests execute inside the WebView session; the server and
 	`oxidgene-geneanet` crate perform no direct Geneanet HTTP requests.
 - The remember-me control may be preselected but remains visible and editable.
-- The incognito context is destroyed when the window closes. A hidden
-	synchronisation window, kept with its session between two links or
-	syncs ([Geneanet Synchronisation §11.2](geneanet-sync.md)), is closed
-	first: the import signs in its own.
+- The window shares its web profile with the synchronisation's
+	([Geneanet Synchronisation §11.2](geneanet-sync.md)): a sign-in is kept
+	from one opening and one run to the next. The synchronisation's window,
+	when one is hidden, is closed first.
 - After authentication, the window becomes a visible status panel. The import
 	modal owns progress so two counters cannot disagree.
 - Closing the window cancels collection and resets the step.

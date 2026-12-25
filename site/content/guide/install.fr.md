@@ -63,7 +63,7 @@ OxidGene répartit les fichiers qu’il écrit dans quatre dossiers. Sous Linux,
 |---|---|---|
 | `~/.local/share/oxidgene/` | Votre base de données (`oxidgene.db`) et le dossier `media/` avec vos photos et documents | **Non.** C’est votre généalogie, elle ne peut pas être reconstituée |
 | `~/.config/oxidgene/` | Vos propres thèmes (`themes/`) et langues (`languages/`) | Non : c’est vous qui les avez écrits |
-| `~/.local/state/oxidgene/` | Les préférences de la fenêtre (langue, thème, réglages du pedigree), les cookies des sites d’archives que vous avez consultés et le dossier `snapshots/` avec les dernières copies de votre base | Seulement quand OxidGene est fermé ; vos préférences sont alors réinitialisées et les copies perdues |
+| `~/.local/state/oxidgene/` | Les préférences de la fenêtre (langue, thème, réglages du pedigree), les cookies des sites d’archives que vous avez consultés, votre connexion à Geneanet et le dossier `snapshots/` avec les dernières copies de votre base | Seulement quand OxidGene est fermé ; vos préférences sont alors réinitialisées et les copies perdues |
 | `~/.cache/oxidgene/` | Les fichiers temporaires des imports et des exports | Oui, quand OxidGene est fermé |
 
 Sous macOS, votre base et vos médias se trouvent dans `~/Library/Application Support/oxidgene/` ; sous Windows, dans `%APPDATA%\oxidgene\`. Les sections Apparence et Langue des paramètres indiquent le dossier exact de vos propres thèmes et langues (voir [Paramètres](@/guide/settings.fr.md)).

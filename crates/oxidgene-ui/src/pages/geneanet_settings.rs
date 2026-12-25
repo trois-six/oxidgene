@@ -385,14 +385,29 @@ fn begin(tools: &Tools) -> bool {
     true
 }
 
+/// Whether the failure `key` words is the account's: Geneanet refused the
+/// sign-in kept, or it is another account's. Kept, it would fail every
+/// later conversation the same way: the next one signs in afresh.
+fn needs_sign_in(key: &str) -> bool {
+    [
+        GeneanetSyncFailure::SignedOut,
+        GeneanetSyncFailure::WrongTree,
+        GeneanetSyncFailure::LinkedElsewhere,
+    ]
+    .into_iter()
+    .any(|failure| failure_key(failure) == key)
+}
+
 /// Ends a conversation: the window is parked, hidden with its session for
-/// the next link or sync, the progress line goes, and a failure is said.
+/// the next link or sync, or signed out ([`needs_sign_in`]), the progress line goes, and a failure is said.
 /// A window refused to it ([`GeneanetFailure::AlreadyOpen`]) is another
 /// conversation's or the import's, which it leaves alone.
 fn finish(tools: &Tools, i18n: &I18n, outcome: Result<(), &'static str>) {
     let (mut progress, mut error, mut running) = (tools.progress, tools.error, tools.running);
-    if outcome != Err(GeneanetFailure::AlreadyOpen.i18n_key()) {
-        tools.bridge.park_sync();
+    match outcome {
+        Err(key) if key == GeneanetFailure::AlreadyOpen.i18n_key() => {}
+        Err(key) if needs_sign_in(key) => tools.bridge.sign_out(),
+        _ => tools.bridge.park_sync(),
     }
     progress.set(None);
     running.set(false);
@@ -624,6 +639,7 @@ fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>
                     disabled: busy,
                     onclick: move |()| { spawn(link(api.clone(), tools.clone(), i18n)); },
                 }
+                SignOutButton { disabled: busy }
             }
         };
     }
@@ -840,6 +856,32 @@ fn ReplacingCard(
     }
 }
 
+/// Signs out of Geneanet: deletes the sign-in the window keeps, so that the
+/// next opening asks for one, to another account for instance.
+#[component]
+fn SignOutButton(disabled: bool) -> Element {
+    let i18n = use_i18n();
+    let bridge = use_geneanet_bridge();
+    let mut done = use_signal(|| false);
+    rsx! {
+        button {
+            class: "btn btn-outline",
+            r#type: "button",
+            disabled,
+            onclick: move |_| {
+                if let Some(bridge) = &bridge {
+                    bridge.sign_out();
+                    done.set(true);
+                }
+            },
+            {i18n.t("geneanet_sync.sign_out")}
+        }
+        if done() {
+            span { class: "settings-card-desc", role: "status", {i18n.t("geneanet_sync.signed_out")} }
+        }
+    }
+}
+
 /// Unlink, behind a confirmation that says nothing is deleted.
 #[component]
 fn UnlinkButton(tree_id: Uuid, disabled: bool, on_changed: EventHandler<()>) -> Element {
@@ -870,9 +912,9 @@ fn UnlinkButton(tree_id: Uuid, disabled: bool, on_changed: EventHandler<()>) -> 
                     spawn(async move {
                         match api.unlink_geneanet(tree_id).await {
                             Ok(()) => {
-                                // The parked window's session goes with the link.
+                                // The sign-in to Geneanet goes with the link.
                                 if let Some(bridge) = &bridge {
-                                    bridge.close();
+                                    bridge.sign_out();
                                 }
                                 confirming.set(false);
                                 on_changed.call(());
@@ -1184,6 +1226,26 @@ fn refusal_line(i18n: &I18n, refusal: &GeneanetRefusal) -> String {
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_refused_or_foreign_account_is_signed_out_and_nothing_else() {
+        for failure in [
+            GeneanetSyncFailure::SignedOut,
+            GeneanetSyncFailure::WrongTree,
+            GeneanetSyncFailure::LinkedElsewhere,
+        ] {
+            assert!(needs_sign_in(failure_key(failure)), "{failure:?}");
+        }
+        for failure in [
+            GeneanetSyncFailure::Locked,
+            GeneanetSyncFailure::Http,
+            GeneanetSyncFailure::Refused,
+            GeneanetSyncFailure::NoSession,
+        ] {
+            assert!(!needs_sign_in(failure_key(failure)), "{failure:?}");
+        }
+        assert!(!needs_sign_in("geneanet_sync.cancelled"));
+    }
 
     /// A request the window never answered used to be waited for for ever.
     #[tokio::test]

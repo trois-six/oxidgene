@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-25T21:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T22:00:00Z }
 ---
 
 
@@ -695,8 +695,11 @@ apart, and offers:
   hold. Confirmed, it writes the file, which the user saves (saving nothing
   cancels it), and shows the Geneanet window as a browser on the page where
   Geneanet replaces the tree.
+- **Sign out of Geneanet**, on every state of the card: deletes the sign-in
+  the window keeps, which the next opening asks for again ([Geneanet
+  Synchronisation §11.2](geneanet-sync.md)).
 - **Unlink**, behind a confirmation that says nothing is deleted on either
-  side.
+  side and that the sign-in to Geneanet is forgotten.
 
 ### Being replaced
 

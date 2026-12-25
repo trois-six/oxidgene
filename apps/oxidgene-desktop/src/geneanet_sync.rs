@@ -14,17 +14,15 @@
 //! step once the page has loaded. Nothing here reads, stores or logs a
 //! cookie, a key or an answer.
 //!
-//! # One sign-in per run of OxidGene
+//! # One sign-in for every run of OxidGene
 //!
 //! A link or a sync over, the window is hidden rather than closed
-//! ([`SyncWindow::park`]): its incognito session stays in memory, and the
-//! next link or sync takes the same window ([`SyncWindow::reuse`]), which
+//! ([`SyncWindow::park`]), and the next link or sync takes the same window ([`SyncWindow::reuse`]), which
 //! checks the session hidden — the media manager says whether it is signed
-//! in — and shows itself only to sign in again. Nothing reaches the disk:
-//! the session dies with the window, which is dropped when OxidGene quits,
-//! on Unlink, when the user closes it and when the import opens its own,
-//! never on a delay: one sign-in serves every link and sync as long as
-//! OxidGene's window is open (docs/geneanet-sync.md §11.2).
+//! in — and shows itself only to sign in again. The sign-in itself is the
+//! windows' web profile's, which outlives them and OxidGene: a new window
+//! is signed in until Geneanet ends the session or Unlink deletes the
+//! profile (docs/geneanet-sync.md §11.2).
 
 use std::collections::HashMap;
 use std::time::Instant;

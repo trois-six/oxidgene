@@ -124,10 +124,8 @@ const ENCODE: &str = r"
 /// would be worse again: a control that does nothing is a lie, and someone
 /// unticking this on a shared machine means it.
 ///
-/// Leaving it honest costs nothing here, because the window runs in an
-/// **incognito web context** — the token is valid for months but dies with
-/// the window rather than reaching the app's cookie jar on disk (see
-/// `with_incognito` in `apps/oxidgene-desktop/src/geneanet.rs`). A user who
+/// Ticked, the window's profile keeps the sign-in between two runs of
+/// OxidGene, as the user expects of a browser. A user who
 /// unticks it simply gets the shorter session, and the probe that watches for
 /// a re-login already handles the expiry.
 ///

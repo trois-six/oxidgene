@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-25T21:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T22:00:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -1131,15 +1131,21 @@ section, not to the review it started from, which its receipt replaces.
 ### 11.2 Privacy
 
 Nothing leaves the user's machine but the requests of the window, which
-carry the user's own data to their own account. The window is incognito:
-its session is never written to disk. A link or a sync over, the window is
-hidden rather than closed, its session kept in memory for the next link or
-sync, so that the user signs in once per run of OxidGene: the next one
+carry the user's own data to their own account. The window has a web
+profile of its own, `geneanet-webview/` in the user's private state
+directory (`architecture.md` §8.3), which keeps the sign-in between two
+runs of OxidGene as a browser does, until Geneanet ends the session or the
+user signs out: **Sign out of Geneanet** and Unlink delete the profile, and
+so does a conversation Geneanet refused as signed out (a password changed,
+an account deleted) or that found another account's tree, so that the next
+one asks to sign in. OxidGene reads no cookie of
+it and never receives the password. A link or a sync over, the window is
+hidden rather than closed: the next one
 takes the same window, which checks hidden on the media manager whether it
 is still signed in, and shows itself only to sign in again; once on the
 tree it is the status panel as a new window is. The panel covers every page
-the window goes to from then on, from the start of its loading. The window and its session
-go when OxidGene quits, on Unlink, when the user closes it, and when the
+the window goes to from then on, from the start of its loading. The window
+goes when OxidGene quits, on Unlink, when the user closes it, and when the
 import opens its own window; never on a delay, however long OxidGene stays
 open between two syncs. Shown as a browser on the page where Geneanet
 replaces the tree (§9.2), it goes when the user closes it, and the next

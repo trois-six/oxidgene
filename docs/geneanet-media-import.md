@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Media Import — recovering the person↔photo links"
 description: "Recovering the person↔photo links a Geneanet export drops, through the media API, the GeneWeb join key, and size matching."
 tags: [oxidgene, specification, geneanet, media, import]
-generated: { by: human:maintainer, at: 2026-12-25T19:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T22:00:00Z }
 ---
 
 # Geneanet Media Import — recovering the person↔photo links
@@ -686,7 +686,7 @@ is the headless one. The desktop wizard opens a real login window and evaluates
 `HEAD` sizing pass — where one runs — are issued by a browser on the user's own
 session — which is
 what §8's Cloudflare note says the honest answer is. The session never
-leaves that window: the application reads no cookie out of it, and the
+leaves that window's web profile: the application reads no cookie out of it, and the
 downloads of §5 the archives do not cover are fetched by the window itself,
 which writes each one to the working directory and hands over its path.
 
