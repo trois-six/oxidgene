@@ -7585,7 +7585,7 @@
     "geneanet_sync.keep_geneanet": "Garder Geneanet",
     "geneanet_sync.later": "Plus tard",
     "geneanet_sync.replace": "Remplacer mon arbre Geneanet",
-    "geneanet_sync.replace_confirm": "Remplacer votre arbre Geneanet par cet arbre ? OxidGene l’écrit dans un fichier GeneWeb, que vous envoyez vous-même avec « Remplacer l’arbre » de Geneanet. Il remplace l’unique arbre de votre compte. Chaque personne garde sa clé GeneWeb : Geneanet devrait donc garder les liens de vos photos et documents, mais ce n’est pas encore vérifié, et peuvent être perdus : les liens vers les archives indexées de Geneanet (registres, relevés, monuments), les liens des personnes renommées depuis l’import, et tout ce que Geneanet garde et qu’un fichier GeneWeb ne peut pas contenir. Les écritures fiche par fiche, quand elles seront disponibles, ne touchent à rien de tout cela.",
+    "geneanet_sync.replace_confirm": "Remplacer votre arbre Geneanet par cet arbre ? OxidGene l’écrit dans un fichier GeneWeb, que vous envoyez vous-même avec « Remplacer l’arbre » de Geneanet. Il remplace l’unique arbre de votre compte. Geneanet garde les liens de vos photos et documents. Il liste les personnes renommées depuis la dernière synchronisation, dont vous rétablissez les liens sur sa page. Ce que Geneanet garde et qu’un fichier GeneWeb ne peut pas contenir peut être perdu, et seul un compte Premium peut restaurer l’arbre précédent. Téléchargez-en d’abord un export GeneWeb.",
     "geneanet_sync.replace_save": "Enregistrer le fichier qui remplace votre arbre Geneanet",
     "geneanet_sync.replace_save_failed": "Le fichier n’a pas pu être enregistré. Rien n’est remplacé.",
     "geneanet_sync.replacing_title": "Remplacement de votre arbre Geneanet",

@@ -7585,7 +7585,7 @@
     "geneanet_sync.keep_geneanet": "Keep Geneanet",
     "geneanet_sync.later": "Later",
     "geneanet_sync.replace": "Replace my Geneanet tree",
-    "geneanet_sync.replace_confirm": "Replace your Geneanet tree with this tree? OxidGene writes it as a GeneWeb file, which you send yourself with Geneanet’s “Remplacer l’arbre”. It replaces your account’s only tree. Every person keeps their GeneWeb key, so Geneanet should keep the links of your photos and documents, but this is not yet verified, and the following may be lost: the links to Geneanet’s indexed archives (registers, transcriptions, monuments), the links of persons renamed since the import, and anything Geneanet holds that a GeneWeb file cannot. Record by record writes, when available, change nothing of this kind.",
+    "geneanet_sync.replace_confirm": "Replace your Geneanet tree with this tree? OxidGene writes it as a GeneWeb file, which you send yourself with Geneanet’s “Remplacer l’arbre”. It replaces your account’s only tree. Geneanet keeps the links of your photos and documents. It lists the persons renamed since the last synchronisation, whose links you give back on its page. Anything Geneanet holds that a GeneWeb file cannot may be lost, and only a Premium account can restore the previous tree. Download a GeneWeb export of it first.",
     "geneanet_sync.replace_save": "Save the file that replaces your Geneanet tree",
     "geneanet_sync.replace_save_failed": "The file could not be saved. Nothing is being replaced.",
     "geneanet_sync.replacing_title": "Replacing your Geneanet tree",

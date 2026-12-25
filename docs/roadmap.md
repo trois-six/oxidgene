@@ -3,7 +3,7 @@ type: "Roadmap Specification"
 title: "Roadmap — Delivery Status and Milestones"
 description: "Current delivery status, active priorities, and future milestones for OxidGene."
 tags: [oxidgene, specification, roadmap, planning]
-generated: { by: human:maintainer, at: 2026-12-22T15:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T20:00:00Z }
 ---
 
 # Roadmap — Delivery Status and Milestones
@@ -763,10 +763,10 @@ the desktop ([Geneanet Synchronisation](geneanet-sync.md)):
   lists nothing for OxidGene, and the link after a replacement, which
   rebuilds the base from a fresh export; the GeneWeb `.gw` export the push
   sends, each person under their recorded key, on the Export page too.
-- [ ] Verify phase 2 on an account whose one tree may be replaced (V5):
-  the page that replaces the tree, that it takes the file, and what it
-  keeps of the media links and of the links to Geneanet's indexed
-  archives, before any use on a real tree.
+- [x] Verify phase 2 on a test account (V5): the page that replaces the
+  tree, that it takes the file, and that it keeps the media links.
+- [ ] Verify what the replacement keeps of the links to Geneanet's indexed
+  archives (V5).
 - [x] Phase 3, first part: the switch of the record-by-record writes, and
   the writes of the changes and deletions of persons and families, each
   read before and after its write, refused writes left waiting with

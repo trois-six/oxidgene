@@ -7672,7 +7672,7 @@
     "geneanet_sync.keep_geneanet": "Zachowaj Geneanet",
     "geneanet_sync.later": "Później",
     "geneanet_sync.replace": "Zastąp moje drzewo w Geneanet",
-    "geneanet_sync.replace_confirm": "Zastąpić drzewo w Geneanet tym drzewem? OxidGene zapisuje je w pliku GeneWeb, który wysyłasz sam przez „Remplacer l’arbre” w Geneanet. Zastępuje on jedyne drzewo Twojego konta. Każda osoba zachowuje swój klucz GeneWeb, więc Geneanet powinien zachować powiązania Twoich zdjęć i dokumentów, ale nie zostało to jeszcze sprawdzone i może zostać utracone: powiązania z indeksowanymi archiwami Geneanet (księgi, transkrypcje, pomniki), powiązania osób, których nazwiska zmieniono od importu, oraz wszystko, co Geneanet przechowuje, a czego plik GeneWeb nie może zawierać. Zapisy rekord po rekordzie, gdy będą dostępne, niczego z tego nie zmieniają.",
+    "geneanet_sync.replace_confirm": "Zastąpić drzewo w Geneanet tym drzewem? OxidGene zapisuje je w pliku GeneWeb, który wysyłasz sam przez „Remplacer l’arbre” w Geneanet. Zastępuje on jedyne drzewo Twojego konta. Geneanet zachowuje powiązania Twoich zdjęć i dokumentów. Pokazuje listę osób, których nazwiska zmieniono od ostatniej synchronizacji; ich powiązania przywracasz na jego stronie. To, co Geneanet przechowuje, a czego plik GeneWeb nie może zawierać, może zostać utracone, a poprzednie drzewo może przywrócić tylko konto Premium. Najpierw pobierz jego eksport GeneWeb.",
     "geneanet_sync.replace_save": "Zapisz plik, który zastąpi Twoje drzewo w Geneanet",
     "geneanet_sync.replace_save_failed": "Nie udało się zapisać pliku. Nic nie jest zastępowane.",
     "geneanet_sync.replacing_title": "Zastępowanie drzewa w Geneanet",

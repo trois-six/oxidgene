@@ -46,9 +46,8 @@ pub const LINK_TREE_URL: &str = "https://gw.geneanet.org/my-tree/operations/expo
 
 /// Where the user replaces their tree with a file ("Remplacer l'arbre",
 /// docs/geneanet-sync.md §9.2): the tree's operations, beside the export
-/// a link reads. When the page is elsewhere, the user finds it from there
-/// themselves (unverified live, docs/geneanet-sync.md §12).
-pub const REPLACE_TREE_URL: &str = "https://gw.geneanet.org/my-tree/operations/import";
+/// a link reads (observed 2026-12-25).
+pub const REPLACE_TREE_URL: &str = "https://gw.geneanet.org/my-tree/operations/update";
 
 /// The media manager, where the media collection runs, and where a parked
 /// window checks that its session is still signed in: its probe says so.

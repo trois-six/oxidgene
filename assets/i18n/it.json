@@ -7585,7 +7585,7 @@
     "geneanet_sync.keep_geneanet": "Conserva Geneanet",
     "geneanet_sync.later": "Più tardi",
     "geneanet_sync.replace": "Sostituisci il mio albero Geneanet",
-    "geneanet_sync.replace_confirm": "Sostituire il suo albero Geneanet con questo albero? OxidGene lo scrive in un file GeneWeb, che lei stesso invia con «Remplacer l’arbre» di Geneanet. Sostituisce l’unico albero del suo account. Ogni persona mantiene la sua chiave GeneWeb, quindi Geneanet dovrebbe mantenere i collegamenti delle sue foto e dei suoi documenti, ma non è ancora verificato, e può andare perso quanto segue: i collegamenti agli archivi indicizzati di Geneanet (registri, trascrizioni, monumenti), i collegamenti delle persone rinominate dall’importazione e tutto ciò che Geneanet conserva e che un file GeneWeb non può contenere. Le scritture scheda per scheda, quando disponibili, non toccano nulla di tutto ciò.",
+    "geneanet_sync.replace_confirm": "Sostituire il suo albero Geneanet con questo albero? OxidGene lo scrive in un file GeneWeb, che lei stesso invia con «Remplacer l’arbre» di Geneanet. Sostituisce l’unico albero del suo account. Geneanet mantiene i collegamenti delle sue foto e dei suoi documenti. Elenca le persone rinominate dall’ultima sincronizzazione, i cui collegamenti lei ripristina sulla sua pagina. Ciò che Geneanet conserva e che un file GeneWeb non può contenere può andare perso, e solo un account Premium può ripristinare l’albero precedente. Ne scarichi prima un’esportazione GeneWeb.",
     "geneanet_sync.replace_save": "Salva il file che sostituisce il suo albero Geneanet",
     "geneanet_sync.replace_save_failed": "Impossibile salvare il file. Nulla viene sostituito.",
     "geneanet_sync.replacing_title": "Sostituzione del suo albero Geneanet",

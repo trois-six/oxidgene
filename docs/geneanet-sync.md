@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-25T19:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T20:00:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -26,8 +26,9 @@ sources:
 **Status: in progress. Phases 0 and 1 are implemented — the tables of §4,
 the identities imports record, the link, the reading of both histories and
 the records they name, the merge, the review and Geneanet's changes applied
-to OxidGene. Phase 2, the full push, is implemented but not yet verified
-(§12, V5): it is not to be used on a real tree before. Phase 3, the
+to OxidGene. Phase 2, the full push, is implemented and was verified on a test
+account's fictitious tree, the links to Geneanet's indexed archives apart
+(§12, V5). Phase 3, the
 record-by-record writes to Geneanet, writes the changes, deletions and
 creations of persons and families (§9.1), and the media (§10.3).** The delivery phases are in §13
 and in the [Roadmap](roadmap.md). The surfaces of §3 were observed in a
@@ -928,14 +929,19 @@ l'arbre" takes[^geneanet-help-update] — the tree's GeneWeb export
 nothing left out for privacy, without the persons left out of the
 synchronisation (`local_only`) — and the user sends it themselves in the
 window, replacing the account's only tree (§2). It is an exceptional
-action, behind a confirmation that says what it puts at risk: Geneanet keeps
-the media and their links across a replacement[^geneanet-help-update], and
-the file keeps every person's GeneWeb key so that the links of the media,
-which Geneanet keys by it, still find their persons, but neither is verified
-(§12, V5); the links to Geneanet's indexed archives (registers,
-transcriptions, monuments, §10.4), the links of a person renamed since the
-import (whose key changed), and whatever Geneanet holds that a `.gw` cannot
-may be lost. Record-by-record writes (§9.1) touch none of them.
+action, behind a confirmation that says what it puts at risk. Geneanet keeps
+the media and their links across a replacement, by the GeneWeb key the file
+keeps for every person (observed 2026-12-25 on a fictitious tree, §12, V5):
+the references keep their ids, boxes and transcripts, homonyms and accented
+names included. The links of a person renamed since, whose key changed, are
+kept too, attached to no one: Geneanet says so when the replacement ends and
+lists them on its repair page (`my-tree/operations/repair`), where the user
+chooses the new person. That page says it covers records, monuments and the
+tree's root as well, which was not observed. What a `.gw` cannot hold may be
+lost, and Geneanet restores a previous tree for Premium accounts only.
+Geneanet announces a success even for a file it read no person in: the
+number of persons it shows is what tells. Record-by-record writes (§9.1)
+touch none of this.
 
 1. **Nothing of Geneanet's is lost.** The file is written only while the
    review of the sync just run is held and lists nothing for OxidGene: no
@@ -949,7 +955,7 @@ may be lost. Record-by-record writes (§9.1) touch none of them.
    replacement pending (`geneanet_link.replaced_at`, §4); the review held
    goes. The user saves the file; saving nothing cancels the replacement.
    The window shows itself as a browser on the tree's page where Geneanet
-   replaces it (`my-tree/operations/import`, unverified, §12), for the user
+   replaces it (`my-tree/operations/update`), for the user
    to send it.
 3. **Pending.** The tree syncs no more (`replacement_pending`) and offers
    instead the link after the replacement and the replacement's
@@ -1162,7 +1168,7 @@ thing, on the user's own tree:
 | V2 | The `edit_person_ok` request and its answer, accepted and refused on a stale digest: **observed** (2026-12-21, §3) | Done |
 | V3 | Reading and writing a family; adding a child and parents; deleting: **observed** (2026-12-21, §3) | Done |
 | V4 | How a key is resolved to an index without the person's page: `API_GRAPH_TREE_V2` by `IdentifierPerson{n, p, oc}` (§6.2); `iz` is the Sosa reference, not the record (2026-12-07) | Done |
-| V5 | After "Remplacer l'arbre" with the same keys: are the occurrences and media links kept, the links to Geneanet's indexed archives, and what does the history show? Where is the page that replaces the tree (`my-tree/operations/import` is assumed), and does it take the `.gw` OxidGene writes? Observed on an account whose one tree may be replaced, not on the user's own tree | Phase 2, open: delivered in code, before any use on a real tree |
+| V5 | "Remplacer l'arbre" with a `.gw` OxidGene wrote, the same keys, a person renamed and a homonym added: **observed** (2026-12-25, on a test account with a fictitious tree, §9.2): the occurrences, media links, boxes and transcripts are kept, the renamed person's links wait on the repair page; the page is `my-tree/operations/update`. **Still open:** the links to Geneanet's indexed archives, and what the history shows | Phase 2, partly done |
 | V6 | The website's upload of a new deposit, and the deletion of a reference and of a deposit; its boxes, transcripts and privacy: **observed** (2026-12-21 and 2026-12-22, §10.3) | Done |
 | V7 | Does the edit history show the user's own writes made through the API, and under which editor? **Yes**, as ordinary entries of the owner (2026-12-21) | Done |
 | V8 | The first path segment of the media history: `/my-tree/`, as the edit history's (2026-12-07) | Done |
