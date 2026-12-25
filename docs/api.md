@@ -3,7 +3,7 @@ type: "API Specification"
 title: "API Contract"
 description: "REST and GraphQL contract for OxidGene, including endpoints, pagination, and payload conventions."
 tags: [oxidgene, specification, api, contract]
-generated: { by: human:maintainer, at: 2026-12-25T15:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T19:00:00Z }
 ---
 
 
@@ -574,7 +574,7 @@ job's row is gone). GraphQL spells the kinds `TREE_SHARED`… .
 | `GET` | `/trees/{tree_id}/persons/recently-modified?limit=` | The persons modified most recently, newest first, as `SearchEntry` rows (see below) |
 | `GET` | `/trees/{tree_id}/persons/sosa/{number}` | Resolve a SOSA number to a person (relative to `Tree.sosa_root_person_id`) |
 | `GET` | `/trees/{tree_id}/persons/{person_id}` | Get a person (with names, events, families) |
-| `GET` | `/trees/{tree_id}/persons/{person_id}/detail-bundle` | Load the bounded read model for the person profile. Beside the cited `sources`, `source_holdings` (`{source_id, name, call_number, website}`, one per repository link) and `source_links` (`{source_id, url}`, the addresses of the media linked to each source, a linked document's pages included) are what the profile recognizes archive citations from ([Archive Portals §5.1](archives.md#51-citation-recognition)). `event_vignettes` are the regions cut as evidence for one of `events` whose page and document are live, each a vignette with `document_id`, the document grouping its page (`null` for a page of its own); their pictures are in `gallery.vignettes`. GraphQL: `personDetailBundle(treeId, personId)`, with `sourceHoldings`, `sourceLinks` and `eventVignettes { vignette documentId }` |
+| `GET` | `/trees/{tree_id}/persons/{person_id}/detail-bundle` | Load the bounded read model for the person profile. Beside the cited `sources`, `source_holdings` (`{source_id, name, call_number, website}`, one per repository link) and `source_links` (`{source_id, url}`, the addresses of the media linked to each source, a linked document's pages included) are what the profile recognizes archive citations from ([Archive Portals §5.1](archives.md#51-citation-recognition)). `event_vignettes` are the regions cut as evidence for one of `events` whose page and document are live, each a vignette with `document_id`, the document grouping its page (`null` for a page of its own); their pictures are in `gallery.vignettes`. `event_notes` are the notes about `events`, oldest first, without those the viewer may not read. GraphQL: `personDetailBundle(treeId, personId)`, with `sourceHoldings`, `sourceLinks`, `eventVignettes { vignette documentId }` and `eventNotes` |
 | `PUT` | `/trees/{tree_id}/persons/{person_id}` | Update a person |
 | `DELETE` | `/trees/{tree_id}/persons/{person_id}` | Delete a person, with every row that is theirs alone ([Data Model, Deletion](data-model.md#deletion)); their last state stays in the history |
 | `GET` | `/trees/{tree_id}/persons/{person_id}/homonyms` | List the other persons bearing the same name, as `SearchEntry` rows (see below) |

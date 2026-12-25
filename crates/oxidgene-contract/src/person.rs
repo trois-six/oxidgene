@@ -2,8 +2,8 @@
 
 use oxidgene_core::enums::{NameType, Privacy, Sex};
 use oxidgene_core::types::{
-    Citation, Event, FamilyChild, FamilySpouse, Media, Person, PersonName, Place, PortraitRef,
-    Source, Vignette,
+    Citation, Event, FamilyChild, FamilySpouse, Media, Note, Person, PersonName, Place,
+    PortraitRef, Source, Vignette,
 };
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
@@ -130,6 +130,8 @@ pub struct PersonDetailBundle {
     /// profile shows an event such a region instead of the whole medium it
     /// is cut from.
     pub event_vignettes: Vec<EventVignette>,
+    /// The notes about `events`, oldest first.
+    pub event_notes: Vec<Note>,
     pub gallery: GalleryBundle,
     /// Where the person's own portrait is drawn from, so the page resolves
     /// it with its gallery's pictures.

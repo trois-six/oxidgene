@@ -38,7 +38,7 @@ use crate::components::reference_tooltip::{GivenNamesHover, OccupationsHover};
 use crate::components::resource_view::{ResourceView, SkeletonShape, retry_of};
 use crate::components::tags::{MenuTarget, RecordMenu, RecordMenuButton, TagBadges};
 use crate::components::tree_cache::{fetch_tree_cached, use_tree_cache};
-use crate::i18n::I18n;
+use crate::i18n::{I18n, use_i18n};
 use crate::placeholder::{Placeholder, Placeholders as _};
 use crate::router::{Route, push_tree_route};
 use crate::shared::Shared;
@@ -1529,6 +1529,167 @@ fn vital_clause(clause: &VitalClause, sex: Sex, i18n: &I18n) -> Element {
     }
 }
 
+/// One note with its tags and its record menu, `text` drawing its body.
+///
+/// Note bodies carry markup — GEDCOM and GeneWeb both put some in — and are
+/// sanitized server-side on write by `oxidgene_db::html::sanitize_note_html`,
+/// so nothing executable can reach here. That same pass stores line breaks as
+/// `\n`, which only shows as a break once turned back into `<br>`
+/// ([`note_html_for_display`]).
+fn note_entry(
+    i18n: &I18n,
+    tree_id: Uuid,
+    menu: RecordMenu,
+    note: &Note,
+    class: &'static str,
+    text: Element,
+) -> Element {
+    let row_id = format!("note-entry-{}", note.id);
+    let target = MenuTarget {
+        kind: RecordKind::Note,
+        record_id: note.id,
+        tags: note.tags.clone(),
+        row_id: row_id.clone(),
+    };
+    rsx! {
+        div {
+            key: "{note.id}",
+            id: "{row_id}",
+            tabindex: "0",
+            oncontextmenu: {
+                let target = target.clone();
+                move |event: Event<MouseData>| menu.open_at_pointer(&event, target.clone())
+            },
+            onkeydown: {
+                let target = target.clone();
+                move |event: Event<KeyboardData>| menu.open_from_keyboard(&event, target.clone())
+            },
+            onpointerdown: {
+                let target = target.clone();
+                move |event: Event<PointerData>| menu.press_start(&event, target.clone())
+            },
+            onpointerup: move |_| menu.press_end(),
+            onpointercancel: move |_| menu.press_end(),
+            class,
+            div { class: "note-body",
+                {text}
+                TagBadges { tree_id: tree_id.to_string(), tags: note.tags.clone() }
+            }
+            RecordMenuButton {
+                name: i18n.t("history.entity.note"),
+                menu,
+                target: target.clone(),
+            }
+        }
+    }
+}
+
+/// How many characters and lines of an event's note its row shows before the
+/// rest is behind « Show more »: about the lines the style leaves visible.
+const SHORT_NOTE_CHARS: usize = 300;
+const SHORT_NOTE_LINES: usize = 5;
+
+/// Whether an event's note is too long to be drawn whole in its row.
+fn is_long_note(html: &str) -> bool {
+    let breaks: usize = ["\n", "<br", "</p>", "</li>"]
+        .iter()
+        .map(|mark| html.matches(mark).count())
+        .sum();
+    let mut in_tag = false;
+    let shown = html
+        .chars()
+        .filter(|&c| {
+            let hidden = in_tag || c == '<';
+            in_tag = hidden && c != '>';
+            !hidden
+        })
+        .count();
+    breaks > SHORT_NOTE_LINES || shown > SHORT_NOTE_CHARS
+}
+
+/// The text of an event's note in the timeline: its first lines, the rest
+/// shown and hidden again by a button when it is long.
+#[component]
+fn EventNoteText(html: String) -> Element {
+    let i18n = use_i18n();
+    let mut expanded = use_signal(|| false);
+    let long = is_long_note(&html);
+    let short = long && !expanded();
+    let (class, label) = if short {
+        ("note-html pd-ev-note-short", "person.note_show_more")
+    } else {
+        ("note-html", "person.note_show_less")
+    };
+    rsx! {
+        div {
+            class,
+            dangerous_inner_html: note_html_for_display(&html),
+        }
+        if long {
+            button {
+                r#type: "button",
+                class: "pd-ev-source-link pd-ev-note-more",
+                aria_expanded: !short,
+                onclick: move |_| expanded.toggle(),
+                {i18n.t(label)}
+            }
+        }
+    }
+}
+
+/// What documents an event, under its line: its media, then its notes beside
+/// them. The media use the very same gallery, viewer and context menu as the
+/// profile's main media section.
+fn event_evidence(ctx: &SectionContext, profile: &Profile, event_id: Uuid) -> Element {
+    let evidence = profile
+        .evidence_by_event
+        .get(&event_id)
+        .filter(|evidence| !evidence.is_empty())
+        .cloned();
+    let notes: Vec<&Note> = profile
+        .bundle
+        .event_notes
+        .iter()
+        .filter(|note| note.event_id == Some(event_id))
+        .collect();
+    if evidence.is_none() && notes.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        div { class: "pd-ev-evidence",
+            if let Some(evidence) = evidence {
+                div { class: "pd-ev-media",
+                    MediaGallery {
+                        tree_id: ctx.tree_id,
+                        owner: MediaOwner::Event(event_id),
+                        read_only: true,
+                        compact: true,
+                        preloaded_tiles: Some(evidence.tiles),
+                        preloaded_vignettes: Some(evidence.vignettes),
+                        preloaded_bundle: Some(Arc::clone(&ctx.gallery)),
+                    }
+                }
+            }
+            if !notes.is_empty() {
+                div { class: "pd-ev-notes",
+                    for note in notes {
+                        {
+                            note_entry(
+                                &ctx.i18n,
+                                ctx.tree_id,
+                                ctx.record_menu,
+                                note,
+                                "note-entry pd-ev-note",
+                                rsx! { EventNoteText { html: note.text.clone() } },
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// A notes card, rendered only when there is something to show. Each note
 /// takes a tag menu (right click, the context-menu key, a long press) and
 /// shows its dots.
@@ -1547,53 +1708,12 @@ pub(crate) fn notes_section(
                 div {
                     for note in notes.iter() {
                         {
-                            let row_id = format!("note-entry-{}", note.id);
-                            let target = MenuTarget {
-                                kind: RecordKind::Note,
-                                record_id: note.id,
-                                tags: note.tags.clone(),
-                                row_id: row_id.clone(),
-                            };
-                            rsx! {
-                        div {
-                            key: "{note.id}",
-                            id: "{row_id}",
-                            tabindex: "0",
-                            oncontextmenu: {
-                                let target = target.clone();
-                                move |event: Event<MouseData>| menu.open_at_pointer(&event, target.clone())
-                            },
-                            onkeydown: {
-                                let target = target.clone();
-                                move |event: Event<KeyboardData>| menu.open_from_keyboard(&event, target.clone())
-                            },
-                            onpointerdown: {
-                                let target = target.clone();
-                                move |event: Event<PointerData>| menu.press_start(&event, target.clone())
-                            },
-                            onpointerup: move |_| menu.press_end(),
-                            onpointercancel: move |_| menu.press_end(),
-                            class: "note-entry",
-                            // Note bodies carry markup — GEDCOM and GeneWeb
-                            // both put some in — and are sanitized server-side
-                            // on write by `oxidgene_db::html::sanitize_note_html`,
-                            // so nothing executable can reach here. That same
-                            // pass stores line breaks as `\n`, which only shows
-                            // as a break once turned back into `<br>`.
-                            div { class: "note-body",
+                            note_entry(i18n, tree_id, menu, note, "note-entry", rsx! {
                                 div {
                                     class: "note-html",
                                     dangerous_inner_html: note_html_for_display(&note.text),
                                 }
-                                TagBadges { tree_id: tree_id.to_string(), tags: note.tags.clone() }
-                            }
-                            RecordMenuButton {
-                                name: i18n.t("history.entity.note"),
-                                menu: menu,
-                                target: target.clone(),
-                            }
-                        }
-                            }
+                            })
                         }
                     }
                 }
@@ -1935,11 +2055,6 @@ pub(crate) fn timeline_section(
                                 row_id: row_id.clone(),
                             };
                             let event_sources = profile.citations_by_event.get(&eid);
-                            let evidence = profile
-                                .evidence_by_event
-                                .get(&eid)
-                                .filter(|evidence| !evidence.is_empty())
-                                .cloned();
 
                             rsx! {
                                 li {
@@ -2053,22 +2168,7 @@ pub(crate) fn timeline_section(
                                                 }
                                             }
                                         }
-                                        // The documents that prove this event use the
-                                        // very same gallery, viewer and context menu as
-                                        // the profile's main media section.
-                                        if let Some(evidence) = evidence {
-                                            div { class: "pd-ev-evidence",
-                                                MediaGallery {
-                                                    tree_id,
-                                                    owner: MediaOwner::Event(eid),
-                                                    read_only: true,
-                                                    compact: true,
-                                                    preloaded_tiles: Some(evidence.tiles),
-                                                    preloaded_vignettes: Some(evidence.vignettes),
-                                                    preloaded_bundle: Some(Arc::clone(&ctx.gallery)),
-                                                }
-                                            }
-                                        }
+                                        {event_evidence(ctx, profile, eid)}
                                     }
                                 }
                             }
@@ -2291,6 +2391,7 @@ mod tests {
             "source_holdings": [],
             "source_links": [],
             "event_vignettes": [],
+            "event_notes": [],
             "sosa_ancestor_ids": [],
             "gallery": { "media": [], "vignettes": [] }
         }))
@@ -2490,5 +2591,15 @@ mod tests {
         let marriage_evidence = &evidence[&marriage];
         assert!(marriage_evidence.vignettes.is_empty());
         assert_eq!(marriage_evidence.tiles[0].media.id, document);
+    }
+
+    /// An event's note is drawn whole in its row while it is short, its
+    /// markup counting for nothing.
+    #[test]
+    fn a_long_event_note_is_shortened() {
+        assert!(!is_long_note("<p>Baptized at home.</p>\nSigned."));
+        assert!(!is_long_note(&"<b></b>".repeat(100)));
+        assert!(is_long_note(&"word ".repeat(80)));
+        assert!(is_long_note("one\ntwo\nthree\nfour\nfive\nsix\nseven"));
     }
 }

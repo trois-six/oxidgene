@@ -66,6 +66,8 @@ Chaque événement indique sa date complète, son lieu, sa description et, quand
 
 Les documents qui prouvent l’événement apparaissent en petites vignettes en dessous. Quand une zone d’une page a été découpée pour cet événement (le seul acte d’une page de registre, par exemple), l’événement montre cette zone plutôt que la page entière. Cliquez sur une vignette pour l’ouvrir dans la visionneuse ; une zone ouvre sa page entière.
 
+Les notes de l’événement, comme la transcription de son acte, sont à côté des vignettes. Une longue note montre ses premières lignes : cliquez sur **Afficher la suite** pour la lire en entier.
+
 {{ <screenshot name="events-timeline" alt="Événements d’Étienne Marie Landrevel : sa naissance, son diplôme et son mariage, chacun avec ses sources, le diplôme et le mariage avec leurs documents" lang={lang} /> }}
 
 ### Ouvrir le registre cité

@@ -377,9 +377,37 @@
 
     /* ── Event evidence on the profile timeline ───────────────────── */
 
+    /* An event's thumbnails, its notes in the space at their right. */
     .pd-ev-evidence {
+        display: flex;
+        align-items: flex-start;
+        gap: var(--space-5);
         margin-top: var(--space-3);
     }
+
+    .pd-ev-media { flex: 0 1 auto; min-width: 0; max-width: 50%; }
+
+    .pd-ev-media:only-child { max-width: none; }
+
+    .pd-ev-notes { flex: 1; min-width: 0; }
+
+    .pd-ev-notes .pd-ev-note {
+        margin-bottom: var(--space-2);
+        padding: 0 0 0 var(--space-4);
+        border: 0;
+        border-left: 2px solid var(--border);
+        border-radius: 0;
+        font-size: var(--text-80);
+        line-height: 1.5;
+    }
+
+    .pd-ev-note-short {
+        max-height: 7.5em;
+        overflow: hidden;
+        mask-image: linear-gradient(to bottom, black 70%, transparent);
+    }
+
+    .pd-ev-note-more { color: var(--text-secondary); }
 
     .pd-ev-evidence .media-grid-compact {
         display: flex;
@@ -466,6 +494,8 @@
         .pd-timeline li { flex-direction: column; gap: var(--space-2); }
         .pd-ev-date { width: auto; }
         .pd-ev-sources { flex-direction: column; align-items: stretch; gap: 0; }
+        .pd-ev-evidence { flex-direction: column; align-items: stretch; }
+        .pd-ev-media { max-width: none; }
         .pd-family-card { padding: var(--space-7); }
         .pd-family-prose,
         .pd-union-line,

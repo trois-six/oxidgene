@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Person Profile"
 description: "Full person detail view with identity, timeline, family connections, media, and notes."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-09T18:59:02Z }
+generated: { by: human:maintainer, at: 2026-12-25T19:00:00Z }
 ---
 
 
@@ -21,11 +21,11 @@ The person profile is a full-page detailed view of a single individual. It is ac
 The core profile read is bounded to the selected person's relevant family
 neighborhood. It includes direct parents, partners, children, full siblings,
 and parents' other unions and children needed for half-siblings. Places,
-citations, sources, and event media are fetched only when referenced by this
+citations, sources, event notes, and event media are fetched only when referenced by this
 neighborhood; the page does not list and filter the corresponding tree-wide
 collections. All compact event galleries reuse the page-level event-media and
-gallery bundle instead of issuing requests per event. Notes use their
-entity-filtered endpoint, and the two-generation pedigree its own request,
+gallery bundle instead of issuing requests per event. The person's own
+notes use their entity-filtered endpoint, and the two-generation pedigree its own request,
 both alongside the bundle.
 
 The page draws its text as soon as the bundle answers. The bundle carries the
@@ -285,6 +285,12 @@ Each event shows:
   the event's own act. The region's tile carries the crop badge and opens its
   page in the viewer; a medium with no region for the event keeps its whole
   tile, and the edit modal's event galleries keep showing whole media
+- **Notes** — the notes about the event, such as the transcription of its
+  record, at the right of the thumbnails, under them on a phone, and alone
+  when the event has no document. A note of more than 300 characters or five
+  line breaks shows its first lines and *Show more*, which draws it whole and
+  becomes *Show less*. Each has its tags' badges and its **⋮**, as in the
+  Notes card (§8), which keeps the notes about the person alone
 
 The person's own events and those of their unions are marked as direct; the
 others give family context.

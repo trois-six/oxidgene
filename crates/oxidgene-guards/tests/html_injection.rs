@@ -25,6 +25,11 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "note bodies are sanitized by ammonia (oxidgene_db::html) when stored",
     ),
     (
+        "components/person_profile.rs",
+        "note_html_for_display(&html)",
+        "an event's note, sanitized by ammonia (oxidgene_db::html) when stored",
+    ),
+    (
         "pages/geneanet_settings/review.rs",
         "note_html_for_display(&value)",
         "a Geneanet review's notes, every side sanitized by ammonia (oxidgene_db::html) as stored",

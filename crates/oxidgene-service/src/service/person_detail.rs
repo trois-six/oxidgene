@@ -5,12 +5,12 @@ use std::collections::HashSet;
 use oxidgene_core::OxidGeneError;
 use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::types::{
-    Citation, FamilyChild, FamilySpouse, Media, MediaLink, Person, PersonName, PortraitRef, Source,
-    Vignette,
+    Citation, FamilyChild, FamilySpouse, Media, MediaLink, Note, Person, PersonName, PortraitRef,
+    Source, Vignette,
 };
 use oxidgene_db::repo::{
     CitationRepo, EventRepo, FamilyChildRepo, FamilySpouseRepo, MediaLinkRepo, MediaLinkTarget,
-    MediaRepo, PersonNameRepo, PersonRepo, PlaceRepo, RepositoryRepo, SourceRepo,
+    MediaRepo, NoteRepo, PersonNameRepo, PersonRepo, PlaceRepo, RepositoryRepo, SourceRepo,
     SourceRepositoryRepo, VignetteRepo,
 };
 use sea_orm::DatabaseConnection;
@@ -110,22 +110,26 @@ pub(crate) async fn load_seen_bundle(
         MediaLinkRepo::list_with_media_for_many(db, MediaLinkTarget::Event, &event_ids),
         MediaLinkRepo::list_with_media_for_profile(db, person_id, &profile_family_ids),
     )?;
-    let (profile_vignettes, event_vignettes) = tokio::try_join!(
+    let (profile_vignettes, event_vignettes, mut event_notes) = tokio::try_join!(
         VignetteRepo::list_for_person(db, person_id),
         live_event_vignettes(db, &event_ids),
+        NoteRepo::list_by_events(db, tree_id, &event_ids),
     )?;
+    event_notes.sort_by_key(|note| note.id);
     let PageEvidence {
         citations,
         media_rows,
         profile_media_rows,
         profile_vignettes,
         event_vignettes,
+        event_notes,
     } = PageEvidence {
         citations,
         media_rows,
         profile_media_rows,
         profile_vignettes,
         event_vignettes,
+        event_notes,
     }
     .seen_by(records);
     let source_ids = sorted_unique(citations.iter().map(|citation| citation.source_id));
@@ -172,6 +176,7 @@ pub(crate) async fn load_seen_bundle(
         profile_vignettes,
         event_media,
         event_vignettes,
+        event_notes,
         gallery,
     })
 }
@@ -318,6 +323,7 @@ fn placeholder_bundle(person: Person) -> PersonDetailBundle {
         profile_vignettes: Vec::new(),
         event_media: Vec::new(),
         event_vignettes: Vec::new(),
+        event_notes: Vec::new(),
         gallery: GalleryBundle {
             media: Vec::new(),
             vignettes: Vec::new(),
@@ -334,6 +340,7 @@ struct PageEvidence {
     profile_media_rows: Vec<(MediaLink, Media)>,
     profile_vignettes: Vec<Vignette>,
     event_vignettes: Vec<EventVignette>,
+    event_notes: Vec<Note>,
 }
 
 impl PageEvidence {
@@ -350,6 +357,7 @@ impl PageEvidence {
             profile_media_rows: visible_media(records, self.profile_media_rows),
             profile_vignettes: records.vignettes(self.profile_vignettes),
             event_vignettes: self.event_vignettes,
+            event_notes: records.retain(self.event_notes),
         }
     }
 }

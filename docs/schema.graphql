@@ -4833,6 +4833,10 @@ type GqlPersonDetailBundle {
 	is cut from.
 	"""
 	eventVignettes: [GqlEventVignette!]!
+	"""
+	The notes about `events`, oldest first.
+	"""
+	eventNotes: [GqlNote!]!
 	gallery: GqlGalleryBundle!
 	"""
 	Where the person's own portrait is drawn from, so the page resolves

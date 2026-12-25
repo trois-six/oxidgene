@@ -66,6 +66,8 @@ Each event shows its date in full, its place, its description, and, when the rec
 
 Documents that prove the event appear as small thumbnails under it. When a region of a page was cut out for that event (the one act on a register page, say), the event shows the region instead of the whole page. Click a thumbnail to open it in the media viewer; a region opens its whole page.
 
+The event's notes, such as the transcription of its record, are beside the thumbnails. A long note shows its first lines: click **Show more** to read it whole.
+
 {{ <screenshot name="events-timeline" alt="Events of Étienne Marie Landrevel, his birth, graduation and marriage each with its sources, the graduation and the marriage with their documents" lang={lang} /> }}
 
 ### Open the cited register

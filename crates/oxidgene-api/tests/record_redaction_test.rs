@@ -703,3 +703,47 @@ async fn a_trees_person_count_leaves_hidden_persons_out() {
         assert_eq!(data["persons"]["totalCount"], data["tree"]["personCount"]);
     }
 }
+
+/// A person's page holds the notes of the events it shows, through REST and
+/// GraphQL alike, and a Guest's leaves the confidential ones out.
+#[tokio::test]
+async fn a_persons_page_holds_its_events_notes_without_the_confidential_ones() {
+    let f = fixture().await;
+    let event = ok(
+        &f.owner,
+        Method::POST,
+        &f.path("/events"),
+        Some(json!({ "event_type": "baptism", "person_id": f.visible })),
+    )
+    .await;
+    let event_id = event["id"].as_str().unwrap();
+    for (text, confidential) in [("Transcription", false), (SEALED, true)] {
+        let body = json!({ "text": text, "event_id": event_id, "confidential": confidential });
+        ok(&f.owner, Method::POST, &f.path("/notes"), Some(body)).await;
+    }
+    let texts = |notes: &Value, event_key: &str| -> Vec<String> {
+        notes
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|note| note[event_key] == event_id)
+            .map(|note| note["text"].as_str().unwrap().to_string())
+            .collect()
+    };
+    for (who, expected) in [
+        (Who::Editor, vec!["Transcription", SEALED]),
+        (Who::Guest, vec!["Transcription"]),
+    ] {
+        let page = f
+            .get(who, &format!("/persons/{}/detail-bundle", f.visible))
+            .await;
+        assert_eq!(texts(&page["event_notes"], "event_id"), expected, "{who:?}");
+        let query = format!(
+            "{{ personDetailBundle(treeId: \"{}\", personId: \"{}\") {{ eventNotes {{ text eventId }} }} }}",
+            f.tree.tree_id, f.visible
+        );
+        let data = f.data(who, &query).await;
+        let notes = &data["personDetailBundle"]["eventNotes"];
+        assert_eq!(texts(notes, "eventId"), expected, "{who:?}");
+    }
+}
