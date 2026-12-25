@@ -387,6 +387,7 @@ impl SyncWindow {
                     | GeneanetRequestKind::Media
             ) {
                 self.sent.insert(request.id, Instant::now());
+                tracing::info!(kind = ?request.kind, "a request is handed to the Geneanet window");
             }
             match request.kind {
                 GeneanetRequestKind::Saisie => {

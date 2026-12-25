@@ -7534,6 +7534,7 @@
     "geneanet_sync.failure_signed_out": "Geneanet answered as if you were signed out. Sign in again in the window and start over.",
     "geneanet_sync.failure_locked": "Your Geneanet tree is being changed by another operation. Try again in a moment.",
     "geneanet_sync.failure_http": "Geneanet could not be reached, or answered with an error. Try again later.",
+    "geneanet_sync.failure_timeout": "Geneanet did not answer in time. Nothing more was sent; what you chose is kept. Check the person or medium on Geneanet, then start again.",
     "geneanet_sync.failure_refused": "Geneanet answered a request in a way OxidGene does not understand. Nothing was changed.",
     "geneanet_sync.failure_linked_elsewhere": "This Geneanet account's tree is already linked to another tree in OxidGene. A Geneanet account holds a single tree: unlink it in the other tree's settings first.",
     "geneanet_sync.failure_wrong_tree": "The Geneanet window is signed in to another account than the linked tree's.",

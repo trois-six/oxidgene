@@ -62,6 +62,7 @@ pub(crate) fn GeneanetSection(tree_id: Uuid) -> Element {
     let view = use_signal(|| View::Status);
     let progress = use_signal(|| None::<Progress>);
     let running = use_signal(|| false);
+    let applying = use_signal(|| false);
     let push_warnings = use_signal(Vec::<String>::new);
     let error = use_signal(|| None::<String>);
     let mut refresh = use_signal(|| 0u32);
@@ -85,11 +86,13 @@ pub(crate) fn GeneanetSection(tree_id: Uuid) -> Element {
     };
 
     let tools = Tools {
+        section: dioxus::core::current_scope_id(),
         tree_id,
         bridge,
         view,
         progress,
         running,
+        applying,
         push_warnings,
         error,
         status: known,
@@ -150,6 +153,8 @@ fn use_screen_scroll(view: Signal<View>, error: Signal<Option<String>>) {
 /// What every part of the section shares.
 #[derive(Clone)]
 struct Tools {
+    /// The section's scope, which outlives its screens ([`spawn_in`]).
+    section: ScopeId,
     tree_id: Uuid,
     bridge: GeneanetBridge,
     view: Signal<View>,
@@ -157,11 +162,22 @@ struct Tools {
     /// A link or a sync runs, from the click to its end: the window opening
     /// and the sign-in included, before any progress is known.
     running: Signal<bool>,
+    /// A review is being applied, before its receipt.
+    applying: Signal<bool>,
     /// What the file replacing the Geneanet tree could not hold.
     push_warnings: Signal<Vec<String>>,
     error: Signal<Option<String>>,
     /// The status last known ([`GeneanetSection`]).
     status: Signal<Option<GeneanetStatus>>,
+}
+
+/// Runs `task` as `scope`'s own. A task spawned by a screen stops with it:
+/// one that changes the screen and goes on, as Apply does with its receipt
+/// before it writes on Geneanet, belongs to the section.
+fn spawn_in(scope: ScopeId, task: impl Future<Output = ()> + 'static) {
+    dioxus::core::Runtime::current().in_scope(scope, || {
+        spawn(task);
+    });
 }
 
 impl PartialEq for Tools {
@@ -278,6 +294,19 @@ async fn converse(
 /// then outlasts the request; this one leaves the page nothing to wait.
 const PACE_MS: u32 = 1_000;
 
+/// How long the window has to answer one request. Past it the conversation
+/// ends rather than wait for ever: a request the page lost, moving to
+/// another, or Geneanet never answered has no other end. A write sent and
+/// not answered may have been taken: it stays chosen, and the next sync
+/// reads what became of it.
+const fn answer_limit_ms(kind: GeneanetRequestKind) -> u32 {
+    match kind {
+        // An upload carries every page of a document.
+        GeneanetRequestKind::Media => 600_000,
+        _ => 90_000,
+    }
+}
+
 /// Runs one step's requests: the media collection and media in one go,
 /// each saisie call and history page alone, a pause before it; their
 /// answers.
@@ -299,19 +328,36 @@ async fn run_step(
     }
     for request in paced {
         crate::utils::sleep_ms(PACE_MS).await;
-        let id = request.id;
+        let (id, limit) = (request.id, answer_limit_ms(request.kind));
         tools.bridge.run_sync(vec![request]);
         while !answers
             .iter()
             .any(|answer: &GeneanetAnswer| answer.id == id)
         {
-            answers.push(next_answer(rx).await?);
+            answers.push(answer_within(rx, limit).await?);
         }
     }
     while answers.len() < wanted {
         answers.push(next_answer(rx).await?);
     }
     Ok(answers)
+}
+
+/// The window's next answer, waited for `limit_ms` at most.
+async fn answer_within(
+    rx: &mut UnboundedReceiver<SyncWindowEvent>,
+    limit_ms: u32,
+) -> Result<GeneanetAnswer, &'static str> {
+    use futures_util::future::{Either, select};
+    let answer = std::pin::pin!(next_answer(rx));
+    let limit = std::pin::pin!(crate::utils::sleep_ms(limit_ms));
+    match select(answer, limit).await {
+        Either::Left((answer, _)) => answer,
+        Either::Right(_) => {
+            tracing::warn!(limit_ms, "the Geneanet window did not answer a request");
+            Err("geneanet_sync.failure_timeout")
+        }
+    }
 }
 
 /// The window's next answer; the error is a message key.
@@ -441,9 +487,9 @@ async fn apply_review(
     i18n: I18n,
     body: GeneanetApply,
     on_changed: EventHandler<()>,
-    mut working: Signal<bool>,
 ) {
-    let (mut view, mut error) = (tools.view, tools.error);
+    let (mut view, mut error, mut applying) = (tools.view, tools.error, tools.applying);
+    applying.set(true);
     match api.apply_geneanet_sync(tools.tree_id, &body).await {
         Ok(receipt) if receipt.review_changed => {
             if let Ok(review) = api.geneanet_review(tools.tree_id).await {
@@ -457,16 +503,17 @@ async fn apply_review(
                     status.record_writes && receipt.waiting + receipt.waiting_media > 0
                 })
                 .and_then(|status| status.base);
+            applying.set(false);
             view.set(View::Receipt(receipt));
             on_changed.call(());
-            working.set(false);
             if let Some(base) = writes {
                 write_waiting(api.clone(), tools.clone(), i18n, base).await;
             }
+            return;
         }
         Err(_) => error.set(Some(i18n.t("geneanet_sync.failure_server"))),
     }
-    working.set(false);
+    applying.set(false);
 }
 
 /// The waiting records written on Geneanet, one at a time
@@ -1122,4 +1169,83 @@ fn refusal_line(i18n: &I18n, refusal: &GeneanetRefusal) -> String {
         (GeneanetRefusalReason::OneSpouse, _) => i18n.t("geneanet_sync.refused_one_spouse"),
     };
     format!("{} — {why}", refusal.label)
+}
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests {
+    use super::*;
+
+    /// A request the window never answered used to be waited for for ever.
+    #[tokio::test]
+    async fn a_request_never_answered_ends_the_conversation() {
+        let (events, mut rx) = unbounded();
+        assert_eq!(
+            answer_within(&mut rx, 20).await.err(),
+            Some("geneanet_sync.failure_timeout")
+        );
+        let answer = GeneanetAnswer {
+            id: 4,
+            status: Some(200),
+            data: None,
+            error: None,
+        };
+        events
+            .unbounded_send(SyncWindowEvent::Answer(answer))
+            .unwrap();
+        assert_eq!(answer_within(&mut rx, 5_000).await.unwrap().id, 4);
+    }
+
+    type Steps = std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>;
+
+    /// A section whose screen starts a task that replaces it.
+    #[component]
+    fn Section(steps: Steps) -> Element {
+        let shown = use_signal(|| true);
+        let section = dioxus::core::current_scope_id();
+        rsx! {
+            if shown() {
+                Screen { section, shown, steps }
+            }
+        }
+    }
+
+    #[component]
+    fn Screen(section: ScopeId, shown: Signal<bool>, steps: Steps) -> Element {
+        use_hook(move || {
+            let mut shown = shown;
+            spawn_in(section, async move {
+                steps.borrow_mut().push("applied");
+                shown.set(false);
+                crate::utils::sleep_ms(5).await;
+                steps.borrow_mut().push("written");
+            });
+        });
+        rsx! {}
+    }
+
+    /// Apply's task stopped with the review once the receipt replaced it:
+    /// the window opened and was never asked anything.
+    #[tokio::test]
+    async fn a_task_goes_on_once_its_screen_is_replaced() {
+        let steps = Steps::default();
+        let props = SectionProps {
+            steps: steps.clone(),
+        };
+        let mut dom = VirtualDom::new_with_props(Section, props);
+        dom.rebuild_in_place();
+        for _ in 0..8 {
+            let _ = tokio::time::timeout(std::time::Duration::from_millis(50), dom.wait_for_work())
+                .await;
+            dom.render_immediate(&mut dioxus::core::NoOpMutations);
+        }
+        assert_eq!(*steps.borrow(), ["applied", "written"]);
+    }
+
+    #[test]
+    fn an_upload_has_longer_to_be_answered() {
+        assert!(
+            answer_limit_ms(GeneanetRequestKind::Media)
+                > answer_limit_ms(GeneanetRequestKind::Saisie)
+        );
+    }
 }

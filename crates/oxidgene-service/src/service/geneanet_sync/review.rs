@@ -1107,17 +1107,8 @@ pub(super) async fn waiting_count(
     db: &impl ConnectionTrait,
     tree_id: Uuid,
 ) -> Result<u32, OxidGeneError> {
-    let bases = GeneanetRepo::base_of_tree(db, tree_id).await?;
-    let identities = GeneanetRepo::identities_in_tree(db, tree_id).await?;
-    let held = bases.iter().filter(|base| base.waiting && base.chosen);
-    let new = identities.iter().filter(|identity| {
-        identity.chosen
-            && matches!(
-                identity.record,
-                GeneanetRecord::Person(_) | GeneanetRecord::Family(_)
-            )
-    });
-    Ok(u32::try_from(held.count() + new.count()).unwrap_or(u32::MAX))
+    let count = GeneanetRepo::count_chosen_records(db, tree_id).await?;
+    Ok(u32::try_from(count).unwrap_or(u32::MAX))
 }
 
 fn stored(cursor: Option<HistoryCursor>) -> Option<Cursor> {

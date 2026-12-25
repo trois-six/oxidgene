@@ -9,6 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use axum::Router;
 use axum::http::{Method, StatusCode};
@@ -27,10 +28,13 @@ use oxidgene_geneanet::sync::proto::{read, write};
 use oxidgene_geneanet::sync::{remote, request};
 use oxidgene_service::service::background_job::BackgroundJobWorker;
 use serde_json::{Value, json};
+use tracing_subscriber::layer::SubscriberExt as _;
+use tracing_subscriber::util::SubscriberInitExt as _;
 use uuid::Uuid;
 
 use crate::common::populated::{png, upload_page};
 use crate::common::{gql, gql_error_code, gql_ok, import_job, ok, send, setup_db};
+use crate::query_scaling_test::StatementCounter;
 
 /// A couple, married, with a son of occurrence 2 and a daughter.
 const FAMILY_GW: &str = "encoding: utf-8\n\n\
@@ -3305,6 +3309,44 @@ async fn a_transcript_follows_its_note_and_a_deleted_link_stays_deleted() {
     let deposit = &remote.deposits[&5];
     assert_eq!(deposit.transcripts[&50], "Text & more");
     assert!(deposit.references.is_empty(), "{deposit:?}");
+}
+
+/// The status is asked each time the settings open: the media and records
+/// that wait unchosen are not read for it. It used to read the whole tree's.
+#[tokio::test]
+async fn the_status_costs_nothing_by_what_waits_unchosen() {
+    let counter = Arc::new(AtomicUsize::new(0));
+    let _guard = tracing_subscriber::registry()
+        .with(StatementCounter(counter.clone()))
+        .set_default();
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let cost = async || {
+        counter.store(0, Ordering::Relaxed);
+        fixture.waiting_media().await;
+        counter.load(Ordering::Relaxed)
+    };
+    let before = cost().await;
+    let person = fixture.person(KEY_A).await;
+    let document = fixture
+        .call(
+            Method::POST,
+            "/media/document",
+            Some(json!({ "title": "Scan" })),
+        )
+        .await;
+    fixture
+        .call(
+            Method::POST,
+            "/media-links",
+            Some(json!({ "media_id": document["id"], "person_id": person })),
+        )
+        .await;
+    assert_eq!(cost().await, before);
+    // The tree, twice, and its link; two counts of the records chosen, the
+    // media chosen and the deletions confirmed; the two kinds of refusals.
+    assert!(before <= 9, "{before} statements");
 }
 
 /// Only the record given a direction is sent: another person changed, one

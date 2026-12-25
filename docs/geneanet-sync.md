@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-24T22:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T09:30:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -82,7 +82,11 @@ web build.
    waits its turn on a queue the page holds, a second after the previous
    request ended, so that no way of calling the scripts can send two closer
    together; with the application's pause before it, it has nothing left to
-   wait.
+   wait. Each of these requests has 90 seconds to be answered, a media write
+   10 minutes; past that the conversation ends and says so, nothing more is
+   sent, and what was chosen stays chosen. A write sent and not answered may
+   have been taken: the next sync reads what became of it. The log says the
+   kind of each request handed to the window and how long its answer took.
 5. **The user is the author.** Writes on Geneanet are made under their
    account and appear in Geneanet's history as theirs. Writes in OxidGene go
    through the ordinary services, with their projections, triggers and
@@ -1055,6 +1059,11 @@ starts a sync, and holds two switches: the record writes, off by default,
 beside Geneanet's article 4 quoted in the user's language, and the import of
 the persons identified outside the tree (`outside_tree`), off by default and
 kept by a new link.
+
+The status reads what the user chose alone: opening the settings costs
+nothing by the size of the tree or by what waits unchosen, and a pass of
+writes reads the chosen media only. The task that writes belongs to the
+section, not to the review it started from, which its receipt replaces.
 
 ### 11.2 Privacy
 

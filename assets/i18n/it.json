@@ -7534,6 +7534,7 @@
     "geneanet_sync.failure_signed_out": "Geneanet ha risposto come se la sessione fosse chiusa. Acceda di nuovo nella finestra e ricominci.",
     "geneanet_sync.failure_locked": "Il suo albero Geneanet è in corso di modifica da parte di un’altra operazione. Riprovi tra un momento.",
     "geneanet_sync.failure_http": "Impossibile raggiungere Geneanet, oppure ha risposto con un errore. Riprovi più tardi.",
+    "geneanet_sync.failure_timeout": "Geneanet non ha risposto in tempo. Non è stato inviato altro e le Sue scelte sono conservate. Verifichi la persona o il media su Geneanet, poi ricominci.",
     "geneanet_sync.failure_refused": "Geneanet ha risposto a una richiesta in un modo che OxidGene non comprende. Non è stato modificato nulla.",
     "geneanet_sync.failure_linked_elsewhere": "L’albero di questo account Geneanet è già collegato a un altro albero di OxidGene. Un account Geneanet contiene un solo albero: lo scolleghi prima nelle impostazioni dell’altro albero.",
     "geneanet_sync.failure_wrong_tree": "La finestra di Geneanet ha effettuato l’accesso a un account diverso da quello dell’albero collegato.",

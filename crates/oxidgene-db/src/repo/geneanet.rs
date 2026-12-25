@@ -12,7 +12,8 @@ use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::error::OxidGeneError;
 use sea_orm::sea_query::{Expr, OnConflict};
 use sea_orm::{
-    ColumnTrait, ConnectionTrait, EntityTrait, QueryFilter, QueryOrder, QuerySelect, Set,
+    ColumnTrait, Condition, ConnectionTrait, EntityTrait, PaginatorTrait, QueryFilter, QueryOrder,
+    QuerySelect, Set,
 };
 use uuid::Uuid;
 
@@ -275,6 +276,26 @@ pub struct GeneanetBase {
     pub chosen: bool,
 }
 
+impl GeneanetBase {
+    fn from_model(model: geneanet_base::Model) -> Self {
+        Self {
+            id: model.id,
+            tree_id: model.tree_id,
+            kind: model.kind,
+            entity_id: model.entity_id,
+            remote_key: model.remote_key,
+            remote_index: model.remote_index,
+            record: model.record,
+            format_version: model.format_version,
+            digest: model.digest,
+            waiting: model.waiting,
+            remote_record: model.remote_record,
+            refusal: model.refusal,
+            chosen: model.chosen,
+        }
+    }
+}
+
 /// A deposit or a reference the tree holds on Geneanet, whatever becomes of
 /// its local record (docs/geneanet-sync.md §10.3).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -530,22 +551,106 @@ impl GeneanetRepo {
             .await
             .map_err(db_err)?
             .into_iter()
-            .map(|model| GeneanetBase {
-                id: model.id,
-                tree_id: model.tree_id,
-                kind: model.kind,
-                entity_id: model.entity_id,
-                remote_key: model.remote_key,
-                remote_index: model.remote_index,
-                record: model.record,
-                format_version: model.format_version,
-                digest: model.digest,
-                waiting: model.waiting,
-                remote_record: model.remote_record,
-                refusal: model.refusal,
-                chosen: model.chosen,
-            })
+            .map(GeneanetBase::from_model)
             .collect())
+    }
+
+    /// How many persons and families of tree `tree_id` the user chose to
+    /// send and that are not sent yet: those Geneanet holds by their base,
+    /// the ones to create there by their identity.
+    pub async fn count_chosen_records(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+    ) -> Result<u64, OxidGeneError> {
+        use geneanet_identity::Column;
+        let held = geneanet_base::Entity::find()
+            .filter(geneanet_base::Column::TreeId.eq(tree_id))
+            .filter(geneanet_base::Column::Waiting.eq(true))
+            .filter(geneanet_base::Column::Chosen.eq(true))
+            .count(db)
+            .await
+            .map_err(db_err)?;
+        let new = geneanet_identity::Entity::find()
+            .filter(Column::TreeId.eq(tree_id))
+            .filter(Column::Chosen.eq(true))
+            .filter(
+                Condition::any()
+                    .add(Column::PersonId.is_not_null())
+                    .add(Column::FamilyId.is_not_null()),
+            )
+            .count(db)
+            .await
+            .map_err(db_err)?;
+        Ok(held + new)
+    }
+
+    /// The media of tree `tree_id` the user chose to send, pages included.
+    pub async fn chosen_media(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+    ) -> Result<Vec<Uuid>, OxidGeneError> {
+        use geneanet_identity::Column;
+        geneanet_identity::Entity::find()
+            .select_only()
+            .column(Column::MediaId)
+            .filter(Column::TreeId.eq(tree_id))
+            .filter(Column::Chosen.eq(true))
+            .filter(Column::MediaId.is_not_null())
+            .order_by_asc(Column::Id)
+            .into_tuple::<Uuid>()
+            .all(db)
+            .await
+            .map_err(db_err)
+    }
+
+    /// Whether the user confirmed the deletion of a deposit of tree
+    /// `tree_id` that Geneanet still holds.
+    pub async fn deletion_confirmed(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+    ) -> Result<bool, OxidGeneError> {
+        let confirmed = geneanet_held::Entity::find()
+            .filter(geneanet_held::Column::TreeId.eq(tree_id))
+            .filter(geneanet_held::Column::DeleteConfirmed.eq(true))
+            .count(db)
+            .await
+            .map_err(db_err)?;
+        Ok(confirmed > 0)
+    }
+
+    /// What the user chose of tree `tree_id` that the last writes left
+    /// unwritten, with why: the bases, and the identities of what Geneanet
+    /// does not hold.
+    pub async fn refused(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+    ) -> Result<(Vec<GeneanetBase>, Vec<GeneanetIdentity>), OxidGeneError> {
+        use geneanet_identity::Column;
+        let bases = geneanet_base::Entity::find()
+            .filter(geneanet_base::Column::TreeId.eq(tree_id))
+            .filter(geneanet_base::Column::Waiting.eq(true))
+            .filter(geneanet_base::Column::Chosen.eq(true))
+            .filter(geneanet_base::Column::Refusal.is_not_null())
+            .order_by_asc(geneanet_base::Column::Id)
+            .all(db)
+            .await
+            .map_err(db_err)?
+            .into_iter()
+            .map(GeneanetBase::from_model)
+            .collect();
+        let identities = geneanet_identity::Entity::find()
+            .filter(Column::TreeId.eq(tree_id))
+            .filter(Column::Chosen.eq(true))
+            .filter(Column::RemoteKey.is_null())
+            .filter(Column::Refusal.is_not_null())
+            .order_by_asc(Column::Id)
+            .all(db)
+            .await
+            .map_err(db_err)?
+            .into_iter()
+            .map(GeneanetIdentity::from_model)
+            .collect::<Result<_, _>>()?;
+        Ok((bases, identities))
     }
 
     /// Rewrite `identity`, found by its id: its remote key and index, its

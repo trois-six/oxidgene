@@ -115,10 +115,11 @@ fn new_row(
 }
 
 /// A tree's media beside what Geneanet holds of them.
+#[derive(Default)]
 pub(super) struct MediaState {
     pub identities: Vec<GeneanetIdentity>,
     pub held: Vec<GeneanetHeld>,
-    /// Every media row, by id: documents and pages.
+    /// The media rows read, by id: documents and pages.
     pub media: HashMap<Uuid, Media>,
     /// The pages of each document, in order.
     pub pages: HashMap<Uuid, Vec<Uuid>>,
@@ -161,9 +162,31 @@ impl MediaState {
         db: &impl ConnectionTrait,
         tree_id: Uuid,
     ) -> Result<Self, OxidGeneError> {
+        let rows = MediaRepo::list_all(db, tree_id).await?;
+        Self::of(db, tree_id, rows).await
+    }
+
+    /// The state of the documents of `media` alone, each with all its
+    /// pages: what a write of theirs needs, whatever the tree holds.
+    pub(super) async fn load_of(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+        media: &[Uuid],
+    ) -> Result<Self, OxidGeneError> {
+        let named = MediaRepo::get_many(db, &sorted_unique(media.iter().copied())).await?;
+        let documents = sorted_unique(named.iter().map(|m| m.parent_media_id.unwrap_or(m.id)));
+        let mut rows = MediaRepo::get_many(db, &documents).await?;
+        rows.extend(MediaRepo::list_pages_for(db, &documents).await?);
+        Self::of(db, tree_id, rows).await
+    }
+
+    async fn of(
+        db: &impl ConnectionTrait,
+        tree_id: Uuid,
+        rows: Vec<Media>,
+    ) -> Result<Self, OxidGeneError> {
         let identities = GeneanetRepo::identities_in_tree(db, tree_id).await?;
         let held = GeneanetRepo::held_in_tree(db, tree_id).await?;
-        let rows = MediaRepo::list_all(db, tree_id).await?;
         let ids: Vec<Uuid> = rows.iter().map(|media| media.id).collect();
         let mut links = MediaLinkRepo::list_by_medias(db, &ids).await?;
         links.sort_by_key(|link| link.id);

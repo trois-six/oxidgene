@@ -486,14 +486,40 @@ async fn planned(
     tree_id: Uuid,
 ) -> Result<(MediaState, Vec<Write>), OxidGeneError> {
     let state = MediaState::load(db, tree_id).await?;
+    let writes = plan_of(db, tree_id, &state).await?;
+    Ok((state, writes))
+}
+
+async fn plan_of(
+    db: &impl ConnectionTrait,
+    tree_id: Uuid,
+    state: &MediaState,
+) -> Result<Vec<Write>, OxidGeneError> {
     let transcribed: Vec<Uuid> = state
         .identities
         .iter()
         .filter(|identity| identity.transcript_hash.is_some())
         .map(|identity| identity.record.id())
+        .filter(|page| state.media.contains_key(page))
         .collect();
     let notes = NoteRepo::list_by_medias(db, tree_id, &transcribed).await?;
-    let writes = plan(&state, &notes);
+    Ok(plan(state, &notes))
+}
+
+/// The writes the user chose and the state they are planned from: the
+/// media chosen alone, nothing being read when there is none. The status
+/// asks it each time the settings open, a pass before each write.
+async fn planned_chosen(
+    db: &impl ConnectionTrait,
+    tree_id: Uuid,
+) -> Result<(MediaState, Vec<Write>), OxidGeneError> {
+    let media = GeneanetRepo::chosen_media(db, tree_id).await?;
+    if media.is_empty() && !GeneanetRepo::deletion_confirmed(db, tree_id).await? {
+        return Ok((MediaState::default(), Vec::new()));
+    }
+    let state = MediaState::load_of(db, tree_id, &media).await?;
+    let writes = plan_of(db, tree_id, &state).await?;
+    let writes = chosen(&state, writes);
     Ok((state, writes))
 }
 
@@ -521,8 +547,8 @@ pub(in super::super) async fn waiting(
     db: &impl ConnectionTrait,
     tree_id: Uuid,
 ) -> Result<u32, OxidGeneError> {
-    let (state, writes) = planned(db, tree_id).await?;
-    Ok(u32::try_from(chosen(&state, writes).len()).unwrap_or(u32::MAX))
+    let (_, writes) = planned_chosen(db, tree_id).await?;
+    Ok(u32::try_from(writes.len()).unwrap_or(u32::MAX))
 }
 
 /// The tree's media, and the deposits OxidGene changed something of.
@@ -615,11 +641,22 @@ pub(super) struct MediaPass {
 
 impl MediaPass {
     pub(super) async fn new(db: &DatabaseConnection, tree_id: Uuid) -> Result<Self, OxidGeneError> {
+        let mut pass = Self {
+            tree_id,
+            persons: HashMap::new(),
+            sent: HashMap::new(),
+            current: None,
+            follow: None,
+            left: 0,
+        };
+        if planned_chosen(db, tree_id).await?.1.is_empty() {
+            return Ok(pass);
+        }
         held::reconcile(db, tree_id, None).await?;
         let tree = TreeRecords::load(db, tree_id).await?;
         let index = Index::new(&tree);
         let named = |person: Uuid| GwRef(format!("@{person}"));
-        let persons = tree
+        pass.persons = tree
             .persons
             .iter()
             .filter_map(|person| {
@@ -634,14 +671,7 @@ impl MediaPass {
                 ))
             })
             .collect();
-        Ok(Self {
-            tree_id,
-            persons,
-            sent: HashMap::new(),
-            current: None,
-            follow: None,
-            left: 0,
-        })
+        Ok(pass)
     }
 
     /// The next write's request, `None` once nothing is left to send.
@@ -651,8 +681,7 @@ impl MediaPass {
         store: &dyn MediaStore,
     ) -> Result<Option<MediaCall>, OxidGeneError> {
         loop {
-            let (state, writes) = planned(db, self.tree_id).await?;
-            let writes = chosen(&state, writes);
+            let (state, writes) = planned_chosen(db, self.tree_id).await?;
             let unsent: HashSet<i64> = writes.iter().filter_map(Write::changes).collect();
             let mut open: Vec<Write> = self
                 .follow
@@ -834,7 +863,7 @@ impl MediaPass {
             return Ok(Taken::Left);
         };
         made.views.sort_by_key(|view| view.page);
-        let state = MediaState::load(db, tree_id).await?;
+        let state = MediaState::load_of(db, tree_id, &[media]).await?;
         let chosen: Vec<Uuid> = GeneanetRepo::identities_of(db, GeneanetRecord::Media(media))
             .await?
             .into_iter()

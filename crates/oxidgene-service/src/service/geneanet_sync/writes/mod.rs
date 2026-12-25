@@ -928,20 +928,11 @@ pub(super) async fn refusals(
     db: &DatabaseConnection,
     tree_id: Uuid,
 ) -> Result<Vec<GeneanetRefusal>, OxidGeneError> {
-    let refused: Vec<GeneanetBase> = GeneanetRepo::base_of_tree(db, tree_id)
-        .await?
-        .into_iter()
-        .filter(|base| base.waiting && base.chosen && base.refusal.is_some())
-        .collect();
-    let identities = GeneanetRepo::identities_in_tree(db, tree_id).await?;
-    let to_create: Vec<(GeneanetRecord, String)> = identities
-        .iter()
-        .filter(|identity| identity.chosen && identity.remote_key.is_none())
-        .filter_map(|identity| Some((identity.record, identity.refusal.clone()?)))
-        .collect();
+    let (refused, to_create) = GeneanetRepo::refused(db, tree_id).await?;
     if refused.is_empty() && to_create.is_empty() {
         return Ok(Vec::new());
     }
+    let identities = GeneanetRepo::identities_in_tree(db, tree_id).await?;
     let tree = TreeRecords::load(db, tree_id).await?;
     let index = Index::new(&tree);
     let refs = refs_of(&identities);
@@ -956,7 +947,8 @@ pub(super) async fn refusals(
             refusal_of(base.entity_id, label, base.refusal.unwrap_or_default())
         })
         .collect();
-    for (record, refusal) in to_create {
+    for identity in to_create {
+        let (record, refusal) = (identity.record, identity.refusal.unwrap_or_default());
         if let GeneanetRecord::Media(media) = record {
             let medium = MediaRepo::get(db, media).await?;
             let label = medium.title.unwrap_or(medium.file_name);

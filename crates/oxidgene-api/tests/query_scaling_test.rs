@@ -35,7 +35,7 @@ use tracing_subscriber::layer::{Context, Layer, SubscriberExt as _};
 use tracing_subscriber::util::SubscriberInitExt as _;
 
 /// Counts the SQL statements SeaORM runs.
-struct StatementCounter(Arc<AtomicUsize>);
+pub(crate) struct StatementCounter(pub(crate) Arc<AtomicUsize>);
 
 impl<S: Subscriber> Layer<S> for StatementCounter {
     fn on_new_span(&self, attributes: &Attributes<'_>, _id: &Id, _ctx: Context<'_, S>) {

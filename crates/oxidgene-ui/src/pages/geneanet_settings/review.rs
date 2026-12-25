@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use dioxus::prelude::*;
 use oxidgene_core::search::fold_words;
 
-use super::{BusyButton, ReplaceButton, Tools, View, apply_review, key_label};
+use super::{BusyButton, ReplaceButton, Tools, View, apply_review, key_label, spawn_in};
 use crate::api::{
     ApiClient, GeneanetApply, GeneanetChangeKind, GeneanetEventLabel, GeneanetFieldChoice,
     GeneanetMediaChangeKind, GeneanetRead, GeneanetRecordChange, GeneanetResolution,
@@ -338,7 +338,7 @@ pub(super) fn ReviewCard(
     let media = use_media(i18n, review);
     let mut query = use_signal(String::new);
     let folded = use_memo(move || fold_words(&query.read()));
-    let mut working = use_signal(|| false);
+    let working = tools.applying;
     // A choice of an earlier state of the review says nothing any more.
     let picked = use_memo(move || {
         let (review, choices) = (review.read(), choices.read());
@@ -368,15 +368,9 @@ pub(super) fn ReviewCard(
             &choices.peek(),
             media.lists().map(Ticks::ids),
         );
-        working.set(true);
-        spawn(apply_review(
-            api.clone(),
-            tools_apply.clone(),
-            i18n,
-            body,
-            on_changed,
-            working,
-        ));
+        let task = apply_review(api.clone(), tools_apply.clone(), i18n, body, on_changed);
+        // The receipt takes the review's place while the task goes on.
+        spawn_in(tools_apply.section, task);
     };
     let listed = review.read();
     let empty = listed.records.is_empty()
