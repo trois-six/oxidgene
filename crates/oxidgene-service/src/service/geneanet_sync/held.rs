@@ -13,6 +13,7 @@ use oxidgene_contract::geneanet_sync::{
     GeneanetRecordKind,
 };
 use oxidgene_core::collections::sorted_unique;
+use oxidgene_core::enums::DocumentCategory;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_core::types::{Event, Media, MediaLink, Vignette};
 use oxidgene_db::repo::{
@@ -404,6 +405,11 @@ impl MediaState {
                 })
             })
             .collect()
+    }
+
+    /// What kind of document a medium is.
+    pub(super) fn category(&self, media: Uuid) -> Option<DocumentCategory> {
+        self.media.get(&media)?.document_category
     }
 
     /// A medium's title, else its file's name.

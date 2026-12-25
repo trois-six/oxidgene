@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-25T18:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T19:00:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -1024,7 +1024,11 @@ about.
   it has transparent pixels, and stays as it is in OxidGene. It also
   refuses a long title (81 characters observed refused, 2026-12-25; 70 the
   longest seen there): one over 70 characters is sent without its middle,
-  cut between words, its end whole, which holds an act's number and view. The
+  cut between words, its end whole, which holds an act's number and view. Its
+  `deposit[type]` is the one of its document category ([Geneanet Media
+  Import](geneanet-media-import.md), Media classification), `etat_civil` for
+  a parish register, which Geneanet has no type for, and `autres` for a
+  medium of no category. The
   review lists these media, whether or not the switch of §11.1 is on, none
   ticked: some may not be shared, an archive's image under a licence that
   forbids it. Those left out are listed again at the next sync. Once the
@@ -1071,7 +1075,7 @@ the window's session:
 
 | Change | Request | Answer |
 |---|---|---|
-| Upload | `POST /media/api/deposits`, a multipart form: `deposit[type]` (`autres` from a person's form), `deposit[username]` (the account; not required), `deposit[private]` (`1`; absent, the deposit is public), `deposit[title]`, `deposit[views][<n>][uploadedFile]` (the file of each page, from 0) | `201`, the deposit: `id`, `slug`, `title` (the file's name), `type`, `private`, `views[]` (`id`, `page`, `files`), `date_create` |
+| Upload | `POST /media/api/deposits`, a multipart form: `deposit[type]` (`autres` from a person's form; one of the media manager's list), `deposit[username]` (the account; not required), `deposit[private]` (`1`; absent, the deposit is public), `deposit[title]`, `deposit[views][<n>][uploadedFile]` (the file of each page, from 0) | `201`, the deposit: `id`, `slug`, `title` (the file's name), `type`, `private`, `views[]` (`id`, `page`, `files`), `date_create` |
 | Link to a person | `POST /media/api/deposits/<deposit>/views/<view>/references`, a form: `reference[firstname]`, `reference[lastname]`, `reference[geneweb][ref]` (the person's key `n\|p\|oc`), `reference[geneweb][public]` | `201`, the reference: `id`, names, `reference_extra_geneweb{id, ref, link_tree}` |
 | Link with a box | The same, with `reference[face][position][x1]`, `[y1]`, `[x2]`, `[y2]` (whole percentages of the page, rounded up) and `reference[face][image]=regenerate` | `201`, the reference with its `face` |
 | Box a reference without one | `PATCH …/references/<reference id>`, the same `reference[face]` fields | `200` |

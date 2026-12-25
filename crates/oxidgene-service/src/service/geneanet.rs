@@ -2674,16 +2674,18 @@ fn media_classification(
         "photo_groupe" | "photo de groupe" | "photos de groupe" => {
             Some(DocumentCategory::GroupPhoto)
         }
-        "document_familial" | "document familial" => Some(DocumentCategory::FamilyDocument),
-        "acte_etat_civil" | "état civil" | "etat civil" => Some(DocumentCategory::CivilRecord),
-        "registre_paroissial" | "registre paroissial" => Some(DocumentCategory::ParishRecord),
-        "acte_notarie" | "archive notariée" | "archive notariale" => {
+        "archive_familiale" | "documents familiaux" | "document familial" => {
+            Some(DocumentCategory::FamilyDocument)
+        }
+        "etat_civil" | "état civil" | "etat civil" => Some(DocumentCategory::CivilRecord),
+        "registre paroissial" => Some(DocumentCategory::ParishRecord),
+        "doc_notarial" | "archive notariée" | "archive notariale" => {
             Some(DocumentCategory::NotarialArchive)
         }
-        "archive_militaire" | "archive militaire" => Some(DocumentCategory::MilitaryArchive),
+        "doc_militaire" | "archive militaire" => Some(DocumentCategory::MilitaryArchive),
         "recensement" | "recensements" => Some(DocumentCategory::Census),
         "blason" | "blasons" => Some(DocumentCategory::CoatOfArms),
-        "tombe" | "tombeau" | "pierre tombale" => Some(DocumentCategory::Grave),
+        "tombes" | "tombe" | "tombeau" | "pierre tombale" => Some(DocumentCategory::Grave),
         "autres" | "other" | "" => Some(DocumentCategory::Other),
         // Geneanet's API is undocumented. Keep an unexpected value visibly
         // unclassified rather than claiming a medium it did not state.
@@ -3503,6 +3505,13 @@ mod tests {
                 oxidgene_core::enums::SourceMediaType::Manuscript,
                 Some(oxidgene_core::enums::DocumentCategory::NotarialArchive),
             )
+        );
+
+        let mut civil = deposit(6, vec![view(60, Some(1))]);
+        civil.kind = Some("etat_civil".to_string());
+        assert_eq!(
+            media_classification(&civil).1,
+            Some(oxidgene_core::enums::DocumentCategory::CivilRecord),
         );
 
         let mut unknown = deposit(3, vec![view(30, Some(1))]);

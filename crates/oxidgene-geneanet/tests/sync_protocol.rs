@@ -331,7 +331,7 @@ fn the_window_replies_parse_into_bytes_or_an_error() {
 #[test]
 fn an_upload_is_private_and_carries_its_pages_in_order() {
     let page = |name: &str| (name.to_owned(), "image/png".to_owned(), "AAAA".to_owned());
-    let call = media::upload("Letter", vec![page("a.png"), page("b.png")]);
+    let call = media::upload("Letter", None, vec![page("a.png"), page("b.png")]);
     assert_eq!(call.url, "/media/api/deposits");
     assert_eq!(call.form.method, "POST");
     let private = ("deposit[private]".to_owned(), "1".to_owned());
@@ -441,9 +441,28 @@ fn a_long_title_is_sent_without_its_middle() {
             "{short}"
         );
     }
-    let sent = upload(act, Vec::new()).form.fields;
+    let sent = upload(act, None, Vec::new()).form.fields;
     assert!(
         sent.contains(&("deposit[title]".to_owned(), short)),
         "{sent:?}"
     );
+}
+
+/// A deposit has the type of Geneanet's that its document's category is, one
+/// Geneanet's own list holds.
+#[test]
+fn a_deposit_has_the_type_of_its_category() {
+    use oxidgene_core::enums::DocumentCategory as Category;
+    use oxidgene_geneanet::sync::media::{deposit_type, upload};
+    assert_eq!(deposit_type(Some(Category::CivilRecord)), "etat_civil");
+    assert_eq!(deposit_type(Some(Category::ParishRecord)), "etat_civil");
+    assert_eq!(
+        deposit_type(Some(Category::MilitaryArchive)),
+        "doc_militaire"
+    );
+    assert_eq!(deposit_type(None), "autres");
+    let sent = upload("Act", Some(Category::Census), Vec::new())
+        .form
+        .fields;
+    assert!(sent.contains(&("deposit[type]".to_owned(), "recensement".to_owned())));
 }

@@ -3,6 +3,7 @@
 //! and its box, a page's transcript. The window sends each
 //! ([`crate::script::ipc_media_at`]).
 
+use oxidgene_core::enums::DocumentCategory;
 use serde::{Deserialize, Serialize};
 
 use crate::model::FacePosition;
@@ -181,14 +182,37 @@ pub fn short_title(title: &str) -> String {
         .to_owned()
 }
 
+/// Geneanet's type for a document of `category`, as the list of its media
+/// manager names it. It has none for the parish registers, which go with the
+/// civil registration that followed them.
+#[must_use]
+pub const fn deposit_type(category: Option<DocumentCategory>) -> &'static str {
+    match category {
+        Some(DocumentCategory::Portrait) => "portraits",
+        Some(DocumentCategory::GroupPhoto) => "photo_groupe",
+        Some(DocumentCategory::FamilyDocument) => "archive_familiale",
+        Some(DocumentCategory::CivilRecord | DocumentCategory::ParishRecord) => "etat_civil",
+        Some(DocumentCategory::NotarialArchive) => "doc_notarial",
+        Some(DocumentCategory::MilitaryArchive) => "doc_militaire",
+        Some(DocumentCategory::Census) => "recensement",
+        Some(DocumentCategory::CoatOfArms) => "blasons",
+        Some(DocumentCategory::Grave) => "tombes",
+        Some(DocumentCategory::Other) | None => "autres",
+    }
+}
+
 /// A new deposit of `files`, one page each, private from its upload.
 #[must_use]
-pub fn upload(title: &str, files: Vec<(String, String, String)>) -> MediaCall {
+pub fn upload(
+    title: &str,
+    category: Option<DocumentCategory>,
+    files: Vec<(String, String, String)>,
+) -> MediaCall {
     let mut call = call(
         "POST",
         "",
         vec![
-            field("deposit[type]", "autres"),
+            field("deposit[type]", deposit_type(category)),
             field("deposit[private]", "1"),
             field("deposit[title]", short_title(title)),
         ],
@@ -208,13 +232,13 @@ pub fn upload(title: &str, files: Vec<(String, String, String)>) -> MediaCall {
 
 /// Makes a deposit private.
 #[must_use]
-pub fn make_private(deposit: i64, title: &str) -> MediaCall {
+pub fn make_private(deposit: i64, title: &str, category: Option<DocumentCategory>) -> MediaCall {
     call(
         "PUT",
         &format!("/{deposit}"),
         vec![
             field("deposit[title]", short_title(title)),
-            field("deposit[type]", "autres"),
+            field("deposit[type]", deposit_type(category)),
             field("deposit[private]", "1"),
         ],
     )

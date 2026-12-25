@@ -341,6 +341,7 @@ struct Remote {
 #[derive(Default, Clone, Debug)]
 struct Deposit {
     title: String,
+    kind: String,
     private: bool,
     views: Vec<i64>,
     references: BTreeMap<i64, Reference>,
@@ -470,6 +471,7 @@ impl Remote {
                 id,
                 Deposit {
                     title: field("deposit[title]").unwrap(),
+                    kind: field("deposit[type]").unwrap(),
                     private,
                     views,
                     ..Deposit::default()
@@ -3990,6 +3992,13 @@ async fn an_archive_picture_is_sent_as_geneanet_takes_it() {
         .as_str()
         .unwrap()
         .to_owned();
+    fixture
+        .call(
+            Method::PUT,
+            &format!("/media/{document}"),
+            Some(json!({ "document_category": "civil_record" })),
+        )
+        .await;
     let scan = crate::common::jxl::rgb(60, 40);
     let page = upload_page(&fixture.app, &fixture.tree, &document, &scan).await;
     assert_eq!(page["mime_type"], "image/jxl", "{page}");
@@ -4005,6 +4014,7 @@ async fn an_archive_picture_is_sent_as_geneanet_takes_it() {
     fixture.write(&mut remote).await;
     let sent = remote.deposits.values().next().unwrap();
     assert!(sent.title.ends_with("vue 12d/345"), "{sent:?}");
+    assert_eq!(sent.kind, "etat_civil");
     assert_eq!(fixture.waiting_media().await, 0);
     let id = page["id"].as_str().unwrap();
     let kept = fixture

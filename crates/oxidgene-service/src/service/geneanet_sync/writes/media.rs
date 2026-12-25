@@ -61,7 +61,7 @@ enum Write {
         boxed: Option<(Uuid, FacePosition)>,
     },
     Upload(Uuid),
-    MakePrivate(i64, String),
+    MakePrivate(i64, Uuid),
     Transcript {
         at: View,
         page: Uuid,
@@ -783,9 +783,11 @@ impl MediaPass {
             }
             Write::Upload(media) => {
                 let files = files(store, &state.files_of(*media)).await?;
-                calls::upload(&state.title(*media), files)
+                calls::upload(&state.title(*media), state.category(*media), files)
             }
-            Write::MakePrivate(deposit, title) => calls::make_private(*deposit, title),
+            Write::MakePrivate(deposit, media) => {
+                calls::make_private(*deposit, &state.title(*media), state.category(*media))
+            }
             Write::Transcript { at, text, .. } => calls::transcript(at.deposit, at.view, text),
         }))
     }
@@ -933,7 +935,7 @@ impl MediaPass {
         label(db, tree_id, made.id, &title).await?;
         if !made.private {
             tracing::warn!("Geneanet answered an upload as public: making it private");
-            self.follow = Some(Write::MakePrivate(made.id, title));
+            self.follow = Some(Write::MakePrivate(made.id, media));
         }
         Ok(Taken::Written)
     }

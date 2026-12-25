@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Media Import — recovering the person↔photo links"
 description: "Recovering the person↔photo links a Geneanet export drops, through the media API, the GeneWeb join key, and size matching."
 tags: [oxidgene, specification, geneanet, media, import]
-generated: { by: human:maintainer, at: 2026-12-15T11:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T19:00:00Z }
 ---
 
 # Geneanet Media Import — recovering the person↔photo links
@@ -227,11 +227,15 @@ format or the number of pages. OxidGene records the two questions separately:
 | A GEDCOM medium such as `photo`, `film` or `video` | That exact GEDCOM medium | none |
 | `portraits` | `photo` | `portrait` |
 | `photo_groupe` | `photo` | `group_photo` |
-| `État civil` / `acte_etat_civil` | `manuscript` | `civil_record` |
-| `Registre paroissial`, `Archive notariée`, `Archive militaire`, `Recensement` | `manuscript` | the matching record category |
-| `Blason` | `other` | `coat_of_arms` |
-| `Tombe` | `tombstone` | `grave` |
+| `archive_familiale` | `manuscript` | `family_document` |
+| `etat_civil` | `manuscript` | `civil_record` |
+| `doc_notarial`, `doc_militaire`, `recensement` | `manuscript` | the matching record category |
+| `blasons` | `other` | `coat_of_arms` |
+| `tombes` | `tombstone` | `grave` |
 | `autres`, absent, or an unrecognised value | `other` | `other` |
+
+These are the values of the media manager's own list (read 2026-12-25); its
+French labels are accepted too. Geneanet has no type for parish registers.
 
 The category labels are translated by the UI's i18n catalogs after import. A
 French value such as `Archive notariée` therefore appears as *Notarial record*
