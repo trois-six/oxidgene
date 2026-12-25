@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-25T13:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T15:00:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -1008,6 +1008,15 @@ tree and what Geneanet holds (§4) differ by, computed again after each
 write, whose result is saved as its answer arrives: an interrupted pass
 goes on where it stopped.
 
+The review lists the media with the records they are about: under each
+person a medium is linked to, by one of their events or not, or shows in a
+box, and under the family whose event it is linked to, with that event. A
+medium of several records is one medium: ticked under one, it is ticked
+under all, and sent once. Ticking a medium is apart from the direction given
+to the record (§6.5): sending a person does not send their media. A change
+made on Geneanet (§10.1) is listed the same way, under the persons it is
+about.
+
 - a medium Geneanet does not hold, showing a person it holds: uploaded as
   a new deposit, its pages in order, only once the user chose it. The
   review lists these media, whether or not the switch of §11.1 is on, none
@@ -1020,7 +1029,8 @@ goes on where it stopped.
   of the reference of its view, a vignette with its box. A person has one
   reference on a page, for their link and their box alike; a box given to
   another person is the removal of one reference and the creation of
-  another;
+  another. A reference whose base names no person, as an import leaves it,
+  names the person of its link or box in the tree;
 - a box moved by more than one percent of the page: removed, then drawn
   again;
 - a transcript Geneanet holds, changed or deleted in OxidGene: `POST` of

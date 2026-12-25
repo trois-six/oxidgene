@@ -9,11 +9,12 @@
 use std::collections::{HashMap, HashSet};
 
 use oxidgene_contract::geneanet_sync::{
-    GeneanetApply, GeneanetOrphanDeposit, GeneanetUnsentMedium,
+    GeneanetApply, GeneanetEventLabel, GeneanetEventOf, GeneanetMediaRecord, GeneanetOrphanDeposit,
+    GeneanetRecordKind,
 };
 use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::error::OxidGeneError;
-use oxidgene_core::types::{Media, MediaLink, Vignette};
+use oxidgene_core::types::{Event, Media, MediaLink, Vignette};
 use oxidgene_db::repo::{
     EventRepo, FamilySpouseRepo, GeneanetHeld, GeneanetIdentity, GeneanetRecord, GeneanetRepo,
     MediaLinkRepo, MediaRepo, VignetteRepo,
@@ -21,6 +22,8 @@ use oxidgene_db::repo::{
 use oxidgene_db::sea_orm::ConnectionTrait;
 use oxidgene_geneanet::Manifest;
 use uuid::Uuid;
+
+use super::records::Index;
 
 /// Records what the tree's identities say Geneanet holds, so that it
 /// outlives them; with the media collection just read, `manifest`, forgets
@@ -125,17 +128,24 @@ pub(super) struct MediaState {
     pub pages: HashMap<Uuid, Vec<Uuid>>,
     pub links: Vec<MediaLink>,
     pub vignettes: Vec<Vignette>,
-    /// Whose each event with a medium is: its person, or the spouses of
-    /// its family.
+    /// The events with a medium.
+    pub events: HashMap<Uuid, Event>,
+    /// Whose each of them is: its person, or the spouses of its family.
     pub event_persons: HashMap<Uuid, Vec<Uuid>>,
+}
+
+/// A person or family a medium is about, and those of its events the medium
+/// is linked to.
+pub(super) struct Concern {
+    pub record: GeneanetRecord,
+    pub events: Vec<Uuid>,
 }
 
 /// Whose each of `events` is.
 async fn persons_of_events(
     db: &impl ConnectionTrait,
-    events: &[Uuid],
+    events: &[Event],
 ) -> Result<HashMap<Uuid, Vec<Uuid>>, OxidGeneError> {
-    let events = EventRepo::get_many_untagged(db, events).await?;
     let families: Vec<Uuid> = events.iter().filter_map(|event| event.family_id).collect();
     let mut spouses: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
     for spouse in FamilySpouseRepo::list_by_families(db, &sorted_unique(families)).await? {
@@ -145,7 +155,7 @@ async fn persons_of_events(
             .push(spouse.person_id);
     }
     Ok(events
-        .into_iter()
+        .iter()
         .map(|event| {
             let persons = match (event.person_id, event.family_id) {
                 (Some(person), _) => vec![person],
@@ -192,6 +202,7 @@ impl MediaState {
         links.sort_by_key(|link| link.id);
         let vignettes = VignetteRepo::list_for_medias(db, &ids).await?;
         let events = sorted_unique(links.iter().filter_map(|link| link.event_id));
+        let events = EventRepo::get_many_untagged(db, &events).await?;
         let event_persons = persons_of_events(db, &events).await?;
         let mut ordered: Vec<&Media> = rows.iter().collect();
         ordered.sort_by_key(|media| (media.page_index, media.id));
@@ -208,6 +219,7 @@ impl MediaState {
             pages,
             links,
             vignettes,
+            events: events.into_iter().map(|event| (event.id, event)).collect(),
             event_persons,
         })
     }
@@ -265,34 +277,108 @@ impl MediaState {
         Some(row.parent_media_id.unwrap_or(row.id))
     }
 
-    /// The persons each document shows that Geneanet holds.
-    pub(super) fn shown(&self) -> HashMap<Uuid, Vec<Uuid>> {
-        let keys = self.keys();
-        let linked = self.links.iter().flat_map(|link| {
-            let persons = self.persons_of(link).into_iter();
-            persons.map(|person| (link.media_id, person))
-        });
-        let boxed = self
-            .vignettes
-            .iter()
-            .filter_map(|vignette| Some((vignette.media_id, vignette.person_id?)));
-        let mut shown: HashMap<Uuid, Vec<Uuid>> = HashMap::new();
-        for (media, person) in linked.chain(boxed) {
-            if let Some(document) = self.document(media)
-                && keys.contains_key(&person)
-            {
-                let persons = shown.entry(document).or_default();
-                if !persons.contains(&person) {
-                    persons.push(person);
-                }
-            }
+    /// The person or family a link is about, by one of their events or not.
+    fn concerned_by(&self, link: &MediaLink) -> Option<(GeneanetRecord, Option<Uuid>)> {
+        if let Some(person) = link.person_id {
+            return Some((GeneanetRecord::Person(person), None));
         }
-        shown
+        let event = self.events.get(&link.event_id?)?;
+        let record = event
+            .person_id
+            .map(GeneanetRecord::Person)
+            .or(event.family_id.map(GeneanetRecord::Family))?;
+        Some((record, Some(event.id)))
     }
 
-    /// The media without a deposit that show a person Geneanet holds, each
-    /// person named by `name`.
-    pub(super) fn unsent(&self, name: impl Fn(Uuid) -> String) -> Vec<GeneanetUnsentMedium> {
+    /// The persons and families that Geneanet holds each document is about,
+    /// a family held by one of its spouses.
+    pub(super) fn concerned(&self) -> HashMap<Uuid, Vec<Concern>> {
+        let keys = self.keys();
+        let linked = self
+            .links
+            .iter()
+            .filter(|link| self.persons_of(link).iter().any(|p| keys.contains_key(p)))
+            .filter_map(|link| Some((link.media_id, self.concerned_by(link)?)));
+        let boxed = self.vignettes.iter().filter_map(|vignette| {
+            let person = vignette.person_id.filter(|p| keys.contains_key(p))?;
+            Some((vignette.media_id, (GeneanetRecord::Person(person), None)))
+        });
+        let mut concerned: HashMap<Uuid, Vec<Concern>> = HashMap::new();
+        for (media, concern) in linked.chain(boxed) {
+            if let Some(document) = self.document(media) {
+                add(concerned.entry(document).or_default(), concern);
+            }
+        }
+        concerned
+    }
+
+    /// Whom the change of an identity is about: the record of its link or
+    /// box, or all those of its page's document.
+    pub(super) fn concerned_at(&self, record: GeneanetRecord) -> Vec<Concern> {
+        let mut concerns = Vec::new();
+        match record {
+            GeneanetRecord::Media(page) => {
+                let document = self.document(page);
+                return document
+                    .and_then(|document| self.concerned().remove(&document))
+                    .unwrap_or_default();
+            }
+            GeneanetRecord::MediaLink(id) => {
+                let link = self.links.iter().find(|link| link.id == id);
+                if let Some(concern) = link.and_then(|link| self.concerned_by(link)) {
+                    add(&mut concerns, concern);
+                }
+            }
+            GeneanetRecord::Vignette(id) => {
+                let vignette = self.vignettes.iter().find(|vignette| vignette.id == id);
+                if let Some(person) = vignette.and_then(|vignette| vignette.person_id) {
+                    add(&mut concerns, (GeneanetRecord::Person(person), None));
+                }
+            }
+            GeneanetRecord::Person(_) | GeneanetRecord::Family(_) => {}
+        }
+        concerns
+    }
+
+    /// `concerns` as the review shows them, those `index` knows.
+    pub(super) fn records(
+        &self,
+        index: &Index<'_>,
+        concerns: &[Concern],
+    ) -> Vec<GeneanetMediaRecord> {
+        let events = |concern: &Concern| {
+            let events = concern.events.iter().filter_map(|id| self.events.get(id));
+            events.map(event_of).collect()
+        };
+        concerns
+            .iter()
+            .filter_map(|concern| match concern.record {
+                GeneanetRecord::Person(person) if index.has_person(person) => {
+                    Some(GeneanetMediaRecord {
+                        record: format!("p:{person}"),
+                        kind: GeneanetRecordKind::Person,
+                        entity_id: person.into(),
+                        label: index.label(person),
+                        events: events(concern),
+                    })
+                }
+                GeneanetRecord::Family(family) if index.is_family(family) => {
+                    Some(GeneanetMediaRecord {
+                        record: format!("f:{family}"),
+                        kind: GeneanetRecordKind::Family,
+                        entity_id: family.into(),
+                        label: index.couple_label(family),
+                        events: events(concern),
+                    })
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// The media without a deposit that are about someone Geneanet holds:
+    /// how many pages each would send, and whether it is chosen already.
+    pub(super) fn unsent(&self) -> Vec<Unsent> {
         let (mut sent, mut chosen) = (HashSet::new(), HashSet::new());
         for identity in &self.identities {
             if let GeneanetRecord::Media(media) = identity.record
@@ -305,25 +391,19 @@ impl MediaState {
                 }
             }
         }
-        let mut unsent: Vec<GeneanetUnsentMedium> = self
-            .shown()
+        self.concerned()
             .into_iter()
-            .filter(|(id, _)| !sent.contains(id))
-            .filter_map(|(id, persons)| {
-                let pages = u32::try_from(self.files_of(id).len()).ok()?;
-                (pages > 0).then(|| GeneanetUnsentMedium {
-                    media_id: id.into(),
-                    title: self.title(id),
-                    persons: persons.into_iter().map(&name).collect(),
+            .filter(|(document, _)| !sent.contains(document))
+            .filter_map(|(document, concerns)| {
+                let pages = u32::try_from(self.files_of(document).len()).ok()?;
+                (pages > 0).then(|| Unsent {
+                    document,
+                    concerns,
                     pages,
-                    chosen: chosen.contains(&id),
+                    chosen: chosen.contains(&document),
                 })
             })
-            .collect();
-        unsent.sort_by(|a, b| {
-            (a.title.as_str(), a.media_id.uuid()).cmp(&(b.title.as_str(), b.media_id.uuid()))
-        });
-        unsent
+            .collect()
     }
 
     /// A medium's title, else its file's name.
@@ -357,6 +437,44 @@ impl MediaState {
     }
 }
 
+/// A medium of the tree Geneanet does not hold.
+pub(super) struct Unsent {
+    pub document: Uuid,
+    pub concerns: Vec<Concern>,
+    pub pages: u32,
+    pub chosen: bool,
+}
+
+/// Adds a record, and the event it is concerned by, to `concerns`, each once.
+fn add(concerns: &mut Vec<Concern>, (record, event): (GeneanetRecord, Option<Uuid>)) {
+    let at = concerns
+        .iter()
+        .position(|concern| concern.record == record)
+        .unwrap_or_else(|| {
+            let events = Vec::new();
+            concerns.push(Concern { record, events });
+            concerns.len() - 1
+        });
+    let events = &mut concerns[at].events;
+    if let Some(event) = event.filter(|event| !events.contains(event)) {
+        events.push(event);
+    }
+}
+
+fn event_of(event: &Event) -> GeneanetEventOf {
+    let named = event.event_type == oxidgene_core::enums::EventType::Other;
+    GeneanetEventOf {
+        event: GeneanetEventLabel {
+            event_type: event.event_type,
+            description: event.description.clone().filter(|_| named),
+        },
+        date_value: event.date_value.clone(),
+        date_value2: event.date_value2.clone(),
+        date_qualifier: event.date_qualifier,
+        calendar: event.calendar,
+    }
+}
+
 fn orphan_id(deposit: i64) -> String {
     format!("m:o{deposit}")
 }
@@ -373,9 +491,9 @@ pub(super) async fn choose(
     let wanted: HashSet<Uuid> = choices.send_media.iter().map(|id| id.uuid()).collect();
     let (state, changed) = super::writes::media::changed_deposits(txn, tree_id).await?;
     let mut offered: HashSet<Uuid> = state
-        .unsent(|_| String::new())
+        .unsent()
         .into_iter()
-        .map(|medium| medium.media_id.uuid())
+        .map(|medium| medium.document)
         .filter(|id| wanted.contains(id))
         .collect();
     let mut dropped = Vec::new();

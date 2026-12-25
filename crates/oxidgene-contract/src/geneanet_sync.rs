@@ -569,8 +569,32 @@ pub struct GeneanetMediaChange {
     pub kind: GeneanetMediaChangeKind,
     /// The medium's title on Geneanet.
     pub title: Option<String>,
-    /// The person concerned, by name.
+    /// The person concerned, by name, as Geneanet names them.
     pub person: Option<String>,
+    /// The persons and families of the tree it is about, none when it shows
+    /// nobody of the tree.
+    pub records: Vec<GeneanetMediaRecord>,
+}
+
+/// A person or a family of the tree a medium of the review is about
+/// (docs/geneanet-sync.md §10.3): one it is linked to or shows, or whose
+/// event it is linked to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::SimpleObject),
+    graphql(name = "GqlGeneanetMediaRecord")
+)]
+pub struct GeneanetMediaRecord {
+    /// The id the record has in the review, [`GeneanetReviewRecord::id`],
+    /// whether or not it is listed there.
+    pub record: String,
+    pub kind: GeneanetRecordKind,
+    pub entity_id: Id,
+    /// The person's name and years, or the spouses' names.
+    pub label: String,
+    /// The events of the record the medium is linked to.
+    pub events: Vec<GeneanetEventOf>,
 }
 
 /// A medium of the tree Geneanet does not hold, which the user may choose
@@ -586,8 +610,8 @@ pub struct GeneanetUnsentMedium {
     pub media_id: Id,
     /// Its title, else its file's name.
     pub title: String,
-    /// The persons it shows that Geneanet holds, by name.
-    pub persons: Vec<String>,
+    /// The persons and families Geneanet holds that it is about.
+    pub records: Vec<GeneanetMediaRecord>,
     /// How many pages would be sent.
     pub pages: u32,
     /// Whether the user already chose to send it, and it is not sent yet.
@@ -608,8 +632,8 @@ pub struct GeneanetChangedMedium {
     pub media_id: Id,
     /// Its title, else its file's name.
     pub title: String,
-    /// The persons it shows that Geneanet holds, by name.
-    pub persons: Vec<String>,
+    /// The persons and families Geneanet holds that it is about.
+    pub records: Vec<GeneanetMediaRecord>,
     /// How many writes would send its changes.
     pub changes: u32,
     /// Whether the user already chose to send them, and they are not sent

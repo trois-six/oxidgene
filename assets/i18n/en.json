@@ -7498,8 +7498,7 @@
     "geneanet.window_title": "OxidGene — Geneanet",
     "geneanet_sync.all_to_geneanet": "All listed to Geneanet",
     "geneanet_sync.all_to_oxidgene": "All listed to OxidGene",
-    "geneanet_sync.changed_desc": "The persons they show, the boxes around them and the transcripts are updated on Geneanet for the media you tick.",
-    "geneanet_sync.changed_title": "Media on Geneanet, changed in OxidGene: {picked} of {count} to update",
+    "geneanet_sync.changed_title": "Media on Geneanet that show nobody any more: {picked} of {count} to update",
     "geneanet_sync.choose_each_conflict": "A record settled line by line needs a choice on each of its conflicts.",
     "geneanet_sync.choose_nothing": "Nothing",
     "geneanet_sync.chosen": "Chosen: {records} records, {media} media",
@@ -7632,7 +7631,7 @@
     "geneanet_sync.field_date": "Date",
     "geneanet_sync.field_place": "Place",
     "geneanet_sync.field_witnesses": "Witnesses",
-    "geneanet_sync.media_title": "Media changed on Geneanet: {picked} of {count} to take",
+    "geneanet_sync.media_title": "Media changed on Geneanet, of nobody in this tree: {picked} of {count} to take",
     "geneanet_sync.media_new_medium": "New medium",
     "geneanet_sync.media_new_link": "New link",
     "geneanet_sync.media_removed_link": "Link removed",
@@ -7642,7 +7641,6 @@
     "geneanet_sync.orphans_title": "Deleted in OxidGene, still on Geneanet",
     "geneanet_sync.orphans_desc": "Tick those to delete on Geneanet too. This cannot be undone there. The others stay on Geneanet, and the next synchronisation asks again.",
     "geneanet_sync.untitled": "Untitled",
-    "geneanet_sync.unsent_title": "Media Geneanet does not have: {picked} of {count} to send",
     "geneanet_sync.unsent_desc": "Only the media you tick are sent, as private documents. Check that you may share them: some archives forbid it.",
     "geneanet_sync.unsent_pages": "{count} pages",
     "geneanet_sync.pick_all": "Tick all ({count})",
@@ -9450,6 +9448,14 @@
     "unsubscribe.done": "Done: you will no longer receive these emails.",
     "unsubscribe.settings": "Change your notification settings",
     "unsubscribe.invalid": "This unsubscribe link is not valid.",
-    "sharing.share.invited_mailed": "{email} has no account yet: an invitation was mailed to this address."
+    "sharing.share.invited_mailed": "{email} has no account yet: an invitation was mailed to this address.",
+    "geneanet_sync.filter_all": "All ({count})",
+    "geneanet_sync.filter_media": "With media ({count})",
+    "geneanet_sync.card_media": "Media",
+    "geneanet_sync.medium_to_take": "to take from Geneanet",
+    "geneanet_sync.medium_to_send": "to send to Geneanet",
+    "geneanet_sync.medium_to_update": "to update on Geneanet",
+    "geneanet_sync.tick_listed": "Tick the media listed",
+    "geneanet_sync.untick_listed": "Untick the media listed"
   }
 }

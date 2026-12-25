@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-24T22:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T15:00:00Z }
 ---
 
 
@@ -729,9 +729,12 @@ it, how many records and media are chosen, and **Nothing**, which drops
 every choice. Every list is shown a page at a time ([shared
 pager](ui-common.md)).
 
-The persons and families that changed come first, conflicts before the
-others, under three filters with their counts: **Conflicts**, **To
-OxidGene**, **To Geneanet**, opening on the first that lists a record.
+The review lists the persons and families that changed or whose media
+differ, one card each, conflicts first, then the other changed records, then
+those of whom the media alone differ, by name. Five filters show their
+counts: **All**, **Conflicts**, **To OxidGene**, **To Geneanet** — the
+records with such a line — and **With media**. It opens on the conflicts when
+there are some, else on all.
 
 - Each record shows its name and dates, and one line per changed field or
   list element: its value in the base, in OxidGene and on Geneanet, the
@@ -752,20 +755,32 @@ OxidGene**, **To Geneanet**, opening on the first that lists a record.
   give that direction to every record of the filter and the search that can
   take it, on every page.
 
-Four lists of checkboxes follow, none ticked at the start, each shown when
-it has something, with **Tick all**, which ticks what the search finds on
-every page, and **Untick all**:
+- Under its lines and its direction, the record's **media**, each a checkbox
+  not ticked at the start, whose tick is apart from the direction, with
+  **Tick all** and, once all are, **Untick all**. A medium shows its title,
+  the event of the record it is linked to with its date, and what ticking it
+  does: take from Geneanet what changed there (new medium, new or removed
+  link, box moved, transcript changed), send to Geneanet a medium it does not
+  have, with its number of pages, or update there one whose links, boxes or
+  transcripts changed in OxidGene, with how many changes. A medium of a
+  family's event is under the family; one of several records is under each,
+  and ticking it under one ticks it under all
+  ([Geneanet Synchronisation §10.3](geneanet-sync.md)).
+- Under **With media**, **Tick the media listed** and **Untick the media
+  listed** do so for every record of the filter and the search, on every
+  page. When Geneanet lacks some media, a line above the cards recalls that
+  they are sent as private documents and that some may not be shared.
 
-- the media changed on Geneanet (new media, new or removed links, boxes
-  moved, transcripts changed), to take to OxidGene;
+What no card can hold follows, in lists of checkboxes, none ticked at the
+start, each shown when it has something, with **Tick all**, which ticks what
+the search finds on every page, and **Untick all**:
+
 - the media deleted in OxidGene and still on Geneanet, to delete there too,
   with the word that it is final;
-- the media on Geneanet whose links, boxes or transcripts changed in
-  OxidGene, each with how many changes, to update there;
-- the media Geneanet does not have, each with its title, the persons it
-  shows — those of its events included — and its number of pages, to send as
-  private documents, with a reminder that some media may not be shared
-  ([Geneanet Synchronisation §10.3](geneanet-sync.md)).
+- the media changed on Geneanet that are about nobody of the tree, with whom
+  Geneanet names, to take to OxidGene;
+- the media on Geneanet that show nobody any more in OxidGene, to update
+  there.
 
 Then the count of links to Geneanet's indexed records, which stay there, and,
 when something is chosen for Geneanet while the record-writes switch is off,

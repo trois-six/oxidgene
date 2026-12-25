@@ -1182,6 +1182,11 @@ async fn a_sync_applies_geneanet_keeps_oxidgene_waiting_and_settles_conflicts() 
         "{review}"
     );
     assert_eq!(review["media"][0]["kind"], "new_medium", "{review}");
+    assert_eq!(
+        review["media"][0]["records"][0]["entity_id"],
+        a.to_string(),
+        "{review}"
+    );
 
     // Refused, and nothing applied: a record the review does not list, a
     // direction with nothing to send, a conflict without a side.
@@ -3163,7 +3168,17 @@ async fn a_medium_is_sent_once_chosen_and_deleted_once_confirmed() {
     assert_eq!(unsent["media_id"], document, "{review}");
     assert_eq!(unsent["title"], "Group picture");
     assert_eq!(unsent["pages"], 1);
-    assert_eq!(unsent["persons"].as_array().unwrap().len(), 2, "{review}");
+    // Under each person it shows, linked or boxed.
+    let mut records: Vec<&str> = unsent["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|record| record["record"].as_str().unwrap())
+        .collect();
+    records.sort_unstable();
+    let mut persons = [format!("p:{a}"), format!("p:{b}")];
+    persons.sort();
+    assert_eq!(records, persons, "{review}");
 
     // Not chosen, it stays.
     let receipt = fixture.apply(json!({})).await;
@@ -3575,7 +3590,13 @@ async fn a_medium_of_a_family_event_is_sent_with_both_spouses() {
     let review = fixture.review(&remote).await;
     let unsent = &review["unsent_media"][0];
     assert_eq!(unsent["media_id"], document, "{review}");
-    assert_eq!(unsent["persons"].as_array().unwrap().len(), 2, "{review}");
+    // Under the family, with its marriage.
+    let records = unsent["records"].as_array().unwrap();
+    assert_eq!(records.len(), 1, "{review}");
+    assert_eq!(records[0]["kind"], "family", "{review}");
+    let event = &records[0]["events"][0];
+    assert_eq!(event["event"]["event_type"], "marriage", "{review}");
+    assert_eq!(event["date_value"], "1 MAY 1925", "{review}");
     let receipt = fixture.apply(json!({ "send_media": [document] })).await;
     assert_eq!(receipt["waiting_media"], 1, "{receipt}");
     fixture.write(&mut remote).await;
@@ -3871,4 +3892,77 @@ async fn the_media_sent_do_not_bring_the_collection_back() {
     remote.collection = Some(json!({ "deposits": [] }));
     let (asked, _) = fixture.sync_asking(&mut remote).await;
     assert_eq!(asked, ["media_collection"]);
+}
+
+/// A document imported from Geneanet, both spouses boxed on it without the
+/// person their references name being recorded, then linked to their
+/// marriage: Geneanet links it to both already, and nothing is offered.
+#[tokio::test]
+async fn a_couple_boxed_on_geneanet_is_not_offered_for_their_marriage() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let mut remote = fixture.remote().await;
+    let families = fixture.call(Method::GET, "/families?first=5", None).await;
+    let family = families["edges"][0]["node"]["id"].as_str().unwrap();
+    let events = fixture
+        .call(
+            Method::GET,
+            &format!("/events?family_id={family}&first=5"),
+            None,
+        )
+        .await;
+    let marriage = events["edges"][0]["node"]["id"].clone();
+    let document = fixture
+        .call(
+            Method::POST,
+            "/media/document",
+            Some(json!({ "title": "Marriage picture" })),
+        )
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let page = upload_page(&fixture.app, &fixture.tree, &document, &png(200, 100)).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for (at, key) in [(20, KEY_A), (120, KEY_B)] {
+        let person = fixture.person(key).await;
+        fixture
+            .call(
+                Method::POST,
+                &format!("/media/{page}/vignettes"),
+                Some(json!({
+                    "x": at, "y": 10, "width": 40, "height": 30, "person_id": person,
+                })),
+            )
+            .await;
+    }
+    fixture.record_writes_on().await;
+    fixture.send_media(&remote, &document, 1).await;
+    fixture.write(&mut remote).await;
+    let identities = GeneanetRepo::identities_in_tree(&fixture.db, fixture.tree_id())
+        .await
+        .unwrap();
+    let mut boxes = 0;
+    for mut identity in identities {
+        if matches!(identity.record, GeneanetRecord::Vignette(_)) {
+            boxes += 1;
+            assert!(identity.reference_person.take().is_some());
+            GeneanetRepo::update_identity(&fixture.db, &identity)
+                .await
+                .unwrap();
+        }
+    }
+    assert_eq!(boxes, 2);
+    fixture
+        .call(
+            Method::POST,
+            "/media-links",
+            Some(json!({ "media_id": document, "event_id": marriage })),
+        )
+        .await;
+    let review = fixture.review(&remote).await;
+    assert_eq!(review["changed_media"], json!([]), "{review}");
 }

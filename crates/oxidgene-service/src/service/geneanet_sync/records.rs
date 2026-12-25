@@ -502,6 +502,13 @@ impl<'a> Index<'a> {
         (father, mother)
     }
 
+    /// A family's spouses by name and years, « ? » for one missing.
+    pub(crate) fn couple_label(&self, family: Uuid) -> String {
+        let (father, mother) = self.couple(family);
+        let name = |spouse: Option<Uuid>| spouse.map_or_else(|| "?".to_owned(), |s| self.label(s));
+        format!("{} & {}", name(father), name(mother))
+    }
+
     /// A person's name and years, as the review and the matching show them.
     pub(crate) fn label(&self, id: Uuid) -> String {
         let names = self.names_of(id);

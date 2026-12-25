@@ -359,7 +359,7 @@ impl Review {
                 )
             })
             .count();
-        let offered = super::writes::media::offered(db, tree_id, |id| index.label(id)).await?;
+        let (media, offered) = super::writes::media::offered(db, tree_id, &index).await?;
         Ok(Self {
             unsent_media: offered.unsent,
             changed_media: offered.changed,
@@ -370,7 +370,7 @@ impl Review {
             media: read
                 .media
                 .as_ref()
-                .map(super::media::MediaRead::view)
+                .map(|read| read.view(&media, &index))
                 .unwrap_or_default(),
             indexed_records: u32::try_from(indexed_records).unwrap_or(u32::MAX),
             read: read_summary(link, read),

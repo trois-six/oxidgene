@@ -9,9 +9,10 @@ use oxidgene_core::search::fold_words;
 
 use super::{BusyButton, ReplaceButton, Tools, View, apply_review, key_label, spawn_in};
 use crate::api::{
-    ApiClient, GeneanetApply, GeneanetChangeKind, GeneanetEventLabel, GeneanetFieldChoice,
-    GeneanetMediaChangeKind, GeneanetRead, GeneanetRecordChange, GeneanetResolution,
-    GeneanetReview, GeneanetReviewLine, GeneanetReviewRecord, GeneanetSide,
+    ApiClient, GeneanetApply, GeneanetChangeKind, GeneanetEventLabel, GeneanetEventOf,
+    GeneanetFieldChoice, GeneanetMediaChangeKind, GeneanetMediaRecord, GeneanetRead,
+    GeneanetRecordChange, GeneanetResolution, GeneanetReview, GeneanetReviewLine,
+    GeneanetReviewRecord, GeneanetSide,
 };
 use crate::components::date_input::format_date;
 use crate::components::pager::{DEFAULT_PER_PAGE, PageSize, PageSizeSelect, Pagination};
@@ -64,41 +65,154 @@ fn can_keep(record: &GeneanetReviewRecord, side: GeneanetSide) -> bool {
     }
 }
 
-/// Which records the review lists.
+/// Which persons and families the review lists.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Filter {
+    All,
     Conflicts,
     ToOxidgene,
     ToGeneanet,
+    WithMedia,
 }
 
 impl Filter {
-    const ALL: [Self; 3] = [Self::Conflicts, Self::ToOxidgene, Self::ToGeneanet];
+    const ALL: [Self; 5] = [
+        Self::All,
+        Self::Conflicts,
+        Self::ToOxidgene,
+        Self::ToGeneanet,
+        Self::WithMedia,
+    ];
 
-    /// The filter a review opens on: the first that lists a record.
-    fn first_listing(records: &[GeneanetReviewRecord]) -> Self {
-        Self::ALL
-            .into_iter()
-            .find(|filter| records.iter().any(|record| filter.shows(record)))
-            .unwrap_or(Self::Conflicts)
+    /// The filter a review opens on: the conflicts, when there are some.
+    fn opening(records: &[GeneanetReviewRecord]) -> Self {
+        if records.iter().any(|record| record.conflict) {
+            Self::Conflicts
+        } else {
+            Self::All
+        }
     }
 
     const fn key(self) -> &'static str {
         match self {
+            Self::All => "geneanet_sync.filter_all",
             Self::Conflicts => "geneanet_sync.filter_conflicts",
             Self::ToOxidgene => "geneanet_sync.filter_to_oxidgene",
             Self::ToGeneanet => "geneanet_sync.filter_to_geneanet",
+            Self::WithMedia => "geneanet_sync.filter_media",
         }
     }
 
-    fn shows(self, record: &GeneanetReviewRecord) -> bool {
-        let has = |kind| record.lines.iter().any(|line| line.kind == kind);
+    fn shows(self, card: &Card, records: &[GeneanetReviewRecord]) -> bool {
+        let record = card.at.map(|at| &records[at]);
         match self {
-            Self::Conflicts => record.conflict,
-            Self::ToOxidgene => has(GeneanetChangeKind::ToOxidgene),
-            Self::ToGeneanet => has(GeneanetChangeKind::ToGeneanet),
+            Self::All => true,
+            Self::Conflicts => record.is_some_and(|record| record.conflict),
+            Self::ToOxidgene => record.is_some_and(|r| has(r, GeneanetChangeKind::ToOxidgene)),
+            Self::ToGeneanet => record.is_some_and(|r| has(r, GeneanetChangeKind::ToGeneanet)),
+            Self::WithMedia => !card.media.is_empty(),
         }
     }
+}
+
+fn has(record: &GeneanetReviewRecord, kind: GeneanetChangeKind) -> bool {
+    record.lines.iter().any(|line| line.kind == kind)
+}
+
+/// A person or a family of the review: its record, when it changed, and the
+/// media about it.
+#[derive(Clone, PartialEq)]
+struct Card {
+    /// The record's id in the review.
+    id: String,
+    label: String,
+    /// Its place among the review's records.
+    at: Option<usize>,
+    media: Vec<CardMedium>,
+    /// Its name and its media's titles, folded, which the search reads.
+    words: String,
+}
+
+/// A medium of a card: one a list of [`Media`] holds, which each card
+/// showing it ticks alike.
+#[derive(Clone, PartialEq)]
+struct CardMedium {
+    way: Way,
+    pick: Pick,
+    /// The events of the card's record it is linked to.
+    events: Vec<GeneanetEventOf>,
+}
+
+/// What ticking a medium does.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Way {
+    /// Takes Geneanet's change of it.
+    Take,
+    /// Sends the medium.
+    Send,
+    /// Sends its changes.
+    Update,
+}
+
+impl Way {
+    const ALL: [Self; 3] = [Self::Take, Self::Update, Self::Send];
+
+    const fn key(self) -> &'static str {
+        match self {
+            Self::Take => "geneanet_sync.medium_to_take",
+            Self::Send => "geneanet_sync.medium_to_send",
+            Self::Update => "geneanet_sync.medium_to_update",
+        }
+    }
+}
+
+/// The cards of a review: its records in their order, each with its media,
+/// then by name the persons and families of whom the media alone differ.
+fn cards(records: &[GeneanetReviewRecord], media: Media) -> Vec<Card> {
+    let mut cards: Vec<Card> = records
+        .iter()
+        .enumerate()
+        .map(|(at, record)| Card {
+            id: record.id.clone(),
+            label: record.label.clone(),
+            at: Some(at),
+            media: Vec::new(),
+            words: String::new(),
+        })
+        .collect();
+    let mut places: HashMap<String, usize> = cards
+        .iter()
+        .enumerate()
+        .map(|(at, card)| (card.id.clone(), at))
+        .collect();
+    for way in Way::ALL {
+        for pick in media.of(way).picks.read().iter() {
+            for about in &pick.records {
+                let place = *places.entry(about.record.clone()).or_insert_with(|| {
+                    cards.push(Card {
+                        id: about.record.clone(),
+                        label: about.label.clone(),
+                        at: None,
+                        media: Vec::new(),
+                        words: String::new(),
+                    });
+                    cards.len() - 1
+                });
+                cards[place].media.push(CardMedium {
+                    way,
+                    pick: pick.clone(),
+                    events: about.events.clone(),
+                });
+            }
+        }
+    }
+    for card in &mut cards {
+        let titles = card.media.iter().map(|medium| medium.pick.words.as_str());
+        let titles = titles.collect::<Vec<_>>().join(" ");
+        card.words = format!("{} {titles}", fold_words(&card.label));
+    }
+    cards[records.len()..].sort_by(|a, b| (&a.words, &a.id).cmp(&(&b.words, &b.id)));
+    cards
 }
 
 /// Whether `text`, folded, holds every word of the folded `query`.
@@ -112,19 +226,28 @@ fn matches(text: &str, query: &str) -> bool {
 struct Pick {
     id: String,
     title: String,
-    /// Whom it shows, and how much of it there is.
+    /// How much of it there is.
     detail: Vec<String>,
+    /// The persons and families it is about, whose cards list it; those of
+    /// none are listed apart.
+    records: Vec<GeneanetMediaRecord>,
     /// `title` and `detail` folded, which the search reads.
     words: String,
 }
 
 impl Pick {
-    fn new(id: String, title: String, detail: Vec<String>) -> Self {
+    fn new(
+        id: String,
+        title: String,
+        detail: Vec<String>,
+        records: Vec<GeneanetMediaRecord>,
+    ) -> Self {
         let words = fold_words(&format!("{title} {}", detail.join(" ")));
         Self {
             id,
             title,
             detail,
+            records,
             words,
         }
     }
@@ -159,6 +282,15 @@ impl Ticks {
         ids.filter(|id| ticked.contains(*id)).cloned().collect()
     }
 
+    fn tick(mut self, id: &str, on: bool) {
+        let mut ticked = self.ticked.write();
+        if on {
+            ticked.insert(id.to_owned());
+        } else {
+            ticked.remove(id);
+        }
+    }
+
     fn clear(mut self) {
         self.ticked.set(HashSet::new());
     }
@@ -175,6 +307,25 @@ fn use_ticks(
 }
 
 impl Media {
+    const fn of(self, way: Way) -> Ticks {
+        match way {
+            Way::Take => self.take,
+            Way::Send => self.send,
+            Way::Update => self.update,
+        }
+    }
+
+    /// Ticks, or unticks, all of `media`.
+    fn tick<'m>(self, media: impl IntoIterator<Item = &'m CardMedium>, on: bool) {
+        for medium in media {
+            self.of(medium.way).tick(&medium.pick.id, on);
+        }
+    }
+
+    fn is_ticked(self, medium: &CardMedium) -> bool {
+        self.of(medium.way).ticked.read().contains(&medium.pick.id)
+    }
+
     fn lists(self) -> [Ticks; 4] {
         [self.take, self.send, self.update, self.delete]
     }
@@ -197,11 +348,16 @@ fn use_media(i18n: I18n, review: ReadSignal<GeneanetReview>) -> Media {
                 let changes = review.media.iter();
                 changes
                     .map(|change| {
-                        let detail = change.title.iter().chain(&change.person).cloned();
+                        // A change of nobody of the tree says whom it names.
+                        let person = change.person.iter().filter(|_| change.records.is_empty());
                         Pick::new(
                             change.id.clone(),
-                            i18n.t(media_key(change.kind)),
-                            detail.collect(),
+                            change.title.clone().unwrap_or_else(untitled),
+                            [i18n.t(media_key(change.kind))]
+                                .into_iter()
+                                .chain(person.cloned())
+                                .collect(),
+                            change.records.clone(),
                         )
                     })
                     .collect()
@@ -214,14 +370,19 @@ fn use_media(i18n: I18n, review: ReadSignal<GeneanetReview>) -> Media {
                 let media = review.unsent_media.iter();
                 media
                     .map(|medium| {
-                        let mut detail = medium.persons.clone();
+                        let mut detail = Vec::new();
                         if medium.pages > 1 {
                             let count = medium.pages.to_string();
                             detail.push(
                                 i18n.t_args("geneanet_sync.unsent_pages", &[("count", &count)]),
                             );
                         }
-                        Pick::new(medium.media_id.to_string(), medium.title.clone(), detail)
+                        Pick::new(
+                            medium.media_id.to_string(),
+                            medium.title.clone(),
+                            detail,
+                            medium.records.clone(),
+                        )
                     })
                     .collect()
             },
@@ -237,10 +398,13 @@ fn use_media(i18n: I18n, review: ReadSignal<GeneanetReview>) -> Media {
                 let media = review.changed_media.iter();
                 media
                     .map(|medium| {
-                        let mut detail = medium.persons.clone();
                         let changes = usize::try_from(medium.changes).unwrap_or(usize::MAX);
-                        detail.push(i18n.t_plural("geneanet_sync.medium_changes", changes));
-                        Pick::new(medium.media_id.to_string(), medium.title.clone(), detail)
+                        Pick::new(
+                            medium.media_id.to_string(),
+                            medium.title.clone(),
+                            vec![i18n.t_plural("geneanet_sync.medium_changes", changes)],
+                            medium.records.clone(),
+                        )
                     })
                     .collect()
             },
@@ -257,7 +421,7 @@ fn use_media(i18n: I18n, review: ReadSignal<GeneanetReview>) -> Media {
                 deposits
                     .map(|deposit| {
                         let title = deposit.title.clone().unwrap_or_else(untitled);
-                        Pick::new(deposit.id.clone(), title, Vec::new())
+                        Pick::new(deposit.id.clone(), title, Vec::new(), Vec::new())
                     })
                     .collect()
             },
@@ -317,7 +481,9 @@ fn apply_body(
 /// be replaced without losing a change of Geneanet's (docs/geneanet-sync.md
 /// §9.2).
 fn replaceable(review: &GeneanetReview) -> bool {
-    let for_oxidgene = |record| Filter::Conflicts.shows(record) || Filter::ToOxidgene.shows(record);
+    let for_oxidgene = |record: &GeneanetReviewRecord| {
+        record.conflict || has(record, GeneanetChangeKind::ToOxidgene)
+    };
     review.media.is_empty()
         && review.read.not_found.is_empty()
         && !review.records.iter().any(for_oxidgene)
@@ -412,9 +578,10 @@ pub(super) fn ReviewCard(
                     }
                 }
             }
-            if !listed.records.is_empty() {
-                Records { review, choices, query: folded }
+            if !media.send.picks.read().is_empty() {
+                p { class: "settings-card-desc", {i18n.t("geneanet_sync.unsent_desc")} }
             }
+            Records { review, choices, media, query: folded }
             PickList { title: "geneanet_sync.media_title", ticks: media.take, query: folded }
             PickList {
                 title: "geneanet_sync.orphans_title",
@@ -424,14 +591,7 @@ pub(super) fn ReviewCard(
             }
             PickList {
                 title: "geneanet_sync.changed_title",
-                desc: "geneanet_sync.changed_desc",
                 ticks: media.update,
-                query: folded,
-            }
-            PickList {
-                title: "geneanet_sync.unsent_title",
-                desc: "geneanet_sync.unsent_desc",
-                ticks: media.send,
                 query: folded,
             }
             if listed.indexed_records > 0 {
@@ -519,34 +679,30 @@ impl Paging {
     }
 }
 
-/// The records under the three filters, those the search finds, a page at a
-/// time; and the direction taken by all of them at once.
+/// The persons and families under the filters, those the search finds, a page
+/// at a time, each with its media; and the direction taken by all of them at
+/// once.
 #[component]
 fn Records(
     review: ReadSignal<GeneanetReview>,
     choices: Signal<Choices>,
+    media: Media,
     query: Memo<String>,
 ) -> Element {
     let i18n = use_i18n();
     let mut choices = choices;
-    let mut filter = use_signal(move || Filter::first_listing(&review.peek().records));
+    let mut filter = use_signal(move || Filter::opening(&review.peek().records));
     let mut paging = use_paging(query);
-    let words = use_memo(move || {
-        let review = review.read();
-        let records = review.records.iter();
-        records
-            .map(|record| fold_words(&record.label))
-            .collect::<Vec<_>>()
-    });
+    let cards = use_memo(move || cards(&review.read().records, media));
     let found = use_memo(move || {
-        let (review, words, query) = (review.read(), words.read(), query.read());
+        let (review, cards, query) = (review.read(), cards.read(), query.read());
         let mut found = Filter::ALL.map(|_| Vec::new());
-        for (at, record) in review.records.iter().enumerate() {
-            if !matches(&words[at], &query) {
+        for (at, card) in cards.iter().enumerate() {
+            if !matches(&card.words, &query) {
                 continue;
             }
             for (list, filter) in found.iter_mut().zip(Filter::ALL) {
-                if filter.shows(record) {
+                if filter.shows(card, &review.records) {
                     list.push(at);
                 }
             }
@@ -560,11 +716,24 @@ fn Records(
     let shown = of(filter());
     let (page, pages, range) = paging.page(shown.len());
     let listed = review.read();
-    let allowed = |side| shown.iter().any(|at| can_keep(&listed.records[*at], side));
+    let listed_cards = cards.read();
+    if listed_cards.is_empty() {
+        return rsx! {};
+    }
+    let allowed = |side| {
+        let mut records = shown.iter().filter_map(|at| listed_cards[*at].at);
+        records.any(|at| can_keep(&listed.records[at], side))
+    };
+    let tick_all = move |on: bool| {
+        let cards = cards.peek();
+        media.tick(of(filter()).iter().flat_map(|at| &cards[*at].media), on);
+    };
     let mut take_all = move |side: GeneanetSide| {
-        let review = review.peek();
+        let (review, cards) = (review.peek(), cards.peek());
         let mut all = choices.write();
-        for record in of(filter()).iter().map(|at| &review.records[*at]) {
+        let shown = of(filter());
+        let records = shown.iter().filter_map(|at| cards[*at].at);
+        for record in records.map(|at| &review.records[at]) {
             if can_keep(record, side) {
                 all.insert(record.id.clone(), Choice::from_side(side));
             }
@@ -604,18 +773,41 @@ fn Records(
                         {i18n.t("geneanet_sync.all_to_geneanet")}
                     }
                 }
+                if filter() == Filter::WithMedia {
+                    button {
+                        class: "btn btn-sm btn-outline",
+                        r#type: "button",
+                        onclick: move |_| tick_all(true),
+                        {i18n.t("geneanet_sync.tick_listed")}
+                    }
+                    button {
+                        class: "btn btn-sm btn-outline",
+                        r#type: "button",
+                        onclick: move |_| tick_all(false),
+                        {i18n.t("geneanet_sync.untick_listed")}
+                    }
+                }
                 {paging.size_select(shown.len())}
             }
+        } else {
+            p { class: "settings-card-desc", {i18n.t("geneanet_sync.search_none")} }
         }
-        for record in shown[range].iter().map(|at| listed.records[*at].clone()) {
-            RecordReview { key: "{record.id}", record, choices }
+        for card in shown[range].iter().map(|at| listed_cards[*at].clone()) {
+            CardReview {
+                key: "{card.id}",
+                record: card.at.map(|at| listed.records[at].clone()),
+                card,
+                choices,
+                media,
+            }
         }
         Pagination { current_page: paging.current, page, pages }
     }
 }
 
-/// A list of the media to tick, those the search finds, a page at a time;
-/// `title` says how many are ticked of how many. Nothing when it is empty.
+/// A list of the media to tick that no card lists, being about nobody of the
+/// tree: those the search finds, a page at a time; `title` says how many are
+/// ticked of how many. Nothing when it is empty.
 #[component]
 fn PickList(
     title: &'static str,
@@ -624,7 +816,11 @@ fn PickList(
     query: Memo<String>,
 ) -> Element {
     let i18n = use_i18n();
-    let Ticks { picks, mut ticked } = ticks;
+    let picks = use_memo(move || {
+        let picks = ticks.picks.read();
+        let apart = picks.iter().filter(|pick| pick.records.is_empty());
+        apart.cloned().collect::<Vec<Pick>>()
+    });
     let paging = use_paging(query);
     let found = use_memo(move || {
         let (picks, query) = (picks.read(), query.read());
@@ -634,15 +830,10 @@ fn PickList(
             .map(|(at, _)| at)
             .collect::<Vec<usize>>()
     });
-    let mut tick_found = move |on: bool| {
+    let tick_found = move |on: bool| {
         let picks = picks.peek();
-        let mut all = ticked.write();
-        for id in found.peek().iter().map(|at| &picks[*at].id) {
-            if on {
-                all.insert(id.clone());
-            } else {
-                all.remove(id);
-            }
+        for at in found.peek().iter() {
+            ticks.tick(&picks[*at].id, on);
         }
     };
     let picks = picks.read();
@@ -651,8 +842,12 @@ fn PickList(
     }
     let found = found.read();
     let (page, pages, range) = paging.page(found.len());
+    let ticked = {
+        let all = ticks.ticked.read();
+        picks.iter().filter(|pick| all.contains(&pick.id)).count()
+    };
     let counts = [
-        ("picked", ticks.ids().len().to_string()),
+        ("picked", ticked.to_string()),
         ("count", picks.len().to_string()),
     ];
     let counts = counts
@@ -685,25 +880,105 @@ fn PickList(
         ul { class: "geneanet-sync-picks",
             for pick in found[range].iter().map(|at| picks[*at].clone()) {
                 li { key: "{pick.id}",
-                    label {
-                        input {
-                            r#type: "checkbox",
-                            checked: ticked.read().contains(&pick.id),
-                            onchange: {
-                                let id = pick.id.clone();
-                                move |event: FormEvent| {
-                                    let mut all = ticked.write();
-                                    if event.checked() { all.insert(id.clone()); } else { all.remove(&id); }
-                                }
-                            },
-                        }
-                        span { "{pick.title}" }
-                        span { class: "text-muted", {pick.detail.join(", ")} }
-                    }
+                    PickBox { detail: pick.detail.join(", "), pick, ticks }
                 }
             }
         }
         Pagination { current_page: paging.current, page, pages }
+    }
+}
+
+/// A medium to tick, with what is said of it.
+#[component]
+fn PickBox(pick: Pick, detail: String, ticks: Ticks) -> Element {
+    let ticked = ticks.ticked.read().contains(&pick.id);
+    rsx! {
+        label {
+            input {
+                r#type: "checkbox",
+                checked: ticked,
+                onchange: move |event: FormEvent| ticks.tick(&pick.id, event.checked()),
+            }
+            span { "{pick.title}" }
+            span { class: "text-muted", "{detail}" }
+        }
+    }
+}
+
+/// One person or family of the review: its record, when it changed, then
+/// its media.
+#[component]
+fn CardReview(
+    card: Card,
+    record: Option<GeneanetReviewRecord>,
+    choices: Signal<Choices>,
+    media: Media,
+) -> Element {
+    let conflict = record.as_ref().is_some_and(|record| record.conflict);
+    let class = if conflict {
+        "geneanet-sync-record geneanet-sync-record-choice"
+    } else {
+        "geneanet-sync-record"
+    };
+    rsx! {
+        div { class,
+            if let Some(record) = record {
+                RecordReview { record, choices }
+            } else {
+                div { class: "geneanet-sync-record-head", strong { "{card.label}" } }
+            }
+            if !card.media.is_empty() {
+                CardMedia { listed: card.media, media }
+            }
+        }
+    }
+}
+
+/// The media of a card, each ticked apart from the record's direction, and
+/// wherever else it is listed.
+#[component]
+fn CardMedia(listed: Vec<CardMedium>, media: Media) -> Element {
+    let i18n = use_i18n();
+    let all = listed.iter().all(|medium| media.is_ticked(medium));
+    let count = listed.len().to_string();
+    let detail = |medium: &CardMedium| {
+        let events = medium.events.iter().map(|of| dated_event(&i18n, of));
+        let detail = events.chain(medium.pick.detail.iter().cloned());
+        detail
+            .chain([i18n.t(medium.way.key())])
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    rsx! {
+        div { class: "geneanet-sync-card-media",
+            div { class: "geneanet-sync-record-head",
+                strong { {i18n.t("geneanet_sync.card_media")} }
+                button {
+                    class: "btn btn-sm btn-outline",
+                    r#type: "button",
+                    onclick: {
+                        let listed = listed.clone();
+                        move |_| media.tick(&listed, !all)
+                    },
+                    if all {
+                        {i18n.t("geneanet_sync.pick_none")}
+                    } else {
+                        {i18n.t_args("geneanet_sync.pick_all", &[("count", &count)])}
+                    }
+                }
+            }
+            ul { class: "geneanet-sync-picks",
+                for medium in listed.iter() {
+                    li { key: "{medium.pick.id}",
+                        PickBox {
+                            pick: medium.pick.clone(),
+                            detail: detail(medium),
+                            ticks: media.of(medium.way),
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -728,11 +1003,6 @@ fn RecordReview(record: GeneanetReviewRecord, choices: Signal<Choices>) -> Eleme
         )),
         _ => None,
     };
-    let class = if record.conflict {
-        "geneanet-sync-record geneanet-sync-record-choice"
-    } else {
-        "geneanet-sync-record"
-    };
     let directions = [
         (None, "geneanet_sync.direction_none"),
         (
@@ -748,57 +1018,55 @@ fn RecordReview(record: GeneanetReviewRecord, choices: Signal<Choices>) -> Eleme
         .into_iter()
         .filter(|(side, _)| side.is_none_or(|side| can_keep(&record, side)));
     rsx! {
-        div { class,
-            div { class: "geneanet-sync-record-head",
-                strong { "{record.label}" }
-                span { class: "geneanet-sync-badge", {i18n.t(change_key(record.change))} }
-                if record.marked {
-                    span { class: "geneanet-sync-badge geneanet-sync-badge-marked", {i18n.t("geneanet_sync.marked")} }
+        div { class: "geneanet-sync-record-head",
+            strong { "{record.label}" }
+            span { class: "geneanet-sync-badge", {i18n.t(change_key(record.change))} }
+            if record.marked {
+                span { class: "geneanet-sync-badge geneanet-sync-badge-marked", {i18n.t("geneanet_sync.marked")} }
+            }
+        }
+        if let Some(edited) = edited {
+            p { class: "text-muted geneanet-sync-edited", "{edited}" }
+        }
+        table { class: "geneanet-sync-lines",
+            thead {
+                tr {
+                    th { {i18n.t("geneanet_sync.column_field")} }
+                    th { {i18n.t("geneanet_sync.column_base")} }
+                    th { {i18n.t("geneanet_sync.column_oxidgene")} }
+                    th { {i18n.t("geneanet_sync.column_geneanet")} }
+                    th {}
                 }
             }
-            if let Some(edited) = edited {
-                p { class: "text-muted geneanet-sync-edited", "{edited}" }
-            }
-            table { class: "geneanet-sync-lines",
-                thead {
-                    tr {
-                        th { {i18n.t("geneanet_sync.column_field")} }
-                        th { {i18n.t("geneanet_sync.column_base")} }
-                        th { {i18n.t("geneanet_sync.column_oxidgene")} }
-                        th { {i18n.t("geneanet_sync.column_geneanet")} }
-                        th {}
-                    }
-                }
-                tbody {
-                    for line in record.lines.clone() {
-                        LineReview { key: "{line.path}", record: id.clone(), line, choices }
-                    }
+            tbody {
+                for line in record.lines.clone() {
+                    LineReview { key: "{line.path}", record: id.clone(), line, choices }
                 }
             }
-            div {
-                class: "geneanet-sync-actions",
-                role: "radiogroup",
-                aria_label: i18n.t("geneanet_sync.direction"),
-                for (side , key) in offered {
-                    {
-                        let on = choice.side == side && (side.is_some() || choice.is_nothing());
-                        let id = id.clone();
-                        rsx! {
-                            button {
-                                key: "{key}",
-                                class: if on { "btn btn-sm btn-primary" } else { "btn btn-sm btn-outline" },
-                                r#type: "button",
-                                role: "radio",
-                                aria_checked: on,
-                                onclick: move |_| {
-                                    let mut all = choices.write();
-                                    match side {
-                                        Some(side) => all.entry(id.clone()).or_default().side = Some(side),
-                                        None => { all.remove(&id); }
-                                    }
-                                },
-                                {i18n.t(key)}
-                            }
+        }
+        div {
+            class: "geneanet-sync-actions",
+            role: "radiogroup",
+            aria_label: i18n.t("geneanet_sync.direction"),
+            for (side , key) in offered {
+                {
+                    let on = choice.side == side && (side.is_some() || choice.is_nothing());
+                    let id = id.clone();
+                    rsx! {
+                        button {
+                            key: "{key}",
+                            class: if on { "btn btn-sm btn-primary" } else { "btn btn-sm btn-outline" },
+                            r#type: "button",
+                            role: "radio",
+                            aria_checked: on,
+                            onclick: move |_| {
+                                let mut all = choices.write();
+                                match side {
+                                    Some(side) => all.entry(id.clone()).or_default().side = Some(side),
+                                    None => { all.remove(&id); }
+                                }
+                            },
+                            {i18n.t(key)}
                         }
                     }
                 }
@@ -874,6 +1142,11 @@ fn line_label(i18n: &I18n, line: &GeneanetReviewLine) -> String {
     let Some(of) = &line.of_event else {
         return field;
     };
+    format!("{} — {field}", dated_event(i18n, of))
+}
+
+/// An event's type and its date: « Birth (14 July 1810) ».
+fn dated_event(i18n: &I18n, of: &GeneanetEventOf) -> String {
     let name = event_name(i18n, &of.event);
     let date = format_date(
         i18n,
@@ -883,9 +1156,9 @@ fn line_label(i18n: &I18n, line: &GeneanetReviewLine) -> String {
         of.date_value2.as_deref(),
     );
     if date.is_empty() {
-        format!("{name} — {field}")
+        name
     } else {
-        format!("{name} ({date}) — {field}")
+        format!("{name} ({date})")
     }
 }
 
@@ -1101,9 +1374,20 @@ mod tests {
             GeneanetChangeKind::ToOxidgene,
             GeneanetChangeKind::ToGeneanet,
         ]);
-        assert!(!Filter::Conflicts.shows(&both));
-        assert!(Filter::ToOxidgene.shows(&both) && Filter::ToGeneanet.shows(&both));
-        assert!(Filter::Conflicts.shows(&record(&[GeneanetChangeKind::Conflict])));
+        let conflict = record(&[GeneanetChangeKind::Conflict]);
+        assert!(Filter::opening(&[both.clone(), conflict.clone()]) == Filter::Conflicts);
+        let records = [both, conflict];
+        let card = |at: Option<usize>| Card {
+            id: "p:a".to_owned(),
+            label: "Person A".to_owned(),
+            at,
+            media: Vec::new(),
+            words: String::new(),
+        };
+        let listed = |at| Filter::ALL.map(|filter| filter.shows(&card(at), &records));
+        assert_eq!(listed(Some(0)), [true, false, true, true, false]);
+        assert_eq!(listed(Some(1)), [true, true, false, false, false]);
+        assert_eq!(listed(None), [true, false, false, false, false]);
     }
 
     #[test]
@@ -1171,8 +1455,8 @@ mod tests {
         assert!(choices["p:chosen"] == Choice::from_side(GeneanetSide::Oxidgene));
     }
 
-    /// What a review's lists hold once drawn: how many of each list are
-    /// ticked, and how many the search finds among the media to send.
+    /// What a review holds each time it is drawn: how many media of each
+    /// list are ticked.
     type Seen = std::rc::Rc<std::cell::RefCell<Vec<[usize; 4]>>>;
 
     #[derive(Clone, Props)]
@@ -1197,8 +1481,7 @@ mod tests {
         let counts = media.lists().map(|ticks| ticks.ids().len());
         probe.seen.borrow_mut().push(counts);
         rsx! {
-            Records { review, choices, query }
-            PickList { title: "geneanet_sync.unsent_title", ticks: media.send, query }
+            Records { review, choices, media, query }
             PickList { title: "geneanet_sync.media_title", ticks: media.take, query }
         }
     }
@@ -1206,13 +1489,13 @@ mod tests {
     /// The lists draw over several pages, and open with nothing ticked but
     /// the medium an earlier review chose.
     #[test]
-    fn the_lists_open_on_the_media_chosen_earlier() {
+    fn the_review_opens_on_the_media_chosen_earlier() {
         let mut review = review(vec![record(&[GeneanetChangeKind::ToGeneanet]); 1]);
         review.unsent_media = (1..=60_u128)
             .map(|at| crate::api::GeneanetUnsentMedium {
                 media_id: uuid::Uuid::from_u128(at).into(),
                 title: format!("Medium {at}"),
-                persons: vec!["Person A Branch A".to_owned()],
+                records: vec![about(at % 20)],
                 pages: 2,
                 chosen: at == 7,
             })
@@ -1226,6 +1509,52 @@ mod tests {
         dom.rebuild_in_place();
         dom.render_immediate(&mut dioxus::core::NoOpMutations);
         assert_eq!(seen.borrow().last(), Some(&[0, 1, 0, 0]));
+    }
+
+    fn about(person: u128) -> GeneanetMediaRecord {
+        let id = uuid::Uuid::from_u128(person);
+        GeneanetMediaRecord {
+            record: format!("p:{id}"),
+            kind: GeneanetRecordKind::Person,
+            entity_id: id.into(),
+            label: format!("Person {person}, Branch A"),
+            events: Vec::new(),
+        }
+    }
+
+    /// A medium is under each person it shows, whose record changed or not,
+    /// and ticked under one is ticked under all.
+    #[test]
+    fn a_medium_shared_by_two_persons_is_ticked_once() {
+        let mut dom = VirtualDom::new(|| {
+            let language = use_signal(crate::i18n::Language::english);
+            use_context_provider(|| language);
+            let review = use_signal(|| {
+                let mut changed = record(&[GeneanetChangeKind::ToGeneanet]);
+                changed.id = about(2).record;
+                let mut review = review(vec![changed]);
+                review.unsent_media = vec![crate::api::GeneanetUnsentMedium {
+                    media_id: uuid::Uuid::from_u128(9).into(),
+                    title: "Group picture".to_owned(),
+                    records: vec![about(1), about(2)],
+                    pages: 1,
+                    chosen: false,
+                }];
+                review
+            });
+            let media = use_media(I18n::new(language()), review.into());
+            let cards = cards(&review.read().records, media);
+            assert_eq!(cards.len(), 2);
+            assert_eq!((cards[0].at, cards[1].at), (Some(0), None));
+            assert!(matches(&cards[1].words, &fold_words("group branch")));
+            use_hook(|| {
+                media.tick(&cards[1].media, true);
+                assert!(media.is_ticked(&cards[0].media[0]));
+                assert_eq!(media.send.ids().len(), 1, "sent once");
+            });
+            rsx! {}
+        });
+        dom.rebuild_in_place();
     }
 
     #[test]

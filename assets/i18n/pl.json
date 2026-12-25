@@ -7583,8 +7583,7 @@
     "geneanet.window_title": "OxidGene — Geneanet",
     "geneanet_sync.all_to_geneanet": "Cała lista do Geneanet",
     "geneanet_sync.all_to_oxidgene": "Cała lista do OxidGene",
-    "geneanet_sync.changed_desc": "Dla zaznaczonych multimediów osoby na nich widoczne, ich ramki i transkrypcje są aktualizowane w Geneanet.",
-    "geneanet_sync.changed_title": "Multimedia w Geneanet zmienione w OxidGene: {picked} z {count} do aktualizacji",
+    "geneanet_sync.changed_title": "Media na Geneanet, które nikogo już nie przedstawiają: {picked} z {count} do zaktualizowania",
     "geneanet_sync.choose_each_conflict": "Karta rozstrzygana wiersz po wierszu wymaga wyboru dla każdego konfliktu.",
     "geneanet_sync.choose_nothing": "Nic",
     "geneanet_sync.chosen": "Wybrano: karty – {records}, multimedia – {media}",
@@ -7719,7 +7718,7 @@
     "geneanet_sync.field_date": "Data",
     "geneanet_sync.field_place": "Miejsce",
     "geneanet_sync.field_witnesses": "Świadkowie",
-    "geneanet_sync.media_title": "Multimedia zmienione w Geneanet: {picked} z {count} do przejęcia",
+    "geneanet_sync.media_title": "Media zmienione na Geneanet, nieprzedstawiające nikogo z tego drzewa: {picked} z {count} do pobrania",
     "geneanet_sync.media_new_medium": "Nowy plik multimedialny",
     "geneanet_sync.media_new_link": "Nowe powiązanie",
     "geneanet_sync.media_removed_link": "Usunięto powiązanie",
@@ -7729,7 +7728,6 @@
     "geneanet_sync.orphans_title": "Usunięte w OxidGene, nadal w Geneanet",
     "geneanet_sync.orphans_desc": "Zaznacz te, które mają zostać usunięte także w Geneanet: tam jest to nieodwracalne. Pozostałe zostają w Geneanet, a następna synchronizacja zapyta ponownie.",
     "geneanet_sync.untitled": "Bez tytułu",
-    "geneanet_sync.unsent_title": "Multimedia nieobecne w Geneanet: {picked} z {count} do wysłania",
     "geneanet_sync.unsent_desc": "Wysyłane są tylko zaznaczone multimedia, jako dokumenty prywatne. Sprawdź, czy wolno je udostępniać: niektóre archiwa tego zabraniają.",
     "geneanet_sync.unsent_pages": "stron: {count}",
     "geneanet_sync.pick_all": "Zaznacz wszystko ({count})",
@@ -9651,6 +9649,14 @@
     "unsubscribe.done": "Gotowe: nie będziesz już otrzymywać tych wiadomości.",
     "unsubscribe.settings": "Zmień ustawienia powiadomień",
     "unsubscribe.invalid": "Ten link do wypisania się jest nieprawidłowy.",
-    "sharing.share.invited_mailed": "{email} nie ma jeszcze konta: na ten adres wysłano zaproszenie."
+    "sharing.share.invited_mailed": "{email} nie ma jeszcze konta: na ten adres wysłano zaproszenie.",
+    "geneanet_sync.filter_all": "Wszystko ({count})",
+    "geneanet_sync.filter_media": "Z mediami ({count})",
+    "geneanet_sync.card_media": "Media",
+    "geneanet_sync.medium_to_take": "do pobrania z Geneanet",
+    "geneanet_sync.medium_to_send": "do wysłania na Geneanet",
+    "geneanet_sync.medium_to_update": "do zaktualizowania na Geneanet",
+    "geneanet_sync.tick_listed": "Zaznacz wymienione media",
+    "geneanet_sync.untick_listed": "Odznacz wymienione media"
   }
 }

@@ -7498,8 +7498,7 @@
     "geneanet.window_title": "OxidGene — Geneanet",
     "geneanet_sync.all_to_geneanet": "De hele lijst naar Geneanet",
     "geneanet_sync.all_to_oxidgene": "De hele lijst naar OxidGene",
-    "geneanet_sync.changed_desc": "Voor de aangevinkte media worden de getoonde personen, hun kaders en de transcripties op Geneanet bijgewerkt.",
-    "geneanet_sync.changed_title": "Media op Geneanet, gewijzigd in OxidGene: {picked} van {count} bij te werken",
+    "geneanet_sync.changed_title": "Media op Geneanet die niemand meer tonen: {picked} van {count} bij te werken",
     "geneanet_sync.choose_each_conflict": "Een fiche die regel voor regel wordt beslist, vraagt een keuze voor elk conflict.",
     "geneanet_sync.choose_nothing": "Niets",
     "geneanet_sync.chosen": "Gekozen: {records} fiches, {media} media",
@@ -7632,7 +7631,7 @@
     "geneanet_sync.field_date": "Datum",
     "geneanet_sync.field_place": "Plaats",
     "geneanet_sync.field_witnesses": "Getuigen",
-    "geneanet_sync.media_title": "Media gewijzigd op Geneanet: {picked} van {count} over te nemen",
+    "geneanet_sync.media_title": "Op Geneanet gewijzigde media, van niemand in deze boom: {picked} van {count} over te nemen",
     "geneanet_sync.media_new_medium": "Nieuw mediabestand",
     "geneanet_sync.media_new_link": "Nieuwe koppeling",
     "geneanet_sync.media_removed_link": "Koppeling verwijderd",
@@ -7642,7 +7641,6 @@
     "geneanet_sync.orphans_title": "Verwijderd in OxidGene, nog op Geneanet",
     "geneanet_sync.orphans_desc": "Vink aan wat ook op Geneanet verwijderd moet worden: daar is dat definitief. De andere blijven op Geneanet en de volgende synchronisatie vraagt het opnieuw.",
     "geneanet_sync.untitled": "Zonder titel",
-    "geneanet_sync.unsent_title": "Media die Geneanet niet heeft: {picked} van {count} te verzenden",
     "geneanet_sync.unsent_desc": "Alleen aangevinkte media worden verzonden, als privédocumenten. Controleer of u ze mag delen: sommige archieven verbieden dat.",
     "geneanet_sync.unsent_pages": "{count} pagina's",
     "geneanet_sync.pick_all": "Alles aanvinken ({count})",
@@ -9450,6 +9448,14 @@
     "unsubscribe.done": "Klaar: u ontvangt deze e-mails niet meer.",
     "unsubscribe.settings": "Uw meldingsinstellingen wijzigen",
     "unsubscribe.invalid": "Deze afmeldlink is niet geldig.",
-    "sharing.share.invited_mailed": "{email} heeft nog geen account: er is een uitnodiging naar dit adres gestuurd."
+    "sharing.share.invited_mailed": "{email} heeft nog geen account: er is een uitnodiging naar dit adres gestuurd.",
+    "geneanet_sync.filter_all": "Alles ({count})",
+    "geneanet_sync.filter_media": "Met media ({count})",
+    "geneanet_sync.card_media": "Media",
+    "geneanet_sync.medium_to_take": "over te nemen van Geneanet",
+    "geneanet_sync.medium_to_send": "te verzenden naar Geneanet",
+    "geneanet_sync.medium_to_update": "bij te werken op Geneanet",
+    "geneanet_sync.tick_listed": "Vermelde media aanvinken",
+    "geneanet_sync.untick_listed": "Vermelde media uitvinken"
   }
 }

@@ -2682,9 +2682,9 @@ type GqlGeneanetChangedMedium {
 	"""
 	title: String!
 	"""
-	The persons it shows that Geneanet holds, by name.
+	The persons and families Geneanet holds that it is about.
 	"""
-	persons: [String!]!
+	records: [GqlGeneanetMediaRecord!]!
 	"""
 	How many writes would send its changes.
 	"""
@@ -2865,9 +2865,14 @@ type GqlGeneanetMediaChange {
 	"""
 	title: String
 	"""
-	The person concerned, by name.
+	The person concerned, by name, as Geneanet names them.
 	"""
 	person: String
+	"""
+	The persons and families of the tree it is about, none when it shows
+	nobody of the tree.
+	"""
+	records: [GqlGeneanetMediaRecord!]!
 }
 
 """
@@ -2922,6 +2927,29 @@ enum GqlGeneanetMediaFidelity {
 	content match lands, downloaded from the deposit otherwise.
 	"""
 	ORIGINALS
+}
+
+"""
+A person or a family of the tree a medium of the review is about
+(docs/geneanet-sync.md §10.3): one it is linked to or shows, or whose
+event it is linked to.
+"""
+type GqlGeneanetMediaRecord {
+	"""
+	The id the record has in the review, [`GeneanetReviewRecord::id`],
+	whether or not it is listed there.
+	"""
+	record: String!
+	kind: GqlGeneanetRecordKind!
+	entityId: ID!
+	"""
+	The person's name and years, or the spouses' names.
+	"""
+	label: String!
+	"""
+	The events of the record the medium is linked to.
+	"""
+	events: [GqlGeneanetEventOf!]!
 }
 
 """
@@ -3627,9 +3655,9 @@ type GqlGeneanetUnsentMedium {
 	"""
 	title: String!
 	"""
-	The persons it shows that Geneanet holds, by name.
+	The persons and families Geneanet holds that it is about.
 	"""
-	persons: [String!]!
+	records: [GqlGeneanetMediaRecord!]!
 	"""
 	How many pages would be sent.
 	"""

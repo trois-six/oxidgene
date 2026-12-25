@@ -15,6 +15,7 @@ use std::collections::{HashMap, HashSet};
 use oxidgene_contract::geneanet_sync::{
     GeneanetAnswer, GeneanetMediaChange, GeneanetMediaChangeKind,
 };
+use oxidgene_core::collections::sorted_unique;
 use oxidgene_core::error::OxidGeneError;
 use oxidgene_db::repo::{
     GeneanetHeld, GeneanetIdentity, GeneanetRecord, GeneanetRepo, MediaLinkRepo, MediaRepo,
@@ -28,7 +29,8 @@ use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 use super::SyncContext;
-use super::records::TreeRecords;
+use super::held::{Concern, MediaState};
+use super::records::{Index, TreeRecords};
 use crate::service::geneanet as import;
 use crate::workdir::WorkDir;
 
@@ -249,7 +251,7 @@ impl MediaRead {
     }
 
     /// The changes the review lists.
-    pub(super) fn view(&self) -> Vec<GeneanetMediaChange> {
+    pub(super) fn view(&self, state: &MediaState, index: &Index<'_>) -> Vec<GeneanetMediaChange> {
         self.changes
             .iter()
             .filter(|change| !matches!(change.action, Action::Adopt(_)))
@@ -258,8 +260,36 @@ impl MediaRead {
                 kind: change.kind,
                 title: change.title.clone(),
                 person: change.person.clone(),
+                records: state.records(index, &self.concerned(state, &change.action)),
             })
             .collect()
+    }
+
+    /// The persons and families of the tree a change is about.
+    fn concerned(&self, state: &MediaState, action: &Action) -> Vec<Concern> {
+        let person = |person: Uuid| Concern {
+            record: GeneanetRecord::Person(person),
+            events: Vec::new(),
+        };
+        match action {
+            Action::NewDeposit(id) => {
+                let deposit = self.manifest.deposits.iter().find(|d| d.id == *id);
+                let named = deposit
+                    .iter()
+                    .flat_map(|deposit| &deposit.views)
+                    .flat_map(|view| &view.references)
+                    .filter_map(|reference| reference.geneweb_ref.as_ref());
+                let persons = named
+                    .filter_map(|key| self.keys.iter().position(|known| known == key))
+                    .map(|at| self.persons[at]);
+                sorted_unique(persons).into_iter().map(person).collect()
+            }
+            Action::NewLink { person: linked, .. } => vec![person(*linked)],
+            Action::Remove(identity)
+            | Action::MoveBox { identity, .. }
+            | Action::Transcript { identity, .. }
+            | Action::Adopt(identity) => state.concerned_at(identity.record),
+        }
     }
 }
 

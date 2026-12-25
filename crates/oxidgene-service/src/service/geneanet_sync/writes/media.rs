@@ -148,6 +148,16 @@ impl<'a> Planner<'a> {
     fn new(state: &'a MediaState) -> Self {
         let vignettes: HashMap<Uuid, &Vignette> =
             state.vignettes.iter().map(|v| (v.id, v)).collect();
+        // Whom a reference names when its base does not say, an import
+        // having recorded none: the person of its link or box.
+        let shown: HashMap<GeneanetRecord, Uuid> = state
+            .links
+            .iter()
+            .filter_map(|link| Some((GeneanetRecord::MediaLink(link.id), link.person_id?)))
+            .chain(state.vignettes.iter().filter_map(|vignette| {
+                Some((GeneanetRecord::Vignette(vignette.id), vignette.person_id?))
+            }))
+            .collect();
         let mut planner = Self {
             state,
             keys: state.keys(),
@@ -183,7 +193,10 @@ impl<'a> Planner<'a> {
                 .entry(reference)
                 .or_insert_with(|| Reference {
                     at,
-                    key: identity.reference_person.as_deref(),
+                    key: identity
+                        .reference_person
+                        .as_deref()
+                        .or_else(|| planner.keys.get(shown.get(&identity.record)?).copied()),
                     links: Vec::new(),
                     vignettes: Vec::new(),
                 });
@@ -568,19 +581,19 @@ pub(in super::super) struct Offered {
     pub(in super::super) orphans: Vec<GeneanetOrphanDeposit>,
 }
 
-/// What the review of tree `tree_id` offers to send of its media, each
-/// person named by `name`.
+/// The media of tree `tree_id`, and what the review offers to send of them,
+/// each with the records of `index` it is about.
 pub(in super::super) async fn offered(
     db: &impl ConnectionTrait,
     tree_id: Uuid,
-    name: impl Fn(Uuid) -> String,
-) -> Result<Offered, OxidGeneError> {
+    index: &Index<'_>,
+) -> Result<(MediaState, Offered), OxidGeneError> {
     let (state, writes) = planned(db, tree_id).await?;
     let mut changes: HashMap<i64, u32> = HashMap::new();
     for deposit in writes.iter().filter_map(Write::changes) {
         *changes.entry(deposit).or_default() += 1;
     }
-    let shown = state.shown();
+    let concerned = state.concerned();
     let mut listed = HashSet::new();
     let mut changed = Vec::new();
     for identity in &state.identities {
@@ -594,21 +607,34 @@ pub(in super::super) async fn offered(
         if !listed.insert(document) {
             continue;
         }
-        let persons = shown.get(&document).cloned().unwrap_or_default();
+        let concerns = concerned.get(&document).map_or(&[][..], Vec::as_slice);
         changed.push(GeneanetChangedMedium {
             media_id: document.into(),
             title: state.title(document),
-            persons: persons.into_iter().map(&name).collect(),
+            records: state.records(index, concerns),
             changes: *count,
             chosen: identity.chosen,
         });
     }
-    changed.sort_by(|a, b| a.title.cmp(&b.title));
-    Ok(Offered {
-        unsent: state.unsent(name),
+    let mut unsent: Vec<GeneanetUnsentMedium> = state
+        .unsent()
+        .into_iter()
+        .map(|medium| GeneanetUnsentMedium {
+            media_id: medium.document.into(),
+            title: state.title(medium.document),
+            records: state.records(index, &medium.concerns),
+            pages: medium.pages,
+            chosen: medium.chosen,
+        })
+        .collect();
+    changed.sort_by(|a, b| (&a.title, a.media_id.uuid()).cmp(&(&b.title, b.media_id.uuid())));
+    unsent.sort_by(|a, b| (&a.title, a.media_id.uuid()).cmp(&(&b.title, b.media_id.uuid())));
+    let offered = Offered {
+        unsent,
         changed,
         orphans: state.orphans(),
-    })
+    };
+    Ok((state, offered))
 }
 
 /// How Geneanet names a person on a medium.
