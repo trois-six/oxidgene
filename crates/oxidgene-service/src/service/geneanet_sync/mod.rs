@@ -36,8 +36,8 @@ use std::sync::Mutex;
 
 use oxidgene_contract::geneanet_sync::{
     GeneanetAnswer, GeneanetApply, GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart,
-    GeneanetPush, GeneanetReceipt, GeneanetRequest, GeneanetRequestKind, GeneanetReview,
-    GeneanetStatus, GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase,
+    GeneanetPush, GeneanetPushStart, GeneanetReceipt, GeneanetRequest, GeneanetRequestKind,
+    GeneanetReview, GeneanetStatus, GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase,
 };
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::error::OxidGeneError;
@@ -576,11 +576,13 @@ pub async fn apply(
 /// just run lists nothing for OxidGene, or was applied and left nothing of
 /// Geneanet's, which the replacement would lose; and (`replacement_pending`) while a replacement is pending.
 /// Marks the replacement pending: the tree syncs again once linked again
-/// after it, or the replacement cancelled.
+/// after it, or the replacement cancelled. The backup `start` gives is read
+/// first: one that cannot be is none, and nothing is replaced.
 pub async fn start_push(
     db: &DatabaseConnection,
     sessions: &Sessions,
     tree_id: Uuid,
+    start: GeneanetPushStart,
 ) -> Result<GeneanetPush, OxidGeneError> {
     TreeRepo::get(db, tree_id).await?;
     let Some(link) = GeneanetRepo::link(db, tree_id).await? else {
@@ -596,6 +598,10 @@ pub async fn start_push(
     if !sessions.review_settled(tree_id) {
         return Ok(refused(GeneanetSyncFailure::ReviewPending));
     }
+    let persons_on_geneanet = match &start.backup_base64 {
+        Some(backup) => Some(link::persons_of(backup).await?),
+        None => None,
+    };
     let left_out = GeneanetRepo::identities_in_tree(db, tree_id)
         .await?
         .into_iter()
@@ -606,6 +612,7 @@ pub async fn start_push(
         })
         .collect();
     let exported = crate::service::gedcom::geneweb_file(db, tree_id, left_out).await?;
+    let persons = link::count_persons(exported.text.clone().into_bytes()).await?;
     let txn = crate::service::scope::begin_tree_write(db, tree_id).await?;
     GeneanetRepo::set_replaced(&txn, tree_id, Some(chrono::Utc::now())).await?;
     crate::service::scope::commit_tx(txn).await?;
@@ -613,6 +620,8 @@ pub async fn start_push(
     Ok(GeneanetPush {
         gw: Some(exported.text),
         file_name: Some(format!("{}.gw", link.base)),
+        persons,
+        persons_on_geneanet,
         warnings: exported.warnings,
         failure: None,
     })

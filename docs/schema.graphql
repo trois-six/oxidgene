@@ -714,7 +714,8 @@ window read of the tree's page.
 """
 input GeneanetLinkInput {
 	"""
-	The `.gw` file, base64-encoded.
+	The `.gw` file, or the ZIP archive Geneanet downloads it in,
+	base64-encoded.
 	"""
 	gwBase64: String!
 	fileName: String!
@@ -749,6 +750,18 @@ input GeneanetPreviewInput {
 	`depositSizes`.
 	"""
 	mediaFidelity: GqlGeneanetMediaFidelity! = RENDITIONS
+}
+
+"""
+What starts the replacement of the Geneanet tree.
+"""
+input GeneanetPushInput {
+	"""
+	The Geneanet tree's export kept before the replacement, a `.gw` file
+	or the ZIP archive Geneanet downloads it in, base64-encoded: read
+	again, to say how many persons the replacement replaces.
+	"""
+	backupBase64: String
 }
 
 """
@@ -3080,6 +3093,14 @@ type GqlGeneanetPush {
 	The name to save it under.
 	"""
 	fileName: String
+	"""
+	How many persons the file holds.
+	"""
+	persons: Int!
+	"""
+	How many the backup of the Geneanet tree holds, when one was given.
+	"""
+	personsOnGeneanet: Int
 	"""
 	What the file could not hold, one line each.
 	"""
@@ -7316,7 +7337,7 @@ type MutationRoot {
 	The file that replaces tree `treeId`'s Geneanet tree, as
 	`POST /trees/{treeId}/geneanet/sync/push` does.
 	"""
-	startGeneanetPush(treeId: ID!): GqlGeneanetPush!
+	startGeneanetPush(treeId: ID!, input: GeneanetPushInput): GqlGeneanetPush!
 	"""
 	Cancel the pending replacement of tree `treeId`'s Geneanet tree, as
 	`DELETE /trees/{treeId}/geneanet/sync/push` does.

@@ -62,6 +62,7 @@ base64 = { workspace = true }
 brotli-decompressor = { workspace = true }
 # The Geneanet login window reports back across the event loop boundary.
 futures-channel = "0.3"
+chrono = { workspace = true }
 dioxus = { workspace = true, features = ["desktop", "router"] }
 axum = { workspace = true }
 tokio = { workspace = true, features = ["net", "signal", "sync", "time"] }

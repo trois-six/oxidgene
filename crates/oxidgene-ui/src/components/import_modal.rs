@@ -828,6 +828,8 @@ fn GeneanetTab(tree_id: Uuid, busy: Signal<bool>) -> Element {
                     matching: i18n.t("geneanet.step3_stage2"),
                     cancel_hint: i18n.t("geneanet.window_cancel_hint"),
                     idle: i18n.t("geneanet.window_idle"),
+                    // An import replaces nothing.
+                    replacing: String::new(),
                 },
                 collect_for(fidelity()),
             );

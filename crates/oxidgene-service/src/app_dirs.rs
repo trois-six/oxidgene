@@ -100,6 +100,13 @@ impl AppDirs {
         self.state.join("archives-webview")
     }
 
+    /// What each replacement of a Geneanet tree kept: the tree before it,
+    /// and the file sent.
+    #[must_use]
+    pub fn geneanet_backups(&self) -> PathBuf {
+        self.data.join("geneanet-backups")
+    }
+
     /// The Geneanet window's web profile, apart from the application's: its
     /// sign-in, kept until Geneanet ends it or the tree is unlinked.
     #[must_use]

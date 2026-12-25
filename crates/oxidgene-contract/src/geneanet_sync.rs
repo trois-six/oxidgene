@@ -253,6 +253,21 @@ pub enum GeneanetRefusalReason {
     OneSpouse,
 }
 
+/// What starts the replacement of the Geneanet tree.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(
+    feature = "graphql",
+    derive(async_graphql::InputObject),
+    graphql(name = "GeneanetPushInput")
+)]
+pub struct GeneanetPushStart {
+    /// The Geneanet tree's export kept before the replacement, a `.gw` file
+    /// or the ZIP archive Geneanet downloads it in, base64-encoded: read
+    /// again, to say how many persons the replacement replaces.
+    #[serde(default)]
+    pub backup_base64: Option<String>,
+}
+
 /// The file that replaces the Geneanet tree, or why there is none
 /// (docs/geneanet-sync.md §9.2).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -268,6 +283,10 @@ pub struct GeneanetPush {
     pub gw: Option<String>,
     /// The name to save it under.
     pub file_name: Option<String>,
+    /// How many persons the file holds.
+    pub persons: u32,
+    /// How many the backup of the Geneanet tree holds, when one was given.
+    pub persons_on_geneanet: Option<u32>,
     /// What the file could not hold, one line each.
     pub warnings: Vec<String>,
     /// Why there is no file.
@@ -283,7 +302,8 @@ pub struct GeneanetPush {
     graphql(name = "GeneanetLinkInput")
 )]
 pub struct GeneanetLinkStart {
-    /// The `.gw` file, base64-encoded.
+    /// The `.gw` file, or the ZIP archive Geneanet downloads it in,
+    /// base64-encoded.
     pub gw_base64: String,
     pub file_name: String,
     /// The GeneWeb base name.

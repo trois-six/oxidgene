@@ -88,10 +88,7 @@ impl LinkSession {
         start: GeneanetLinkStart,
         relink: bool,
     ) -> Result<(Self, GeneanetStep), OxidGeneError> {
-        use base64::Engine as _;
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(start.gw_base64.as_bytes())
-            .map_err(|_| OxidGeneError::Validation("the export is not base64".to_owned()))?;
+        let bytes = export_bytes(&start.gw_base64)?;
         // The day of the export, which Geneanet's name for it gives: what
         // changed on Geneanet since is read at the first sync. A link after
         // a replacement takes a fresh export, and the replacement's own
@@ -849,6 +846,57 @@ impl LinkSession {
         )
         .await
     }
+}
+
+/// The most a zipped export may unpack to: many times the largest tree.
+const EXPORT_MAX: u64 = 512 * 1024 * 1024;
+
+/// The `.gw` file of an export given in base64, taken out of the ZIP
+/// archive Geneanet downloads it in when it is one.
+fn export_bytes(encoded: &str) -> Result<Vec<u8>, OxidGeneError> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(encoded.as_bytes())
+        .map_err(|_| OxidGeneError::Validation("the export is not base64".to_owned()))?;
+    if bytes.starts_with(b"PK\x03\x04") {
+        unzipped(bytes).ok_or_else(|| {
+            OxidGeneError::Validation("the archive holds no readable .gw file".to_owned())
+        })
+    } else {
+        Ok(bytes)
+    }
+}
+
+/// The first `.gw` file of a ZIP archive.
+fn unzipped(archive: Vec<u8>) -> Option<Vec<u8>> {
+    use std::io::Read as _;
+    let mut archive = zip::ZipArchive::new(std::io::Cursor::new(archive)).ok()?;
+    let named_gw = |archive: &mut zip::ZipArchive<_>, at: usize| {
+        let file = archive.by_index(at).ok()?;
+        let name = file.name().ok()?;
+        let extension = std::path::Path::new(name.as_ref()).extension()?;
+        extension.eq_ignore_ascii_case("gw").then_some(at)
+    };
+    let at = (0..archive.len()).find_map(|at| named_gw(&mut archive, at))?;
+    let mut gw = Vec::new();
+    let file = archive.by_index(at).ok()?;
+    let read = file.take(EXPORT_MAX + 1).read_to_end(&mut gw).ok()?;
+    (u64::try_from(read).ok()? <= EXPORT_MAX).then_some(gw)
+}
+
+/// How many persons an export given in base64 holds.
+pub(super) async fn persons_of(encoded: &str) -> Result<u32, OxidGeneError> {
+    count_persons(export_bytes(encoded)?).await
+}
+
+/// How many persons the `.gw` file `gw` holds, as a link would read it.
+pub(super) async fn count_persons(gw: Vec<u8>) -> Result<u32, OxidGeneError> {
+    crate::service::background_job::parse_off_thread("geneweb", move || {
+        let (database, _) = oxidgene_geneanet::parse_gw(&gw, "export.gw")
+            .map_err(|error| OxidGeneError::Validation(error.to_string()))?;
+        Ok(u32::try_from(database.persons.len()).unwrap_or(u32::MAX))
+    })
+    .await
 }
 
 /// The export `bytes`, named `file_name`, as a `.gw` import of it into

@@ -1980,6 +1980,7 @@ impl TreeMutation {
         &self,
         ctx: &Context<'_>,
         tree_id: ID,
+        input: Option<oxidgene_contract::geneanet_sync::GeneanetPushStart>,
     ) -> Result<oxidgene_contract::geneanet_sync::GeneanetPush> {
         boxed(async move {
             let tree_id = live_tree(ctx, &tree_id).await?;
@@ -1987,6 +1988,7 @@ impl TreeMutation {
                 db_from_ctx(ctx),
                 super::types::geneanet_sync_from_ctx(ctx),
                 tree_id,
+                input.unwrap_or_default(),
             )
             .await?)
         })

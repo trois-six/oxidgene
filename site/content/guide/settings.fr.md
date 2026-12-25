@@ -121,14 +121,14 @@ Ce que vous laissez est listé à nouveau la fois suivante. La revue se termine 
 
 ### Remplacer votre arbre Geneanet
 
-Pour envoyer d’un coup vos modifications faites dans OxidGene, vous pouvez remplacer votre arbre Geneanet par celui-ci. C’est une opération exceptionnelle : elle remplace l’unique arbre de votre compte. Geneanet garde les liens de vos photos et documents, sauf ceux des personnes renommées depuis, qu’il liste pour que vous les reliiez. Ce que Geneanet garde et qu’un fichier GeneWeb ne peut pas contenir peut être perdu, et seul un compte Premium peut restaurer l’arbre précédent : téléchargez-en d’abord un export GeneWeb. Le fichier ne contient pas d’images : les nouvelles photos et les nouveaux documents partent un par un, avec **Écrire chaque modification sur Geneanet** activé.
+Quand **Écrire chaque modification sur Geneanet** est désactivé, vos modifications faites dans OxidGene partent d’un coup : cet arbre remplace votre arbre Geneanet. Tout l’arbre part, quels que soient vos choix dans la revue. Geneanet garde les liens de vos photos et documents, sauf ceux des personnes renommées depuis, qu’il liste pour que vous les reliiez. Ce qu’un fichier GeneWeb ne peut pas contenir peut être perdu. Les nouvelles photos et les nouveaux documents ne partent pas ainsi, mais un par un avec l’option activée.
 
-1. Cliquez sur **Synchroniser** et **Appliquez** ce qui a changé sur Geneanet : le remplacement le perdrait. **Remplacer mon arbre Geneanet** apparaît après **Appliquer** dès que rien de ce qui a changé sur Geneanet n’est laissé de côté, et dans une revue qui ne liste rien pour OxidGene. Le fichier contient tout votre arbre, quels que soient vos choix dans la revue.
-2. Cliquez sur **Remplacer mon arbre Geneanet**, lisez l’avertissement et confirmez. Enregistrez le fichier qu’écrit OxidGene (`<votre arbre>.gw`) ; la carte liste ce que le fichier n’a pas pu contenir.
-3. Dans la fenêtre Geneanet, qui s’ouvre sur les opérations de votre arbre, choisissez « Remplacer l’arbre » et envoyez le fichier. Si la fenêtre n’est pas sur cette page, ouvrez-la depuis votre arbre. Vérifiez le nombre d’individus que Geneanet affiche à la fin ; s’il signale des documents mal reliés, suivez son bouton pour choisir leurs personnes.
-4. Quand Geneanet a reconstruit votre arbre, téléchargez-en un nouvel export GeneWeb et cliquez sur **Relier après le remplacement**. OxidGene retrouve chaque personne par sa clé et repart de l’export : la synchronisation suivante ne liste, sous **Vers Geneanet**, que ce que Geneanet a changé en lisant le fichier.
+1. Cliquez sur **Synchroniser**, et choisissez un sens pour tout ce qui a changé sur Geneanet : le remplacement le perdrait.
+2. Cliquez sur **Appliquer et remplacer mon arbre Geneanet**. OxidGene applique vos choix, vérifie que rien d’autre n’a changé sur Geneanet et télécharge une sauvegarde de votre arbre Geneanet.
+3. Lisez la confirmation, qui donne le nombre de personnes des deux arbres et le dossier de la sauvegarde, puis confirmez. Rien n’est envoyé avant.
+4. Laissez la fenêtre Geneanet ouverte pendant que Geneanet reconstruit votre arbre. OxidGene retrouve ensuite chaque personne sur Geneanet et relie les deux arbres. Si des documents ont perdu leur personne, un bouton ouvre la page Geneanet où la choisir.
 
-Tant que vous n’avez pas relié, l’arbre ne se synchronise pas. Si vous n’avez pas envoyé le fichier, cliquez sur **Annuler le remplacement**.
+**Appliquer seulement dans OxidGene** reprend ce qui a changé sur Geneanet sans rien envoyer. Si le remplacement est interrompu après l’envoi du fichier, la carte propose de le terminer ; d’ici là, l’arbre ne se synchronise pas.
 
 ## Paramètres de l’application
 

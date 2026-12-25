@@ -47,8 +47,8 @@ use oxidgene_geneanet::{is_geneanet_host, script};
 use oxidgene_service::workdir::WorkDir;
 use oxidgene_ui::api::GeneanetRequest;
 use oxidgene_ui::geneanet::{
-    Collect, GeneanetBridge, GeneanetCollector, GeneanetEvent, GeneanetFailure, SyncWindowEvent,
-    WindowStrings,
+    Collect, GeneanetBridge, GeneanetCollector, GeneanetEvent, GeneanetFailure, KeptFile,
+    SyncWindowEvent, TreeOperation, TreePage, WindowStrings,
 };
 
 use crate::geneanet_sync::{Opening, Said, SyncWindow, opening};
@@ -127,6 +127,9 @@ enum Message {
     History(script::SyncAnswer),
     /// A write of the media API ([`script::ipc_media_at`]).
     Media(script::SyncAnswer),
+    /// An operation on the user's tree ([`script::ipc_operation`],
+    /// [`script::ipc_replace_tree`]).
+    Operation(script::SyncAnswer),
 }
 
 /// Something the UI asked for, waiting for the event loop to pick it up.
@@ -147,8 +150,10 @@ enum Request {
     RunSync(Vec<GeneanetRequest>),
     /// Done with it for now: hide it, keeping its session for the next.
     ParkSync,
-    /// Show it as a browser on the page where Geneanet replaces the tree.
-    OpenReplacement(WindowStrings),
+    /// Show it as a browser on a page of the user's Geneanet tree.
+    OpenPage(WindowStrings, TreePage),
+    /// Run an operation on the user's Geneanet tree in it.
+    RunOperation(u32, TreeOperation),
     /// Close the windows and forget the account signed in to.
     SignOut,
 }
@@ -163,7 +168,7 @@ type Inbox = Arc<Mutex<Vec<Message>>>;
 ///
 /// It cannot open the window itself — that needs the event loop — so all it
 /// does is queue the request.
-struct QueueingCollector(Pending);
+struct QueueingCollector(Pending, PathBuf);
 
 impl GeneanetCollector for QueueingCollector {
     fn start(
@@ -218,9 +223,33 @@ impl GeneanetCollector for QueueingCollector {
         }
     }
 
-    fn open_replacement(&self, strings: WindowStrings) {
+    fn run_operation(&self, id: u32, operation: TreeOperation) {
         if let Ok(mut pending) = self.0.lock() {
-            pending.push(Request::OpenReplacement(strings));
+            pending.push(Request::RunOperation(id, operation));
+        }
+    }
+
+    fn keep_file(&self, base: &str, kind: KeptFile, bytes: &[u8]) -> bool {
+        let name = kept_name(base, kind, chrono::Local::now().naive_local());
+        std::fs::create_dir_all(&self.1)
+            .and_then(|()| std::fs::write(self.1.join(name), bytes))
+            .inspect_err(|failure| {
+                warn!(
+                    error = "geneanet_backup",
+                    kind = ?failure.kind(),
+                    "could not keep a file of a Geneanet tree's replacement"
+                );
+            })
+            .is_ok()
+    }
+
+    fn kept_folder(&self) -> String {
+        self.1.display().to_string()
+    }
+
+    fn open_page(&self, strings: WindowStrings, page: TreePage) {
+        if let Ok(mut pending) = self.0.lock() {
+            pending.push(Request::OpenPage(strings, page));
         }
     }
 }
@@ -251,6 +280,19 @@ struct Session {
     work_dir: WorkDir,
     /// How many have been written, which is also how they are named.
     written: usize,
+}
+
+/// The name of a file kept of a replacement of the tree `base` at `at`.
+fn kept_name(base: &str, kind: KeptFile, at: chrono::NaiveDateTime) -> String {
+    let base: String = base
+        .chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c } else { '_' })
+        .collect();
+    let at = at.format("%Y-%m-%d_%H-%M-%S");
+    match kind {
+        KeptFile::Before => format!("{base}_{at}_geneanet.zip"),
+        KeptFile::Sent => format!("{base}_{at}_oxidgene.gw"),
+    }
 }
 
 /// The Geneanet windows' web profile, apart from the application's: the
@@ -435,6 +477,7 @@ impl Session {
 pub fn install<T: 'static>(
     work_dir: WorkDir,
     profile: PathBuf,
+    kept: PathBuf,
 ) -> (
     GeneanetBridge,
     impl FnMut(&Event<'_, T>, &EventLoopWindowTarget<T>) + 'static,
@@ -442,7 +485,7 @@ pub fn install<T: 'static>(
     let pending: Pending = Arc::new(Mutex::new(Vec::new()));
     let inbox: Inbox = Arc::new(Mutex::new(Vec::new()));
 
-    let bridge = GeneanetBridge::new(Arc::new(QueueingCollector(Arc::clone(&pending))));
+    let bridge = GeneanetBridge::new(Arc::new(QueueingCollector(Arc::clone(&pending), kept)));
 
     let mut windows = Windows {
         session: None,
@@ -557,7 +600,12 @@ impl Windows {
                     sync.park();
                 }
             }
-            Request::OpenReplacement(strings) => self.open_replacement(target, strings),
+            Request::OpenPage(strings, page) => self.open_page(target, strings, page),
+            Request::RunOperation(id, operation) => {
+                if let Some(sync) = self.sync.as_mut() {
+                    sync.operate(id, operation);
+                }
+            }
             Request::RunSync(requests) => {
                 if let Some(sync) = self.sync.as_mut() {
                     sync.run(requests);
@@ -583,20 +631,20 @@ impl Windows {
         }
     }
 
-    /// Shows the synchronisation's window on the page where Geneanet
-    /// replaces the tree: the parked one, else a new one, signed in first.
+    /// Shows the synchronisation's window on a page of the user's tree: the parked one, else a new one, signed in first.
     /// Neither a link or a sync using the window nor the import's window
     /// gives way to it.
-    fn open_replacement<T: 'static>(
+    fn open_page<T: 'static>(
         &mut self,
         target: &EventLoopWindowTarget<T>,
         strings: WindowStrings,
+        page: TreePage,
     ) {
         if self.session.is_some() {
             return;
         }
         match self.sync.as_mut() {
-            Some(sync) if sync.is_parked() => sync.browse_replacement(),
+            Some(sync) if sync.is_parked() => sync.browse(page),
             Some(_) => {}
             None => {
                 // Nobody listens to a window the user browses.
@@ -610,7 +658,7 @@ impl Windows {
                     Arc::clone(&self.inbox),
                 );
                 if let Some(sync) = self.sync.as_mut() {
-                    sync.browse_replacement();
+                    sync.browse(page);
                 }
             }
         }
@@ -661,9 +709,10 @@ fn said(message: Message) -> Option<Said> {
             base,
             sosa_reference,
         },
-        Message::Saisie(reply) | Message::History(reply) | Message::Media(reply) => {
-            Said::Reply(reply)
-        }
+        Message::Saisie(reply)
+        | Message::History(reply)
+        | Message::Media(reply)
+        | Message::Operation(reply) => Said::Reply(reply),
         Message::Collected { data } => Said::Collected(data),
         Message::Error { .. } => Said::CollectionFailed,
         Message::Fetched { url, data, error } => Said::Fetched { url, data, error },
@@ -793,7 +842,8 @@ fn handle(session: &mut Option<Session>, message: Message) -> Option<Session> {
         | Message::Tree { .. }
         | Message::Saisie(_)
         | Message::History(_)
-        | Message::Media(_) => None,
+        | Message::Media(_)
+        | Message::Operation(_) => None,
     }
 }
 
@@ -1161,6 +1211,21 @@ mod tests {
             Message::Sized { sizes } => assert_eq!(sizes.get("16053569"), Some(&69122)),
             other => panic!("got {other:?}"),
         }
+    }
+
+    #[test]
+    fn a_kept_file_is_named_by_its_tree_side_and_time() {
+        let at = chrono::NaiveDate::from_ymd_opt(2026, 1, 2)
+            .and_then(|day| day.and_hms_opt(3, 4, 5))
+            .expect("a time");
+        assert_eq!(
+            kept_name("base_a", KeptFile::Before, at),
+            "base_a_2026-01-02_03-04-05_geneanet.zip"
+        );
+        assert_eq!(
+            kept_name("../a b", KeptFile::Sent, at),
+            "___a_b_2026-01-02_03-04-05_oxidgene.gw"
+        );
     }
 
     #[test]

@@ -64,11 +64,11 @@ pub use oxidgene_contract::geneanet_sync::{
     GeneanetAnswer, GeneanetAnswers, GeneanetApply, GeneanetChangeKind, GeneanetEventLabel,
     GeneanetEventOf, GeneanetFieldChoice, GeneanetLinkChoices, GeneanetLinkProposal,
     GeneanetLinkStart, GeneanetManualMatch, GeneanetMediaChange, GeneanetMediaChangeKind,
-    GeneanetMediaRecord, GeneanetOrphanDeposit, GeneanetPush, GeneanetRead, GeneanetReceipt,
-    GeneanetRecordChange, GeneanetRecordKind, GeneanetRefusal, GeneanetRefusalReason,
-    GeneanetRequest, GeneanetRequestKind, GeneanetResolution, GeneanetReview, GeneanetReviewLine,
-    GeneanetReviewRecord, GeneanetSide, GeneanetStatus, GeneanetStep, GeneanetSyncFailure,
-    GeneanetSyncPhase, GeneanetUnmatched, GeneanetUnsentMedium,
+    GeneanetMediaRecord, GeneanetOrphanDeposit, GeneanetPush, GeneanetPushStart, GeneanetRead,
+    GeneanetReceipt, GeneanetRecordChange, GeneanetRecordKind, GeneanetRefusal,
+    GeneanetRefusalReason, GeneanetRequest, GeneanetRequestKind, GeneanetResolution,
+    GeneanetReview, GeneanetReviewLine, GeneanetReviewRecord, GeneanetSide, GeneanetStatus,
+    GeneanetStep, GeneanetSyncFailure, GeneanetSyncPhase, GeneanetUnmatched, GeneanetUnsentMedium,
 };
 pub use oxidgene_contract::import::{GeneanetImportSummary, ImportSummary, IsolatedPerson};
 pub use oxidgene_contract::job::{
@@ -4197,10 +4197,14 @@ impl ApiClient {
 
     /// The file that replaces the Geneanet tree, or why there is none;
     /// marks the replacement pending.
-    pub async fn start_geneanet_push(&self, tree_id: Uuid) -> Result<GeneanetPush, ApiError> {
+    pub async fn start_geneanet_push(
+        &self,
+        tree_id: Uuid,
+        start: &GeneanetPushStart,
+    ) -> Result<GeneanetPush, ApiError> {
         self.post(
             &format!("/api/v1/trees/{tree_id}/geneanet/sync/push"),
-            &serde_json::json!({}),
+            start,
         )
         .await
     }

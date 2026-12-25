@@ -2592,7 +2592,7 @@ async fn a_person_geneanet_does_not_find_is_listed_and_read_again() {
 
     // Replacing the Geneanet tree would lose what was not read.
     let push = fixture
-        .call(Method::POST, "/geneanet/sync/push", None)
+        .call(Method::POST, "/geneanet/sync/push", Some(json!({})))
         .await;
     assert_eq!(push["failure"], "review_pending", "{push}");
 
@@ -2813,7 +2813,7 @@ async fn the_geneanet_tree_is_replaced_only_after_a_review_with_nothing_for_oxid
     let status = changed.call(Method::GET, "/geneanet/sync", None).await;
     assert_eq!(status["can_replace"], false, "{status}");
     let push = changed
-        .call(Method::POST, "/geneanet/sync/push", None)
+        .call(Method::POST, "/geneanet/sync/push", Some(json!({})))
         .await;
     assert_eq!(push["failure"], "review_pending", "{push}");
     assert!(push["gw"].is_null());
@@ -2842,7 +2842,7 @@ async fn the_geneanet_tree_is_replaced_only_after_a_review_with_nothing_for_oxid
     fixture.link(FAMILY_GW, vec![kept_local]).await;
     // No review held.
     let push = fixture
-        .call(Method::POST, "/geneanet/sync/push", None)
+        .call(Method::POST, "/geneanet/sync/push", Some(json!({})))
         .await;
     assert_eq!(push["failure"], "review_pending", "{push}");
     let review = sync_unchanged(&fixture).await;
@@ -2852,7 +2852,7 @@ async fn the_geneanet_tree_is_replaced_only_after_a_review_with_nothing_for_oxid
     assert!(status["replaced_at"].is_null());
 
     let push = fixture
-        .call(Method::POST, "/geneanet/sync/push", None)
+        .call(Method::POST, "/geneanet/sync/push", Some(json!({})))
         .await;
     assert!(push["failure"].is_null(), "{push}");
     assert_eq!(push["file_name"], "base_a.gw");
@@ -2880,7 +2880,7 @@ async fn the_geneanet_tree_is_replaced_only_after_a_review_with_nothing_for_oxid
         .await;
     assert_eq!(step["failure"], "replacement_pending", "{step}");
     let push = fixture
-        .call(Method::POST, "/geneanet/sync/push", None)
+        .call(Method::POST, "/geneanet/sync/push", Some(json!({})))
         .await;
     assert_eq!(push["failure"], "replacement_pending", "{push}");
 
@@ -2932,7 +2932,7 @@ async fn a_tree_is_linked_again_after_its_geneanet_tree_is_replaced() {
     let old: HashSet<Uuid> = fixture.bases().await.iter().map(|base| base.id).collect();
     sync_unchanged(&fixture).await;
     let push = fixture
-        .call(Method::POST, "/geneanet/sync/push", None)
+        .call(Method::POST, "/geneanet/sync/push", Some(json!({})))
         .await;
     assert!(push["failure"].is_null(), "{push}");
     let gw = push["gw"].as_str().unwrap().to_owned();
@@ -3009,7 +3009,7 @@ async fn a_review_applied_whole_lets_the_tree_be_replaced() {
     let receipt = fixture.apply(json!({})).await;
     assert_eq!(receipt["can_replace"], false, "{receipt}");
     let push = fixture
-        .call(Method::POST, "/geneanet/sync/push", None)
+        .call(Method::POST, "/geneanet/sync/push", Some(json!({})))
         .await;
     assert_eq!(push["failure"], "review_pending", "{push}");
 
@@ -3024,9 +3024,63 @@ async fn a_review_applied_whole_lets_the_tree_be_replaced() {
     .await;
     assert_eq!(data["geneanetSyncStatus"]["canReplace"], true);
     let push = fixture
-        .call(Method::POST, "/geneanet/sync/push", None)
+        .call(Method::POST, "/geneanet/sync/push", Some(json!({})))
         .await;
     assert!(push["failure"].is_null(), "{push}");
+}
+
+/// The export of the Geneanet tree kept before its replacement is read
+/// again, plain or in Geneanet's ZIP archive: the file and it say how many
+/// persons they hold, by REST and GraphQL. One that cannot be read replaces
+/// nothing.
+#[tokio::test]
+async fn a_replacement_counts_the_persons_of_both_sides() {
+    use std::io::Write as _;
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    sync_unchanged(&fixture).await;
+    let encode = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+    for broken in [encode(b"PK\x03\x04"), "not base64".to_owned()] {
+        let (code, _) = send(
+            &fixture.app,
+            Method::POST,
+            &fixture.uri("/geneanet/sync/push"),
+            Some(json!({ "backup_base64": broken })),
+        )
+        .await;
+        assert_eq!(code, StatusCode::BAD_REQUEST);
+    }
+    let mut zip = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    zip.start_file("base_a.gw", zip::write::SimpleFileOptions::default())
+        .unwrap();
+    zip.write_all(FAMILY_GW.as_bytes()).unwrap();
+    let zipped = encode(zip.finish().unwrap().get_ref());
+    let push = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/push",
+            Some(json!({ "backup_base64": zipped })),
+        )
+        .await;
+    assert!(push["failure"].is_null(), "{push}");
+    assert_eq!(push["persons"], 4, "{push}");
+    assert_eq!(push["persons_on_geneanet"], 4, "{push}");
+
+    fixture
+        .call(Method::DELETE, "/geneanet/sync/push", None)
+        .await;
+    sync_unchanged(&fixture).await;
+    let data = gql_ok(
+        &fixture.app,
+        "mutation($t: ID!, $i: GeneanetPushInput) {
+            startGeneanetPush(treeId: $t, input: $i) { persons personsOnGeneanet }
+        }",
+        json!({ "t": fixture.tree.clone(), "i": { "backupBase64": encode(FAMILY_GW.as_bytes()) } }),
+    )
+    .await;
+    assert_eq!(data["startGeneanetPush"]["persons"], 4, "{data}");
+    assert_eq!(data["startGeneanetPush"]["personsOnGeneanet"], 4, "{data}");
 }
 
 /// GraphQL replaces the Geneanet tree and cancels the replacement as REST

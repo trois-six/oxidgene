@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-25T22:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T23:30:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -927,9 +927,9 @@ OxidGene writes the merged tree as a file that Geneanet's "Remplacer
 l'arbre" takes[^geneanet-help-update] — the tree's GeneWeb export
 ([API Contract, GeneWeb export](api.md#geneweb-export)), read whole with
 nothing left out for privacy, without the persons left out of the
-synchronisation (`local_only`) — and the user sends it themselves in the
-window, replacing the account's only tree (§2). It is an exceptional
-action, behind a confirmation that says what it puts at risk. Geneanet keeps
+synchronisation (`local_only`) — and sends it in the window, replacing the
+account's only tree (§2), behind a confirmation that says what it puts at
+risk. Geneanet keeps
 the media and their links across a replacement, by the GeneWeb key the file
 keeps for every person (observed 2026-12-25 on a fictitious tree, §12, V5):
 the references keep their ids, boxes and transcripts, homonyms and accented
@@ -943,33 +943,50 @@ Geneanet announces a success even for a file it read no person in: the
 number of persons it shows is what tells. Record-by-record writes (§9.1)
 touch none of this.
 
-1. **Nothing of Geneanet's is lost.** The file is written only while the
-   review of the sync just run is held and lists nothing for OxidGene, or
-   was just applied and left nothing of Geneanet's (the receipt's
-   `can_replace`; what was kept from OxidGene's side in a conflict is
-   settled, not left): no
-   record changed on Geneanet, no rename, no media
-   change, no person Geneanet did not find by their key (otherwise
-   `review_pending`). The user synchronises and applies
-   first; a review listing only OxidGene's changes is the one to replace
-   from.
-2. **The file.** OxidGene answers the `.gw`, the name to save it under
-   (`<base>.gw`) and what the file could not hold, and marks the
-   replacement pending (`geneanet_link.replaced_at`, §4); the review held
-   goes. The user saves the file; saving nothing cancels the replacement.
-   The window shows itself as a browser on the tree's page where Geneanet
-   replaces it (`my-tree/operations/update`), for the user
-   to send it.
-3. **Pending.** The tree syncs no more (`replacement_pending`) and offers
-   instead the link after the replacement and the replacement's
-   cancellation, which clears `replaced_at` when the user did not send the
-   file.
-4. **The link after the replacement.** The replacement rebuilds the base
+While the record writes are off, the review's Apply does it all, and the
+card offers it at any time. The interface leads the conversation
+(`geneanet_settings/replacement.rs`): the requests on the tree's operations
+are built there and run by the window, the rest is the server's.
+
+1. **The review is applied**, when there is one. It goes on only when that
+   leaves nothing of Geneanet's (the receipt's `can_replace`; what was kept
+   from OxidGene's side in a conflict is settled, not left).
+2. **Nothing of Geneanet's is lost.** A sync is run: its review must list
+   nothing for OxidGene: no record changed on Geneanet, no rename, no media
+   change, no person Geneanet did not find by their key. Otherwise the
+   review shows, and the server refuses the file (`review_pending`).
+3. **The Geneanet tree is kept.** The window asks for its export (`POST
+   my-tree/operations/api/export`, `type` `tree`, `format` `geneweb`), whose
+   answer gives a key, and reads `…/export/download/<key>` every 5 seconds:
+   a page until the export is ready, then a ZIP archive holding the `.gw`.
+   The archive is written as it is to `geneanet-backups/` in the data
+   directory (`architecture.md` §8.3), then the file sent beside it;
+   OxidGene deletes neither. A file that cannot be written ends the
+   replacement.
+4. **The file.** The server reads the backup again, refusing one it cannot,
+   answers the `.gw`, how many persons it and the backup hold, and what the
+   file could not hold, and marks the replacement pending
+   (`geneanet_link.replaced_at`, §4); the review held goes.
+5. **The confirmation** gives both numbers of persons and the backup's
+   folder. Declined, or when sending fails, the mark is taken back and
+   nothing was replaced.
+6. **Sending.** On `my-tree/operations/update`, a script gives the file to
+   the page's own form, mode `replace`, with the option that rewrites the
+   capitals of the given names off: Geneanet turns it on by default. The
+   form uploads the file as it does for the user. A page that shows the end
+   of an earlier replacement has no form: it is loaded once more.
+7. **Waiting.** The same page holds the element `progress-step-10` while
+   Geneanet rebuilds the tree, whatever the language; it is read every 5
+   seconds, for an hour at most.
+8. **The link after the replacement.** The replacement rebuilds the base
    on Geneanet: its indexes change, and its history holds the replacement's
-   own entries. Once Geneanet has rebuilt it, the user links the tree again
-   to a fresh export (§5): the same base (otherwise `wrong_tree`), the same
+   own entries. The tree is linked again to a fresh export (§5), read as in
+   step 3: the same base (otherwise `wrong_tree`), the same
    matching — the recorded keys first, a person created in OxidGene since by
-   their name, years and parents under the key the file gave them. Its
+   their name, years and parents under the key the file gave them. When
+   every person of either side has theirs on the other, which is what says
+   that the replacement is whole, it is confirmed at once; otherwise the
+   matching shows. The
    confirmation first drops the synchronisation's state as an unlink does,
    and the whole base: the replaced tree agrees on nothing the old base
    says. Every pair then takes the export's record as its base, the
@@ -977,6 +994,15 @@ touch none of this.
    each history as its cursors and no change history cursor, `replaced_at`
    cleared. What Geneanet changed when it read the file shows at the first
    sync as OxidGene's change, to send again.
+9. **The documents without their person**, which
+   `my-tree/operations/api/repair/get-broken-links` lists, are counted for
+   the user, who is offered Geneanet's repair page.
+
+Interrupted after step 6 — the window closed, OxidGene quit, no answer in
+time —, the tree syncs no more (`replacement_pending`). Its card offers to
+finish, which goes on from step 7; to link again to an export the user
+downloaded; Geneanet's page, to send the file kept themselves should
+Geneanet's form change; and to cancel, which clears `replaced_at`.
 
 ## 10. Media
 

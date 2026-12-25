@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-25T22:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T23:30:00Z }
 ---
 
 
@@ -683,18 +683,13 @@ apart, and offers:
   Geneanet's photographs identify outside the tree, or leaves them out with
   the media showing only them ([Geneanet Synchronisation
   §10.2](geneanet-sync.md)).
-- **Replace my Geneanet tree**, an outline danger button shown once a
-  review is held that lists nothing for OxidGene, or was applied and left
-  nothing of Geneanet's (the status's `can_replace`), here, in the review
-  and on its receipt: the replacement of [Geneanet
-  Synchronisation §9.2](geneanet-sync.md). A confirmation says that the
-  file replaces the account's only tree, that the GeneWeb keys are kept so
-  that the media links should follow, that this is not yet verified, and
-  what may be lost: the links to Geneanet's indexed archives, those of the
-  persons renamed since the import, and whatever a GeneWeb file cannot
-  hold. Confirmed, it writes the file, which the user saves (saving nothing
-  cancels it), and shows the Geneanet window as a browser on the page where
-  Geneanet replaces the tree.
+- **Replace my Geneanet tree**, an outline danger button shown while the
+  record writes are off: the replacement of [Geneanet Synchronisation
+  §9.2](geneanet-sync.md), without a review to apply first. The progress
+  line says each step: the backup, the confirmation, the sending, Geneanet
+  rebuilding the tree, the check of every person. The confirmation, the only
+  question asked, gives the number of persons of both trees, says that the
+  whole tree is sent, what may be lost, and the folder of the backup.
 - **Sign out of Geneanet**, on every state of the card: deletes the sign-in
   the window keeps, which the next opening asks for again ([Geneanet
   Synchronisation §11.2](geneanet-sync.md)).
@@ -703,13 +698,11 @@ apart, and offers:
 
 ### Being replaced
 
-While the replacement is pending, the card says since when, what to do on
-Geneanet — choose « Remplacer l'arbre », send the file, then download a
-fresh GeneWeb export once Geneanet has rebuilt the tree —, that the tree
-does not synchronise meanwhile, and what the file could not hold, when the
-page still has it. It offers **Link again after the replacement** (the link
-of **Not linked**, to the fresh export, with the same spinner), **Open the
-Geneanet page**, **Cancel the replacement** and **Unlink**.
+After a replacement interrupted once the file was sent, the card says since
+when, that the tree does not synchronise meanwhile, and the folder of the
+files kept. It offers **Finish the replacement**, **Link again with an
+export…** (the link of **Not linked**), **Open the Geneanet page**, **Cancel
+the replacement** and **Unlink**.
 
 ### Review
 
@@ -793,10 +786,15 @@ the search finds on every page, and **Untick all**:
 
 Then the count of links to Geneanet's indexed records, which stay there, and,
 when something is chosen for Geneanet while the record-writes switch is off,
-that it waits for the switch. **Apply** is enabled unless a record settled
-line by line lacks a choice, which a line says; **Later** leaves the review;
-**Replace my Geneanet tree** follows them when the review lists nothing for
-OxidGene and every person the history names was found. Apply writes what was
+how it will leave. **Apply** is enabled unless a record settled
+line by line lacks a choice, which a line says; **Later** leaves the review.
+While that switch is off and the choices leave nothing of what changed on
+Geneanet, Apply becomes **Apply and replace my Geneanet tree**, which goes on
+to the replacement, beside **Apply in OxidGene only**; a line says that the
+whole tree is sent, the records left on Nothing included. The replacement
+ends on a receipt: the persons found again on Geneanet, the documents whose
+person Geneanet lost with a button to its page, and what the file could not
+hold. Apply writes what was
 chosen for OxidGene into the tree and ends on a receipt: what changed in
 OxidGene, what waits for Geneanet, how much was left alone, and what could
 not be applied. While the record-writes switch is off, the receipt offers

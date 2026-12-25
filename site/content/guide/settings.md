@@ -121,14 +121,14 @@ What you leave out is listed again next time. The review ends with the media **d
 
 ### Replace your Geneanet tree
 
-To send your OxidGene changes all at once, you can replace your Geneanet tree with this one. It is an exceptional step: it replaces your account's only tree. Geneanet keeps the links of your photos and documents, except those of the persons renamed since, which it lists for you to link again. Anything Geneanet holds that a GeneWeb file cannot may be lost, and only a Premium account can restore the previous tree: download a GeneWeb export of it first. The file holds no pictures: new photos and documents are sent one by one, with **Write each change on Geneanet** on.
+With **Write each change on Geneanet** off, your OxidGene changes are sent all at once: this tree replaces your Geneanet tree. The whole tree is sent, whatever you chose in the review. Geneanet keeps the links of your photos and documents, except those of the persons renamed since, which it lists for you to link again. What a GeneWeb file cannot hold may be lost. New photos and documents are not sent this way, but one by one with the option on.
 
-1. Click **Synchronise** and **Apply** what changed on Geneanet: the replacement would lose it. **Replace my Geneanet tree** appears after **Apply** once nothing that changed on Geneanet is left aside, and in a review that lists nothing for OxidGene. The file holds your whole tree, whatever you chose in the review.
-2. Click **Replace my Geneanet tree**, read the warning and confirm. Save the file OxidGene writes (`<your tree>.gw`); the card lists what the file could not hold.
-3. In the Geneanet window, which opens on your tree's operations, choose « Remplacer l'arbre » and send the file. If the window is not on that page, open it from your tree. Check the number of persons Geneanet shows at the end; if it says some documents could not be linked, follow its button to choose their persons.
-4. Once Geneanet has rebuilt your tree, download a fresh GeneWeb export of it and click **Link again after the replacement**. OxidGene finds every person again by their key and starts afresh from the export: the next synchronisation lists, under **To Geneanet**, only what Geneanet changed when it read the file.
+1. Click **Synchronise**, and choose a direction for everything that changed on Geneanet: the replacement would lose it.
+2. Click **Apply and replace my Geneanet tree**. OxidGene applies your choices, checks that nothing else changed on Geneanet, and downloads a backup of your Geneanet tree.
+3. Read the confirmation, which gives the number of persons of both trees and the folder of the backup, and confirm. Nothing is sent before.
+4. Leave the Geneanet window open while Geneanet rebuilds your tree. OxidGene then finds every person again on Geneanet and links the two trees. If some documents lost their person, a button opens the Geneanet page where you choose it.
 
-Until you link again, the tree does not synchronise. If you did not send the file, click **Cancel the replacement**.
+**Apply in OxidGene only** takes what changed on Geneanet without sending anything. If the replacement is interrupted after the file was sent, the card offers to finish it; until then, the tree does not synchronise.
 
 ## Application settings
 

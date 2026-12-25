@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use dioxus::prelude::*;
 use oxidgene_core::search::fold_words;
 
-use super::{BusyButton, ReplaceButton, Tools, View, apply_review, key_label, spawn_in};
+use super::{BusyButton, Tools, View, apply_review, key_label, replacement, spawn_in};
 use crate::api::{
     ApiClient, GeneanetApply, GeneanetChangeKind, GeneanetEventLabel, GeneanetEventOf,
     GeneanetFieldChoice, GeneanetMediaChangeKind, GeneanetMediaRecord, GeneanetRead,
@@ -543,16 +543,16 @@ fn apply_body(
     }
 }
 
-/// Whether `review` lists nothing for OxidGene: the Geneanet tree can then
-/// be replaced without losing a change of Geneanet's (docs/geneanet-sync.md
-/// §9.2).
-fn replaceable(review: &GeneanetReview) -> bool {
-    let for_oxidgene = |record: &GeneanetReviewRecord| {
-        record.conflict || has(record, GeneanetChangeKind::ToOxidgene)
+/// Whether applying `choices`, with `untaken` media changes of Geneanet left,
+/// leaves nothing of what changed there: the Geneanet tree may then be
+/// replaced (docs/geneanet-sync.md §9.2). A person Geneanet did not find was
+/// not read.
+fn settles(review: &GeneanetReview, choices: &Choices, untaken: usize) -> bool {
+    let left = |record: &GeneanetReviewRecord| {
+        (record.conflict || has(record, GeneanetChangeKind::ToOxidgene))
+            && choices.get(&record.id).is_none_or(Choice::is_nothing)
     };
-    review.media.is_empty()
-        && review.read.not_found.is_empty()
-        && !review.records.iter().any(for_oxidgene)
+    untaken == 0 && review.read.not_found.is_empty() && !review.records.iter().any(left)
 }
 
 /// The review: a search over all it lists, the records under three filters,
@@ -610,8 +610,26 @@ pub(super) fn ReviewCard(
             .lists()
             .iter()
             .all(|ticks| ticks.picks.read().is_empty());
-    let replaceable = replaceable(&listed);
+    let untaken = listed.media.len() - media.take.ids().len();
+    let replaces = writes_off && settles(&listed, &choices.read(), untaken);
     let tools_replace = tools.clone();
+    let api_replace = use_context::<ApiClient>();
+    let apply_and_replace = move |()| {
+        let body = apply_body(
+            &review.peek(),
+            &choices.peek(),
+            media.lists().map(Ticks::ids),
+        );
+        let task = replacement::replace(
+            api_replace.clone(),
+            tools_replace.clone(),
+            i18n,
+            Some(body),
+            on_changed,
+        );
+        spawn_in(tools_replace.section, task);
+    };
+    let busy = working() || (tools.running)();
     let (records, ticks) = (picked().to_string(), ticked.to_string());
     let chosen = [("records", records.as_str()), ("media", ticks.as_str())];
     rsx! {
@@ -665,29 +683,61 @@ pub(super) fn ReviewCard(
                     {i18n.t_args("geneanet_sync.indexed_records", &[("count", &listed.indexed_records.to_string())])}
                 }
             }
-            if sends && writes_off {
+            if replaces {
+                p { class: "settings-card-desc", {i18n.t("geneanet_sync.replaces_whole")} }
+            } else if sends && writes_off {
                 p { class: "settings-card-desc", {i18n.t("geneanet_sync.writes_off")} }
             }
             if !complete() {
                 p { class: "settings-card-desc", {i18n.t("geneanet_sync.choose_each_conflict")} }
             }
             div { class: "geneanet-sync-actions",
-                BusyButton {
-                    label: i18n.t("geneanet_sync.apply"),
-                    busy: working(),
-                    disabled: !complete(),
-                    onclick: apply,
-                }
+                ApplyButtons { replaces, busy, complete: complete(), on_apply: apply, on_replace: apply_and_replace }
                 button {
                     class: "btn btn-outline",
                     r#type: "button",
                     onclick: move |_| { let mut view = tools.view; view.set(View::Status); },
                     {i18n.t("geneanet_sync.later")}
                 }
-                if replaceable {
-                    ReplaceButton { tools: tools_replace, disabled: working() }
-                }
             }
+        }
+    }
+}
+
+/// Apply, alone or, when `replaces`, with the replacement of the Geneanet
+/// tree beside what applies in OxidGene only.
+#[component]
+fn ApplyButtons(
+    replaces: bool,
+    busy: bool,
+    complete: bool,
+    on_apply: EventHandler<()>,
+    on_replace: EventHandler<()>,
+) -> Element {
+    let i18n = use_i18n();
+    if !replaces {
+        return rsx! {
+            BusyButton {
+                label: i18n.t("geneanet_sync.apply"),
+                busy,
+                disabled: !complete,
+                onclick: on_apply,
+            }
+        };
+    }
+    rsx! {
+        BusyButton {
+            label: i18n.t("geneanet_sync.apply_and_replace"),
+            busy,
+            disabled: !complete,
+            onclick: on_replace,
+        }
+        button {
+            class: "btn btn-outline",
+            r#type: "button",
+            disabled: busy || !complete,
+            onclick: move |_| on_apply.call(()),
+            {i18n.t("geneanet_sync.apply_only")}
         }
     }
 }
@@ -1441,6 +1491,26 @@ fn field_label(i18n: &I18n, field: &str) -> String {
 mod tests {
     use super::*;
     use crate::api::GeneanetRecordKind;
+
+    #[test]
+    fn a_review_settles_once_every_change_of_geneanet_is_chosen() {
+        let mut review = GeneanetReview {
+            records: vec![
+                record(&[GeneanetChangeKind::ToGeneanet]),
+                record(&[GeneanetChangeKind::ToOxidgene]),
+            ],
+            ..GeneanetReview::default()
+        };
+        review.records[1].id = "p:b".to_owned();
+        let mut choices = Choices::new();
+        assert!(!settles(&review, &choices, 0));
+        // What goes to Geneanet is in the file, chosen or not.
+        choices.insert("p:b".to_owned(), Choice::from_side(GeneanetSide::Geneanet));
+        assert!(settles(&review, &choices, 0));
+        assert!(!settles(&review, &choices, 1));
+        review.read.not_found.push("person_c|branch_a|0".to_owned());
+        assert!(!settles(&review, &choices, 0));
+    }
 
     fn record(kinds: &[GeneanetChangeKind]) -> GeneanetReviewRecord {
         let conflict = kinds.contains(&GeneanetChangeKind::Conflict);

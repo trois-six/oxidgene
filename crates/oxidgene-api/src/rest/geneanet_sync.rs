@@ -11,7 +11,7 @@ use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use oxidgene_contract::geneanet_sync::{
     GeneanetAnswers, GeneanetApply, GeneanetLinkChoices, GeneanetLinkProposal, GeneanetLinkStart,
-    GeneanetPush, GeneanetReceipt, GeneanetReview, GeneanetStatus, GeneanetStep,
+    GeneanetPush, GeneanetPushStart, GeneanetReceipt, GeneanetReview, GeneanetStatus, GeneanetStep,
 };
 use oxidgene_service::service::geneanet_sync::{self, SyncContext};
 use serde::Deserialize;
@@ -206,9 +206,10 @@ pub async fn review(
 pub async fn start_push(
     State(state): State<AppState>,
     Path(tree_id): Path<Uuid>,
+    Json(body): Json<GeneanetPushStart>,
 ) -> Result<Json<GeneanetPush>, ApiError> {
     Ok(Json(
-        geneanet_sync::start_push(&state.db, &state.geneanet_sync, tree_id).await?,
+        geneanet_sync::start_push(&state.db, &state.geneanet_sync, tree_id, body).await?,
     ))
 }
 

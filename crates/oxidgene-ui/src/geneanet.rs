@@ -135,6 +135,39 @@ pub struct WindowStrings {
     /// Shown once collection is done and the window is only being kept for the
     /// import — otherwise the panel would go on claiming to be working.
     pub idle: String,
+    /// Shown while the Geneanet tree is being replaced.
+    pub replacing: String,
+}
+
+/// What the synchronisation's window does on the operations of the user's
+/// Geneanet tree, answered as a request is
+/// ([`SyncWindowEvent::Answer`]; docs/geneanet-sync.md §9.2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TreeOperation {
+    /// Reads `path`, or sends it the JSON `body`; answered with the bytes,
+    /// base64-encoded.
+    Request { path: String, body: Option<String> },
+    /// Replaces the tree with a `.gw` file, base64-encoded, by the form of
+    /// Geneanet's page; answered once Geneanet took the file.
+    Replace { gw_base64: String },
+}
+
+/// A page of the user's Geneanet tree shown for them to act on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TreePage {
+    /// Where Geneanet replaces the tree with a file.
+    Replace,
+    /// Where Geneanet lists the documents whose person it lost.
+    Repair,
+}
+
+/// A file kept of a replacement, in the folder [`GeneanetCollector::kept_folder`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum KeptFile {
+    /// The export of the Geneanet tree before it, in Geneanet's ZIP archive.
+    Before,
+    /// The file OxidGene replaced it with.
+    Sent,
 }
 
 /// How much the login window has to collect.
@@ -200,13 +233,23 @@ pub trait GeneanetCollector: Send + Sync {
     /// use, or on [`Self::close`] (docs/geneanet-sync.md §11.2).
     fn park_sync(&self);
 
-    /// Shows the synchronisation's window as a browser on the page of the
-    /// user's tree where Geneanet replaces it with a file, for the user to
-    /// send the file OxidGene wrote themselves (docs/geneanet-sync.md
+    /// Runs an operation in the window opened by [`Self::open_sync`],
+    /// answered by a [`SyncWindowEvent::Answer`] of the same `id`.
+    fn run_operation(&self, id: u32, operation: TreeOperation);
+
+    /// Keeps a file of the replacement of the tree `base`, for its user
+    /// alone; whether it could.
+    fn keep_file(&self, base: &str, kind: KeptFile, bytes: &[u8]) -> bool;
+
+    /// The folder of the files kept, as the user is told of it.
+    fn kept_folder(&self) -> String;
+
+    /// Shows the synchronisation's window as a browser on a page of the
+    /// user's tree, for them to act there themselves (docs/geneanet-sync.md
     /// §9.2): the parked window, signed in, when there is one, else a new
     /// one, which goes there once the user signed in. It keeps its session
     /// while shown, and the next [`Self::open_sync`] takes it.
-    fn open_replacement(&self, strings: WindowStrings);
+    fn open_page(&self, strings: WindowStrings, page: TreePage);
 
     /// Opens the window and reports progress on `events` until it sends a
     /// terminal event ([`GeneanetEvent::Collected`],
@@ -295,8 +338,20 @@ impl GeneanetBridge {
         self.0.park_sync();
     }
 
-    pub fn open_replacement(&self, strings: WindowStrings) {
-        self.0.open_replacement(strings);
+    pub fn run_operation(&self, id: u32, operation: TreeOperation) {
+        self.0.run_operation(id, operation);
+    }
+
+    pub fn keep_file(&self, base: &str, kind: KeptFile, bytes: &[u8]) -> bool {
+        self.0.keep_file(base, kind, bytes)
+    }
+
+    pub fn kept_folder(&self) -> String {
+        self.0.kept_folder()
+    }
+
+    pub fn open_page(&self, strings: WindowStrings, page: TreePage) {
+        self.0.open_page(strings, page);
     }
 }
 

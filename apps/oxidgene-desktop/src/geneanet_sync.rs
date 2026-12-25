@@ -33,7 +33,9 @@ use dioxus::desktop::wry::WebView;
 use futures_channel::mpsc::UnboundedSender;
 use oxidgene_geneanet::script;
 use oxidgene_ui::api::{GeneanetAnswer, GeneanetRequest, GeneanetRequestKind};
-use oxidgene_ui::geneanet::{GeneanetFailure, SyncWindowEvent, WindowStrings};
+use oxidgene_ui::geneanet::{
+    GeneanetFailure, SyncWindowEvent, TreeOperation, TreePage, WindowStrings,
+};
 use tracing::warn;
 
 /// Where the window goes for a link, before the base name is known: a page
@@ -45,7 +47,11 @@ pub const LINK_TREE_URL: &str = "https://gw.geneanet.org/my-tree/operations/expo
 /// Where the user replaces their tree with a file ("Remplacer l'arbre",
 /// docs/geneanet-sync.md §9.2): the tree's operations, beside the export
 /// a link reads (observed 2026-12-25).
-pub const REPLACE_TREE_URL: &str = "https://gw.geneanet.org/my-tree/operations/update";
+const REPLACE_TREE_URL: &str = "https://gw.geneanet.org/my-tree/operations/update";
+
+/// Where Geneanet lists the documents whose person a replacement lost
+/// (observed 2026-12-25).
+const REPAIR_TREE_URL: &str = "https://gw.geneanet.org/my-tree/operations/repair";
 
 /// The media manager, where the media collection runs, and where a parked
 /// window checks that its session is still signed in: its probe says so.
@@ -87,6 +93,9 @@ enum Host {
     Gw,
     /// `www.geneanet.org`: the media collection and the media writes.
     Www,
+    /// The page of `gw.geneanet.org` where Geneanet replaces the tree, whose
+    /// form sends the file.
+    Replace,
 }
 
 fn host_of(request: &GeneanetRequest) -> Host {
@@ -149,6 +158,8 @@ pub struct SyncWindow {
     /// Whether a navigation is under way, whose page runs the queue.
     loading: bool,
     queued: Vec<GeneanetRequest>,
+    /// The operation on the user's tree waiting for its page.
+    operation: Option<(u32, TreeOperation)>,
     /// The id of the media collection's request, while it runs.
     collection: Option<u32>,
     /// The ids of the media being fetched, by address.
@@ -187,6 +198,7 @@ impl SyncWindow {
             host: Host::Www,
             loading: false,
             queued: Vec::new(),
+            operation: None,
             collection: None,
             fetches: HashMap::new(),
             sent: HashMap::new(),
@@ -210,6 +222,7 @@ impl SyncWindow {
         self.window.set_visible(false);
         self.parked = true;
         self.queued.clear();
+        self.operation = None;
         self.collection = None;
         self.fetches.clear();
         self.sent.clear();
@@ -238,16 +251,19 @@ impl SyncWindow {
         self.go(Host::Www);
     }
 
-    /// Shows the window, parked, as a browser on the page where Geneanet
-    /// replaces the tree with a file, for the user to send it themselves:
-    /// it keeps its session and says nothing to anyone; a window not yet
+    /// Shows the window, parked, as a browser on a page of the user's tree,
+    /// for them to act there themselves: it keeps its session and says nothing to anyone; a window not yet
     /// signed in goes there once signed in.
-    pub fn browse_replacement(&mut self) {
+    pub fn browse(&mut self, page: TreePage) {
+        let url = match page {
+            TreePage::Replace => REPLACE_TREE_URL,
+            TreePage::Repair => REPAIR_TREE_URL,
+        };
         self.park();
         if self.signed_in {
-            self.navigate(REPLACE_TREE_URL);
+            self.navigate(url);
         } else {
-            self.browse_to = Some(REPLACE_TREE_URL);
+            self.browse_to = Some(url);
         }
         self.show_browser();
     }
@@ -365,6 +381,39 @@ impl SyncWindow {
             self.loading = false;
             self.draw_status();
             self.run_queued();
+            self.run_operation();
+        }
+    }
+
+    /// Runs an operation on the user's tree. The page that replaces it is
+    /// loaded afresh, its form being gone once it has served.
+    pub fn operate(&mut self, id: u32, operation: TreeOperation) {
+        self.status(self.strings.replacing.clone());
+        let replaces = matches!(operation, TreeOperation::Replace { .. });
+        self.operation = Some((id, operation));
+        if replaces {
+            self.go(Host::Replace);
+        } else if self.host == Host::Www {
+            self.go(Host::Gw);
+        } else if !self.loading {
+            self.run_operation();
+        }
+    }
+
+    /// Runs the operation waiting, the window being on its page.
+    fn run_operation(&mut self) {
+        let Some((id, operation)) = self.operation.take() else {
+            return;
+        };
+        self.sent.insert(id, Instant::now());
+        let id = u64::from(id);
+        match operation {
+            TreeOperation::Request { path, body } => {
+                self.eval(&script::ipc_operation(id, &path, body.as_deref()));
+            }
+            TreeOperation::Replace { gw_base64 } => {
+                self.eval(&script::ipc_replace_tree(id, &gw_base64));
+            }
         }
     }
 
@@ -449,6 +498,7 @@ impl SyncWindow {
         let url = match host {
             Host::Gw => tree_url(self.base.as_deref()),
             Host::Www => MEDIA_URL.to_owned(),
+            Host::Replace => REPLACE_TREE_URL.to_owned(),
         };
         self.host = host;
         self.loading = true;

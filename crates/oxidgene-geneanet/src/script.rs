@@ -623,8 +623,114 @@ pub fn ipc_history_at(id: u64, url: &str) -> String {
     )
 }
 
-/// What [`ipc_saisie`], [`ipc_history`] and [`ipc_media_at`] send back over
-/// IPC.
+/// The path every request on the tree's operations is under.
+const OPERATIONS: &str = "/my-tree/operations/";
+
+/// One request on the tree's operations (docs/geneanet-sync.md §9.2): `path`
+/// read, or sent `body`, a JSON text. The answer's bytes are sent back
+/// base64-encoded: `{kind: 'operation', id, status, data}`, or `{…, error}`
+/// ([`SyncReply`]).
+///
+/// Evaluated on a page of `gw.geneanet.org`. A path outside the operations
+/// is refused without a request.
+pub fn ipc_operation(id: u64, path: &str, body: Option<&str>) -> String {
+    let allowed = path.starts_with(OPERATIONS) && !path.contains("..");
+    let path = json_string(if allowed { path } else { "" });
+    let body = body.map_or_else(|| "null".to_owned(), json_string);
+    format!(
+        r"
+(async () => {{
+  const send = (m) => window.ipc.postMessage(JSON.stringify(m));
+{ENCODE}
+  try {{
+    const path = {path};
+    const body = {body};
+    if (!path) throw new Error('not an operation');
+    const r = await fetch(path, {{
+      method: body === null ? 'GET' : 'POST',
+      credentials: 'same-origin',
+      headers: body === null
+        ? {{}}
+        : {{ 'Accept': 'application/json', 'Content-Type': 'application/json' }},
+      body: body === null ? undefined : body
+    }});
+    if (r.ok) {{
+      send({{ kind: 'operation', id: {id}, status: r.status, data: encode(await r.arrayBuffer()) }});
+    }} else {{
+      send({{ kind: 'operation', id: {id}, status: r.status, error: 'HTTP ' + r.status }});
+    }}
+  }} catch (e) {{
+    send({{ kind: 'operation', id: {id}, error: String(e && e.message ? e.message : e) }});
+  }}
+}})();
+"
+    )
+}
+
+/// Sends a `.gw` file with the page's own form, "Remplacer l'arbre"
+/// (docs/geneanet-sync.md §9.2), the given names left as the file writes
+/// them: Geneanet would otherwise rewrite their capitals. Says `{kind:
+/// 'operation', id, status: 200, data}` once Geneanet took the file, and
+/// `{…, error}` when the page has no such form or refused it: nothing is
+/// then replaced.
+///
+/// Evaluated on the page where Geneanet replaces the tree, loaded.
+pub fn ipc_replace_tree(id: u64, gw_base64: &str) -> String {
+    let gw = json_string(gw_base64);
+    format!(
+        r"
+(async () => {{
+  const send = (m) => window.ipc.postMessage(JSON.stringify(m));
+  const refuse = (why) => send({{ kind: 'operation', id: {id}, error: String(why) }});
+  try {{
+    // The page builds its form once its scripts have run.
+    let page;
+    let input;
+    for (let tries = 0; tries < 40; tries++) {{
+      const form = document.querySelector('#form-upload');
+      const scope = form && window.angular && window.angular.element(form).scope();
+      page = scope && scope.ctrl;
+      input = document.querySelector('input[type=file]');
+      if (page && page.uploadTree && page.dropzone && input) break;
+      page = undefined;
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }}
+    if (!page) {{
+      refuse('no form');
+      return;
+    }}
+    let sent = false;
+    const submit = () => {{
+      if (sent) return;
+      sent = true;
+      try {{
+        const data = window.angular.copy(page.formData);
+        data.mode = 'replace';
+        data.lf = 'false';
+        page.uploadTree(page.gntGenewebApiHelper.convertBooleanStringToBoolean(data)).then(
+          () => send({{ kind: 'operation', id: {id}, status: 200, data: '' }}),
+          (e) => refuse(e || 'refused')
+        );
+      }} catch (e) {{
+        refuse(e && e.message ? e.message : e);
+      }}
+    }};
+    page.dropzone.uploader.bind('FilesAdded', () => setTimeout(submit, 0));
+    const bytes = Uint8Array.from(atob({gw}), (c) => c.charCodeAt(0));
+    const files = new DataTransfer();
+    files.items.add(new File([bytes], 'oxidgene.gw', {{ type: 'text/plain' }}));
+    input.files = files.files;
+    input.dispatchEvent(new Event('change', {{ bubbles: true }}));
+  }} catch (e) {{
+    refuse(e && e.message ? e.message : e);
+  }}
+}})();
+"
+    )
+}
+
+/// What [`ipc_saisie`], [`ipc_history`], [`ipc_media_at`],
+/// [`ipc_operation`] and [`ipc_replace_tree`] send back over IPC.
 #[derive(Clone, Debug, PartialEq, Eq, serde::Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum SyncReply {
@@ -634,6 +740,8 @@ pub enum SyncReply {
     History(SyncAnswer),
     /// A write of the media API.
     Media(SyncAnswer),
+    /// A request on the tree's operations.
+    Operation(SyncAnswer),
 }
 
 /// An answer of the window: the caller's id, the HTTP status when there
@@ -681,6 +789,26 @@ impl SyncAnswer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_operation_stays_under_the_tree_s_operations() {
+        let read = ipc_operation(7, "/my-tree/operations/update", None);
+        assert!(read.contains(r#"const path = "/my-tree/operations/update";"#));
+        assert!(read.contains("const body = null;"));
+        for outside in ["/my-tree/settings/", "/my-tree/operations/../settings/"] {
+            assert!(ipc_operation(7, outside, None).contains(r#"const path = "";"#));
+        }
+        let sent = ipc_operation(8, "/my-tree/operations/api/export", Some(r#"{"a":"b"}"#));
+        assert!(sent.contains(r#"const body = "{\"a\":\"b\"}";"#));
+    }
+
+    #[test]
+    fn the_replacement_keeps_the_capitals_of_the_given_names() {
+        let script = ipc_replace_tree(9, "Z3c=");
+        assert!(script.contains("data.lf = 'false';"));
+        assert!(script.contains("data.mode = 'replace';"));
+        assert!(script.contains(r#"atob("Z3c=")"#));
+    }
 
     #[test]
     fn the_remember_me_box_is_ticked_but_left_alone_otherwise() {
