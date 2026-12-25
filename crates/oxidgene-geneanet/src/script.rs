@@ -19,11 +19,25 @@
 /// Shared request helpers, so the console and IPC scripts cannot drift apart
 /// on the one detail that matters: the `X-Requested-With` header, without which
 /// every endpoint answers 403 with an HTML page even on a valid session.
+///
+/// A collection is hundreds of reads, and one lost would lose them all: a read
+/// the network dropped, or that Geneanet put off (429) or failed (5xx), is
+/// tried again after 1, 3 and 9 seconds. Any other refusal is final.
 const HELPERS: &str = r"
   const api = async (path) => {
-    const r = await fetch(path, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-    if (!r.ok) throw new Error(path + ' -> HTTP ' + r.status);
-    return r.json();
+    for (let wait = 1000; ; wait *= 3) {
+      let reason;
+      try {
+        const r = await fetch(path, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+        if (r.ok) return await r.json().catch(() => { throw new Error('not JSON'); });
+        reason = 'HTTP ' + r.status;
+        if (r.status !== 429 && r.status < 500) wait = Infinity;
+      } catch (e) {
+        reason = e.message === 'not JSON' ? e.message : 'no answer';
+      }
+      if (wait > 9000) throw new Error(path + ' -> ' + reason);
+      await new Promise((done) => setTimeout(done, wait));
+    }
   };
   const pages = async (path, onPage) => {
     const out = [];
@@ -327,6 +341,22 @@ pub fn ipc_collection() -> String {
 }})();
 "
     )
+}
+
+/// Why a collection failed, as a log may say it: the numbers of the address,
+/// which name the user's deposits, are left out.
+pub fn failure_for_log(message: &str) -> String {
+    let (path, reason) = message.split_once(" -> ").unwrap_or(("", message));
+    let mut shown = String::new();
+    for c in path.chars() {
+        match c {
+            c if !c.is_ascii_digit() => shown.push(c),
+            _ if !shown.ends_with('#') => shown.push('#'),
+            _ => {}
+        }
+    }
+    let reason: String = reason.chars().take(80).collect();
+    format!("{shown} -> {reason}")
 }
 
 /// Fetches media bytes and hands them back over IPC, one at a time.
@@ -789,6 +819,15 @@ impl SyncAnswer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_failed_collection_is_logged_without_the_deposits_numbers() {
+        assert_eq!(
+            failure_for_log("/media/api/deposits/123/views/45/references -> HTTP 503"),
+            "/media/api/deposits/#/views/#/references -> HTTP 503"
+        );
+        assert_eq!(failure_for_log("x is undefined"), " -> x is undefined");
+    }
 
     #[test]
     fn an_operation_stays_under_the_tree_s_operations() {

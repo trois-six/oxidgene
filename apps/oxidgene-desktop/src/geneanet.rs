@@ -714,7 +714,13 @@ fn said(message: Message) -> Option<Said> {
         | Message::Media(reply)
         | Message::Operation(reply) => Said::Reply(reply),
         Message::Collected { data } => Said::Collected(data),
-        Message::Error { .. } => Said::CollectionFailed,
+        Message::Error { message } => {
+            warn!(
+                reason = script::failure_for_log(&message),
+                "the media collection of a Geneanet sync failed"
+            );
+            Said::CollectionFailed
+        }
         Message::Fetched { url, data, error } => Said::Fetched { url, data, error },
         _ => return None,
     })
@@ -853,7 +859,7 @@ fn handle(session: &mut Option<Session>, message: Message) -> Option<Session> {
 fn script_failed(session: &mut Option<Session>, message: &str) -> Option<Session> {
     warn!(
         error = "collection_script",
-        %message,
+        reason = script::failure_for_log(message),
         "the Geneanet collection failed"
     );
     let done = session.take()?;

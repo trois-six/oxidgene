@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-25T23:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T23:55:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -1012,7 +1012,10 @@ The media history says which persons' media changed; the media collection of
 [Geneanet Media Import §4](geneanet-media-import.md), whose cost is a few
 requests for a whole account, is then run again and compared with the
 identities: new deposits and pages, new, moved and removed references and
-boxes, and changed transcripts.
+boxes, and changed transcripts. A read of the collection that got no answer,
+or a 429 or 5xx one, is tried again after 1, 3 and 9 seconds; one that still
+fails, or is refused otherwise, ends the sync, nothing being written, and the
+log gives its reason without the deposits' numbers.
 
 ### 10.2 Applying in OxidGene
 
