@@ -63,12 +63,20 @@ GEDCOM, and `geneweb` for GeneWeb `.gw` imports.
 - Use an imperative English subject and a detailed English body explaining the
   implementation, important design decisions, migrations, compatibility
   impact, and verification performed.
-- Run `just check` before committing code changes: it is the CI gate in one
-  command, every check the `CI` status gathers. Do not commit code until it
-  passes. `just hooks` installs an opt-in pre-push hook that runs it.
-- `just check` is not required for changes limited to documentation, the
-  `README`, Dockerfiles, Docker Compose files, or GitHub Actions workflows. Use
-  focused validation appropriate to the changed files instead.
+- Before committing code, run the checks of what the change touches, and do
+  not commit until they pass: the tests of the crates changed and the
+  integration tests of the feature, Clippy, the format, and the recipes
+  `just check` gathers that concern it (`development.md` §2.9). Do not run
+  the whole suite over code the change cannot reach: CI runs everything on
+  every push. Say in the commit body what was run and what was not.
+- `just check` runs the whole CI gate in one command. Keep it for a change
+  that reaches most of the workspace: a dependency or toolchain update, a
+  type of `oxidgene-core`, a migration. `just hooks` installs an opt-in
+  pre-push hook that runs it.
+- After a push, a failure in CI is fixed first, before other work.
+- A change limited to documentation, the `README`, Dockerfiles, Docker
+  Compose files, or GitHub Actions workflows needs only the validation
+  appropriate to the changed files.
 - Every check a GitHub workflow runs is a recipe of the `justfile`, called
   as `just <recipe>`: CI and a developer's machine run the same command. Add
   a check as a recipe first, then call it from the workflow; never retype a
@@ -258,9 +266,8 @@ just server         # Run the development web server
 just desktop        # Run the development desktop app
 ```
 
-Use focused tests while iterating, then run `just check` before committing code
-changes. For documentation and infrastructure-only changes, use the focused
-validation described under Git and delivery.
+Run the checks of what a change touches, while iterating and before
+committing; CI runs the whole gate on every push (Git and delivery).
 
 Guards enforce several rules of this file mechanically: the layering, the
 REST/GraphQL parity table, the migration and lint policies, the
@@ -269,8 +276,8 @@ purge completeness, log privacy, SQL plans, dependency and size budgets.
 They run in four tiers — every pull request, every code pull request,
 nightly, and weekly, all of them before a release — listed with their
 commands in `development.md` §2.8. A failing guard says what drifted and how to fix it;
-do not weaken a guard to make it pass. While iterating, the recipes
-`just check` gathers run on their own: `just wasm` after a change touching
+do not weaken a guard to make it pass. The recipes `just check` gathers run
+on their own: `just wasm` after a change touching
 the web application, `just deps` after one touching dependencies, and
 `just sql-plans` after one touching queries.
 

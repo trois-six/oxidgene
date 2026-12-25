@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-12-22T17:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T16:00:00Z }
 ---
 
 # Development Environment and Workflows
@@ -112,8 +112,8 @@ the repository root.
 | `just clean` | Remove Cargo build artifacts. |
 | `just doc` | Generate and open workspace API documentation. |
 
-Run `just check` before committing code changes: it runs what CI will
-(§2.9).
+Before committing code, run the checks of what the change touches; CI runs
+the whole gate on every push (§2.9).
 
 Every function stays within a cognitive complexity of 15, the conventional
 range. The workspace `Cargo.toml` enables Clippy's `cognitive_complexity`
@@ -906,8 +906,14 @@ image builds, and `just chart-test`. The `workflows` guard fails when a job
 of `ci.yml` runs a recipe `just check` does not, or the reverse. `just deps`
 reads the advisory databases, so the gate needs the network.
 
+**Before a commit**, only the checks the change can alter are run: the tests
+of the crates changed (`cargo nextest run -p <crate>`), the integration tests
+of the feature, `just clippy`, `just fmt-check`, `just wasm` for the web
+application, `just deps` for a dependency, `just sql-plans` for a query. The
+whole gate is for a change that reaches most of the workspace.
+
 Nearly every commit reaches `main` by a direct push, where the `CI` check
-runs after the fact. `just hooks` installs an opt-in pre-push hook, the
+runs after the fact, and a failure there is fixed first. `just hooks` installs an opt-in pre-push hook, the
 clone's and so shared by its worktrees, which runs
 `scripts/pre-push.sh` of the checkout being pushed: `just check` when the
 push changes code; `just guards` alone when it changes only documentation,
