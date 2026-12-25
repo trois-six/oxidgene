@@ -589,13 +589,15 @@ fn StatusCard(tools: Tools, status: GeneanetStatus, on_changed: EventHandler<()>
                 h3 { class: "settings-card-title", {i18n.t("geneanet_sync.not_linked_title")} }
                 p { class: "settings-card-desc", {i18n.t("geneanet_sync.not_linked_desc")} }
                 p { class: "settings-card-desc", {i18n.t("geneanet_sync.not_linked_window")} }
-                BusyButton {
-                    label: i18n.t("geneanet_sync.link"),
-                    busy: running,
-                    disabled: busy,
-                    onclick: move |()| { spawn(link(api.clone(), tools.clone(), i18n)); },
+                div { class: "geneanet-sync-actions",
+                    BusyButton {
+                        label: i18n.t("geneanet_sync.link"),
+                        busy: running,
+                        disabled: busy,
+                        onclick: move |()| { spawn(link(api.clone(), tools.clone(), i18n)); },
+                    }
+                    SignOutButton { disabled: busy }
                 }
-                SignOutButton { disabled: busy }
             }
         };
     }

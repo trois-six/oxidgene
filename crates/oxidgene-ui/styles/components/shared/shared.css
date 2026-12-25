@@ -83,7 +83,7 @@
 
     .note-entry > .menu-button-wrap { margin-top: calc(-1 * var(--space-1)); }
 
-    .confirm-message { margin: var(--space-6) 0; }
+    .confirm-message { margin: var(--space-6) 0; overflow-wrap: anywhere; }
 
     @media (max-width: 900px) {
         .page-header {

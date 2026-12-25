@@ -544,15 +544,21 @@ fn apply_body(
 }
 
 /// Whether applying `choices`, with `untaken` media changes of Geneanet left,
-/// leaves nothing of what changed there: the Geneanet tree may then be
-/// replaced (docs/geneanet-sync.md §9.2). A person Geneanet did not find was
+/// leaves nothing of what changed there, while something changed here: the
+/// Geneanet tree is then worth replacing (docs/geneanet-sync.md §9.2). A person Geneanet did not find was
 /// not read.
 fn settles(review: &GeneanetReview, choices: &Choices, untaken: usize) -> bool {
     let left = |record: &GeneanetReviewRecord| {
         (record.conflict || has(record, GeneanetChangeKind::ToOxidgene))
             && choices.get(&record.id).is_none_or(Choice::is_nothing)
     };
-    untaken == 0 && review.read.not_found.is_empty() && !review.records.iter().any(left)
+    let sends = |record: &GeneanetReviewRecord| {
+        record.conflict || has(record, GeneanetChangeKind::ToGeneanet)
+    };
+    untaken == 0
+        && review.read.not_found.is_empty()
+        && !review.records.iter().any(left)
+        && review.records.iter().any(sends)
 }
 
 /// The review: a search over all it lists, the records under three filters,
@@ -1509,6 +1515,10 @@ mod tests {
         assert!(settles(&review, &choices, 0));
         assert!(!settles(&review, &choices, 1));
         review.read.not_found.push("person_c|branch_a|0".to_owned());
+        assert!(!settles(&review, &choices, 0));
+        // Nothing to send: nothing to replace.
+        review.read.not_found.clear();
+        review.records.remove(0);
         assert!(!settles(&review, &choices, 0));
     }
 

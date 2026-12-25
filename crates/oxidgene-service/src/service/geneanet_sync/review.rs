@@ -210,7 +210,7 @@ impl Item {
             .filter(|change| change.kind != ChangeKind::BothSame)
     }
 
-    fn view(&self) -> GeneanetReviewRecord {
+    fn view(&self, people: &People) -> GeneanetReviewRecord {
         GeneanetReviewRecord {
             id: self.id.clone(),
             kind: match self.merged {
@@ -228,7 +228,10 @@ impl Item {
             marked: self.marked,
             editor: self.editor.clone(),
             edited_at: self.edited_at,
-            lines: self.changes_shown().map(line).collect(),
+            lines: self
+                .changes_shown()
+                .map(|change| line(change, people))
+                .collect(),
         }
     }
 }
@@ -252,6 +255,8 @@ fn read_summary(link: &GeneanetLink, read: &Read) -> GeneanetRead {
 /// A sync's review, and what applying it needs.
 pub(super) struct Review {
     items: Vec<Item>,
+    /// The persons the changes refer to.
+    people: People,
     /// Renamed persons: the local person and their new key.
     renames: Vec<(Uuid, String)>,
     /// The newest change history entry the review read.
@@ -275,7 +280,7 @@ impl Review {
             .items
             .iter()
             .filter(|item| item.shown())
-            .map(Item::view)
+            .map(|item| item.view(&self.people))
             .collect();
         records.sort_by_key(|record| !record.conflict);
         GeneanetReview {
@@ -364,6 +369,7 @@ impl Review {
             unsent_media: offered.unsent,
             changed_media: offered.changed,
             orphan_deposits: offered.orphans,
+            people: builder.people(),
             items: builder.items,
             renames: builder.renamed,
             local_newest,
@@ -1205,8 +1211,22 @@ pub(super) fn refs_of(identities: &[GeneanetIdentity]) -> Refs {
     refs
 }
 
+/// The name and years of the persons the changes refer to, by their
+/// references ([`GwRef`]), which only OxidGene reads.
+type People = HashMap<String, String>;
+
+/// Adds to `references` every text of `value` that has a reference's shape.
+fn collect_references<'v>(value: &'v Value, references: &mut Vec<&'v str>) {
+    match value {
+        Value::String(text) if text.starts_with('@') || text.contains('|') => references.push(text),
+        Value::Array(items) => items.iter().for_each(|v| collect_references(v, references)),
+        Value::Object(map) => map.values().for_each(|v| collect_references(v, references)),
+        _ => {}
+    }
+}
+
 /// A change as a line of the review.
-fn line(change: &FieldChange) -> GeneanetReviewLine {
+fn line(change: &FieldChange, people: &People) -> GeneanetReviewLine {
     let field = change
         .path
         .rsplit('.')
@@ -1225,9 +1245,9 @@ fn line(change: &FieldChange) -> GeneanetReviewLine {
             ChangeKind::BothSame => GeneanetChangeKind::Same,
             ChangeKind::Conflict => GeneanetChangeKind::Conflict,
         },
-        base: display(&change.base),
-        oxidgene: display(&change.local),
-        geneanet: display(&change.remote),
+        base: display(&change.base, people),
+        oxidgene: display(&change.local, people),
+        geneanet: display(&change.remote, people),
         base_event: event_label(&change.base),
         oxidgene_event: event_label(&change.local),
         geneanet_event: event_label(&change.remote),
@@ -1280,15 +1300,15 @@ fn event_text(event: &canonical::GwEvent) -> Option<String> {
 }
 
 /// A value of the canonical form as text: a date as GEDCOM writes it, a
-/// list or a record as its parts.
-pub(super) fn display(value: &Value) -> Option<String> {
+/// person by name, a list or a record as its parts.
+fn display(value: &Value, people: &People) -> Option<String> {
     match value {
         Value::Null => None,
-        Value::String(text) => Some(text.clone()),
+        Value::String(text) => Some(people.get(text).unwrap_or(text).clone()),
         Value::Bool(flag) => Some(flag.to_string()),
         Value::Number(number) => Some(number.to_string()),
         Value::Array(items) => {
-            let parts: Vec<String> = items.iter().filter_map(display).collect();
+            let parts: Vec<String> = items.iter().filter_map(|v| display(v, people)).collect();
             (!parts.is_empty()).then(|| parts.join("; "))
         }
         Value::Object(map) => {
@@ -1305,10 +1325,16 @@ pub(super) fn display(value: &Value) -> Option<String> {
                 let (variant, inner) = map.iter().next().expect("one entry");
                 return match inner {
                     Value::String(text) if variant == "custom" => Some(text.clone()),
-                    other => display(other),
+                    other => display(other, people),
                 };
             }
-            let parts: Vec<String> = map.values().filter_map(display).collect();
+            // Of a whole person, the sex and what is or is not so say
+            // nothing without the name of their field.
+            let parts: Vec<String> = map
+                .iter()
+                .filter(|(field, value)| *field != "sex" && !value.is_boolean())
+                .filter_map(|(_, value)| display(value, people))
+                .collect();
             (!parts.is_empty()).then(|| parts.join(", "))
         }
     }
@@ -1968,6 +1994,24 @@ impl<'a> Builder<'a> {
         });
     }
 
+    /// The persons of the tree the changes shown refer to.
+    fn people(&self) -> People {
+        let mut references = Vec::new();
+        for change in self.items.iter().flat_map(Item::changes_shown) {
+            for side in [&change.base, &change.local, &change.remote] {
+                collect_references(side, &mut references);
+            }
+        }
+        references
+            .into_iter()
+            .filter_map(|text| {
+                let person = self.refs.person(&GwRef(text.to_owned()))?;
+                let known = self.index.has_person(person);
+                known.then(|| (text.to_owned(), self.index.label(person)))
+            })
+            .collect()
+    }
+
     fn family_label(&self, family: &GwFamily) -> String {
         let name = |reference: &Option<GwRef>| {
             reference.as_ref().map_or_else(
@@ -2042,7 +2086,7 @@ mod tests {
     use oxidgene_geneanet::sync::proto::write::PeventName;
     use serde_json::Value;
 
-    use super::line;
+    use super::{People, line};
 
     /// An event of a line is its type apart, which the reader's language
     /// names, and the rest as text: never GeneWeb's name of the type.
@@ -2057,14 +2101,17 @@ mod tests {
             witnesses: Vec::new(),
         };
         let value = serde_json::to_value(&event).unwrap();
-        let line = line(&FieldChange {
-            path: "events[2]".to_owned(),
-            kind: ChangeKind::TakeRemote,
-            base: value.clone(),
-            local: value,
-            remote: Value::Null,
-            event: Value::Null,
-        });
+        let line = line(
+            &FieldChange {
+                path: "events[2]".to_owned(),
+                kind: ChangeKind::TakeRemote,
+                base: value.clone(),
+                local: value,
+                remote: Value::Null,
+                event: Value::Null,
+            },
+            &People::new(),
+        );
         assert_eq!(line.base.as_deref(), Some("Town A"));
         assert_eq!(
             line.base_event.map(|label| label.event_type),
@@ -2072,5 +2119,30 @@ mod tests {
         );
         assert_eq!(line.geneanet, None);
         assert_eq!(line.geneanet_event, None);
+    }
+
+    /// A person is named, never shown by their reference, and a whole
+    /// record leaves out what reads as nothing without its field.
+    #[test]
+    fn a_line_names_the_persons_and_leaves_flags_out() {
+        let people = People::from([("@id-1".to_owned(), "Child A (1835–)".to_owned())]);
+        let line = line(
+            &FieldChange {
+                path: "children".to_owned(),
+                kind: ChangeKind::TakeLocal,
+                base: Value::Null,
+                local: serde_json::json!(["@id-1", "branch a|child b|0"]),
+                remote: serde_json::json!({
+                    "first_name": "Child", "surname": "Branch A", "sex": "FEMALE", "dead": false
+                }),
+                event: Value::Null,
+            },
+            &people,
+        );
+        assert_eq!(
+            line.oxidgene.as_deref(),
+            Some("Child A (1835–); branch a|child b|0")
+        );
+        assert_eq!(line.geneanet.as_deref(), Some("Child, Branch A"));
     }
 }
