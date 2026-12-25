@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-25T17:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T18:00:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -1021,7 +1021,10 @@ about.
   a new deposit, its pages in order, only once the user chose it. Geneanet
   takes JPEG, PNG, GIF and PDF and answers `400` to anything else: a page of
   another format, JPEG XL, TIFF or WebP, is sent as a JPEG, or as a PNG when
-  it has transparent pixels, and stays as it is in OxidGene. The
+  it has transparent pixels, and stays as it is in OxidGene. It also
+  refuses a long title (81 characters observed refused, 2026-12-25; 70 the
+  longest seen there): one over 70 characters is sent without its middle,
+  cut between words, its end whole, which holds an act's number and view. The
   review lists these media, whether or not the switch of §11.1 is on, none
   ticked: some may not be shared, an archive's image under a licence that
   forbids it. Those left out are listed again at the next sync. Once the
@@ -1053,7 +1056,8 @@ A removal answered `404` is done: what it removes is gone already. A write
 Geneanet refuses is sent up to three times in a pass, after the others, as
 a deposit just made may not answer yet, then waits for the next pass; an
 upload is sent once, since a second one would make a second deposit, and
-one refused is listed with the records left waiting (§9.1). A `401` or a
+one refused is listed with the records left waiting (§9.1), with what
+Geneanet answered when its answer says why. A `401` or a
 network failure ends the pass.
 
 What Geneanet holds outlives the local record: the identity of a medium or

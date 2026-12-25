@@ -70,6 +70,37 @@ pub struct NewReference {
     pub id: i64,
 }
 
+/// Why Geneanet refused a write, as its answer's `body` says it: the texts
+/// of its JSON's `message` and `errors`, however nested. `None` for a body
+/// that is no such JSON, a page of HTML for one.
+#[must_use]
+pub fn refusal(body: &str) -> Option<String> {
+    fn texts(value: &serde_json::Value, said: bool, out: &mut Vec<String>) {
+        match value {
+            serde_json::Value::String(text) if said && !text.trim().is_empty() => {
+                let text = text.trim().to_owned();
+                if !out.contains(&text) {
+                    out.push(text);
+                }
+            }
+            serde_json::Value::Array(values) => {
+                values.iter().for_each(|value| texts(value, said, out));
+            }
+            serde_json::Value::Object(fields) => {
+                for (name, value) in fields {
+                    let said = said || matches!(name.as_str(), "message" | "error" | "errors");
+                    texts(value, said, out);
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    texts(&serde_json::from_str(body).ok()?, false, &mut out);
+    let text: String = out.join(" ; ").chars().take(300).collect();
+    (!text.is_empty()).then_some(text)
+}
+
 fn call(method: &str, path: &str, fields: Vec<(String, String)>) -> MediaCall {
     MediaCall {
         url: format!("{API}deposits{path}"),
@@ -115,6 +146,41 @@ fn box_fields(face: &FacePosition) -> Vec<(String, String)> {
     ]
 }
 
+/// The longest title sent. Geneanet refuses a longer one, without telling
+/// its limit: 81 characters are refused, and 70 are the longest seen there.
+const TITLE_MAX: usize = 70;
+
+/// `title` as Geneanet takes it. A longer one loses its middle, cut between
+/// words: the end of an act's title is what finds the act again, its number
+/// and view.
+#[must_use]
+pub fn short_title(title: &str) -> String {
+    let title = title.trim();
+    if title.chars().count() <= TITLE_MAX {
+        return title.to_owned();
+    }
+    let loose = |c: char| c.is_whitespace() || matches!(c, '-' | ',' | ';' | '–');
+    let kept = TITLE_MAX - " … ".chars().count();
+    // One more than kept: a cut that falls between two words keeps both.
+    let start: String = title.chars().take(kept * 2 / 5 + 1).collect();
+    let start = start
+        .rsplit_once(char::is_whitespace)
+        .map_or("", |(whole, _)| whole.trim_end_matches(loose));
+    // The end takes what the start leaves.
+    let tail = kept - start.chars().count();
+    let end: String = title
+        .chars()
+        .skip(title.chars().count() - tail - 1)
+        .collect();
+    let end = match end.split_once(char::is_whitespace) {
+        Some((_, whole)) => whole.to_owned(),
+        None => end.chars().skip(1).collect(),
+    };
+    format!("{start} … {}", end.trim_start_matches(loose))
+        .trim()
+        .to_owned()
+}
+
 /// A new deposit of `files`, one page each, private from its upload.
 #[must_use]
 pub fn upload(title: &str, files: Vec<(String, String, String)>) -> MediaCall {
@@ -124,7 +190,7 @@ pub fn upload(title: &str, files: Vec<(String, String, String)>) -> MediaCall {
         vec![
             field("deposit[type]", "autres"),
             field("deposit[private]", "1"),
-            field("deposit[title]", title),
+            field("deposit[title]", short_title(title)),
         ],
     );
     call.form.files = files
@@ -147,7 +213,7 @@ pub fn make_private(deposit: i64, title: &str) -> MediaCall {
         "PUT",
         &format!("/{deposit}"),
         vec![
-            field("deposit[title]", title),
+            field("deposit[title]", short_title(title)),
             field("deposit[type]", "autres"),
             field("deposit[private]", "1"),
         ],

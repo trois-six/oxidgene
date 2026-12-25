@@ -489,10 +489,14 @@ pub fn ipc_saisie_at(id: u64, url: &str, body: &str) -> String {
     )
 }
 
+/// How much of a refusal's body the window sends back, in characters.
+const REFUSAL_MAX: usize = 4000;
+
 /// One write of the media API (docs/geneanet-sync.md §10.3): `url` is its
 /// path, `form` a [`crate::sync::media::MediaForm`] as JSON. The answer's
 /// text is sent back, empty for a `204`: `{kind: 'media', id, status,
-/// data}`, or `{…, error}` ([`SyncReply`]), paced as [`ipc_saisie`] is.
+/// data}`, or `{…, error}` ([`SyncReply`]) with the start of what a refusal
+/// says in `data`, paced as [`ipc_saisie`] is.
 ///
 /// Evaluated on a page of `www.geneanet.org`. A path outside the media API
 /// and a form that is no JSON object are refused without a request: `form`
@@ -533,7 +537,10 @@ pub fn ipc_media_at(id: u64, url: &str, form: &str) -> String {
     if (answer.ok) {{
       send({{ kind: 'media', id: {id}, status: answer.status, data: answer.text }});
     }} else {{
-      send({{ kind: 'media', id: {id}, status: answer.status, error: 'HTTP ' + answer.status }});
+      send({{
+        kind: 'media', id: {id}, status: answer.status,
+        data: answer.text.slice(0, {REFUSAL_MAX}), error: 'HTTP ' + answer.status
+      }});
     }}
   }} catch (e) {{
     send({{ kind: 'media', id: {id}, error: String(e && e.message ? e.message : e) }});

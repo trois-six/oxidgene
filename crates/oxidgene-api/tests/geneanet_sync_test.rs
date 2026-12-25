@@ -450,19 +450,8 @@ impl Remote {
             .collect();
         let number = |at: usize| path[at].parse::<i64>().unwrap();
         if path.is_empty() {
-            let taken = |file: &Value| {
-                let bytes = base64::engine::general_purpose::STANDARD
-                    .decode(file["data"].as_str().unwrap())
-                    .unwrap();
-                let name = file["name"].as_str().unwrap();
-                match file["mime"].as_str().unwrap() {
-                    "image/jpeg" => name.ends_with(".jpg") && bytes.starts_with(&[0xFF, 0xD8]),
-                    "image/png" => bytes.starts_with(b"\x89PNG"),
-                    _ => false,
-                }
-            };
-            if !form["files"].as_array().unwrap().iter().all(taken) {
-                return (400, String::new());
+            if let Some(why) = refused_upload(&form["files"], &field("deposit[title]").unwrap()) {
+                return (400, why);
             }
             let id = self.give_id();
             let views: Vec<i64> = form["files"]
@@ -3981,10 +3970,11 @@ async fn a_couple_boxed_on_geneanet_is_not_offered_for_their_marriage() {
     assert_eq!(review["changed_media"], json!([]), "{review}");
 }
 
-/// Geneanet takes no JPEG XL, the format of many archives' pictures: such a
-/// page is sent as a JPEG, and stays as it is in OxidGene.
+/// Geneanet takes no JPEG XL, the format of many archives' pictures, nor a
+/// long title: such a page is sent as a JPEG under a title cut in its middle,
+/// and stays as it is in OxidGene.
 #[tokio::test]
-async fn a_jpeg_xl_page_is_sent_as_a_jpeg() {
+async fn an_archive_picture_is_sent_as_geneanet_takes_it() {
     let fixture = Fixture::new().await;
     fixture.import_gw(FAMILY_GW).await;
     fixture.link(FAMILY_GW, Vec::new()).await;
@@ -3994,7 +3984,7 @@ async fn a_jpeg_xl_page_is_sent_as_a_jpeg() {
         .call(
             Method::POST,
             "/media/document",
-            Some(json!({ "title": "Act" })),
+            Some(json!({ "title": "Town A - BMS - 1700-1710 - ".repeat(4) + "vue 12d/345" })),
         )
         .await["id"]
         .as_str()
@@ -4013,11 +4003,79 @@ async fn a_jpeg_xl_page_is_sent_as_a_jpeg() {
     fixture.record_writes_on().await;
     fixture.send_media(&remote, &document, 1).await;
     fixture.write(&mut remote).await;
-    assert_eq!(remote.deposits.len(), 1);
+    let sent = remote.deposits.values().next().unwrap();
+    assert!(sent.title.ends_with("vue 12d/345"), "{sent:?}");
     assert_eq!(fixture.waiting_media().await, 0);
     let id = page["id"].as_str().unwrap();
     let kept = fixture
         .call(Method::GET, &format!("/media/{id}"), None)
         .await;
     assert_eq!(kept["mime_type"], "image/jxl", "{kept}");
+}
+
+/// An upload Geneanet refuses waits, with what Geneanet said of it.
+#[tokio::test]
+async fn a_refused_upload_says_what_geneanet_answered() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let person = fixture.person(KEY_A).await;
+    let mut remote = fixture.remote().await;
+    let document = fixture
+        .call(
+            Method::POST,
+            "/media/document",
+            Some(json!({ "title": "Refused" })),
+        )
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    upload_page(&fixture.app, &fixture.tree, &document, &png(60, 40)).await;
+    fixture
+        .call(
+            Method::POST,
+            "/media-links",
+            Some(json!({ "media_id": document, "person_id": person })),
+        )
+        .await;
+    fixture.record_writes_on().await;
+    fixture.send_media(&remote, &document, 1).await;
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/writes",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
+    fixture.converse_writes(step, &mut remote).await;
+    assert!(remote.deposits.is_empty());
+    let status = fixture.call(Method::GET, "/geneanet/sync", None).await;
+    assert_eq!(status["waiting_media"], 1, "{status}");
+    assert_eq!(status["refused"][0]["label"], "Refused", "{status}");
+    assert_eq!(
+        status["refused"][0]["message"], "Not this title",
+        "{status}"
+    );
+}
+
+/// What Geneanet answers to an upload it does not take: a file of another
+/// format, or a title it refuses.
+fn refused_upload(files: &Value, title: &str) -> Option<String> {
+    let taken = |file: &Value| {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(file["data"].as_str().unwrap())
+            .unwrap();
+        let name = file["name"].as_str().unwrap();
+        match file["mime"].as_str().unwrap() {
+            "image/jpeg" => name.ends_with(".jpg") && bytes.starts_with(&[0xFF, 0xD8]),
+            "image/png" => bytes.starts_with(b"\x89PNG"),
+            _ => false,
+        }
+    };
+    if !files.as_array().unwrap().iter().all(taken) {
+        return Some(String::new());
+    }
+    (title == "Refused" || title.chars().count() > 70)
+        .then(|| json!({ "errors": { "title": { "errors": ["Not this title"] } } }).to_string())
 }

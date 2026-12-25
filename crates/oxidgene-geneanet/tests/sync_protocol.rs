@@ -394,3 +394,56 @@ fn the_media_script_sends_to_the_media_api_alone() {
         assert!(!script.contains(elsewhere));
     }
 }
+
+/// What Geneanet says of a write it refuses is read out of its answer,
+/// wherever the form's errors are.
+#[test]
+fn a_refusal_says_why() {
+    use oxidgene_geneanet::sync::media::refusal;
+    let nested = r#"{"code":400,"message":"Validation Failed","errors":{"children":
+        {"title":{"errors":["Too long"]},"type":[],"views":{"children":[{"errors":["Too long"]}]}}}}"#;
+    let said = refusal(nested).unwrap();
+    assert!(
+        said.contains("Validation Failed") && said.contains("Too long"),
+        "{said}"
+    );
+    assert_eq!(said.matches("Too long").count(), 1);
+    assert_eq!(refusal(r#"{"code":400}"#), None);
+    assert_eq!(refusal("<html>Bad request</html>"), None);
+    assert_eq!(refusal(""), None);
+    let long = format!(r#"{{"message":"{}"}}"#, "é".repeat(900));
+    assert_eq!(refusal(&long).unwrap().chars().count(), 300);
+}
+
+/// Geneanet refuses a long title: it is sent without its middle, its end
+/// whole, cut between words.
+#[test]
+fn a_long_title_is_sent_without_its_middle() {
+    use oxidgene_geneanet::sync::media::{short_title, upload};
+    let act = "AD00 - Town A - Parish-of-Saint-A-and-Saint-B - BMS - 1700-1710 - 1MI 100 R2 - vue 12d/345";
+    let short = short_title(act);
+    assert_eq!(
+        short,
+        "AD00 - Town A … BMS - 1700-1710 - 1MI 100 R2 - vue 12d/345"
+    );
+    assert_eq!(short_title("Group picture"), "Group picture");
+    let exact = "é".repeat(70);
+    assert_eq!(short_title(&exact), exact);
+    for long in [
+        "é".repeat(71),
+        "a ".repeat(200),
+        "word ".repeat(40),
+        act.repeat(3),
+    ] {
+        let short = short_title(&long);
+        assert!(
+            short.chars().count() <= 70 && short.contains('…'),
+            "{short}"
+        );
+    }
+    let sent = upload(act, Vec::new()).form.fields;
+    assert!(
+        sent.contains(&("deposit[title]".to_owned(), short)),
+        "{sent:?}"
+    );
+}

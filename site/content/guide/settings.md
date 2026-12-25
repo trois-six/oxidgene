@@ -111,7 +111,7 @@ Every change a synchronisation writes is recorded in the tree's [History](#histo
 
 **The media are listed with the person or the family they are about**, under the record's lines: a birth act under the person, a marriage act under the couple, with the event and its date. Nothing is ticked at first. Tick a medium, or **Tick all** for that person: the direction you give a person does not send their media. A medium of several persons appears under each, and is sent once. The **With media** filter shows only the persons and families with media, and lets you tick all those listed. For each medium, OxidGene says what ticking it does:
 
-- **to send to Geneanet**: Geneanet does not have it. A picture in a format Geneanet does not take, such as JPEG XL, is sent as a JPEG; yours does not change. It is sent as a **private** document, which you can make public on Geneanet, once **Write each change on Geneanet** is on. Check that you may share it: some archives forbid it.
+- **to send to Geneanet**: Geneanet does not have it. A picture in a format Geneanet does not take, such as JPEG XL, is sent as a JPEG, and a title over 70 characters loses its middle; yours do not change. It is sent as a **private** document, which you can make public on Geneanet, once **Write each change on Geneanet** is on. Check that you may share it: some archives forbid it.
 - **to update on Geneanet**: its persons, identification boxes or transcripts changed in OxidGene.
 - **to take from Geneanet**: it changed there.
 

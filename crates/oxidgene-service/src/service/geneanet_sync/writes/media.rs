@@ -802,22 +802,29 @@ impl MediaPass {
         let ok = answer.status.is_some_and(|s| (200..300).contains(&s));
         let gone = answer.status == Some(404) && write.removes();
         if !ok && !gone {
-            self.refused(db, &write).await?;
+            let why = answer.data.as_deref().and_then(calls::refusal);
+            self.refused(db, &write, why).await?;
             return Ok(Taken::Left);
         }
         let data = answer.data.as_deref().unwrap_or("");
         self.save(db, write, data).await
     }
 
-    /// An upload Geneanet refused says so in the settings; any other write
-    /// stays planned for the next pass.
-    async fn refused(&self, db: &DatabaseConnection, write: &Write) -> Result<(), OxidGeneError> {
+    /// An upload Geneanet refused says so in the settings, with `why` when
+    /// Geneanet told; any other write stays planned for the next pass.
+    async fn refused(
+        &self,
+        db: &DatabaseConnection,
+        write: &Write,
+        why: Option<String>,
+    ) -> Result<(), OxidGeneError> {
         let Write::Upload(media) = write else {
             return Ok(());
         };
+        let why = why.unwrap_or_else(|| reason::REFUSED.to_owned());
         for identity in GeneanetRepo::identities_of(db, GeneanetRecord::Media(*media)).await? {
             let identity = GeneanetIdentity {
-                refusal: Some(reason::REFUSED.to_owned()),
+                refusal: Some(why.clone()),
                 ..identity
             };
             GeneanetRepo::update_identity(db, &identity).await?;
