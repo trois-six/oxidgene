@@ -801,6 +801,9 @@ pub struct GeneanetReceipt {
     pub waiting_media: u32,
     /// Records and media changes of Geneanet left as they were.
     pub untouched: u32,
+    /// Whether the Geneanet tree can now be replaced: nothing Geneanet
+    /// changed was left out, which the replacement would lose.
+    pub can_replace: bool,
     /// What could not be applied, one line each.
     pub warnings: Vec<String>,
 }

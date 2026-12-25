@@ -3162,6 +3162,11 @@ type GqlGeneanetReceipt {
 	"""
 	untouched: Int!
 	"""
+	Whether the Geneanet tree can now be replaced: nothing Geneanet
+	changed was left out, which the replacement would lose.
+	"""
+	canReplace: Boolean!
+	"""
 	What could not be applied, one line each.
 	"""
 	warnings: [String!]!

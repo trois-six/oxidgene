@@ -473,6 +473,7 @@ impl Review {
             .await?;
         save_cursors(&txn, link, read, &unread_entries, media_left).await?;
         receipt.waiting_media = super::media_waiting(&txn, link).await?;
+        receipt.can_replace = leaves_nothing(read, &plans, &receipt, media_left);
         commit_tx(txn).await?;
         Ok(receipt)
     }
@@ -581,6 +582,20 @@ impl Review {
         }
         Ok((plans, unread_entries))
     }
+}
+
+/// Whether `plans`, applied, left nothing of what Geneanet changed,
+/// `media_left` telling it of the media.
+fn leaves_nothing(
+    read: &Read,
+    plans: &[Plan<'_>],
+    receipt: &GeneanetReceipt,
+    media_left: bool,
+) -> bool {
+    !media_left
+        && read.not_found.is_empty()
+        && receipt.warnings.is_empty()
+        && !plans.iter().any(Plan::leaves_geneanet)
 }
 
 /// What an apply was asked.
@@ -860,6 +875,13 @@ enum Plan<'a> {
     Settled(&'a Item, Agreed, bool),
     /// Left as it is on both sides.
     Untouched(&'a Item),
+}
+
+impl Plan<'_> {
+    /// Whether it leaves aside what Geneanet changed.
+    fn leaves_geneanet(&self) -> bool {
+        matches!(self, Self::Untouched(item) if item.changed_there())
+    }
 }
 
 fn settle(item: &Item, resolution: &Resolution) -> Result<Agreed, OxidGeneError> {

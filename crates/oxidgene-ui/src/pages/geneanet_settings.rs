@@ -1095,6 +1095,8 @@ fn BusyButton(label: String, busy: bool, disabled: bool, onclick: EventHandler<(
 #[component]
 fn ReceiptCard(tools: Tools, receipt: GeneanetReceipt) -> Element {
     let i18n = use_i18n();
+    // Record by record, what waits is being written: no replacement then.
+    let by_record = (tools.status)().is_some_and(|status| status.record_writes);
     let lines = [
         (
             "geneanet_sync.receipt_persons_created",
@@ -1140,11 +1142,19 @@ fn ReceiptCard(tools: Tools, receipt: GeneanetReceipt) -> Element {
                     }
                 }
             }
-            button {
-                class: "btn btn-primary",
-                r#type: "button",
-                onclick: move |_| { let mut view = tools.view; view.set(View::Status); },
-                {i18n.t("common.close")}
+            if !by_record && !receipt.can_replace {
+                p { class: "settings-card-desc", {i18n.t("geneanet_sync.failure_review_pending")} }
+            }
+            div { class: "geneanet-sync-actions",
+                if !by_record && receipt.can_replace {
+                    ReplaceButton { tools: tools.clone(), disabled: (tools.running)() }
+                }
+                button {
+                    class: "btn btn-primary",
+                    r#type: "button",
+                    onclick: move |_| { let mut view = tools.view; view.set(View::Status); },
+                    {i18n.t("common.close")}
+                }
             }
         }
     }

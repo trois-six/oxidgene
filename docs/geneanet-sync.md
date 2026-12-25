@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-25T20:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T21:30:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -944,7 +944,10 @@ number of persons it shows is what tells. Record-by-record writes (§9.1)
 touch none of this.
 
 1. **Nothing of Geneanet's is lost.** The file is written only while the
-   review of the sync just run is held and lists nothing for OxidGene: no
+   review of the sync just run is held and lists nothing for OxidGene, or
+   was just applied and left nothing of Geneanet's (the receipt's
+   `can_replace`; what was kept from OxidGene's side in a conflict is
+   settled, not left): no
    record changed on Geneanet, no rename, no media
    change, no person Geneanet did not find by their key (otherwise
    `review_pending`). The user synchronises and applies

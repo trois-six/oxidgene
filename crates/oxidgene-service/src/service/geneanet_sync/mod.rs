@@ -86,6 +86,9 @@ enum Session {
     Link(Box<link::LinkSession>),
     Sync(Box<sync::SyncSession>),
     Write(Box<writes::WriteSession>),
+    /// A review applied that left nothing of Geneanet's: its tree may be
+    /// replaced (§9.2).
+    Applied,
 }
 
 impl Sessions {
@@ -116,13 +119,15 @@ impl Sessions {
         )
     }
 
-    /// Whether a review is held that lists nothing for OxidGene.
+    /// Whether a review is held that lists nothing for OxidGene, or was just
+    /// applied and left nothing of Geneanet's.
     fn review_settled(&self, tree_id: Uuid) -> bool {
         self.open.lock().is_ok_and(|open| match open.get(&tree_id) {
             Some(Session::Sync(sync)) => sync
                 .review
                 .as_ref()
                 .is_some_and(review::Review::leaves_nothing_for_oxidgene),
+            Some(Session::Applied) => true,
             _ => false,
         })
     }
@@ -453,6 +458,7 @@ pub async fn answer(
             }
             (Session::Write(writes), step)
         }
+        Session::Applied => return Ok(failed(GeneanetSyncFailure::NoSession)),
     };
     match step {
         Ok(step) if step.failure.is_none() => {
@@ -557,6 +563,8 @@ pub async fn apply(
     };
     if keep {
         context.sessions.put(tree_id, Session::Sync(session));
+    } else if result.as_ref().is_ok_and(|receipt| receipt.can_replace) {
+        context.sessions.put(tree_id, Session::Applied);
     }
     result
 }
@@ -564,9 +572,9 @@ pub async fn apply(
 /// The file that replaces tree `tree_id`'s Geneanet tree
 /// (docs/geneanet-sync.md §9.2): the tree as a GeneWeb `.gw`, every person
 /// under their GeneWeb key, without the persons left out of the
-/// synchronisation. Refused (`review_pending`) unless the review held from
-/// the sync just run lists nothing for OxidGene, which the replacement
-/// would lose; and (`replacement_pending`) while a replacement is pending.
+/// synchronisation. Refused (`review_pending`) unless the review of the sync
+/// just run lists nothing for OxidGene, or was applied and left nothing of
+/// Geneanet's, which the replacement would lose; and (`replacement_pending`) while a replacement is pending.
 /// Marks the replacement pending: the tree syncs again once linked again
 /// after it, or the replacement cancelled.
 pub async fn start_push(

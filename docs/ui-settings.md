@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-25T20:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T21:30:00Z }
 ---
 
 
@@ -684,8 +684,9 @@ apart, and offers:
   the media showing only them ([Geneanet Synchronisation
   §10.2](geneanet-sync.md)).
 - **Replace my Geneanet tree**, an outline danger button shown once a
-  review is held that lists nothing for OxidGene (the status's
-  `can_replace`), here and in the review: the replacement of [Geneanet
+  review is held that lists nothing for OxidGene, or was applied and left
+  nothing of Geneanet's (the status's `can_replace`), here, in the review
+  and on its receipt: the replacement of [Geneanet
   Synchronisation §9.2](geneanet-sync.md). A confirmation says that the
   file replaces the account's only tree, that the GeneWeb keys are kept so
   that the media links should follow, that this is not yet verified, and
@@ -795,7 +796,9 @@ line by line lacks a choice, which a line says; **Later** leaves the review;
 OxidGene and every person the history names was found. Apply writes what was
 chosen for OxidGene into the tree and ends on a receipt: what changed in
 OxidGene, what waits for Geneanet, how much was left alone, and what could
-not be applied. When the tree changed while the review was open, nothing is
+not be applied. While the record-writes switch is off, the receipt offers
+**Replace my Geneanet tree**, or says that what changed on Geneanet has to be
+applied first when some of it was left. When the tree changed while the review was open, nothing is
 applied and the review, read again, marks the records concerned. Leaving the
 page keeps the review until the next **Synchronise**; the changes it reads
 again are marked.

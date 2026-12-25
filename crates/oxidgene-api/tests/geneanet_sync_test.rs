@@ -2168,12 +2168,13 @@ async fn graphql_links_and_reads_as_rest_does() {
     let data = gql_ok(
         &fixture.app,
         "mutation($t: ID!) {
-            applyGeneanetSync(treeId: $t, input: {}) { reviewChanged waiting }
+            applyGeneanetSync(treeId: $t, input: {}) { reviewChanged waiting canReplace }
         }",
         json!({ "t": tree }),
     )
     .await;
     assert_eq!(data["applyGeneanetSync"]["waiting"], 0);
+    assert_eq!(data["applyGeneanetSync"]["canReplace"], true);
     let data = gql_ok(
         &fixture.app,
         "mutation($t: ID!) { unlinkGeneanet(treeId: $t) }",
@@ -2996,6 +2997,36 @@ async fn a_tree_is_linked_again_after_its_geneanet_tree_is_replaced() {
     // The tree is what Geneanet holds: the next sync finds nothing.
     let review = sync_unchanged(&fixture).await;
     assert!(review["records"].as_array().unwrap().is_empty(), "{review}");
+}
+
+/// A review applied whole lets the Geneanet tree be replaced at once, by
+/// REST and GraphQL; one that leaves a change of Geneanet's does not.
+#[tokio::test]
+async fn a_review_applied_whole_lets_the_tree_be_replaced() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    first_review(&fixture, CHANGED_GW).await;
+    let receipt = fixture.apply(json!({})).await;
+    assert_eq!(receipt["can_replace"], false, "{receipt}");
+    let push = fixture
+        .call(Method::POST, "/geneanet/sync/push", None)
+        .await;
+    assert_eq!(push["failure"], "review_pending", "{push}");
+
+    sync_unchanged(&fixture).await;
+    let receipt = fixture.apply_all().await;
+    assert_eq!(receipt["can_replace"], true, "{receipt}");
+    let data = gql_ok(
+        &fixture.app,
+        "query($t: ID!) { geneanetSyncStatus(treeId: $t) { canReplace } }",
+        json!({ "t": fixture.tree.clone() }),
+    )
+    .await;
+    assert_eq!(data["geneanetSyncStatus"]["canReplace"], true);
+    let push = fixture
+        .call(Method::POST, "/geneanet/sync/push", None)
+        .await;
+    assert!(push["failure"].is_null(), "{push}");
 }
 
 /// GraphQL replaces the Geneanet tree and cancels the replacement as REST
