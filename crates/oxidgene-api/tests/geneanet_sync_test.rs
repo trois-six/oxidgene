@@ -329,6 +329,12 @@ struct Remote {
     deposits: BTreeMap<i64, Deposit>,
     /// The next id Geneanet gives a deposit, a view or a reference.
     next: i64,
+    /// Whether the writes enter the histories, as the user's own changes;
+    /// how many did.
+    logs: bool,
+    logged: u32,
+    /// The requests answered: the mode of a saisie one, the kind of another.
+    asked: Vec<String>,
 }
 
 /// A deposit of the fake Geneanet.
@@ -361,6 +367,11 @@ impl Remote {
     /// remote as Geneanet would.
     fn answer_mut(&mut self, request: &Value) -> Value {
         let url = request["url"].as_str().unwrap_or("");
+        let kind = request["kind"].as_str().unwrap();
+        self.asked.push(match kind {
+            "saisie" => query(url, "arbre").to_owned(),
+            _ => kind.to_owned(),
+        });
         if request["kind"] == "saisie" && query(url, "arbre").ends_with("_ok") {
             let body = request::body_bytes(request["body"].as_str().unwrap()).unwrap();
             let bytes = self.write(query(url, "arbre"), &body);
@@ -373,6 +384,37 @@ impl Remote {
             return json!({ "id": request["id"], "status": status, "data": data });
         }
         self.answer(request)
+    }
+
+    /// A date for the next entry of a history, later than the others.
+    fn next_second(&mut self) -> String {
+        self.logged += 1;
+        format!("2026-01-03 10:00:{:02}", self.logged)
+    }
+
+    /// Enters a write of the person of `key` in the edit history.
+    fn log_edit(&mut self, kind: i64, key: &str) {
+        if self.logs {
+            let date = format!("{}+00:00", self.next_second().replace(' ', "T"));
+            self.editing.insert(0, edit(kind, &date, key, true));
+        }
+    }
+
+    /// Enters a picture of the person of `key` in the media history.
+    fn log_media(&mut self, key: &str) {
+        if self.logs {
+            let date = self.next_second();
+            let key = RemoteKey::parse(key).unwrap();
+            self.media.insert(
+                0,
+                json!({
+                    "modification_type": "ADD_MEDIA_PORTRAIT",
+                    "editor": "account-a",
+                    "date": date,
+                    "person": {"n": key.n, "p": key.p, "oc": key.oc},
+                }),
+            );
+        }
     }
 
     fn give_id(&mut self) -> i64 {
@@ -452,7 +494,9 @@ impl Remote {
             ("references", None, "POST") => {
                 let key = field("reference[geneweb][ref]").unwrap();
                 let face = face();
+                let named = key.clone();
                 deposit.references.insert(new, Reference { key, face });
+                self.log_media(&named);
                 (201, json!({ "id": new }).to_string())
             }
             ("references", Some(_), "PATCH") => {
@@ -503,7 +547,9 @@ impl Remote {
                 }
                 person.digest = format!("{}+", held.digest);
                 let index = person.index;
+                let key = key_of(&person);
                 self.persons.insert(index, person);
+                self.log_edit(2, &key);
                 taken(index)
             }
             "edit_family_ok" => {
@@ -516,6 +562,15 @@ impl Remote {
                 }
                 self.family_records
                     .insert(family.index, remote::family(&family));
+                // The write gives the spouses another digest.
+                for spouse in [&family.father, &family.mother] {
+                    self.persons
+                        .get_mut(&spouse.index)
+                        .unwrap()
+                        .digest
+                        .push('*');
+                }
+                self.log_edit(8, &key_of(&family.father));
                 taken(asked.index_person)
             }
             "del_family_ok" => {
@@ -3609,4 +3664,211 @@ async fn the_persons_outside_the_tree_come_only_when_asked_for() {
         let persons = persons["edges"].as_array().unwrap().len();
         assert_eq!(persons > 4, outside, "{persons} persons");
     }
+}
+
+impl Fixture {
+    /// Makes the person of `key` private in OxidGene.
+    async fn make_private(&self, key: &str) {
+        let person = self.person(key).await;
+        self.call(
+            Method::PUT,
+            &format!("/persons/{person}"),
+            Some(json!({ "privacy": "private" })),
+        )
+        .await;
+    }
+
+    /// Runs a sync up to its review; what it asked of Geneanet but the first
+    /// pages of the histories, and the review.
+    async fn sync_asking(&self, remote: &mut Remote) -> (Vec<String>, Value) {
+        remote.asked.clear();
+        let step = self
+            .call(
+                Method::POST,
+                "/geneanet/sync/start",
+                Some(json!({ "base": "base_a" })),
+            )
+            .await;
+        self.converse_writes(step, remote).await;
+        assert_eq!(remote.asked[..2], ["history", "history"]);
+        let review = self.call(Method::GET, "/geneanet/sync/review", None).await;
+        (remote.asked[2..].to_vec(), review)
+    }
+}
+
+/// The choices sending the person or family `entity` to Geneanet.
+fn sending(review: &Value, entity: Uuid) -> Value {
+    let record = review["records"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|record| record["entity_id"] == entity.to_string())
+        .unwrap_or_else(|| panic!("{entity} in {review}"));
+    json!({ "resolutions": [{ "record": record["id"], "side": "oxidgene" }] })
+}
+
+/// The entries the pass's own writes made in the history read nobody again;
+/// an entry after them reads its person, and nobody else.
+#[tokio::test]
+async fn a_sync_does_not_read_back_what_it_wrote() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let mut remote = fixture.remote().await;
+    remote.logs = true;
+    fixture.record_writes_on().await;
+    for key in [KEY_A, KEY_B] {
+        fixture.make_private(key).await;
+    }
+    fixture.review(&remote).await;
+    let receipt = fixture.apply_all().await;
+    assert_eq!(receipt["waiting"], 2, "{receipt}");
+    remote.asked.clear();
+    fixture.write(&mut remote).await;
+    // One graph finds both spouses; each is read, written, read again; and
+    // one page of the history tells the pass its own entries.
+    assert_eq!(
+        remote.asked,
+        [
+            "graph_v2",
+            "edit_person",
+            "edit_person_ok",
+            "edit_person",
+            "edit_person",
+            "edit_person_ok",
+            "edit_person",
+            "history"
+        ]
+    );
+    assert_eq!(remote.editing.len(), 2, "both writes are in the history");
+
+    let (asked, review) = fixture.sync_asking(&mut remote).await;
+    assert_eq!(asked, Vec::<String>::new());
+    assert_eq!(review["read"]["edit_entries"], 0, "{review}");
+    assert_eq!(review["records"], json!([]), "{review}");
+
+    // Someone changes one of them on Geneanet after.
+    remote.person_mut(KEY_B).occupation = Some("Weaver".to_owned());
+    remote.person_mut(KEY_B).digest = "digest-b2".to_owned();
+    remote.log_edit(17, KEY_B);
+    let (asked, review) = fixture.sync_asking(&mut remote).await;
+    assert_eq!(asked, ["edit_person"]);
+    assert_eq!(review["read"]["edit_entries"], 1, "{review}");
+    assert_eq!(review["records"].as_array().unwrap().len(), 1, "{review}");
+}
+
+/// A change of Geneanet's left alone is read again at each sync, but not
+/// the records the syncs after it wrote or read.
+#[tokio::test]
+async fn a_record_left_alone_brings_no_other_back() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let mut remote = fixture.remote().await;
+    remote.logs = true;
+    fixture.record_writes_on().await;
+    let (a, b) = (fixture.person(KEY_A).await, fixture.person(KEY_B).await);
+    remote.person_mut(KEY_A).occupation = Some("Weaver".to_owned());
+    remote.person_mut(KEY_A).digest = "digest-a2".to_owned();
+    remote.log_edit(17, KEY_A);
+    // An entry that changes nothing: read once.
+    remote.log_edit(2, KEY_D);
+    fixture.make_private(KEY_B).await;
+
+    let (asked, review) = fixture.sync_asking(&mut remote).await;
+    let persons = |asked: &[String]| asked.iter().filter(|mode| *mode == "edit_person").count();
+    assert_eq!(persons(&asked), 2, "{asked:?}");
+    let receipt = fixture.apply(sending(&review, b)).await;
+    assert_eq!(receipt["untouched"], 1, "{receipt}");
+    fixture.write(&mut remote).await;
+    for _ in 0..2 {
+        let (asked, review) = fixture.sync_asking(&mut remote).await;
+        assert_eq!(persons(&asked), 1, "{asked:?}");
+        assert_eq!(review["records"].as_array().unwrap().len(), 1, "{review}");
+        assert_eq!(review["records"][0]["entity_id"], a.to_string());
+        fixture.apply(json!({})).await;
+    }
+}
+
+/// A family's write is its own too, and the spouses keep a base whose digest
+/// is the one it gave them: they are written next without being read back.
+#[tokio::test]
+async fn a_family_written_is_not_read_back_and_its_spouses_stay_writable() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let mut remote = fixture.remote().await;
+    remote.logs = true;
+    fixture.record_writes_on().await;
+    let a = fixture.person(KEY_A).await;
+    // Read once, so that the bases hold a digest.
+    for key in [KEY_A, KEY_B] {
+        remote.log_edit(2, key);
+    }
+    fixture.review(&remote).await;
+    fixture.apply(json!({})).await;
+    let families = fixture.call(Method::GET, "/families?first=5", None).await;
+    let family = families["edges"][0]["node"]["id"].as_str().unwrap();
+    fixture
+        .call(
+            Method::POST,
+            "/notes",
+            Some(json!({ "family_id": family, "text": "Family note." })),
+        )
+        .await;
+    fixture.review(&remote).await;
+    fixture.apply_all().await;
+    fixture.write(&mut remote).await;
+    let (asked, _) = fixture.sync_asking(&mut remote).await;
+    assert_eq!(asked, Vec::<String>::new());
+
+    fixture.make_private(KEY_A).await;
+    let (_, review) = fixture.sync_asking(&mut remote).await;
+    fixture.apply(sending(&review, a)).await;
+    fixture.write(&mut remote).await;
+    assert_eq!(
+        remote.person_mut(KEY_A).access,
+        Some(write::Access::AccessPrivate as i32)
+    );
+}
+
+/// The media a pass sent do not make the next sync read the whole media
+/// collection; one added on Geneanet does.
+#[tokio::test]
+async fn the_media_sent_do_not_bring_the_collection_back() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let mut remote = fixture.remote().await;
+    remote.logs = true;
+    fixture.record_writes_on().await;
+    let a = fixture.person(KEY_A).await;
+    let document = fixture
+        .call(
+            Method::POST,
+            "/media/document",
+            Some(json!({ "title": "Group picture" })),
+        )
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    upload_page(&fixture.app, &fixture.tree, &document, &png(200, 100)).await;
+    fixture
+        .call(
+            Method::POST,
+            "/media-links",
+            Some(json!({ "media_id": document, "person_id": a })),
+        )
+        .await;
+    fixture.send_media(&remote, &document, 1).await;
+    fixture.write(&mut remote).await;
+    assert_eq!(remote.media.len(), 1, "the picture is in the history");
+    let (asked, _) = fixture.sync_asking(&mut remote).await;
+    assert_eq!(asked, Vec::<String>::new());
+
+    remote.log_media(KEY_B);
+    remote.collection = Some(json!({ "deposits": [] }));
+    let (asked, _) = fixture.sync_asking(&mut remote).await;
+    assert_eq!(asked, ["media_collection"]);
 }

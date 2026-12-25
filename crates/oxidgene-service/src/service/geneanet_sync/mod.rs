@@ -23,6 +23,7 @@
 mod apply;
 mod held;
 mod import_base;
+mod known;
 mod link;
 mod media;
 mod records;

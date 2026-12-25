@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-12-24T22:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T13:00:00Z }
 ---
 
 
@@ -849,6 +849,7 @@ agreed on. They have no REST, GraphQL or MCP surface.
 | `transcript_hash` | String? | A page's base: the SHA-256 of its transcript's text |
 | `refusal` | Text? | What keeps a person or family OxidGene created from being created on Geneanet, in Geneanet's words or as a code starting with `@` ([Geneanet Synchronisation §9.1](geneanet-sync.md)) |
 | `chosen` | bool | The user asked for it to be sent: a person or family to create on Geneanet, a medium to upload, or the changes of a medium it holds; `false` by default, and once sent |
+| `read_until` | datetime? | A person's: the date, in UTC, up to which the entries of Geneanet's edit history listed under them are known, and read nobody again ([Geneanet Synchronisation §6.2.2](geneanet-sync.md)) |
 
 Indexes: one per record column, which is a record's identities and what the
 cascade of its deletion reads; and, each led by `tree_id`, `remote_key`,

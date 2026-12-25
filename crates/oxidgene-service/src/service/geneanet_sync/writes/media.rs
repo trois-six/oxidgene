@@ -635,6 +635,7 @@ pub(super) struct MediaPass {
     current: Option<Write>,
     /// What the write under way asks to follow it.
     follow: Option<Write>,
+    writes: bool,
     /// How many writes are left, the next included.
     pub(super) left: u32,
 }
@@ -647,11 +648,13 @@ impl MediaPass {
             sent: HashMap::new(),
             current: None,
             follow: None,
+            writes: false,
             left: 0,
         };
         if planned_chosen(db, tree_id).await?.1.is_empty() {
             return Ok(pass);
         }
+        pass.writes = true;
         held::reconcile(db, tree_id, None).await?;
         let tree = TreeRecords::load(db, tree_id).await?;
         let index = Index::new(&tree);
@@ -672,6 +675,11 @@ impl MediaPass {
             })
             .collect();
         Ok(pass)
+    }
+
+    /// Whether it has something to send.
+    pub(super) const fn writes(&self) -> bool {
+        self.writes
     }
 
     /// The next write's request, `None` once nothing is left to send.

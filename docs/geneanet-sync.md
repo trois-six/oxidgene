@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-25T09:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T13:00:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -290,7 +290,9 @@ differs from the base, which is Geneanet's, and waits to be sent (§6.5). A
 person identity without a key or an index, not local only, is a person
 created in OxidGene that Geneanet does not hold. `chosen`, on both tables,
 says that the user asked for the record, the medium or the deposit's changes
-to be sent to Geneanet (§6.5): what waits without it is only listed. A media base
+to be sent to Geneanet (§6.5): what waits without it is only listed.
+`read_until`, on a person's identity, is the date up to which their entries
+of the edit history are known (§6.2.2). A media base
 never recorded — media imported before the columns existed — is taken as it
 is at the next sync, without a change.
 
@@ -500,8 +502,7 @@ strings are compared again (§7.4). A deleted person is not read: its absence
 is the change.
 
 A record that the history names and whose `digest` equals its base's is
-unchanged, which is how the synchronisation's own writes, which appear in the
-history as the user's, are not read back as remote changes.
+unchanged.
 
 ### 6.2.1 Which local records
 
@@ -514,6 +515,36 @@ persons and families created in OxidGene that Geneanet does not hold. With no
 deleted since the link included. A person of no name (`? ?`) Geneanet does
 not hold is not listed: no key names them, and they are created with their
 family. Neither is a family with a spouse kept in OxidGene only.
+
+### 6.2.2 What is already known
+
+A record is read for an entry of the history once. The synchronisation's own
+writes appear in the history as the user's, and a change left alone holds
+the cursor before it (§6.5), with every later entry: each person's identity
+therefore keeps `read_until`, the date up to which the entries listed under
+them, theirs and their families', are known. An entry known names nothing to
+read, and the review does not count it. The date moves:
+
+- once a sync has read a person, unless an entry of theirs is one of a
+  record left alone, which is read again; for a person who is, with their
+  families, as the base says, as soon as the review is ready, whether or not
+  it is then applied;
+- after a pass of writes, which read each record again after writing it
+  (§9.1). The pass ends by reading the edit history back to its cursor, one
+  request in the usual case, and knows the entries of each person it wrote,
+  or whose family it wrote, when there are no more of them than it made
+  writes. One more is someone else's change: the next sync reads the person.
+  A family's write may give its spouses another `digest`: their bases take
+  it, from the family read after the write, when their state is still the
+  base's; a spouse whose state is not is left to the next sync.
+
+A pass that sends media reads the media history before its first media
+write and after its last. When it held nothing new before, and holds no more
+entries now than the pass made media writes, its cursor moves past them, and
+the next sync does not read the media collection (§10.1) for them.
+
+A history that cannot be read then fails nothing: what was written is
+written, and the next sync reads the records again.
 
 ### 6.3 Finding a record again
 
@@ -798,7 +829,9 @@ only once their families are gone. Each record goes through:
 1. its index, when its identity has none (a link from an export, which
    carries no index, leaves them unknown): the graph of the person's key,
    or of a family's first spouse, whose other spouse's node names the
-   family (§6.2); a record Geneanet does not find so waits;
+   family (§6.2); a record Geneanet does not find so waits. The indexes the
+   graph shows of the person's relatives, and of their families, are kept
+   too: the records written after need no graph of their own;
 2. a read just before the write: a person whose `digest` is not the base's,
    or a family whose state is not the base's, changed on Geneanet since,
    and is left waiting for the next sync, which merges it — nothing is
@@ -807,7 +840,7 @@ only once their families are gone. Each record goes through:
 4. after a write Geneanet took, another read: the base takes Geneanet's
    state and `digest` as written, waiting still when it differs from
    OxidGene's — to be chosen again — and the person's identity the key and
-index it then has (a write may rename them). A deletion's base goes.
+   index it then has (a write may rename them). A deletion's base goes.
 
 Every base is saved as its answer arrives: a pass interrupted keeps what
 it wrote, and the next one goes on from the records still waiting. A person

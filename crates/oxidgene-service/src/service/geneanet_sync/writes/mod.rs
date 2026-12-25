@@ -36,6 +36,7 @@ use oxidgene_db::repo::{
 };
 use oxidgene_db::sea_orm::DatabaseConnection;
 use oxidgene_geneanet::key::RemoteKey;
+use oxidgene_geneanet::script::HistoryFeed;
 use oxidgene_geneanet::sync::canonical::{self, GwFamily, GwPerson, GwRef};
 use oxidgene_geneanet::sync::outbound::{self, Links};
 use oxidgene_geneanet::sync::proto::write;
@@ -43,12 +44,13 @@ use oxidgene_geneanet::sync::request::{self, Call};
 use oxidgene_geneanet::sync::{local, remote};
 use uuid::Uuid;
 
+mod closing;
 mod create;
 pub(super) mod media;
 
 use super::records::{Index, TreeRecords, remote_family, remote_person};
 use super::review::refs_of;
-use super::sync::decoded;
+use super::sync::{decoded, known_indexes};
 use super::{Conversation, LANGUAGE, SyncContext, answer_failure};
 
 /// Why OxidGene leaves a record unwritten, as `geneanet_base.refusal`
@@ -134,6 +136,8 @@ enum Ask {
     Parents,
     /// A write of the media API.
     Media,
+    /// A page of a history, around the writes.
+    Page(HistoryFeed),
 }
 
 impl Ask {
@@ -145,6 +149,7 @@ impl Ask {
             Self::Reread => "read after a write",
             Self::Parents => "child read after a creation",
             Self::Media => "media write",
+            Self::Page(_) => "history around the writes",
         }
     }
 }
@@ -163,6 +168,7 @@ impl Links for Known {
 /// A pass of writes under way.
 pub(super) struct WriteSession {
     tree_id: Uuid,
+    link: GeneanetLink,
     call: request::Base,
     conversation: Conversation<Ask>,
     jobs: VecDeque<Job>,
@@ -175,8 +181,16 @@ pub(super) struct WriteSession {
     /// The references of the persons this pass created: `@<person>` as the
     /// agreed records name them before, their key after.
     created: Vec<(GwRef, GwRef)>,
+    /// The indexes of the persons on Geneanet, by key: those of the
+    /// identities, and those each graph read shows.
+    indexes: HashMap<RemoteKey, i32>,
+    /// The indexes of the families the graphs read show, by their spouses.
+    couples: HashMap<(RemoteKey, RemoteKey), i32>,
     /// The media writes, once the records are done.
     media: Option<media::MediaPass>,
+    /// What the pass wrote, and the histories it reads around that.
+    did: closing::Done,
+    histories: Option<closing::Histories>,
     over: bool,
     done: u32,
     total: u32,
@@ -221,6 +235,7 @@ impl WriteSession {
         jobs.extend(creations);
         jobs.sort_by_key(|job| job.change.rank());
 
+        let indexes = known_indexes(&identities);
         let known = known_links(&jobs, &index, &refs, &identities, &named);
         let (identities, families) = by_record(db, identities, unplaced).await?;
         let total = u32::try_from(jobs.len()).unwrap_or(u32::MAX);
@@ -238,7 +253,12 @@ impl WriteSession {
             identities,
             families,
             created: Vec::new(),
+            indexes,
+            couples: HashMap::new(),
             media: None,
+            did: closing::Done::default(),
+            histories: None,
+            link: link.clone(),
             over: false,
             done: 0,
             total,
@@ -264,7 +284,13 @@ impl WriteSession {
         if step.failure.is_some() || self.current.is_some() || !self.jobs.is_empty() {
             return Ok(step);
         }
-        self.media = Some(media::MediaPass::new(context.db, self.tree_id).await?);
+        let media = media::MediaPass::new(context.db, self.tree_id).await?;
+        let writes = media.writes();
+        self.media = Some(media);
+        if writes {
+            self.before_media();
+            return Ok(self.step());
+        }
         self.next_media(context).await
     }
 
@@ -283,7 +309,7 @@ impl WriteSession {
             self.conversation
                 .ask(Ask::Media, GeneanetRequestKind::Media, call.url, Some(form));
         } else {
-            self.over = true;
+            self.over = !self.after_writes();
         }
         let left = self.media.as_ref().map_or(0, |pass| pass.left);
         self.total = self.done.saturating_add(left);
@@ -315,7 +341,10 @@ impl WriteSession {
                 continue;
             };
             match pass.answered(context.db, &answer).await? {
-                media::Taken::Written => self.written += 1,
+                media::Taken::Written => {
+                    self.written += 1;
+                    self.did.media += 1;
+                }
                 media::Taken::Left => {
                     self.left += 1;
                     tracing::warn!(status = answer.status, "Geneanet refused a media write");
@@ -332,6 +361,16 @@ impl WriteSession {
         context: &SyncContext<'_>,
         answers: Vec<GeneanetAnswer>,
     ) -> Result<GeneanetStep, OxidGeneError> {
+        if self.histories.is_some() {
+            return match self.answer_histories(context.db, answers).await? {
+                None => Ok(self.step()),
+                Some(false) => self.next_media(context).await,
+                Some(true) => {
+                    self.over = true;
+                    Ok(self.step())
+                }
+            };
+        }
         if self.media.is_some() {
             return self.answer_media(context, answers).await;
         }
@@ -350,7 +389,8 @@ impl WriteSession {
 
     /// Asks for the next record's first request, or ends the pass.
     fn next_job(&mut self) -> GeneanetStep {
-        if let Some(job) = self.jobs.pop_front() {
+        if let Some(mut job) = self.jobs.pop_front() {
+            self.locate(&mut job);
             if job.change.creates() {
                 match self.advance(job) {
                     Outcome::Asked(job) => self.current = Some(job),
@@ -384,6 +424,61 @@ impl WriteSession {
         self.step()
     }
 
+    /// Gives a job the indexes learned since it was listed, which spares the
+    /// graph that would find them.
+    fn locate(&self, job: &mut Job) {
+        let Some(key) = job.key.as_ref().filter(|_| !job.change.creates()) else {
+            return;
+        };
+        let index = self.indexes.get(key).copied();
+        job.spouse = job.spouse.or(index);
+        if matches!(job.change, Change::Person(_) | Change::DeletePerson) {
+            job.index = job.index.or(index);
+        } else if let (None, Some(other)) = (job.index, &job.other) {
+            let couple = (key.clone(), other.clone());
+            let family = self
+                .couples
+                .get(&couple)
+                .or_else(|| self.couples.get(&(couple.1, couple.0)));
+            job.index = family.copied();
+        }
+        job.base.remote_index = job.index.map(i64::from).or(job.base.remote_index);
+    }
+
+    /// Keeps the indexes a graph shows of the person `asked` for and of
+    /// their relatives: the records written after, in this pass or another,
+    /// are read without a graph of their own.
+    async fn learn(
+        &mut self,
+        db: &DatabaseConnection,
+        asked: Option<&RemoteKey>,
+        located: &[request::Located],
+    ) -> Result<(), OxidGeneError> {
+        let mut learned: HashMap<String, i64> = HashMap::new();
+        for node in located {
+            let Some(key) = &node.key else { continue };
+            if self.indexes.insert(key.clone(), node.index).is_none() {
+                learned.insert(key.to_string(), i64::from(node.index));
+            }
+            if let (Some(asked), Some(family)) = (asked, node.family_index)
+                && let Ok(family) = i32::try_from(family)
+            {
+                self.couples.insert((asked.clone(), key.clone()), family);
+            }
+        }
+        if learned.is_empty() {
+            return Ok(());
+        }
+        for identity in self.identities.values_mut() {
+            let index = identity.remote_key.as_ref().and_then(|k| learned.get(k));
+            if let (None, Some(index)) = (identity.remote_index, index) {
+                identity.remote_index = Some(*index);
+                GeneanetRepo::update_identity(db, identity).await?;
+            }
+        }
+        Ok(())
+    }
+
     fn read_call(&self, job: &Job) -> Call {
         let (spouse, index) = (job.spouse.unwrap_or(-1), job.index.unwrap_or(-1));
         match job.change {
@@ -399,21 +494,27 @@ impl WriteSession {
     /// The graph of the person a missing index is found by: their index,
     /// and for a family the index its other spouse's node names. A record
     /// Geneanet does not find so waits for the next sync.
-    fn resolved(&mut self, mut job: Job, answer: &GeneanetAnswer) -> Outcome {
+    async fn resolved(
+        &mut self,
+        db: &DatabaseConnection,
+        mut job: Job,
+        answer: &GeneanetAnswer,
+    ) -> Result<Outcome, OxidGeneError> {
         let graph = match decoded::<oxidgene_geneanet::sync::proto::read::GraphTree>(answer) {
             Ok(graph) => graph,
-            Err(failure) => return Outcome::Failed(failure),
+            Err(failure) => return Ok(Outcome::Failed(failure)),
         };
         let located = request::indexes(&graph);
+        self.learn(db, job.key.as_ref(), &located).await?;
         let index_of = |key: &RemoteKey| located.iter().find(|node| node.key.as_ref() == Some(key));
         let Some(asked) = job.key.as_ref().and_then(index_of) else {
             self.left += 1;
-            return Outcome::Done;
+            return Ok(Outcome::Done);
         };
         job.spouse = Some(asked.index);
         match job.change {
             Change::Person(_) | Change::DeletePerson => job.index = Some(asked.index),
-            Change::Create(_) | Change::AddChild(_) => return Outcome::Done,
+            Change::Create(_) | Change::AddChild(_) => return Ok(Outcome::Done),
             Change::Family(_) | Change::DeleteFamily => {
                 job.index = job.index.or_else(|| {
                     job.other
@@ -426,12 +527,12 @@ impl WriteSession {
         }
         if job.index.is_none() {
             self.left += 1;
-            return Outcome::Done;
+            return Ok(Outcome::Done);
         }
         job.base.remote_index = job.index.map(i64::from);
         let call = self.read_call(&job);
         self.conversation.saisie(Ask::Read, &call);
-        Outcome::Asked(job)
+        Ok(Outcome::Asked(job))
     }
 
     async fn answer_records(
@@ -467,19 +568,7 @@ impl WriteSession {
                 );
                 return Ok(super::failed(failure));
             }
-            let outcome = if job.change.creates() {
-                Box::pin(self.creation_answer(db, ask, job, &answer)).await?
-            } else {
-                match ask {
-                    Ask::Resolve => self.resolved(job, &answer),
-                    Ask::Read => self.read(job, &answer),
-                    Ask::Write => self.written(db, job, &answer).await?,
-                    Ask::Reread | Ask::Parents | Ask::Media => {
-                        self.reread(db, job, &answer).await?
-                    }
-                }
-            };
-            match outcome {
+            match self.outcome(db, ask, job, &answer).await? {
                 Outcome::Asked(job) => self.current = Some(job),
                 Outcome::Kept(job, why) => {
                     self.left += 1;
@@ -495,6 +584,27 @@ impl WriteSession {
             }
         }
         Ok(self.step())
+    }
+
+    /// What an answer leaves of the record under way.
+    async fn outcome(
+        &mut self,
+        db: &DatabaseConnection,
+        ask: Ask,
+        job: Job,
+        answer: &GeneanetAnswer,
+    ) -> Result<Outcome, OxidGeneError> {
+        if job.change.creates() {
+            return Box::pin(self.creation_answer(db, ask, job, answer)).await;
+        }
+        match ask {
+            Ask::Resolve => self.resolved(db, job, answer).await,
+            Ask::Read => Ok(self.read(job, answer)),
+            Ask::Write => self.written(db, job, answer).await,
+            Ask::Reread | Ask::Parents | Ask::Media | Ask::Page(_) => {
+                self.reread(db, job, answer).await
+            }
+        }
     }
 
     /// The agreed record of a write, the persons this pass created named by
@@ -666,7 +776,11 @@ impl WriteSession {
                     Err(failure) => return Ok(Outcome::Failed(failure)),
                 };
                 let state = remote_person(&read);
-                let key = remote::person_key(&read).map(|key| key.to_string());
+                let key = remote::person_key(&read);
+                if let Some(key) = &key {
+                    self.did.own.person(key.clone());
+                }
+                let key = key.map(|key| key.to_string());
                 self.rekey(db, job.base.entity_id, key.clone(), read.index)
                     .await?;
                 GeneanetBase {
@@ -686,6 +800,7 @@ impl WriteSession {
                     Ok(read) => read.family,
                     Err(failure) => return Ok(Outcome::Failed(failure)),
                 };
+                self.did.family(&read);
                 let state = remote_family(&read);
                 GeneanetBase {
                     record: canonical::to_json(&state),

@@ -44,6 +44,7 @@ use serde_json::Value;
 use uuid::Uuid;
 
 use super::apply::{Refs, Writer};
+use super::known::ReadUntil;
 use super::records::{Index, TreeRecords, remote_family, remote_person, years_label};
 use super::sync::Read;
 use super::{SYNC_CATEGORY, SyncContext, sync_details};
@@ -119,6 +120,16 @@ impl Item {
     /// Whether Geneanet changed something since the base.
     fn changed_there(&self) -> bool {
         self.has(ChangeKind::TakeRemote) || self.conflict()
+    }
+
+    /// Whether the base says already all that was read on Geneanet.
+    fn settled_there(&self) -> bool {
+        self.shown()
+            && !self.changed_there()
+            && self
+                .base
+                .as_ref()
+                .is_some_and(|base| base.digest == self.digest)
     }
 
     /// Whether the record can go to `side`'s other side: something there
@@ -230,7 +241,7 @@ fn read_summary(link: &GeneanetLink, read: &Read) -> GeneanetRead {
     not_found.dedup();
     GeneanetRead {
         since: link.editing_cursor.map(|cursor| cursor.at.and_utc()),
-        edit_entries: count(read.edits.len()),
+        edit_entries: count(read.edits.len() - read.known_edits.len()),
         media_entries: count(read.media_entries.len()),
         persons: count(read.persons.len()),
         families: count(read.families.len()),
@@ -276,6 +287,18 @@ impl Review {
             indexed_records: self.indexed_records,
             read: self.read.clone(),
         }
+    }
+
+    /// The persons read who are, with their families, as their bases say:
+    /// nothing is left to apply of them (§6.2.2).
+    pub(super) fn known(&self, read: &Read) -> ReadUntil {
+        let left: Vec<usize> = self
+            .items
+            .iter()
+            .filter(|item| !item.settled_there())
+            .flat_map(|item| item.entries.iter().copied())
+            .collect();
+        known_but(read, &left)
     }
 
     /// Whether the review lists nothing for OxidGene: no record changed on
@@ -767,9 +790,22 @@ async fn apply_media(
     Ok(left > 0)
 }
 
+/// The persons a sync read of whom no entry is at a position of `left`, with
+/// the date of their newest entry (§6.2.2).
+fn known_but(read: &Read, left: &[usize]) -> ReadUntil {
+    let left: HashSet<RemoteKey> = left
+        .iter()
+        .filter_map(|at| Some(read.edits[*at].person.as_ref()?.key()))
+        .collect();
+    let mut until = super::known::newest(&read.edits);
+    until.retain(|key, _| read.persons.contains_key(key) && !left.contains(key));
+    until
+}
+
 /// Advances the cursors: the histories' to the newest entry read, but for
 /// the oldest entry of a record left alone and every newer one, read again
-/// at the next sync; the change history's to the sync's own entry.
+/// at the next sync; the change history's to the sync's own entry. The
+/// entries of the persons read and not left alone are known (§6.2.2).
 async fn save_cursors(
     txn: &impl ConnectionTrait,
     link: &GeneanetLink,
@@ -777,6 +813,7 @@ async fn save_cursors(
     unread_entries: &[usize],
     media_left: bool,
 ) -> Result<(), OxidGeneError> {
+    super::known::save(txn, link.tree_id, &known_but(read, unread_entries)).await?;
     let editing = match unread_entries.iter().max() {
         Some(oldest) => history::cursor_before(&read.edits, *oldest, stored(link.editing_cursor)),
         None => read.editing_cursor.or(stored(link.editing_cursor)),
@@ -887,7 +924,15 @@ impl Writes {
     /// sync lists it again, and nothing sends it.
     fn untouched(&mut self, item: &Item) {
         if let Some(base) = &item.base {
+            // Read in the state of its base, it takes the digest read: the
+            // entries that name it are not read again.
+            let digest = if item.changed_there() {
+                base.digest.clone()
+            } else {
+                item.digest.clone()
+            };
             self.save.push(GeneanetBase {
+                digest,
                 waiting: true,
                 refusal: None,
                 chosen: false,
@@ -1118,7 +1163,7 @@ fn stored(cursor: Option<HistoryCursor>) -> Option<Cursor> {
     })
 }
 
-fn kept(cursor: Option<Cursor>) -> Option<HistoryCursor> {
+pub(super) fn kept(cursor: Option<Cursor>) -> Option<HistoryCursor> {
     cursor.map(|c| HistoryCursor {
         at: c.at,
         count: i32::try_from(c.count).unwrap_or(i32::MAX),
@@ -1508,6 +1553,7 @@ impl<'a> Builder<'a> {
             .edits
             .iter()
             .enumerate()
+            .filter(|(at, _)| !self.read.known_edits.contains(at))
             .filter(|(_, entry)| {
                 entry
                     .person

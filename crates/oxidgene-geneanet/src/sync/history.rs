@@ -264,7 +264,9 @@ impl EditKind {
             .map_or(Self::Other(number), |(_, kind)| *kind)
     }
 
-    fn is_family(self) -> bool {
+    /// Whether it is a family's change, listed under one of its spouses.
+    #[must_use]
+    pub fn is_family(self) -> bool {
         matches!(
             self,
             Self::FamilyAdded

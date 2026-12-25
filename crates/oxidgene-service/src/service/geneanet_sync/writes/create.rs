@@ -226,6 +226,55 @@ impl WriteSession {
         }
     }
 
+    /// The graph of a member of a creation: their index, and for a new child
+    /// the index of the family they are created in.
+    async fn creation_resolved(
+        &mut self,
+        db: &DatabaseConnection,
+        mut job: Job,
+        answer: &GeneanetAnswer,
+    ) -> Result<Outcome, OxidGeneError> {
+        let graph = match decoded::<read::GraphTree>(answer) {
+            Ok(graph) => graph,
+            Err(failure) => return Ok(Outcome::Failed(failure)),
+        };
+        let wanted = job.key.take();
+        let located = oxidgene_geneanet::sync::request::indexes(&graph);
+        self.learn(db, wanted.as_ref(), &located).await?;
+        let found = located
+            .iter()
+            .find(|node| node.key.is_some() && node.key == wanted)
+            .cloned();
+        let Some(found) = found else {
+            return Ok(Outcome::Kept(job, reason::NOT_ON_GENEANET.to_owned()));
+        };
+        if let Change::AddChild(new) = &mut job.change {
+            let other = new
+                .other
+                .and_then(|other| self.held(other))
+                .and_then(|(key, _)| key);
+            new.family_index = located
+                .iter()
+                .find(|node| node.key.is_some() && node.key == other)
+                .and_then(|node| node.family_index)
+                .and_then(|family| i32::try_from(family).ok());
+            if new.family_index.is_none() {
+                return Ok(Outcome::Kept(job, reason::NOT_ON_GENEANET.to_owned()));
+            }
+        }
+        let person = self
+            .identities
+            .iter()
+            .find(|(_, identity)| {
+                identity.remote_key.as_deref().and_then(RemoteKey::parse) == wanted
+            })
+            .map(|(person, _)| *person);
+        if let Some(person) = person {
+            self.rekey(db, person, None, found.index).await?;
+        }
+        Ok(self.advance(job))
+    }
+
     /// An answer to a request of a creation.
     pub(super) async fn creation_answer(
         &mut self,
@@ -235,46 +284,7 @@ impl WriteSession {
         answer: &GeneanetAnswer,
     ) -> Result<Outcome, OxidGeneError> {
         match ask {
-            Ask::Resolve => {
-                let graph = match decoded::<read::GraphTree>(answer) {
-                    Ok(graph) => graph,
-                    Err(failure) => return Ok(Outcome::Failed(failure)),
-                };
-                let wanted = job.key.take();
-                let located = oxidgene_geneanet::sync::request::indexes(&graph);
-                let found = located
-                    .iter()
-                    .find(|node| node.key.is_some() && node.key == wanted)
-                    .cloned();
-                let Some(found) = found else {
-                    return Ok(Outcome::Kept(job, reason::NOT_ON_GENEANET.to_owned()));
-                };
-                if let Change::AddChild(new) = &mut job.change {
-                    let other = new
-                        .other
-                        .and_then(|other| self.held(other))
-                        .and_then(|(key, _)| key);
-                    new.family_index = located
-                        .iter()
-                        .find(|node| node.key.is_some() && node.key == other)
-                        .and_then(|node| node.family_index)
-                        .and_then(|family| i32::try_from(family).ok());
-                    if new.family_index.is_none() {
-                        return Ok(Outcome::Kept(job, reason::NOT_ON_GENEANET.to_owned()));
-                    }
-                }
-                let person = self
-                    .identities
-                    .iter()
-                    .find(|(_, identity)| {
-                        identity.remote_key.as_deref().and_then(RemoteKey::parse) == wanted
-                    })
-                    .map(|(person, _)| *person);
-                if let Some(person) = person {
-                    self.rekey(db, person, None, found.index).await?;
-                }
-                Ok(self.advance(job))
-            }
+            Ask::Resolve => self.creation_resolved(db, job, answer).await,
             Ask::Read => {
                 let read = match decoded::<write::Person>(answer) {
                     Ok(read) => read,
@@ -313,7 +323,7 @@ impl WriteSession {
             }
             Ask::Reread => Box::pin(self.recorded(db, job, answer)).await,
             // The media are written once no record is left.
-            Ask::Media => Ok(Outcome::Done),
+            Ask::Media | Ask::Page(_) => Ok(Outcome::Done),
         }
     }
 

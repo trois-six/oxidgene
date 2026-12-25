@@ -42,6 +42,9 @@ pub struct Model {
     /// The user chose to create the record on Geneanet, or to send the
     /// medium or its changes.
     pub chosen: bool,
+    /// A person's: up to when their entries of Geneanet's edit history are
+    /// known (docs/geneanet-sync.md §6.2.2).
+    pub read_until: Option<DateTime>,
 }
 
 #[derive(Copy, Clone, Debug, EnumIter, DeriveRelation)]

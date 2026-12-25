@@ -157,6 +157,35 @@ async fn a_synchronisation_keeps_its_rows_when_the_choices_are_added() {
     assert_eq!(row.try_get::<i64>("", "n").unwrap(), 3);
 }
 
+/// The persons linked before the known entries were kept know none, and
+/// keep the rest of their identity.
+#[tokio::test]
+async fn known_entries_start_unknown_on_the_identities_already_there() {
+    let db = connect("sqlite::memory:").await.unwrap();
+    let before = Migrator::migrations()
+        .iter()
+        .position(|migration| migration.name() == "m20261225_000003_geneanet_read_until")
+        .expect("the migration is listed");
+    let steps = u32::try_from(before).unwrap();
+    Migrator::up(&db, Some(steps)).await.expect("up to it");
+    execute(&db, "PRAGMA foreign_keys = OFF").await.unwrap();
+    execute(
+        &db,
+        "INSERT INTO geneanet_identity (id, tree_id, person_id, remote_key, local_only) \
+         VALUES ('person', 't', 'p', 'branch a|person a|', false)",
+    )
+    .await
+    .expect("a row of the earlier schema");
+    Migrator::up(&db, Some(1)).await.expect("the migration");
+    let row = query_one(&db, "SELECT remote_key, read_until FROM geneanet_identity").await;
+    let key: String = row.try_get("", "remote_key").unwrap();
+    let until: Option<String> = row.try_get("", "read_until").unwrap();
+    assert_eq!((key.as_str(), until), ("branch a|person a|", None));
+    Migrator::down(&db, Some(1)).await.expect("the rollback");
+    let row = query_one(&db, "SELECT COUNT(*) AS n FROM geneanet_identity").await;
+    assert_eq!(row.try_get::<i64>("", "n").unwrap(), 1);
+}
+
 /// None of the schema's tables exists; `state` names the failure.
 async fn assert_no_table(db: &DatabaseConnection, state: &str) {
     let manager = SchemaManager::new(db);

@@ -4,7 +4,7 @@
 //! the media collection when the media history moved, then the new media.
 //! The review is built once everything is read ([`super::review`]).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use oxidgene_contract::geneanet_sync::{
     GeneanetAnswer, GeneanetApply, GeneanetReceipt, GeneanetRequestKind, GeneanetStep,
@@ -12,7 +12,9 @@ use oxidgene_contract::geneanet_sync::{
 };
 use oxidgene_core::access::ViewerContext;
 use oxidgene_core::error::OxidGeneError;
-use oxidgene_db::repo::{GeneanetIdentity, GeneanetLink, GeneanetRecord, GeneanetRepo};
+use oxidgene_db::repo::{
+    GeneanetIdentity, GeneanetLink, GeneanetRecord, GeneanetRepo, HistoryCursor,
+};
 use oxidgene_db::sea_orm::DatabaseConnection;
 use oxidgene_geneanet::key::RemoteKey;
 use oxidgene_geneanet::script::HistoryFeed;
@@ -23,15 +25,25 @@ use oxidgene_geneanet::sync::proto::{read, write};
 use oxidgene_geneanet::sync::request;
 use uuid::Uuid;
 
+use super::known;
 use super::media::{MediaRead, MediaSession};
 use super::review::Review;
 use super::{Conversation, LANGUAGE, SyncContext, answer_bytes, answer_failure, failed};
 
 /// The cursor of a history the link found empty: before any entry.
-const BEFORE_ANY: Cursor = Cursor {
+pub(super) const BEFORE_ANY: Cursor = Cursor {
     at: chrono::NaiveDateTime::MIN,
     count: 0,
 };
+
+/// Where a history's walk stops. One the link found empty has no cursor:
+/// every entry since is new, which a cursor before any date says.
+pub(super) fn cursor_of(stored: Option<HistoryCursor>) -> Option<Cursor> {
+    Some(stored.map_or(BEFORE_ANY, |c| Cursor {
+        at: c.at,
+        count: u32::try_from(c.count).unwrap_or(0),
+    }))
+}
 
 /// What one request of a sync asked.
 enum Ask {
@@ -63,6 +75,9 @@ impl Ask {
 pub(super) struct Read {
     /// The new entries of the edit history, newest first.
     pub edits: Vec<EditEntry>,
+    /// The positions of those already known: their persons were read, or
+    /// written, since (§6.2.2).
+    pub known_edits: HashSet<usize>,
     /// The new entries of the media history, newest first.
     pub media_entries: Vec<MediaEntry>,
     /// The cursors to store once applied.
@@ -107,22 +122,14 @@ impl SyncSession {
         link: GeneanetLink,
     ) -> Result<(Self, GeneanetStep), OxidGeneError> {
         let identities = GeneanetRepo::identities_in_tree(db, link.tree_id).await?;
-        // A history the link found empty has no cursor: every entry since
-        // is new, which a cursor before any date says.
-        let cursor = |c: Option<oxidgene_db::repo::HistoryCursor>| {
-            Some(c.map_or(BEFORE_ANY, |c| Cursor {
-                at: c.at,
-                count: u32::try_from(c.count).unwrap_or(0),
-            }))
-        };
         let mut session = Self {
             call: request::Base {
                 name: link.base.clone(),
                 lang: LANGUAGE.to_owned(),
                 sosa_reference: None,
             },
-            editing: Scan::new(cursor(link.editing_cursor), history::PAGE_SIZE),
-            media_scan: Scan::new(cursor(link.media_cursor), history::PAGE_SIZE),
+            editing: Scan::new(cursor_of(link.editing_cursor), history::PAGE_SIZE),
+            media_scan: Scan::new(cursor_of(link.media_cursor), history::PAGE_SIZE),
             conversation: Conversation::default(),
             phase: GeneanetSyncPhase::Histories,
             done: 0,
@@ -323,7 +330,11 @@ impl SyncSession {
                 GeneanetSyncPhase::Fetching => {
                     self.phase = GeneanetSyncPhase::Ready;
                     self.read.media = self.media.take().map(MediaSession::finish);
-                    self.review = Some(Review::build(context.db, &self.link, &self.read).await?);
+                    let review = Review::build(context.db, &self.link, &self.read).await?;
+                    // What the review need not ask is known from now on,
+                    // whatever becomes of the review.
+                    known::save(context.db, tree_id, &review.known(&self.read)).await?;
+                    self.review = Some(review);
                 }
                 // A sync never writes: its pass of writes is a session of
                 // its own.
@@ -345,19 +356,28 @@ impl SyncSession {
         let editing = std::mem::replace(&mut self.editing, Scan::new(None, 1)).finish();
         let media = std::mem::replace(&mut self.media_scan, Scan::new(None, 1)).finish();
         let identities = GeneanetRepo::identities_in_tree(db, tree_id).await?;
-        let known: std::collections::HashSet<RemoteKey> = identities
+        let held: HashSet<RemoteKey> = identities
             .iter()
             .filter(|identity| matches!(identity.record, GeneanetRecord::Person(_)))
             .filter_map(|identity| identity.remote_key.as_deref().and_then(RemoteKey::parse))
             .collect();
+        let until = known::read_until(&identities);
+        let (seen, new): (Vec<_>, Vec<_>) = editing
+            .entries
+            .iter()
+            .enumerate()
+            .partition(|(_, entry)| known::is_known(&until, entry));
+        let new: Vec<EditEntry> = new.into_iter().map(|(_, entry)| entry.clone()).collect();
         tracing::info!(
             edit_entries = editing.entries.len(),
+            known_entries = seen.len(),
             media_entries = media.entries.len(),
             editing_cursor = ?self.link.editing_cursor.map(|c| c.at),
             media_cursor = ?self.link.media_cursor.map(|c| c.at),
             "a Geneanet sync read its histories"
         );
-        self.read.changes = history::group_edits(&editing.entries, |key| known.contains(key));
+        self.read.changes = history::group_edits(&new, |key| held.contains(key));
+        self.read.known_edits = seen.into_iter().map(|(at, _)| at).collect();
         self.read.edits = editing.entries;
         self.read.editing_cursor = editing.cursor.filter(|c| *c != BEFORE_ANY);
         self.read.media_entries = media.entries;
@@ -532,7 +552,7 @@ pub(super) fn decoded<M: oxidgene_geneanet::sync::proto::Message + Default>(
 
 /// One page of a history, read from its JSON; what it held is logged by
 /// count and edit dates only, a failure by its category and position.
-fn history_page<E>(feed: HistoryFeed, json: &str) -> Result<Page<E>, GeneanetSyncFailure>
+pub(super) fn history_page<E>(feed: HistoryFeed, json: &str) -> Result<Page<E>, GeneanetSyncFailure>
 where
     E: serde::de::DeserializeOwned + Dated,
 {
@@ -565,7 +585,7 @@ fn error_kind<T>(_: &T) -> &'static str {
 }
 
 /// The indexes the identities hold, by key.
-fn known_indexes(identities: &[GeneanetIdentity]) -> HashMap<RemoteKey, i32> {
+pub(super) fn known_indexes(identities: &[GeneanetIdentity]) -> HashMap<RemoteKey, i32> {
     identities
         .iter()
         .filter_map(|identity| {

@@ -7,6 +7,7 @@
 
 pub mod m20250101_000001_initial;
 pub mod m20261224_000002_geneanet_choices;
+pub mod m20261225_000003_geneanet_read_until;
 
 use sea_orm_migration::prelude::*;
 
@@ -18,6 +19,7 @@ impl MigratorTrait for Migrator {
         vec![
             Box::new(m20250101_000001_initial::Migration),
             Box::new(m20261224_000002_geneanet_choices::Migration),
+            Box::new(m20261225_000003_geneanet_read_until::Migration),
         ]
     }
 }
@@ -34,5 +36,9 @@ pub const SCHEMA_DIGESTS: &[(&str, &str)] = &[
     (
         "m20261224_000002_geneanet_choices",
         "df6304557848bef715a4aca1e35e4ff64628d62de1dba52cc139ebe30cdd5152",
+    ),
+    (
+        "m20261225_000003_geneanet_read_until",
+        "002a1b679e1bd4247605420e7d6b289d5e1994f0fb8cc14044646e78e9cf5c41",
     ),
 ];

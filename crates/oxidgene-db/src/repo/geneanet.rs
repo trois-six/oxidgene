@@ -99,6 +99,9 @@ pub struct GeneanetIdentity {
     /// The user chose to create the record on Geneanet, or to send the
     /// medium or its changes; `false` once that is done.
     pub chosen: bool,
+    /// Up to when a person's entries of Geneanet's edit history are known,
+    /// which [`GeneanetRepo::mark_read`] alone moves.
+    pub read_until: Option<NaiveDateTime>,
 }
 
 impl GeneanetIdentity {
@@ -120,6 +123,7 @@ impl GeneanetIdentity {
             transcript_hash: None,
             refusal: None,
             chosen: false,
+            read_until: None,
         }
     }
 
@@ -152,6 +156,7 @@ impl GeneanetIdentity {
             transcript_hash: Set(self.transcript_hash),
             refusal: Set(self.refusal),
             chosen: Set(self.chosen),
+            read_until: Set(self.read_until),
         }
     }
 
@@ -190,6 +195,7 @@ impl GeneanetIdentity {
             transcript_hash: model.transcript_hash,
             refusal: model.refusal,
             chosen: model.chosen,
+            read_until: model.read_until,
         })
     }
 }
@@ -679,6 +685,23 @@ impl GeneanetRepo {
             .col_expr(Column::Refusal, Expr::value(identity.refusal.clone()))
             .col_expr(Column::Chosen, Expr::value(identity.chosen))
             .filter(Column::Id.eq(identity.id))
+            .exec(db)
+            .await
+            .map(drop)
+            .map_err(db_err)
+    }
+
+    /// Record that the entries of Geneanet's edit history naming the person
+    /// of identity `id` are known up to `until`.
+    pub async fn mark_read(
+        db: &impl ConnectionTrait,
+        id: Uuid,
+        until: NaiveDateTime,
+    ) -> Result<(), OxidGeneError> {
+        use geneanet_identity::Column;
+        geneanet_identity::Entity::update_many()
+            .col_expr(Column::ReadUntil, Expr::value(until))
+            .filter(Column::Id.eq(id))
             .exec(db)
             .await
             .map(drop)
