@@ -29,12 +29,17 @@ async function stageDetachment(form: Locator, name: string): Promise<void> {
     await expect(childRow(form, name)).toHaveClass(/pending-detach/);
 }
 
+/** Clicks the form's own Save, at its foot: the event open in it has one too. */
+async function saveForm(form: Locator): Promise<void> {
+    await form.locator(".uf-footer").getByRole("button", { name: "Save", exact: true }).click();
+}
+
 test("the union form stages a child's detachment and undoes it", async ({ page, tree }) => {
     let form = await openParentsUnionForm(page, tree);
     await stageDetachment(form, "Delia Ashdown");
     await childRow(form, "Delia Ashdown").getByRole("button", { name: "Undo" }).click();
     await expect(childRow(form, "Delia Ashdown")).not.toHaveClass(/pending-detach/);
-    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await saveForm(form);
     await expect(form).toBeHidden();
 
     await page.getByRole("button", { name: "Edit couple" }).click();
@@ -45,7 +50,7 @@ test("the union form stages a child's detachment and undoes it", async ({ page, 
 test("saving a staged detachment removes the child from the union", async ({ page, tree }) => {
     let form = await openParentsUnionForm(page, tree);
     await stageDetachment(form, "Delia Ashdown");
-    await form.getByRole("button", { name: "Save", exact: true }).click();
+    await saveForm(form);
     await expect(form).toBeHidden();
 
     await page.getByRole("button", { name: "Edit couple" }).click();
