@@ -27,7 +27,7 @@ use super::super::held::{self, MediaState};
 use super::super::media::{box_text, hash};
 use super::super::records::{Index, TreeRecords};
 use super::reason;
-use crate::media::MediaStore;
+use crate::media::{MediaStore, common_format};
 
 /// How often a write Geneanet did not take is sent in one pass: a deposit
 /// just made may not answer at once.
@@ -1016,6 +1016,10 @@ async fn label(
     GeneanetRepo::save_held(db, tree_id, &titled).await
 }
 
+/// The formats Geneanet takes (`docs/geneanet-upload-api.md` §3.2). A page
+/// of another one, JPEG XL first, is sent converted.
+const TAKEN: [&str; 4] = ["image/jpeg", "image/png", "image/gif", "application/pdf"];
+
 /// The files of a deposit: each one's name, type and bytes in base64.
 async fn files(
     store: &dyn MediaStore,
@@ -1025,13 +1029,35 @@ async fn files(
     let mut files = Vec::with_capacity(pages.len());
     for page in pages {
         let bytes = store.get(page.storage_key.as_deref().unwrap_or("")).await?;
+        let (name, mime, bytes) = taken(page, bytes).await;
         files.push((
-            page.file_name.clone(),
-            page.mime_type.clone(),
+            name,
+            mime,
             base64::engine::general_purpose::STANDARD.encode(bytes),
         ));
     }
     Ok(files)
+}
+
+/// A page's name, type and bytes in a format Geneanet takes. One that cannot
+/// be converted goes as it is: Geneanet refuses it, which the settings say,
+/// and the other writes go on.
+async fn taken(page: &Media, bytes: Vec<u8>) -> (String, String, Vec<u8>) {
+    let own = (page.file_name.clone(), page.mime_type.clone());
+    if TAKEN.contains(&page.mime_type.as_str()) {
+        return (own.0, own.1, bytes);
+    }
+    match common_format(bytes.clone()).await {
+        Ok(made) => {
+            let stem = own.0.rsplit_once('.').map_or(own.0.as_str(), |(s, _)| s);
+            let name = format!("{stem}.{}", made.extension);
+            (name, made.mime_type.to_owned(), made.bytes)
+        }
+        Err(error) => {
+            tracing::warn!(%error, "a page could not be converted for Geneanet");
+            (own.0, own.1, bytes)
+        }
+    }
 }
 
 fn referenced(

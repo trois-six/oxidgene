@@ -719,12 +719,28 @@ pub fn jxl_for_display(bytes: &[u8]) -> Result<Thumbnail, OxidGeneError> {
     let image = tracing::info_span!("media.decode", media.input_bytes = bytes.len())
         .in_scope(|| jxl::decode(bytes, request))?
         .image;
+    let transparent = jxl::may_be_transparent(&image);
+    encode_whole(image, transparent)
+}
+
+/// Any picture OxidGene stores re-encoded as [`jxl_for_display`] does, for
+/// a service that takes only the common formats.
+pub fn common_format(bytes: &[u8]) -> Result<Thumbnail, OxidGeneError> {
+    if jxl::is_jxl(bytes) {
+        return jxl_for_display(bytes);
+    }
+    let (image, transparent) = decode(bytes, MAX_CROP_DECODED_BYTES)?;
+    encode_whole(image, transparent)
+}
+
+/// `image` as a JPEG, or as a PNG when `may_be_transparent` and it is.
+fn encode_whole(image: DynamicImage, may_be_transparent: bool) -> Result<Thumbnail, OxidGeneError> {
     let (width, height) = (image.width(), image.height());
     let encode = tracing::info_span!("media.encode", media.output_bytes = tracing::field::Empty);
     let _entered = encode.enter();
     let mut out = Cursor::new(Vec::new());
     let failed = |e: image::ImageError| OxidGeneError::Internal(format!("could not encode: {e}"));
-    let (mime_type, extension) = if jxl::may_be_transparent(&image) && is_transparent(&image) {
+    let (mime_type, extension) = if may_be_transparent && is_transparent(&image) {
         image
             .into_rgba8()
             .write_to(&mut out, ImageFormat::Png)
@@ -820,6 +836,22 @@ mod tests {
         let mut out = Cursor::new(Vec::new());
         img.write_to(&mut out, ImageFormat::Png).unwrap();
         out.into_inner()
+    }
+
+    #[test]
+    fn any_stored_picture_is_made_a_common_format() {
+        let mut tiff = Cursor::new(Vec::new());
+        RgbImage::new(30, 20)
+            .write_to(&mut tiff, ImageFormat::Tiff)
+            .unwrap();
+        for picture in [tiff.into_inner(), test_jxl::rgb(30, 20)] {
+            let made = common_format(&picture).unwrap();
+            assert_eq!((made.mime_type, made.extension), ("image/jpeg", "jpg"));
+            assert_eq!((made.width, made.height), (30, 20));
+        }
+        let clear = common_format(&png_with_alpha(30, 20)).unwrap();
+        assert_eq!(clear.mime_type, "image/png");
+        assert!(common_format(b"nothing").is_err());
     }
 
     fn jpeg(width: u32, height: u32) -> Vec<u8> {

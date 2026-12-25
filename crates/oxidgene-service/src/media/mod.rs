@@ -450,6 +450,14 @@ pub async fn jxl_for_display(bytes: Vec<u8>) -> Result<thumbnail::Thumbnail, Oxi
     crate::service::blocking::run(span, move || thumbnail::jxl_for_display(&bytes)).await?
 }
 
+/// A stored picture re-encoded for a service that does not take its format,
+/// at most as many at once as crops are cut ([`thumbnail::common_format`]).
+pub async fn common_format(bytes: Vec<u8>) -> Result<thumbnail::Thumbnail, OxidGeneError> {
+    let _permit = crops::cut_permit().await?;
+    let span = tracing::info_span!("media.transcode", media.input_bytes = bytes.len());
+    crate::service::blocking::run(span, move || thumbnail::common_format(&bytes)).await?
+}
+
 /// Vignette `rect` cut out of held medium `media`, whose bytes are stored
 /// under `storage_key`, as JPEG sized for `rendition`.
 ///

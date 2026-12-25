@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Geneanet Synchronisation"
 description: "Two-way synchronisation of a desktop tree with the user's own Geneanet tree: the Geneanet surfaces it uses, the identity and base snapshot it keeps, the projection onto the GeneWeb model, the three-way merge and its conflicts, record-by-record writes guarded by digests, the full push, media, privacy, tests and delivery phases."
 tags: [oxidgene, specification, geneanet, synchronisation]
-generated: { by: human:maintainer, at: 2026-12-25T15:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T17:00:00Z }
 sources:
   - id: geneweb-plugin-api
     title: "geneanet/geneweb-plugin-api, branch gnt — the plugin behind Geneanet's online editing"
@@ -1018,7 +1018,10 @@ made on Geneanet (§10.1) is listed the same way, under the persons it is
 about.
 
 - a medium Geneanet does not hold, showing a person it holds: uploaded as
-  a new deposit, its pages in order, only once the user chose it. The
+  a new deposit, its pages in order, only once the user chose it. Geneanet
+  takes JPEG, PNG, GIF and PDF and answers `400` to anything else: a page of
+  another format, JPEG XL, TIFF or WebP, is sent as a JPEG, or as a PNG when
+  it has transparent pixels, and stays as it is in OxidGene. The
   review lists these media, whether or not the switch of §11.1 is on, none
   ticked: some may not be shared, an archive's image under a licence that
   forbids it. Those left out are listed again at the next sync. Once the

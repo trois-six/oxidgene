@@ -450,6 +450,20 @@ impl Remote {
             .collect();
         let number = |at: usize| path[at].parse::<i64>().unwrap();
         if path.is_empty() {
+            let taken = |file: &Value| {
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(file["data"].as_str().unwrap())
+                    .unwrap();
+                let name = file["name"].as_str().unwrap();
+                match file["mime"].as_str().unwrap() {
+                    "image/jpeg" => name.ends_with(".jpg") && bytes.starts_with(&[0xFF, 0xD8]),
+                    "image/png" => bytes.starts_with(b"\x89PNG"),
+                    _ => false,
+                }
+            };
+            if !form["files"].as_array().unwrap().iter().all(taken) {
+                return (400, String::new());
+            }
             let id = self.give_id();
             let views: Vec<i64> = form["files"]
                 .as_array()
@@ -3965,4 +3979,45 @@ async fn a_couple_boxed_on_geneanet_is_not_offered_for_their_marriage() {
         .await;
     let review = fixture.review(&remote).await;
     assert_eq!(review["changed_media"], json!([]), "{review}");
+}
+
+/// Geneanet takes no JPEG XL, the format of many archives' pictures: such a
+/// page is sent as a JPEG, and stays as it is in OxidGene.
+#[tokio::test]
+async fn a_jpeg_xl_page_is_sent_as_a_jpeg() {
+    let fixture = Fixture::new().await;
+    fixture.import_gw(FAMILY_GW).await;
+    fixture.link(FAMILY_GW, Vec::new()).await;
+    let person = fixture.person(KEY_A).await;
+    let mut remote = fixture.remote().await;
+    let document = fixture
+        .call(
+            Method::POST,
+            "/media/document",
+            Some(json!({ "title": "Act" })),
+        )
+        .await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let scan = crate::common::jxl::rgb(60, 40);
+    let page = upload_page(&fixture.app, &fixture.tree, &document, &scan).await;
+    assert_eq!(page["mime_type"], "image/jxl", "{page}");
+    fixture
+        .call(
+            Method::POST,
+            "/media-links",
+            Some(json!({ "media_id": document, "person_id": person })),
+        )
+        .await;
+    fixture.record_writes_on().await;
+    fixture.send_media(&remote, &document, 1).await;
+    fixture.write(&mut remote).await;
+    assert_eq!(remote.deposits.len(), 1);
+    assert_eq!(fixture.waiting_media().await, 0);
+    let id = page["id"].as_str().unwrap();
+    let kept = fixture
+        .call(Method::GET, &format!("/media/{id}"), None)
+        .await;
+    assert_eq!(kept["mime_type"], "image/jxl", "{kept}");
 }

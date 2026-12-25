@@ -111,7 +111,7 @@ Chaque modification écrite par une synchronisation est consignée dans l’[His
 
 **Les médias sont listés avec la personne ou la famille qu’ils concernent**, sous les lignes de sa fiche : un acte de naissance sous la personne, un acte de mariage sous le couple, avec l’événement et sa date. Rien n’est coché au départ. Cochez un média, ou **Tout cocher** pour cette personne : le sens donné à une personne n’envoie pas ses médias. Un média de plusieurs personnes figure sous chacune, et n’est envoyé qu’une fois. Le filtre **Avec médias** ne montre que les personnes et familles qui en ont, et permet de cocher tous ceux listés. Pour chaque média, OxidGene dit ce que fait la case :
 
-- **à envoyer sur Geneanet** : Geneanet ne l’a pas. Il est envoyé en document **privé**, que vous pouvez rendre public sur Geneanet, une fois **Écrire chaque modification sur Geneanet** activé. Vérifiez que vous avez le droit de le partager : certaines archives l’interdisent.
+- **à envoyer sur Geneanet** : Geneanet ne l’a pas. Une image dans un format que Geneanet n’accepte pas, comme le JPEG XL, est envoyée en JPEG ; la vôtre ne change pas. Il est envoyé en document **privé**, que vous pouvez rendre public sur Geneanet, une fois **Écrire chaque modification sur Geneanet** activé. Vérifiez que vous avez le droit de le partager : certaines archives l’interdisent.
 - **à mettre à jour sur Geneanet** : ses personnes, ses cadres d’identification ou ses transcriptions ont changé dans OxidGene.
 - **à reprendre de Geneanet** : il a changé là-bas.
 
