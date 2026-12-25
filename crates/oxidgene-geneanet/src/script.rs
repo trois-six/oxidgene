@@ -215,6 +215,15 @@ fn json_string(value: &str) -> String {
     serde_json::Value::from(value).to_string()
 }
 
+/// Runs as every page of the synchronisation's window starts: a new page
+/// has lost the status panel ([`status_overlay`]), which is drawn again
+/// before the page shows. Silent in a frame.
+pub const STARTED: &str = r"
+if (window.top === window) {
+  window.ipc.postMessage(JSON.stringify({ kind: 'started' }));
+}
+";
+
 /// Runs on every page the login WebView loads, and says whether the session is
 /// established yet.
 ///

@@ -113,6 +113,8 @@ pub fn tree_url(base: Option<&str>) -> String {
 /// What a script of the window said, as the sync reads it.
 #[derive(Debug)]
 pub enum Said {
+    /// A page starts, nothing of it drawn yet.
+    Started,
     /// A page loaded; `signed_in` when the media API answered.
     Page { signed_in: bool },
     /// A page of `gw.geneanet.org` said what it knows of the tree.
@@ -144,6 +146,8 @@ pub struct SyncWindow {
     base: Option<String>,
     signed_in: bool,
     ready: bool,
+    /// What the status panel says, drawn again on each page once ready.
+    message: String,
     host: Host,
     /// Whether a navigation is under way, whose page runs the queue.
     loading: bool,
@@ -182,6 +186,7 @@ impl SyncWindow {
             base,
             signed_in: false,
             ready: false,
+            message: String::new(),
             host: Host::Www,
             loading: false,
             queued: Vec::new(),
@@ -281,6 +286,7 @@ impl SyncWindow {
             return;
         }
         match said {
+            Said::Started => self.draw_status(),
             Said::Page { signed_in } => self.page(signed_in),
             Said::Tree {
                 base,
@@ -348,7 +354,7 @@ impl SyncWindow {
             self.window.set_title(&self.strings.title);
             self.window.set_inner_size(STATUS_SIZE);
             self.window.set_visible(true);
-            self.status(&self.strings.reading_list.clone());
+            self.status(self.strings.reading_list.clone());
             self.send(SyncWindowEvent::Ready {
                 base,
                 sosa_reference,
@@ -360,6 +366,7 @@ impl SyncWindow {
     fn loaded(&mut self) {
         if self.loading {
             self.loading = false;
+            self.draw_status();
             self.run_queued();
         }
     }
@@ -411,7 +418,7 @@ impl SyncWindow {
                 }
                 GeneanetRequestKind::MediaCollection => {
                     self.collection = Some(request.id);
-                    self.status(&self.strings.matching.clone());
+                    self.status(self.strings.matching.clone());
                     self.eval(&script::ipc_collection());
                 }
                 GeneanetRequestKind::Fetch => fetches.push(request),
@@ -465,11 +472,19 @@ impl SyncWindow {
         moved
     }
 
-    fn status(&self, message: &str) {
+    /// Says `message` on the status panel, on this page and the next ones.
+    fn status(&mut self, message: String) {
+        self.message = message;
+        self.draw_status();
+    }
+
+    /// Covers the page with the status panel, once the user's part is over:
+    /// each page the window goes to starts without it.
+    fn draw_status(&self) {
         if self.ready {
             self.eval(&script::status_overlay(
                 &self.strings.heading,
-                message,
+                &self.message,
                 &self.strings.cancel_hint,
             ));
         }

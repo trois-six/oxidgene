@@ -72,6 +72,8 @@ const STATUS_SIZE: LogicalSize<f64> = LogicalSize::new(420.0, 260.0);
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 enum Message {
+    /// [`script::STARTED`], before anything of a page is drawn.
+    Started,
     /// [`script::PROBE`], on every page load.
     Auth {
         signed_in: bool,
@@ -583,6 +585,7 @@ impl Windows {
 /// What a script said, as the synchronisation's window reads it.
 fn said(message: Message) -> Option<Said> {
     Some(match message {
+        Message::Started => Said::Started,
         Message::Auth { signed_in } => Said::Page { signed_in },
         Message::Tree {
             base,
@@ -719,7 +722,11 @@ fn handle(session: &mut Option<Session>, message: Message) -> Option<Session> {
         }
         Message::Error { message } => script_failed(session, &message),
         // The synchronisation's window's messages: none of the import's.
-        Message::Tree { .. } | Message::Saisie(_) | Message::History(_) | Message::Media(_) => None,
+        Message::Started
+        | Message::Tree { .. }
+        | Message::Saisie(_)
+        | Message::History(_)
+        | Message::Media(_) => None,
     }
 }
 
@@ -865,7 +872,9 @@ fn open_sync<T: 'static>(
     base: Option<String>,
     inbox: Inbox,
 ) -> Option<SyncWindow> {
-    let Some((window, webview)) = build_window(target, inbox, &[script::TREE_PROBE]) else {
+    let Some((window, webview)) =
+        build_window(target, inbox, &[script::STARTED, script::TREE_PROBE])
+    else {
         let _ = events.unbounded_send(SyncWindowEvent::Failed(GeneanetFailure::WindowClosed));
         return None;
     };
@@ -1109,6 +1118,9 @@ mod tests {
             serde_json::from_str(r#"{"kind":"history","id":4,"status":403,"error":"HTTP 403"}"#)
                 .expect("parses");
         assert!(matches!(said(history), Some(Said::Reply(reply)) if reply.status == Some(403)));
+        let started: Message = serde_json::from_str(r#"{"kind":"started"}"#).expect("parses");
+        assert!(matches!(said(started), Some(Said::Started)));
+        assert!(script::STARTED.contains("kind: 'started'"));
         let auth: Message =
             serde_json::from_str(r#"{"kind":"auth","signed_in":false}"#).expect("parses");
         assert!(matches!(said(auth), Some(Said::Page { signed_in: false })));

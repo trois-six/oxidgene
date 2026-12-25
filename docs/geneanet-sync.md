@@ -1124,7 +1124,8 @@ hidden rather than closed, its session kept in memory for the next link or
 sync, so that the user signs in once per run of OxidGene: the next one
 takes the same window, which checks hidden on the media manager whether it
 is still signed in, and shows itself only to sign in again; once on the
-tree it is the status panel as a new window is. The window and its session
+tree it is the status panel as a new window is. The panel covers every page
+the window goes to from then on, from the start of its loading. The window and its session
 go when OxidGene quits, on Unlink, when the user closes it, and when the
 import opens its own window; never on a delay, however long OxidGene stays
 open between two syncs. Shown as a browser on the page where Geneanet
