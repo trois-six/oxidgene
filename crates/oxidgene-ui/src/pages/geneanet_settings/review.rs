@@ -103,6 +103,23 @@ impl Filter {
         }
     }
 
+    /// What its tab says: how many records it lists and, for the media, how
+    /// many media they have, one of several records counted once.
+    fn label<'c>(self, i18n: &I18n, cards: impl Iterator<Item = &'c Card> + Clone) -> String {
+        let mut what = i18n.t_plural("geneanet_sync.records", cards.clone().count());
+        if self == Self::WithMedia {
+            let media: HashSet<(Way, &str)> = cards
+                .flat_map(|card| &card.media)
+                .map(|medium| (medium.way, medium.pick.id.as_str()))
+                .collect();
+            what = format!(
+                "{what}, {}",
+                i18n.t_plural("geneanet_sync.media", media.len())
+            );
+        }
+        i18n.t_args(self.key(), &[("what", &what)])
+    }
+
     fn shows(self, card: &Card, records: &[GeneanetReviewRecord]) -> bool {
         let record = card.at.map(|at| &records[at]);
         match self {
@@ -144,7 +161,7 @@ struct CardMedium {
 }
 
 /// What ticking a medium does.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
 enum Way {
     /// Takes Geneanet's change of it.
     Take,
@@ -751,7 +768,7 @@ fn Records(
                         filter.set(tab);
                         paging.current.set(1);
                     },
-                    {i18n.t_args(tab.key(), &[("count", &of(tab).len().to_string())])}
+                    {tab.label(&i18n, of(tab).iter().map(|at| &listed_cards[*at]))}
                 }
             }
         }
@@ -1546,6 +1563,10 @@ mod tests {
             let cards = cards(&review.read().records, media);
             assert_eq!(cards.len(), 2);
             assert_eq!((cards[0].at, cards[1].at), (Some(0), None));
+            let i18n = I18n::new(language());
+            let label = |filter: Filter| filter.label(&i18n, cards.iter());
+            assert_eq!(label(Filter::All), "All (2 records)");
+            assert_eq!(label(Filter::WithMedia), "With media (2 records, 1 medium)");
             assert!(matches(&cards[1].words, &fold_words("group branch")));
             use_hook(|| {
                 media.tick(&cards[1].media, true);

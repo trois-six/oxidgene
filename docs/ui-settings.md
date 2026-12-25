@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-25T15:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T18:30:00Z }
 ---
 
 
@@ -731,8 +731,9 @@ pager](ui-common.md)).
 
 The review lists the persons and families that changed or whose media
 differ, one card each, conflicts first, then the other changed records, then
-those of whom the media alone differ, by name. Five filters show their
-counts: **All**, **Conflicts**, **To OxidGene**, **To Geneanet** — the
+those of whom the media alone differ, by name. Five filters say how many
+records they list, a person or a family each, and the last how many media
+those have, one of several records counted once: **All**, **Conflicts**, **To OxidGene**, **To Geneanet** — the
 records with such a line — and **With media**. It opens on the conflicts when
 there are some, else on all.
 

@@ -100,6 +100,8 @@ Click **Synchronise**. The first time OxidGene runs, sign in in the window; afte
 - **To OxidGene**: what changed on Geneanet.
 - **To Geneanet**: what you changed in OxidGene. With **Write each change on Geneanet** on (below), those you choose are written on Geneanet as you apply; otherwise they wait until you turn it on or [replace your Geneanet tree](#replace-your-geneanet-tree).
 
+Filters show one kind at a time, or **All** of them. Each says how many records it lists, a person or a family each; **With media** also says how many media they have.
+
 Under each record, choose its direction: **Nothing**, the default, **To OxidGene** or **To Geneanet**. To send a single record, give a direction to that one and apply. What the other side alone changed in the record is kept: a direction only settles the conflicts.
 
 Each line says what changed — for a field of an event, which event and its date, as in *Birth (14 July 1810) — Notes* — and shows the value before, in OxidGene and on Geneanet: **Deleted** where a side deleted the value, a dash where it never had one. An event whose type changed, a death that became a burial, shows as two lines: the old one deleted, the new one added. **All listed to OxidGene** and **All listed to Geneanet** give a direction to every record of the filter and the search; **Nothing**, beside the search, drops every choice. **Apply** writes what you chose into the tree and ends on a receipt. A source or a place these changes leave unused goes with them: the old title of a source corrected on Geneanet, the place and source of an event deleted there. A source or a place you entered without using it stays. If you changed the tree while the review was open, nothing is applied and the review shows the records concerned again.
