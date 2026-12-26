@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Tree Settings Page"
 description: "Tree settings page for roots, privacy, the thresholds of the anomaly rules, the change history, export, the Geneanet synchronisation of the desktop, and, without an account, the global preferences it shares with App Settings."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-25T23:45:00Z }
+generated: { by: human:maintainer, at: 2026-12-25T23:58:00Z }
 ---
 
 
@@ -788,10 +788,14 @@ Then the count of links to Geneanet's indexed records, which stay there, and,
 when something is chosen for Geneanet while the record-writes switch is off,
 how it will leave. **Apply** is enabled unless a record settled
 line by line lacks a choice, which a line says; **Later** leaves the review.
-While that switch is off, something changed in OxidGene and the choices leave
-nothing of what changed on Geneanet, Apply becomes **Apply and replace my Geneanet tree**, which goes on
+While that switch is off and something changed in OxidGene, Apply becomes **Apply and replace my Geneanet tree**, which goes on
 to the replacement, beside **Apply in OxidGene only**; a line says that the
-whole tree is sent, the records left on Nothing included. The replacement
+whole tree is sent, the records left on Nothing included. As long as the
+choices leave something of what changed on Geneanet, which the replacement
+would lose, that button is disabled and the line says how many records and
+media are left, with **Take all that is left from Geneanet, except the
+conflicts**, which chooses them without applying; persons Geneanet did not
+find are counted apart, and block it too. The replacement
 ends on a receipt: the persons found again on Geneanet, the documents whose
 person Geneanet lost with a button to its page, and what the file could not
 hold. Apply writes what was

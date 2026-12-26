@@ -123,7 +123,7 @@ What you leave out is listed again next time. The review ends with the media **d
 
 With **Write each change on Geneanet** off, your OxidGene changes are sent all at once: this tree replaces your Geneanet tree. The whole tree is sent, whatever you chose in the review. Geneanet keeps the links of your photos and documents, except those of the persons renamed since, which it lists for you to link again. What a GeneWeb file cannot hold may be lost. New photos and documents are not sent this way, but one by one with the option on.
 
-1. Click **Synchronise**, and choose a direction for everything that changed on Geneanet: the replacement would lose it.
+1. Click **Synchronise**, and choose a direction for everything that changed on Geneanet: the replacement would lose it. While some is left, the replacement button is disabled and the review says how much; **Take all that is left from Geneanet, except the conflicts** chooses it in one go.
 2. Click **Apply and replace my Geneanet tree**. OxidGene applies your choices, checks that nothing else changed on Geneanet, and downloads a backup of your Geneanet tree.
 3. Read the confirmation, which gives the number of persons of both trees and the folder of the backup, and confirm. Nothing is sent before.
 4. Leave the Geneanet window open while Geneanet rebuilds your tree. OxidGene then finds every person again on Geneanet and links the two trees. If some documents lost their person, a button opens the Geneanet page where you choose it.

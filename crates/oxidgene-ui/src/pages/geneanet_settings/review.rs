@@ -543,22 +543,68 @@ fn apply_body(
     }
 }
 
-/// Whether applying `choices`, with `untaken` media changes of Geneanet left,
-/// leaves nothing of what changed there, while something changed here: the
-/// Geneanet tree is then worth replacing (docs/geneanet-sync.md §9.2). A person Geneanet did not find was
-/// not read.
-fn settles(review: &GeneanetReview, choices: &Choices, untaken: usize) -> bool {
-    let left = |record: &GeneanetReviewRecord| {
-        (record.conflict || has(record, GeneanetChangeKind::ToOxidgene))
-            && choices.get(&record.id).is_none_or(Choice::is_nothing)
-    };
-    let sends = |record: &GeneanetReviewRecord| {
+/// What changed on Geneanet that applying the choices would leave there, and
+/// that replacing the Geneanet tree would lose (docs/geneanet-sync.md §9.2).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Left {
+    /// The records in conflict without a choice.
+    conflicts: usize,
+    /// The other records.
+    records: usize,
+    media: usize,
+    /// The persons Geneanet did not find, who were not read.
+    not_found: usize,
+}
+
+impl Left {
+    /// Of `review`, with `untaken` media changes of Geneanet left.
+    fn of(review: &GeneanetReview, choices: &Choices, untaken: usize) -> Self {
+        let unchosen =
+            |record: &&GeneanetReviewRecord| choices.get(&record.id).is_none_or(Choice::is_nothing);
+        let (conflicts, others): (Vec<_>, Vec<_>) = review
+            .records
+            .iter()
+            .filter(|record| from_geneanet(record))
+            .filter(unchosen)
+            .partition(|record| record.conflict);
+        Self {
+            conflicts: conflicts.len(),
+            records: others.len(),
+            media: untaken,
+            not_found: review.read.not_found.len(),
+        }
+    }
+
+    fn is_nothing(self) -> bool {
+        self == Self::default()
+    }
+}
+
+/// Whether `record` holds something that changed on Geneanet.
+fn from_geneanet(record: &GeneanetReviewRecord) -> bool {
+    record.conflict || has(record, GeneanetChangeKind::ToOxidgene)
+}
+
+/// Whether something changed in OxidGene, without which replacing the
+/// Geneanet tree would serve nothing.
+fn changed_here(review: &GeneanetReview) -> bool {
+    let changed = |record: &GeneanetReviewRecord| {
         record.conflict || has(record, GeneanetChangeKind::ToGeneanet)
     };
-    untaken == 0
-        && review.read.not_found.is_empty()
-        && !review.records.iter().any(left)
-        && review.records.iter().any(sends)
+    review.records.iter().any(changed)
+}
+
+/// Takes from Geneanet every record of `review` that has no choice yet, those
+/// in conflict aside, which are the reader's to settle.
+fn take_left(review: &GeneanetReview, choices: &mut Choices) {
+    for record in &review.records {
+        let takes =
+            !record.conflict && from_geneanet(record) && can_keep(record, GeneanetSide::Geneanet);
+        if takes && choices.get(&record.id).is_none_or(Choice::is_nothing) {
+            let side = Choice::from_side(GeneanetSide::Geneanet);
+            choices.insert(record.id.clone(), side);
+        }
+    }
 }
 
 /// The review: a search over all it lists, the records under three filters,
@@ -617,7 +663,14 @@ pub(super) fn ReviewCard(
             .iter()
             .all(|ticks| ticks.picks.read().is_empty());
     let untaken = listed.media.len() - media.take.ids().len();
-    let replaces = writes_off && settles(&listed, &choices.read(), untaken);
+    let left = Left::of(&listed, &choices.read(), untaken);
+    let replaces = writes_off && changed_here(&listed);
+    let take_all_left = move |()| {
+        take_left(&review.peek(), &mut choices.write());
+        for pick in media.take.picks.peek().iter() {
+            media.take.tick(&pick.id, true);
+        }
+    };
     let tools_replace = tools.clone();
     let api_replace = use_context::<ApiClient>();
     let apply_and_replace = move |()| {
@@ -690,7 +743,7 @@ pub(super) fn ReviewCard(
                 }
             }
             if replaces {
-                p { class: "settings-card-desc", {i18n.t("geneanet_sync.replaces_whole")} }
+                ReplaceNote { left, on_take: take_all_left }
             } else if sends && writes_off {
                 p { class: "settings-card-desc", {i18n.t("geneanet_sync.writes_off")} }
             }
@@ -698,7 +751,7 @@ pub(super) fn ReviewCard(
                 p { class: "settings-card-desc", {i18n.t("geneanet_sync.choose_each_conflict")} }
             }
             div { class: "geneanet-sync-actions",
-                ApplyButtons { replaces, busy, complete: complete(), on_apply: apply, on_replace: apply_and_replace }
+                ApplyButtons { replaces, left, busy, complete: complete(), on_apply: apply, on_replace: apply_and_replace }
                 button {
                     class: "btn btn-outline",
                     r#type: "button",
@@ -710,11 +763,56 @@ pub(super) fn ReviewCard(
     }
 }
 
+/// What replacing the Geneanet tree sends or, while something of Geneanet's
+/// is `left`, what has to be taken from it first.
+#[component]
+fn ReplaceNote(left: Left, on_take: EventHandler<()>) -> Element {
+    let i18n = use_i18n();
+    if left.is_nothing() {
+        return rsx! {
+            p { class: "settings-card-desc", {i18n.t("geneanet_sync.replaces_whole")} }
+        };
+    }
+    let mut what = Vec::new();
+    for (key, count) in [
+        ("geneanet_sync.records", left.records + left.conflicts),
+        ("geneanet_sync.media", left.media),
+    ] {
+        if count > 0 {
+            what.push(i18n.t_plural(key, count));
+        }
+    }
+    rsx! {
+        if !what.is_empty() {
+            p { class: "settings-card-desc",
+                {i18n.t_args("geneanet_sync.replace_left", &[("what", &what.join(", "))])}
+            }
+        }
+        if left.not_found > 0 {
+            p { class: "settings-card-desc",
+                {i18n.t_args("geneanet_sync.replace_not_found", &[("count", &left.not_found.to_string())])}
+            }
+        }
+        if left.records + left.media > 0 {
+            div { class: "geneanet-sync-actions",
+                button {
+                    class: "btn btn-sm btn-outline",
+                    r#type: "button",
+                    onclick: move |_| on_take.call(()),
+                    {i18n.t("geneanet_sync.take_left")}
+                }
+            }
+        }
+    }
+}
+
 /// Apply, alone or, when `replaces`, with the replacement of the Geneanet
-/// tree beside what applies in OxidGene only.
+/// tree, which waits while something of Geneanet's is `left`, beside what
+/// applies in OxidGene only.
 #[component]
 fn ApplyButtons(
     replaces: bool,
+    left: Left,
     busy: bool,
     complete: bool,
     on_apply: EventHandler<()>,
@@ -735,7 +833,7 @@ fn ApplyButtons(
         BusyButton {
             label: i18n.t("geneanet_sync.apply_and_replace"),
             busy,
-            disabled: !complete,
+            disabled: !complete || !left.is_nothing(),
             onclick: on_replace,
         }
         button {
@@ -1499,27 +1597,46 @@ mod tests {
     use crate::api::GeneanetRecordKind;
 
     #[test]
-    fn a_review_settles_once_every_change_of_geneanet_is_chosen() {
+    fn a_replacement_waits_for_every_change_of_geneanet() {
         let mut review = GeneanetReview {
             records: vec![
                 record(&[GeneanetChangeKind::ToGeneanet]),
                 record(&[GeneanetChangeKind::ToOxidgene]),
+                record(&[GeneanetChangeKind::Conflict]),
             ],
             ..GeneanetReview::default()
         };
-        review.records[1].id = "p:b".to_owned();
-        let mut choices = Choices::new();
-        assert!(!settles(&review, &choices, 0));
-        // What goes to Geneanet is in the file, chosen or not.
-        choices.insert("p:b".to_owned(), Choice::from_side(GeneanetSide::Geneanet));
-        assert!(settles(&review, &choices, 0));
-        assert!(!settles(&review, &choices, 1));
+        for (record, id) in review.records.iter_mut().zip(["p:a", "p:b", "p:c"]) {
+            record.id = id.to_owned();
+            record.to_oxidgene = true;
+        }
         review.read.not_found.push("person_c|branch_a|0".to_owned());
-        assert!(!settles(&review, &choices, 0));
-        // Nothing to send: nothing to replace.
+        let mut choices = Choices::new();
+        let left = Left {
+            conflicts: 1,
+            records: 1,
+            media: 2,
+            not_found: 1,
+        };
+        assert_eq!(Left::of(&review, &choices, 2), left);
+        // Taking what is left settles neither a conflict nor a record that
+        // changed in OxidGene alone: it is in the file, chosen or not.
+        take_left(&review, &mut choices);
+        assert_eq!(choices.keys().collect::<Vec<_>>(), ["p:b"]);
         review.read.not_found.clear();
-        review.records.remove(0);
-        assert!(!settles(&review, &choices, 0));
+        choices.insert("p:c".to_owned(), Choice::from_side(GeneanetSide::Oxidgene));
+        assert!(Left::of(&review, &choices, 0).is_nothing());
+    }
+
+    #[test]
+    fn a_replacement_needs_a_change_made_in_oxidgene() {
+        let review = |kind| GeneanetReview {
+            records: vec![record(&[kind])],
+            ..GeneanetReview::default()
+        };
+        assert!(changed_here(&review(GeneanetChangeKind::ToGeneanet)));
+        assert!(changed_here(&review(GeneanetChangeKind::Conflict)));
+        assert!(!changed_here(&review(GeneanetChangeKind::ToOxidgene)));
     }
 
     fn record(kinds: &[GeneanetChangeKind]) -> GeneanetReviewRecord {
