@@ -7530,6 +7530,7 @@
     "geneanet_sync.reading_keys": "Von Geneanet geänderte Personen werden gesucht…",
     "geneanet_sync.reading_records": "Geänderte Datensätze werden gelesen: {done} von {total}",
     "geneanet_sync.reading_collection": "Ihre Geneanet-Medien werden gelesen…",
+    "geneanet_sync.reading_collection_done": "Ihre Geneanet-Medien werden gelesen… {done} Abrufe erledigt",
     "geneanet_sync.reading_media": "Neue Medien werden abgerufen: {done} von {total}",
     "geneanet_sync.cancelled": "Das Geneanet-Fenster wurde vor dem Ende geschlossen. Es wurde nichts geändert.",
     "geneanet_sync.failure_signed_out": "Geneanet hat geantwortet, als wären Sie abgemeldet. Melden Sie sich im Fenster erneut an und beginnen Sie von vorn.",

@@ -20,24 +20,24 @@
 /// on the one detail that matters: the `X-Requested-With` header, without which
 /// every endpoint answers 403 with an HTML page even on a valid session.
 ///
-/// A collection is hundreds of reads, and one lost would lose them all: a read
-/// the network dropped, or that Geneanet put off (429) or failed (5xx), is
-/// tried again after 1, 3 and 9 seconds. Any other refusal is final.
+/// A collection is hundreds of reads, and one lost would lose them all: what
+/// was read is kept on the page, for [`ipc_collection`] to go on from there.
+/// Nothing here waits: a page behind another window has its timers suspended,
+/// and a pause kept here could last for ever. The application waits.
 const HELPERS: &str = r"
+  const reads = window.__oxidgeneReads || (window.__oxidgeneReads = new Map());
   const api = async (path) => {
-    for (let wait = 1000; ; wait *= 3) {
-      let reason;
-      try {
-        const r = await fetch(path, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
-        if (r.ok) return await r.json().catch(() => { throw new Error('not JSON'); });
-        reason = 'HTTP ' + r.status;
-        if (r.status !== 429 && r.status < 500) wait = Infinity;
-      } catch (e) {
-        reason = e.message === 'not JSON' ? e.message : 'no answer';
-      }
-      if (wait > 9000) throw new Error(path + ' -> ' + reason);
-      await new Promise((done) => setTimeout(done, wait));
+    if (reads.has(path)) return reads.get(path);
+    let r;
+    try {
+      r = await fetch(path, { headers: { 'X-Requested-With': 'XMLHttpRequest' } });
+    } catch (_) {
+      throw new Error(path + ' -> no answer');
     }
+    if (!r.ok) throw new Error(path + ' -> HTTP ' + r.status);
+    const body = await r.json().catch(() => { throw new Error(path + ' -> not JSON'); });
+    reads.set(path, body);
+    return body;
   };
   const pages = async (path, onPage) => {
     const out = [];
@@ -313,11 +313,18 @@ pub struct TreePage {
 ///
 /// This is the desktop wizard's login step, and the two stages it reports are the
 /// two bars the spec draws.
-pub fn ipc_collection() -> String {
+///
+/// With `resume`, it goes on from what an earlier run read on this page, and
+/// takes the word from that run, which may still be waiting for an answer.
+pub fn ipc_collection(resume: bool) -> String {
     format!(
         r"
 (async () => {{
-  const send = (m) => window.ipc.postMessage(JSON.stringify(m));
+  const run = window.__oxidgeneRun = (window.__oxidgeneRun || 0) + 1;
+  if (!{resume}) window.__oxidgeneReads = null;
+  const send = (m) => {{
+    if (window.__oxidgeneRun === run) window.ipc.postMessage(JSON.stringify(m));
+  }};
 {HELPERS}{LOCATE}{DETAILS}
   try {{
     send({{ kind: 'progress', stage: 'deposits', done: 0, total: 0 }});
@@ -953,7 +960,7 @@ mod tests {
         // A user is going to run these against their own account. Nothing in
         // them should mutate anything, so no write verbs.
         for script in [
-            ipc_collection(),
+            ipc_collection(false),
             ipc_sizes(&[]),
             ipc_fetch(&[]),
             PROBE.to_string(),
@@ -976,7 +983,7 @@ mod tests {
     fn every_script_sends_the_header_the_api_demands() {
         // Without this every call 403s, which would look like an auth problem.
         for script in [
-            ipc_collection(),
+            ipc_collection(false),
             ipc_sizes(&[]),
             ipc_fetch(&[]),
             PROBE.to_string(),
@@ -990,7 +997,7 @@ mod tests {
         // The three keys `BrowserCollection` deserialises. Renaming one here
         // without renaming it there would only fail at runtime, on a live
         // account, after a login — so it is pinned.
-        let script = ipc_collection();
+        let script = ipc_collection(false);
         for key in ["deposits", "references", "details", "view_references"] {
             assert!(script.contains(key), "the IPC collection must send {key}");
         }
@@ -1038,7 +1045,7 @@ mod tests {
     fn the_ipc_script_never_downloads_a_file() {
         // The console script's blob-and-click ending has no place in a WebView
         // the user never sees a downloads bar for.
-        let script = ipc_collection();
+        let script = ipc_collection(false);
         assert!(!script.contains("createObjectURL"));
         assert!(!script.contains("a.click()"));
     }

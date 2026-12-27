@@ -130,6 +130,8 @@ pub enum Said {
     },
     /// A saisie call's or a history page's answer.
     Reply(script::SyncAnswer),
+    /// The media collection read something more.
+    Collecting,
     /// The media collection.
     Collected(String),
     /// The media collection failed.
@@ -162,6 +164,9 @@ pub struct SyncWindow {
     operation: Option<(u32, TreeOperation)>,
     /// The id of the media collection's request, while it runs.
     collection: Option<u32>,
+    /// The id of the last media collection run, which one of the same id
+    /// goes on from.
+    collected: Option<u32>,
     /// The ids of the media being fetched, by address.
     fetches: HashMap<String, u32>,
     /// When each saisie call and history page was handed to the page, by
@@ -200,6 +205,7 @@ impl SyncWindow {
             queued: Vec::new(),
             operation: None,
             collection: None,
+            collected: None,
             fetches: HashMap::new(),
             sent: HashMap::new(),
             parked: false,
@@ -224,6 +230,7 @@ impl SyncWindow {
         self.queued.clear();
         self.operation = None;
         self.collection = None;
+        self.collected = None;
         self.fetches.clear();
         self.sent.clear();
     }
@@ -305,21 +312,11 @@ impl SyncWindow {
                 base,
                 sosa_reference,
             } => self.tree(base, sosa_reference),
-            Said::Reply(reply) => {
-                let id = u32::try_from(reply.id).unwrap_or(u32::MAX);
-                if let Some(sent) = self.sent.remove(&id) {
-                    tracing::info!(
-                        elapsed_ms = u64::try_from(sent.elapsed().as_millis()).unwrap_or(u64::MAX),
-                        waiting = self.sent.len(),
-                        "a request of the Geneanet window was answered"
-                    );
+            Said::Reply(reply) => self.reply(reply),
+            Said::Collecting => {
+                if self.collection.is_some() {
+                    self.send(SyncWindowEvent::Collecting);
                 }
-                self.answer(GeneanetAnswer {
-                    id,
-                    status: reply.status,
-                    data: reply.data,
-                    error: reply.error,
-                });
             }
             Said::Collected(data) => {
                 if let Some(id) = self.collection.take() {
@@ -337,6 +334,24 @@ impl SyncWindow {
                 }
             }
         }
+    }
+
+    /// Hands on a request's answer, logged with how long it took.
+    fn reply(&mut self, reply: script::SyncAnswer) {
+        let id = u32::try_from(reply.id).unwrap_or(u32::MAX);
+        if let Some(sent) = self.sent.remove(&id) {
+            tracing::info!(
+                elapsed_ms = u64::try_from(sent.elapsed().as_millis()).unwrap_or(u64::MAX),
+                waiting = self.sent.len(),
+                "a request of the Geneanet window was answered"
+            );
+        }
+        self.answer(GeneanetAnswer {
+            id,
+            status: reply.status,
+            data: reply.data,
+            error: reply.error,
+        });
     }
 
     fn answer(&self, answer: GeneanetAnswer) {
@@ -417,8 +432,14 @@ impl SyncWindow {
         }
     }
 
-    /// Runs a step's requests.
+    /// Runs a step's requests. One still queued and asked again is waiting
+    /// for a page that never came, which is loaded once more.
     pub fn run(&mut self, requests: Vec<GeneanetRequest>) {
+        let waiting = |request: &GeneanetRequest| self.queued.iter().any(|q| q.id == request.id);
+        if self.loading && !requests.is_empty() && requests.iter().all(waiting) {
+            self.go(self.host);
+            return;
+        }
         self.queued.extend(requests);
         if !self.loading {
             self.run_queued();
@@ -463,9 +484,10 @@ impl SyncWindow {
                     ));
                 }
                 GeneanetRequestKind::MediaCollection => {
+                    let resume = self.collected.replace(request.id) == Some(request.id);
                     self.collection = Some(request.id);
                     self.status(self.strings.matching.clone());
-                    self.eval(&script::ipc_collection());
+                    self.eval(&script::ipc_collection(resume));
                 }
                 GeneanetRequestKind::Fetch => fetches.push(request),
             }

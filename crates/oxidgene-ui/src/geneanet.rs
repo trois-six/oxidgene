@@ -200,6 +200,8 @@ pub enum SyncWindowEvent {
         base: String,
         sosa_reference: Option<i32>,
     },
+    /// The media collection read something more.
+    Collecting,
     /// One request's answer.
     Answer(oxidgene_contract::geneanet_sync::GeneanetAnswer),
     /// The user closed the window.

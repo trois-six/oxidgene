@@ -215,6 +215,9 @@ fn progress_line(i18n: &I18n, progress: &Progress) -> String {
             "geneanet_sync.writing",
             &[("done", &done), ("total", &total)],
         ),
+        GeneanetSyncPhase::Media if progress.done > 0 => {
+            i18n.t_args("geneanet_sync.reading_collection_done", &[("done", &done)])
+        }
         GeneanetSyncPhase::Media => i18n.t("geneanet_sync.reading_collection"),
         GeneanetSyncPhase::Keys => i18n.t("geneanet_sync.reading_keys"),
         _ => i18n.t("geneanet_sync.reading_histories"),
@@ -266,7 +269,7 @@ async fn open_window(
             } => return Ok((rx, base, sosa_reference)),
             SyncWindowEvent::Failed(failure) => return Err(failure.i18n_key()),
             SyncWindowEvent::Cancelled => return Err("geneanet_sync.cancelled"),
-            SyncWindowEvent::Opened | SyncWindowEvent::Answer(_) => {}
+            SyncWindowEvent::Opened | SyncWindowEvent::Collecting | SyncWindowEvent::Answer(_) => {}
         }
     }
     Err("geneanet_sync.cancelled")
@@ -318,11 +321,64 @@ const fn answer_limit_ms(kind: GeneanetRequestKind) -> u32 {
     match kind {
         // An upload carries every page of a document.
         GeneanetRequestKind::Media => 600_000,
+        // A page's image, however large it is.
+        GeneanetRequestKind::Fetch => 300_000,
         _ => 90_000,
     }
 }
 
-/// Runs one step's requests: the media collection and media in one go,
+/// How long the media collection may read nothing more before it is asked
+/// again.
+const COLLECTION_SILENCE_MS: u32 = 60_000;
+
+/// The pauses before the media collection is asked again, after a read that
+/// failed or never ended. They are the application's for [`PACE_MS`]'s reason.
+const COLLECTION_PAUSES_MS: [u32; 4] = [1_000, 3_000, 9_000, 27_000];
+
+/// Runs the media collection, `send` handing it to the window: asked again,
+/// it goes on from what it read. `on_read` is told how many reads were done.
+async fn collect(
+    rx: &mut UnboundedReceiver<SyncWindowEvent>,
+    send: impl Fn(),
+    on_read: impl Fn(u32),
+    silence_ms: u32,
+    pauses_ms: &[u32],
+) -> Result<GeneanetAnswer, &'static str> {
+    let mut pauses = pauses_ms.iter();
+    loop {
+        send();
+        let answer = collected(rx, &on_read, silence_ms).await;
+        let missed = match &answer {
+            Ok(answer) => answer.error.is_some(),
+            Err(key) => *key == "geneanet_sync.failure_timeout",
+        };
+        let Some(pause) = pauses.next().filter(|_| missed) else {
+            return answer;
+        };
+        tracing::info!("the media collection of a Geneanet sync is asked again");
+        crate::utils::sleep_ms(*pause).await;
+    }
+}
+
+/// The media collection's answer, `silence_ms` at most after its last read.
+async fn collected(
+    rx: &mut UnboundedReceiver<SyncWindowEvent>,
+    on_read: impl Fn(u32),
+    silence_ms: u32,
+) -> Result<GeneanetAnswer, &'static str> {
+    let mut reads = 0;
+    loop {
+        match within(next_said(rx), silence_ms).await? {
+            Some(answer) => return Ok(answer),
+            None => {
+                reads += 1;
+                on_read(reads);
+            }
+        }
+    }
+}
+
+/// Runs one step's requests: the media collection alone, media in one go,
 /// each saisie call and history page alone, a pause before it; their
 /// answers.
 async fn run_step(
@@ -338,6 +394,26 @@ async fn run_step(
         )
     });
     let mut answers = Vec::with_capacity(wanted);
+    let (collections, bulk): (Vec<_>, Vec<_>) = bulk
+        .into_iter()
+        .partition(|request| request.kind == GeneanetRequestKind::MediaCollection);
+    for request in collections {
+        let send = || tools.bridge.run_sync(vec![request.clone()]);
+        let progress = tools.progress;
+        let on_read = move |reads| {
+            if let Some(progress) = progress.write_unchecked().as_mut() {
+                progress.done = reads;
+            }
+        };
+        let answer = collect(
+            rx,
+            send,
+            on_read,
+            COLLECTION_SILENCE_MS,
+            &COLLECTION_PAUSES_MS,
+        );
+        answers.push(answer.await?);
+    }
     if !bulk.is_empty() {
         tools.bridge.run_sync(bulk);
     }
@@ -353,7 +429,7 @@ async fn run_step(
         }
     }
     while answers.len() < wanted {
-        answers.push(next_answer(rx).await?);
+        answers.push(answer_within(rx, answer_limit_ms(GeneanetRequestKind::Fetch)).await?);
     }
     Ok(answers)
 }
@@ -363,8 +439,16 @@ async fn answer_within(
     rx: &mut UnboundedReceiver<SyncWindowEvent>,
     limit_ms: u32,
 ) -> Result<GeneanetAnswer, &'static str> {
+    within(next_answer(rx), limit_ms).await
+}
+
+/// What `answer` gives, waited for `limit_ms` at most.
+async fn within<T>(
+    answer: impl Future<Output = Result<T, &'static str>>,
+    limit_ms: u32,
+) -> Result<T, &'static str> {
     use futures_util::future::{Either, select};
-    let answer = std::pin::pin!(next_answer(rx));
+    let answer = std::pin::pin!(answer);
     let limit = std::pin::pin!(crate::utils::sleep_ms(limit_ms));
     match select(answer, limit).await {
         Either::Left((answer, _)) => answer,
@@ -380,8 +464,20 @@ async fn next_answer(
     rx: &mut UnboundedReceiver<SyncWindowEvent>,
 ) -> Result<GeneanetAnswer, &'static str> {
     loop {
+        if let Some(answer) = next_said(rx).await? {
+            return Ok(answer);
+        }
+    }
+}
+
+/// The window's next answer, or `None` for a read of its media collection.
+async fn next_said(
+    rx: &mut UnboundedReceiver<SyncWindowEvent>,
+) -> Result<Option<GeneanetAnswer>, &'static str> {
+    loop {
         match crate::geneanet::next_from_window(rx).await {
-            Some(SyncWindowEvent::Answer(answer)) => return Ok(answer),
+            Some(SyncWindowEvent::Answer(answer)) => return Ok(Some(answer)),
+            Some(SyncWindowEvent::Collecting) => return Ok(None),
             Some(SyncWindowEvent::Failed(failure)) => return Err(failure.i18n_key()),
             Some(SyncWindowEvent::Cancelled) | None => return Err("geneanet_sync.cancelled"),
             Some(_) => {}
@@ -1213,6 +1309,45 @@ mod tests {
             .unbounded_send(SyncWindowEvent::Answer(answer))
             .unwrap();
         assert_eq!(answer_within(&mut rx, 5_000).await.unwrap().id, 4);
+    }
+
+    /// A collection that failed, or went silent, is asked again; past the
+    /// last pause, the conversation ends rather than wait for ever.
+    #[tokio::test]
+    async fn a_media_collection_is_asked_again_then_given_up() {
+        let answer = |error: Option<&str>| {
+            SyncWindowEvent::Answer(GeneanetAnswer {
+                id: 7,
+                status: None,
+                data: None,
+                error: error.map(str::to_owned),
+            })
+        };
+        let (events, mut rx) = unbounded();
+        let (sent, reads) = (std::cell::Cell::new(0), std::cell::Cell::new(0));
+        let send = || {
+            sent.set(sent.get() + 1);
+            // The first run fails, the second says nothing, the third answers.
+            let said = match sent.get() {
+                1 => vec![SyncWindowEvent::Collecting, answer(Some("collection"))],
+                2 => Vec::new(),
+                _ => vec![
+                    SyncWindowEvent::Collecting,
+                    SyncWindowEvent::Collecting,
+                    answer(None),
+                ],
+            };
+            for event in said {
+                events.unbounded_send(event).unwrap();
+            }
+        };
+        let done = collect(&mut rx, send, |n| reads.set(n), 20, &[1, 1]).await;
+        assert!(done.unwrap().error.is_none());
+        assert_eq!((sent.get(), reads.get()), (3, 2));
+
+        let silent = collect(&mut rx, || sent.set(sent.get() + 1), |_| {}, 20, &[1]).await;
+        assert_eq!(silent.err(), Some("geneanet_sync.failure_timeout"));
+        assert_eq!(sent.get(), 5);
     }
 
     type Steps = std::rc::Rc<std::cell::RefCell<Vec<&'static str>>>;

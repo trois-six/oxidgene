@@ -7530,6 +7530,7 @@
     "geneanet_sync.reading_keys": "Door Geneanet gewijzigde personen worden gezocht…",
     "geneanet_sync.reading_records": "Gewijzigde records worden gelezen: {done} van {total}",
     "geneanet_sync.reading_collection": "Uw Geneanet-media worden gelezen…",
+    "geneanet_sync.reading_collection_done": "Uw Geneanet-media worden gelezen… {done} keer gelezen",
     "geneanet_sync.reading_media": "Nieuwe media worden opgehaald: {done} van {total}",
     "geneanet_sync.cancelled": "Het Geneanet-venster is gesloten voordat het klaar was. Er is niets gewijzigd.",
     "geneanet_sync.failure_signed_out": "Geneanet reageerde alsof u was uitgelogd. Log opnieuw in via het venster en begin opnieuw.",

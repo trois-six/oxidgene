@@ -714,6 +714,7 @@ fn said(message: Message) -> Option<Said> {
         | Message::Media(reply)
         | Message::Operation(reply) => Said::Reply(reply),
         Message::Collected { data } => Said::Collected(data),
+        Message::Progress { .. } => Said::Collecting,
         Message::Error { message } => {
             warn!(
                 reason = script::failure_for_log(&message),
@@ -766,7 +767,7 @@ fn handle(session: &mut Option<Session>, message: Message) -> Option<Session> {
             open.status(&open.strings.reading_list);
 
             open.send(GeneanetEvent::SignedIn);
-            open.eval(&script::ipc_collection());
+            open.eval(&script::ipc_collection(false));
             None
         }
         Message::Progress { done } => {

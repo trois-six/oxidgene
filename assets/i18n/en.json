@@ -7530,6 +7530,7 @@
     "geneanet_sync.reading_keys": "Finding the persons Geneanet changed…",
     "geneanet_sync.reading_records": "Reading the changed records: {done} of {total}",
     "geneanet_sync.reading_collection": "Reading your Geneanet media…",
+    "geneanet_sync.reading_collection_done": "Reading your Geneanet media… {done} reads done",
     "geneanet_sync.reading_media": "Fetching the new media: {done} of {total}",
     "geneanet_sync.cancelled": "The Geneanet window was closed before the end. Nothing was changed.",
     "geneanet_sync.failure_signed_out": "Geneanet answered as if you were signed out. Sign in again in the window and start over.",

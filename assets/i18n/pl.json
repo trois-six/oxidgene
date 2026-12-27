@@ -7617,6 +7617,7 @@
     "geneanet_sync.reading_keys": "Wyszukiwanie osób zmienionych w Geneanet…",
     "geneanet_sync.reading_records": "Odczyt zmienionych rekordów: {done} z {total}",
     "geneanet_sync.reading_collection": "Odczyt multimediów z Geneanet…",
+    "geneanet_sync.reading_collection_done": "Odczyt multimediów z Geneanet… wykonane odczyty: {done}",
     "geneanet_sync.reading_media": "Pobieranie nowych multimediów: {done} z {total}",
     "geneanet_sync.cancelled": "Okno Geneanet zostało zamknięte przed zakończeniem. Nic nie zostało zmienione.",
     "geneanet_sync.failure_signed_out": "Geneanet odpowiedział tak, jakby użytkownik był wylogowany. Należy zalogować się ponownie w oknie i zacząć od początku.",

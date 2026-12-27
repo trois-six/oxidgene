@@ -7530,6 +7530,7 @@
     "geneanet_sync.reading_keys": "Buscando las personas modificadas en Geneanet…",
     "geneanet_sync.reading_records": "Leyendo las fichas modificadas: {done} de {total}",
     "geneanet_sync.reading_collection": "Leyendo sus archivos multimedia de Geneanet…",
+    "geneanet_sync.reading_collection_done": "Leyendo sus archivos multimedia de Geneanet… {done} lecturas hechas",
     "geneanet_sync.reading_media": "Descargando los nuevos archivos multimedia: {done} de {total}",
     "geneanet_sync.cancelled": "La ventana de Geneanet se cerró antes del final. No se ha modificado nada.",
     "geneanet_sync.failure_signed_out": "Geneanet ha respondido como si usted hubiera cerrado sesión. Vuelva a iniciar sesión en la ventana y empiece de nuevo.",
