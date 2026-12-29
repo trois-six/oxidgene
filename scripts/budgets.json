@@ -14,31 +14,31 @@
   },
   "binaries": {
     "desktop": {
-      "bytes": 49111968,
+      "bytes": 51931008,
       "crates": 550
     },
     "server": {
-      "bytes": 52945568,
+      "bytes": 56299904,
       "crates": 430
     },
     "worker": {
-      "bytes": 23837472,
+      "bytes": 25279232,
       "crates": 374
     },
     "web": {
-      "bytes": 15563790,
+      "bytes": 16216301,
       "crates": 196
     }
   },
   "web_files": {
     "pdfjs": 2904811,
-    "wasm": 9888497,
+    "wasm": 10412650,
     "script": 70417,
-    "locale": 175488,
+    "locale": 193370,
     "dates": 173860,
     "lexicon": 25492,
     "fonts": 127284,
-    "stylesheet": 321284,
+    "stylesheet": 326912,
     "other": 652
   }
 }
