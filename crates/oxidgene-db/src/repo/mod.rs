@@ -74,7 +74,7 @@ pub use citation::{CitationFilter, CitationRepo};
 pub use connection::{
     ACQUIRE_TIMEOUT, Connections, DatabaseSettings, ErasingTransaction, SQLITE_BUSY_TIMEOUT,
     apply_migrations, connect, connect_read_pool, connect_with, erase_deleted_content,
-    refresh_statistics, rollback_migrations, run_migrations,
+    refresh_statistics, release_prepared_statements, rollback_migrations, run_migrations,
 };
 pub use descent::DescentRows;
 pub use dictionary::{DictionaryRepo, HiddenRecords, Rewritten, SOURCE_DRILL_THRESHOLD};

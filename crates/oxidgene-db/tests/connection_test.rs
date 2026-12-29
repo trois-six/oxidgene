@@ -10,8 +10,10 @@ use oxidgene_core::error::{DatabaseErrorKind, OxidGeneError};
 use oxidgene_db::migration::SCHEMA_DIGESTS;
 use oxidgene_db::repo::{
     DatabaseSettings, FamilyChildRepo, FamilyRepo, FamilySpouseRepo, PersonRepo, TreeRepo,
-    begin_tree_write, connect, connect_with, refresh_statistics, run_migrations,
+    begin_tree_write, connect, connect_with, refresh_statistics, release_prepared_statements,
+    run_migrations,
 };
+use sea_orm::sqlx::Connection as _;
 use sea_orm::{ConnectionTrait, DatabaseConnection, DbBackend, Statement, TransactionTrait};
 use uuid::Uuid;
 
@@ -269,4 +271,24 @@ async fn a_connection_plans_with_the_statistics_gathered_after_it_opened() {
         plan.starts_with("SEARCH fc USING INDEX idx_family_child_person_id"),
         "the child links are read by person, not the tree's families one by one:\n{plan}"
     );
+}
+
+/// The statements a bulk write left prepared are freed, and the connection
+/// still answers.
+#[tokio::test]
+async fn the_prepared_statements_of_the_sqlite_writer_are_released() {
+    let db = connect("sqlite::memory:").await.expect("connects");
+    run_migrations(&db).await.expect("migrates");
+    let cached = async || {
+        db.get_sqlite_connection_pool()
+            .acquire()
+            .await
+            .expect("a connection")
+            .cached_statements_size()
+    };
+    TreeRepo::list_purgeable(&db).await.expect("reads");
+    assert!(cached().await > 0, "a statement read once stays prepared");
+    release_prepared_statements(&db).await;
+    assert_eq!(cached().await, 0);
+    TreeRepo::list_purgeable(&db).await.expect("reads again");
 }

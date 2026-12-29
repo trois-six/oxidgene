@@ -3,7 +3,7 @@ type: "Architecture Specification"
 title: "Technical Architecture"
 description: "Technical architecture, crate boundaries, stack choices, and deployment model for OxidGene."
 tags: [oxidgene, specification, architecture, rust]
-generated: { by: human:maintainer, at: 2026-12-25T23:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-29T10:49:27Z }
 ---
 
 
@@ -969,9 +969,11 @@ it.
 - A job's memory goes back to the system when it ends. Every binary pins
     glibc's mapping threshold at 1 MiB first thing in `main`, so a buffer
     that large — a photograph's file, its decoded pixels — is unmapped when
-    freed instead of staying in a thread's arena, and the worker returns the
-    arenas' free pages (`malloc_trim`) after each job
-    (`oxidgene_service::memory`). Other platforms' allocators already return
+    freed instead of staying in a thread's arena. After each job the worker
+    frees the statements SQLite's writer keeps prepared, whose inserts of
+    hundreds of rows weigh tens of megabytes
+    (`oxidgene_db::repo::release_prepared_statements`), then returns the
+    arenas' free pages (`malloc_trim`, `oxidgene_service::memory`). Other platforms' allocators already return
     large blocks. Images are decoded at most eight at a time whatever the
     machine (`oxidgene_core::resources::decode_worker_limit`), each held only
     while it is processed.

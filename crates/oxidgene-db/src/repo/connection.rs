@@ -1,6 +1,7 @@
 //! Database connection and migration utilities.
 
 use oxidgene_core::error::OxidGeneError;
+use sea_orm::sqlx::Connection as _;
 use sea_orm::sqlx::sqlite::{SqliteAutoVacuum, SqliteJournalMode, SqliteSynchronous};
 use sea_orm::{
     ConnectOptions, ConnectionTrait, Database, DatabaseBackend, DatabaseConnection,
@@ -402,6 +403,34 @@ async fn move_schema_version(db: &impl ConnectionTrait) -> Result<(), DbErr> {
     db.execute_unprepared(&format!("PRAGMA schema_version = {}", version + 1))
         .await?;
     Ok(())
+}
+
+/// Free the prepared statements SQLite's writer keeps.
+///
+/// SQLx keeps the last hundred statements of a connection prepared. An
+/// import's insert hundreds of rows each, so the writer would hold tens of
+/// megabytes of them until other statements took their place: a caller that
+/// ends a bulk write frees them, and the next statements are prepared again
+/// in microseconds.
+///
+/// `db` is the writer's pool, which holds one connection: this waits its
+/// turn for it, as a write does. Nothing on PostgreSQL, which keeps its
+/// statements on its side. Best effort: a failure leaves the statements
+/// where they were and is logged.
+pub async fn release_prepared_statements(db: &DatabaseConnection) {
+    if db.get_database_backend() != DatabaseBackend::Sqlite {
+        return;
+    }
+    let freed = match db.get_sqlite_connection_pool().acquire().await {
+        Ok(mut writer) => writer.clear_cached_statements().await,
+        Err(error) => Err(error),
+    };
+    if freed.is_err() {
+        warn!(
+            error = "sqlite_clear_statements",
+            "could not free the prepared statements"
+        );
+    }
 }
 
 /// Let SQLite re-analyze, at startup, the tables whose statistics have
