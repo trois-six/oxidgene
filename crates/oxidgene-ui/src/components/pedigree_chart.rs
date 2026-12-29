@@ -13,6 +13,7 @@
 //! - `data`: what a chart draws, assembled from a pedigree projection.
 //! - `layout`: the pure placement algorithm; `scene`: its flat result and the
 //!   cached scene a chart draws from.
+//! - `canvas`: the chart's frame while its data loads, and its measure.
 //! - `viewport`: pan, zoom and fit; `culling`: drawing only what is in view;
 //!   `gesture`: touch gestures.
 //! - `cards`, `portrait`, `lifespan`: what one card draws.
@@ -70,6 +71,7 @@ use crate::shared::Shared;
 use crate::utils::{escape_xml, truncate_text_to_fit};
 
 mod ancestors;
+mod canvas;
 mod cards;
 mod circular;
 mod controls;
@@ -86,6 +88,7 @@ mod portrait;
 mod scene;
 mod viewport;
 
+pub use canvas::{ChartCanvas, EmptyChart};
 use cards::{CardContext, ChartActions, card_tooltip, gender_stroke, render_pedigree_card};
 use culling::{
     Area, CARD_OVERHANG, SceneExtents, ViewportSignals, in_region, path_extent, use_culled_region,
@@ -108,7 +111,7 @@ use scene::{
 };
 use viewport::{
     FitTarget, PedigreeScene, PedigreeTransform, PedigreeZoomValue, VIEWPORT, VIEWPORT_DEFAULT_W,
-    ViewportRect, ViewportTransform, ZOOM_FACTOR, ZOOM_MAX, fit_graph_in_viewport, zoom_about,
+    ViewportRect, ViewportTransform, ZOOM_FACTOR, ZOOM_MAX, fit_transform, measured, zoom_about,
     zoom_bounds, zoom_step,
 };
 
@@ -117,6 +120,9 @@ pub struct PedigreeChartProps {
     pub root_person_id: Uuid,
     pub data: SharedPedigree,
     pub tree_id: String,
+    /// The canvas the chart is drawn on, which [`EmptyChart`] measured
+    /// while the data loaded.
+    pub canvas: ChartCanvas,
     /// SOSA root person ID from tree settings. When set, ancestors of this
     /// person get a small badge indicator on their card.
     #[props(default)]
@@ -321,15 +327,6 @@ fn changed<T: PartialEq + 'static>(mut previous: Signal<T>, now: T) -> bool {
     true
 }
 
-/// Back to scale 1, keeping the pan, before a refit.
-fn reset_scale(mut transform: Signal<ViewportTransform>) {
-    let current = *transform.peek();
-    transform.set(ViewportTransform {
-        scale: 1.0,
-        ..current
-    });
-}
-
 /// The levels actually drawn.
 ///
 /// The requested depth runs ahead of the data: raising it fetches a deeper
@@ -405,7 +402,8 @@ pub fn PedigreeChart(props: PedigreeChartProps) -> Element {
     // Viewport's own page position, cached from each fit measurement so
     // wheel-zoom can convert mouse coordinates without an async round trip
     // on every tick (see `controls::wheel_zoom`).
-    let viewport_rect = use_signal(ViewportRect::assumed);
+    let canvas = props.canvas;
+    let viewport_rect = use_signal(move || canvas.rect);
 
     // ── Selected person (drives event panel) ──
     let mut selected_person_id = use_signal(|| props.root_person_id);
@@ -432,9 +430,8 @@ pub fn PedigreeChart(props: PedigreeChartProps) -> Element {
     use_chart_highlight(marks);
 
     // ── Event panel collapse (persisted via localStorage) ──
-    let last_viewport_width = use_signal(|| VIEWPORT_DEFAULT_W);
-    let panel_collapsed = use_signal(|| false);
-    let panel_ready = event_panel::use_restored_event_panel(panel_collapsed, last_viewport_width);
+    let last_viewport_width = use_signal(move || canvas.window_width);
+    let panel_collapsed = use_signal(move || canvas.panel_collapsed);
 
     use_effect(|| {
         let _ = VIEWPORT.call("dragIsNotAClick", &[]);
@@ -449,11 +446,9 @@ pub fn PedigreeChart(props: PedigreeChartProps) -> Element {
     // Also fit when explicitly requested via center_gen > 0 (e.g. navigation
     // from search results), even when there is saved pan/zoom state.
     let mut needs_fit = use_signal(|| true);
-    // Whether the fit that jumps (the opening one, or the one after a new
-    // root or shape) has landed: until then the chart is hidden, so that it
-    // never shows a frame where it stood before (at full size in the top
-    // left corner, when the page opens).
-    let mut framed = use_signal(|| false);
+    // Whether that fit jumps (the opening one, or the one after a new root
+    // or shape) rather than moves the chart the reader is looking at.
+    let mut jumps = use_signal(|| true);
     let saver = controls::ViewSaver {
         cache: view_cache,
         tree_id: tid_parsed,
@@ -473,9 +468,8 @@ pub fn PedigreeChart(props: PedigreeChartProps) -> Element {
     let prev_center_gen = use_signal(|| props.center_gen);
     if changed(prev_center_gen, props.center_gen) || root_changed {
         animating.set(false);
-        reset_scale(viewport_transform);
         needs_fit.set(true);
-        framed.set(false);
+        jumps.set(true);
     }
 
     // ── Fetch as soon as the requested depth changes ──
@@ -500,7 +494,7 @@ pub fn PedigreeChart(props: PedigreeChartProps) -> Element {
     if changed(prev_shape, shape_now) {
         animating.set(false);
         needs_fit.set(true);
-        framed.set(false);
+        jumps.set(true);
     }
 
     // ── Compute layout, only when something it depends on changes ──
@@ -538,9 +532,22 @@ pub fn PedigreeChart(props: PedigreeChartProps) -> Element {
     };
 
     // ── Fit graph in viewport when needed ──
-    if needs_fit() && panel_ready() {
+    if needs_fit() {
         needs_fit.set(false);
-        spawn(saver.fit(viewport_rect, fit_target, animating, framed));
+        let jumped = *jumps.peek();
+        if jumped {
+            jumps.set(false);
+            saver.jump(viewport_rect, fit_target);
+        }
+        spawn(async move {
+            saver
+                .fit(viewport_rect, fit_target, *panel_collapsed.peek(), jumped)
+                .await;
+            // Transitions come back once the fitted transform has been drawn,
+            // so that a jump never animates.
+            crate::browser::page::frames(2).await;
+            animating.set(true);
+        });
     }
 
     rsx! {
@@ -564,6 +571,7 @@ pub fn PedigreeChart(props: PedigreeChartProps) -> Element {
                     animating,
                     max_zoom,
                     fit_target,
+                    panel_collapsed,
                 }
                 // A Visitor knows no tags: there is nothing to highlight by.
                 IfCan { permission: Permission::ReadTags,
@@ -595,7 +603,6 @@ pub fn PedigreeChart(props: PedigreeChartProps) -> Element {
                 PedigreeTransform {
                     transform: viewport_transform,
                     animating,
-                    framed,
                     PedigreeScene {
                         match scene {
                             ChartScene::Tree(layout) => rsx! {

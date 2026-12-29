@@ -158,7 +158,7 @@ impl FitTarget {
 /// leave them off screen entirely. A graph whose root is its left edge (the
 /// lineage view) keeps the root centred vertically only: if it is wider than
 /// the screen it starts at the left margin, else it is centred across.
-fn fit_transform(rect: ViewportRect, target: FitTarget) -> ViewportTransform {
+pub(super) fn fit_transform(rect: ViewportRect, target: FitTarget) -> ViewportTransform {
     let side_padding = rect.width * FIT_SIDE_PADDING_RATIO;
     let fit_w = (rect.width - 2.0 * side_padding).max(1.0);
     let fit_h = (rect.height * (1.0 - 2.0 * FIT_SIDE_PADDING_RATIO)).max(1.0);
@@ -185,39 +185,26 @@ fn fit_transform(rect: ViewportRect, target: FitTarget) -> ViewportTransform {
     }
 }
 
-/// Scales and pans the canvas so the graph sits inside the free area.
-///
-/// Shared by the initial/root-change fit and by the fit-screen button, which
-/// held byte-identical copies of the measurement script and the arithmetic
-/// below.
-pub(super) async fn fit_graph_in_viewport(
-    mut transform: Signal<ViewportTransform>,
-    mut viewport_rect: Signal<ViewportRect>,
-    target: FitTarget,
-) {
-    let Ok(val) = VIEWPORT.call("measure", &[]).await else {
-        return;
+/// Where the free part of the canvas sits now, the events panel beside it
+/// drawn collapsed or open as `panel_collapsed` says.
+pub(super) async fn measured(panel_collapsed: bool) -> Option<ViewportRect> {
+    let answer = VIEWPORT
+        .call("measure", &[panel_collapsed.into()])
+        .await
+        .ok()?;
+    let number = |index: usize, default: f64| {
+        answer
+            .get(index)
+            .and_then(|value| value.as_f64())
+            .unwrap_or(default)
     };
-    let vw = val
-        .get(0)
-        .and_then(|v| v.as_f64())
-        .unwrap_or(VIEWPORT_DEFAULT_W);
-    let vh = val
-        .get(1)
-        .and_then(|v| v.as_f64())
-        .unwrap_or(VIEWPORT_DEFAULT_H);
-    let vx = val.get(2).and_then(|v| v.as_f64()).unwrap_or(0.0);
-    let page_x = val.get(3).and_then(|v| v.as_f64()).unwrap_or(0.0);
-    let page_y = val.get(4).and_then(|v| v.as_f64()).unwrap_or(0.0);
-    let rect = ViewportRect {
-        page_x,
-        page_y,
-        left: vx,
-        width: vw,
-        height: vh,
-    };
-    viewport_rect.set(rect);
-    transform.set(fit_transform(rect, target));
+    Some(ViewportRect {
+        width: number(0, VIEWPORT_DEFAULT_W),
+        height: number(1, VIEWPORT_DEFAULT_H),
+        left: number(2, 0.0),
+        page_x: number(3, 0.0),
+        page_y: number(4, 0.0),
+    })
 }
 
 /// The only subtree that reacts to direct pan and zoom updates.
@@ -229,9 +216,6 @@ pub(super) async fn fit_graph_in_viewport(
 pub(super) fn PedigreeTransform(
     transform: Signal<ViewportTransform>,
     animating: Signal<bool>,
-    /// False while a fit that jumps is pending: the chart is hidden until it
-    /// lands, rather than drawn for a few frames where it stood before.
-    framed: Signal<bool>,
     children: Element,
 ) -> Element {
     let current = transform();
@@ -239,10 +223,10 @@ pub(super) fn PedigreeTransform(
         "translate({}px, {}px) scale({})",
         current.x, current.y, current.scale
     );
-    let class = match (animating(), framed()) {
-        (_, false) => "pedigree-inner pedigree-unframed",
-        (true, true) => "pedigree-inner pedigree-animated",
-        (false, true) => "pedigree-inner",
+    let class = if animating() {
+        "pedigree-inner pedigree-animated"
+    } else {
+        "pedigree-inner"
     };
 
     rsx! {

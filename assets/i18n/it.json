@@ -9275,7 +9275,7 @@
     "tree.form.name_label": "Nome",
     "tree.form.name_placeholder": "es. Albero della famiglia Rossi",
     "tree.form.name_required": "Il nome è obbligatorio",
-    "tree.loading_pedigree": "Caricamento dell'albero...",
+    "tree.loading_pedigree": "Caricamento dell'albero…",
     "tree.no_persons_hint": "Importa un file GEDCOM o usa la pagina di dettaglio della persona per aggiungere persone.",
     "tree.search": "Cerca",
     "tree.search_first": "Nome",

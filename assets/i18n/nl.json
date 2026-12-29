@@ -9275,7 +9275,7 @@
     "tree.form.name_label": "Naam",
     "tree.form.name_placeholder": "bijv. Stamboom familie Jansen",
     "tree.form.name_required": "Naam is verplicht",
-    "tree.loading_pedigree": "Stamboomdiagram laden…",
+    "tree.loading_pedigree": "Stamboom laden…",
     "tree.no_persons_hint": "Importeer een GEDCOM-bestand of gebruik de persoonspagina om personen toe te voegen.",
     "tree.search": "Zoeken",
     "tree.search_first": "Voornaam",

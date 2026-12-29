@@ -397,7 +397,9 @@ fn main() {
                 require_local_token(build_router(state), server_token),
                 AllowedHosts::loopback(),
             ));
-            reference_warmup.finish().await;
+            // The window does not wait for the reference tables: its first
+            // pages read none, and a lookup made meanwhile waits for them.
+            tokio::spawn(reference_warmup.finish());
 
             #[cfg(feature = "telemetry")]
             let api_router = api_router.layer(

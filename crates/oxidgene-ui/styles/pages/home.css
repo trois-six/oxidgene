@@ -71,7 +71,6 @@
 
     .home-page-header {
         margin-bottom: var(--space-20);
-        animation: home-fade-up 0.6s ease backwards;
     }
 
     .home-page-header h1 {
@@ -131,7 +130,6 @@
         gap: var(--space-6);
         margin-bottom: var(--space-16);
         flex-wrap: wrap;
-        animation: home-fade-up 0.6s 0.08s ease backwards;
     }
 
     .home-search-box {
@@ -221,12 +219,6 @@
         display: grid;
         grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
         gap: var(--space-12);
-        /* Faded in, not slid: the cards' menus are `position: fixed` inside
-           the grid, and a transform — even for the 0.75 s an entrance runs —
-           makes the grid their containing block, so a menu opened meanwhile
-           would be drawn off its trigger and its backdrop would cover the
-           grid alone. */
-        animation: home-fade-in 0.6s 0.15s ease backwards;
     }
     .trees-grid.trees-list { grid-template-columns: minmax(0, 1fr); }
 
@@ -576,26 +568,6 @@
 
     .home-create-modal-body {
         padding: var(--space-12);
-    }
-
-    /* ── Animations ──────────────────────────────────────────────── */
-
-    /* Users of this animation must set `fill-mode: backwards`, never `both`.
-       `backwards` covers the start delay and then stops applying once the
-       animation ends; `both` keeps it in effect forever, so the animated
-       `transform` lingers and turns the element into a containing block for
-       its `position: fixed` descendants — which silently shrinks full-screen
-       overlays (dropdown backdrops, modals) down to that element's box. */
-    @keyframes home-fade-up {
-        from { opacity: 0; transform: translateY(20px); }
-        to   { opacity: 1; transform: translateY(0); }
-    }
-
-    /* For a box holding `position: fixed` descendants, which a transform,
-       even a passing one, would hold to it. */
-    @keyframes home-fade-in {
-        from { opacity: 0; }
-        to   { opacity: 1; }
     }
 
     /* ── Responsive ──────────────────────────────────────────────── */

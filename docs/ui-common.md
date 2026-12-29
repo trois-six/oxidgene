@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Common UI"
 description: "Shared layout, navigation, design tokens, components, accessibility, and responsive behavior."
 tags: [oxidgene, specification, ui, ux, design-system]
-generated: { by: human:maintainer, at: 2026-12-06T10:45:26Z }
+generated: { by: human:maintainer, at: 2026-12-29T09:16:41Z }
 ---
 
 # Visual & Functional Specifications — Common UI
@@ -1398,6 +1398,9 @@ No page writes a loading line or a failed-load message of its own.
   *Loading…*, or what the page says is loading — and marked `aria-busy`. It
   holds its place at once and fades in after 150 ms; its bars pulse, and
   stand still for a reader who asks for reduced motion ([§5](#5-accessibility)).
+  A fourth shape, `Message`, draws no bar: the label itself, centred and
+  visible after 500 ms, for the tree's chart and the homepage's trees, whose
+  shape bars cannot foretell.
 - **`LoadError`** — the error state, an `alert`: *This could not be loaded.*,
   the translated reason, **Retry**, and on a page whose own load failed
   **Go Home**. It asks again by itself when the browser reports the network

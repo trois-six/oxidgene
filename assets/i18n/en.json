@@ -9275,7 +9275,7 @@
     "tree.form.name_label": "Name",
     "tree.form.name_placeholder": "e.g. Martin Family Tree",
     "tree.form.name_required": "Name is required",
-    "tree.loading_pedigree": "Loading pedigree data...",
+    "tree.loading_pedigree": "Loading the tree…",
     "tree.no_persons_hint": "Import a GEDCOM file or use the person detail page to add people.",
     "tree.search": "Search",
     "tree.search_first": "First name",

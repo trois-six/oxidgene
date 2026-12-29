@@ -40,6 +40,9 @@ pub enum SkeletonShape {
     Rows,
     /// A grid of cards.
     Cards,
+    /// Nothing the reader could guess at — a tree's chart, the list of trees:
+    /// no bars, the sentence naming the load, once it lasts.
+    Message,
 }
 
 impl SkeletonShape {
@@ -48,6 +51,7 @@ impl SkeletonShape {
             Self::Lines => "skeleton-lines",
             Self::Rows => "skeleton-rows",
             Self::Cards => "skeleton-cards",
+            Self::Message => "skeleton-message",
         }
     }
 
@@ -57,12 +61,14 @@ impl SkeletonShape {
             Self::Lines => 3,
             Self::Rows => 6,
             Self::Cards => 4,
+            Self::Message => 0,
         }
     }
 }
 
 /// The loading state: grey bars where the content will be, named for
-/// assistive technology by the translation of `label_key`. It stays
+/// assistive technology by the translation of `label_key`, or that sentence
+/// alone for [`SkeletonShape::Message`]. It stays
 /// invisible for the first instants, so a load answered at once — from the
 /// cache, or by the desktop's own backend — never flashes it, and holds its
 /// place from the start, so nothing moves when it appears.
@@ -77,12 +83,16 @@ pub fn Skeleton(
     class: String,
 ) -> Element {
     let i18n = use_i18n();
+    let label_class = match shape {
+        SkeletonShape::Message => "skeleton-label",
+        _ => "visually-hidden",
+    };
     rsx! {
         div {
             class: "skeleton {shape.class()} {class}",
             role: "status",
             "aria-busy": "true",
-            span { class: "visually-hidden", {i18n.t(label_key)} }
+            span { class: label_class, {i18n.t(label_key)} }
             for bar in 0..shape.bars() {
                 span { key: "{bar}", class: "skeleton-bar", "aria-hidden": "true" }
             }
@@ -291,17 +301,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_shape_has_a_class_of_its_own_and_draws_bars() {
+    fn every_shape_has_a_class_of_its_own_and_only_a_message_draws_no_bar() {
         let shapes = [
             SkeletonShape::Lines,
             SkeletonShape::Rows,
             SkeletonShape::Cards,
+            SkeletonShape::Message,
         ];
         let classes: std::collections::BTreeSet<_> =
             shapes.iter().map(|shape| shape.class()).collect();
         assert_eq!(classes.len(), shapes.len());
         for shape in shapes {
-            assert!(shape.bars() > 0);
+            assert_eq!(shape.bars() == 0, shape == SkeletonShape::Message);
             assert!(
                 crate::styles::STYLESHEET.contains(&format!(".{}", shape.class())),
                 "{shape:?} is styled"

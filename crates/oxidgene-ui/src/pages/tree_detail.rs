@@ -18,7 +18,9 @@ use crate::components::breadcrumb::TreeBreadcrumb;
 use crate::components::confirm_dialog::ConfirmDialog;
 use crate::components::context_menu::{ContextMenu, PersonAction};
 use crate::components::merge_dialog::MergeDialog;
-use crate::components::pedigree_chart::{PedigreeChart, PedigreeData, Portraits, SharedPedigree};
+use crate::components::pedigree_chart::{
+    ChartCanvas, EmptyChart, PedigreeChart, PedigreeData, Portraits, SharedPedigree,
+};
 use crate::components::person_form::{PersonForm, PersonFormCreateContext};
 use crate::components::print::PrintHeading;
 use crate::components::resource_view::{ResourceView, SkeletonShape, retry_of};
@@ -617,6 +619,8 @@ pub fn TreeDetail(tree_id: String, person: Option<String>) -> Element {
     let pedigree_view =
         use_pedigree_view(load_trace, pedigree_resource, tree_resource, selected_root);
     let (pedigree_data, root_person_id) = pedigree_view();
+    // Measured while the pedigree loads, for the chart to open on.
+    let canvas = use_signal(|| None);
 
     // An empty tree offers its first person to whom may create one.
     let adds = crate::permissions::use_can(crate::permissions::Permission::Create);
@@ -695,12 +699,13 @@ pub fn TreeDetail(tree_id: String, person: Option<String>) -> Element {
 
         // ── Pedigree chart (fills remaining space) ──
         div { class: "pedigree-card",
-            match (pedigree_data.clone(), root_person_id) {
-                (Some(data), Some(root_id)) => rsx! {
+            match (pedigree_data.clone(), root_person_id, canvas()) {
+                (Some(data), Some(root_id), Some(measured)) => rsx! {
                     PedigreeChart {
                         root_person_id: root_id,
                         data: data.clone(),
                         tree_id: tree_id.clone(),
+                        canvas: measured,
                         sosa_root_person_id: tree.as_ref().and_then(|tree| tree.sosa_root_person_id),
                         sosa_ancestor_ids: sosa_ancestors(),
                         portraits: photos_resource.read().clone(),
@@ -723,7 +728,7 @@ pub fn TreeDetail(tree_id: String, person: Option<String>) -> Element {
                         on_couple_view: push_tree_route(&tree_id, couple_route),
                     }
                 },
-                _ => pedigree_state(&i18n, pedigree_resource, writes.clone(), adds),
+                (data, ..) => pedigree_state(&i18n, pedigree_resource, data.is_some(), canvas, writes.clone(), adds),
             }
         }
 
@@ -1000,31 +1005,38 @@ fn add_parent_context(
     }
 }
 
-/// A tree with no one yet: the button creating its first person, when the
-/// viewer may create one.
-/// The chart's place while the pedigree has nothing to draw: its load, its
-/// failure with a retry, or the empty tree. A tree without anyone answers
+/// The chart's place while there is nothing to draw: its empty frame while
+/// the pedigree loads, and until the frame is measured once it is `drawable`;
+/// the load's failure with a retry; or the empty tree. A tree without anyone answers
 /// `404`, and the page offers its first person; any other failure is said.
 fn pedigree_state<T: 'static>(
     i18n: &I18n,
     pedigree: Resource<Result<T, ApiError>>,
+    drawable: bool,
+    canvas: Signal<Option<ChartCanvas>>,
     writes: TreeWrites,
     adds: bool,
 ) -> Element {
-    let view = ResourceView::page(SkeletonShape::Cards).labelled("tree.loading_pedigree");
+    let view = ResourceView::page(SkeletonShape::Message).labelled("tree.loading_pedigree");
     match &*pedigree.read() {
         Some(Err(error)) if error.status() != Some(404) => rsx! {
             div { class: "pedigree-load-state",
                 {view.failed(error.message(i18n), retry_of(pedigree))}
             }
         },
-        Some(_) => empty_tree(i18n, writes, adds),
-        None => rsx! {
-            div { class: "pedigree-load-state", {view.loading()} }
+        Some(_) if !drawable => empty_tree(i18n, writes, adds),
+        loaded => rsx! {
+            EmptyChart { canvas,
+                if loaded.is_none() {
+                    {view.loading()}
+                }
+            }
         },
     }
 }
 
+/// A tree with no one yet: the button creating its first person, when the
+/// viewer may create one.
 fn empty_tree(i18n: &I18n, writes: TreeWrites, adds: bool) -> Element {
     rsx! {
         div { class: "empty-tree-container",

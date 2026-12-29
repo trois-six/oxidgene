@@ -8,7 +8,7 @@ use uuid::Uuid;
 use super::event_panel::EVENT_PANEL_AUTO_COLLAPSE_WIDTH;
 use super::{
     FitTarget, PedigreeView, PedigreeViewState, PedigreeZoomValue, ViewStateCache, ViewportRect,
-    ViewportTransform, ZOOM_FACTOR, fit_graph_in_viewport, zoom_about, zoom_bounds, zoom_step,
+    ViewportTransform, ZOOM_FACTOR, fit_transform, measured, zoom_about, zoom_bounds, zoom_step,
 };
 use crate::browser::Module;
 use crate::components::context_menu::opens_menu;
@@ -46,26 +46,34 @@ impl ViewSaver {
         });
     }
 
-    /// Frames `target` once the DOM has drawn the viewport, saves the view,
-    /// shows the chart if it waited for this fit hidden (`framed`), and lets
-    /// transitions animate again.
+    /// Frames `target` in the canvas as last measured, at once: a chart that
+    /// jumps is drawn where it goes from its first frame.
+    pub fn jump(mut self, viewport_rect: Signal<ViewportRect>, target: FitTarget) {
+        self.transform
+            .set(fit_transform(*viewport_rect.peek(), target));
+    }
+
+    /// Frames `target` in the canvas as it is now, measured beside the
+    /// events panel drawn collapsed or open as `panel_collapsed` says, and
+    /// saves the view. A chart that has `jumped` moves again only if the
+    /// canvas changed since it was last measured.
     pub async fn fit(
-        self,
-        viewport_rect: Signal<ViewportRect>,
+        mut self,
+        mut viewport_rect: Signal<ViewportRect>,
         target: FitTarget,
-        mut animating: Signal<bool>,
-        mut framed: Signal<bool>,
+        panel_collapsed: bool,
+        jumped: bool,
     ) {
-        crate::utils::sleep_ms(30).await;
-        fit_graph_in_viewport(self.transform, viewport_rect, target).await;
-        self.save();
-        if !*framed.peek() {
-            framed.set(true);
+        if let Some(rect) = measured(panel_collapsed).await {
+            let moved = *viewport_rect.peek() != rect;
+            if moved {
+                viewport_rect.set(rect);
+            }
+            if moved || !jumped {
+                self.transform.set(fit_transform(rect, target));
+            }
         }
-        // Transitions come back once the fitted transform has been drawn,
-        // so that the fit itself never animates.
-        crate::browser::page::frames(2).await;
-        animating.set(true);
+        self.save();
     }
 }
 
@@ -80,6 +88,7 @@ pub(super) fn PedigreeTools(
     mut animating: Signal<bool>,
     max_zoom: f64,
     fit_target: FitTarget,
+    panel_collapsed: Signal<bool>,
 ) -> Element {
     let i18n = use_i18n();
     let mut zoom = move |factor: f64| {
@@ -142,8 +151,9 @@ pub(super) fn PedigreeTools(
             onclick: move |_| {
                 animating.set(true);
                 spawn(async move {
-                    fit_graph_in_viewport(saver.transform, viewport_rect, fit_target).await;
-                    saver.save();
+                    saver
+                        .fit(viewport_rect, fit_target, *panel_collapsed.peek(), false)
+                        .await;
                 });
             },
             svg {

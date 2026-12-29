@@ -33,6 +33,16 @@
 
     .pedigree-viewport:active { cursor: grabbing; }
 
+    /* The canvas's place while the chart's data is awaited: the same room,
+       with nothing to drag or focus yet. */
+    .pedigree-empty {
+        flex: 1;
+        min-height: 0;
+        overflow: hidden;
+        align-content: center;
+        background: var(--bg-deep);
+    }
+
     /* ── Wheel and fan charts, ancestor and descendant ───────────────
        A segment is tinted by sex from the same tokens as a card's rule, a
        direct ancestor's inner edge carries the SOSA colour, and a missing
@@ -144,9 +154,6 @@
         height: 100%;
         transform-origin: 0 0;
     }
-
-    /* Hidden until the fit that places it has landed (docs/ui-genealogy-tree.md). */
-    .pedigree-unframed { visibility: hidden; }
 
     .pedigree-tree {
         position: relative;

@@ -163,7 +163,7 @@ fn HomeBody() -> Element {
                 // ── Trees grid ───────────────────────────────────────
                 // The list of trees is where a page's error leads back to:
                 // its own offers the retry alone.
-                {ResourceView::section(SkeletonShape::Cards)
+                {ResourceView::section(SkeletonShape::Message)
                     .labelled("home.loading")
                     .show(&i18n, trees_resource, |trees| rsx! {
                         TreesGrid {

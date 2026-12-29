@@ -6,12 +6,17 @@ const source = await readFile(
     new URL("../src/components/pedigree_chart/viewport.js", import.meta.url),
     "utf8",
 );
-const run = new Function("window", "document", "Element", "setTimeout", "clearTimeout", source);
+const run = new Function(
+    "window", "document", "Element", "setTimeout", "clearTimeout", "requestAnimationFrame", source,
+);
+
+const CANVAS = ".pedigree-viewport, .pedigree-empty";
 
 class Element {}
 
 function fixture() {
     const timers = [];
+    const frames = [];
     const listeners = { document: {}, window: {} };
     const document = {
         selectors: {},
@@ -27,52 +32,72 @@ function fixture() {
         window, document, Element,
         (callback, delay) => { timers.push({ callback, delay, live: true }); return timers.length - 1; },
         id => { if (timers[id]) timers[id].live = false; },
+        callback => { frames.push(callback); queueMicrotask(() => { document.onframe?.(frames.length); callback(); }); },
     );
     const fire = () => {
         const due = timers.filter(timer => timer.live);
         due.forEach(timer => { timer.live = false; timer.callback(); });
         return due.length;
     };
-    return { chart: window.oxidgeneChartViewport, window, document, listeners, timers, fire };
+    return { chart: window.oxidgeneChartViewport, window, document, listeners, timers, frames, fire };
 }
 
 const rect = (left, top, width, height) => ({ left, top, width, height, right: left + width, bottom: top + height });
 
-test("without a canvas the measure is the default size", () => {
+test("without a canvas the measure is the default size", async () => {
     const { chart } = fixture();
-    assert.deepEqual(chart.measure(), [800, 600, 0, 0, 0]);
+    assert.deepEqual(await chart.measure(false), [800, 600, 0, 0, 0]);
 });
 
-test("the canvas is measured whole when no panel overlaps it", () => {
+test("the canvas is measured whole when no panel overlaps it", async () => {
     const { chart, document } = fixture();
-    document.selectors[".pedigree-viewport"] = { getBoundingClientRect: () => rect(46, 60, 900, 500) };
-    assert.deepEqual(chart.measure(), [900, 500, 0, 46, 60]);
+    document.selectors[CANVAS] = { getBoundingClientRect: () => rect(46, 60, 900, 500) };
+    assert.deepEqual(await chart.measure(false), [900, 500, 0, 46, 60]);
 });
 
-test("an open panel is carved out of the canvas on a wide window", () => {
+test("an open panel is carved out of the canvas on a wide window", async () => {
     const { chart, document, window } = fixture();
-    document.selectors[".pedigree-viewport"] = { getBoundingClientRect: () => rect(46, 60, 900, 500) };
+    document.selectors[CANVAS] = { getBoundingClientRect: () => rect(46, 60, 900, 500) };
     document.selectors[".ev-panel:not(.ev-panel-collapsed)"] = {
         getBoundingClientRect: () => rect(700, 60, 300, 500),
     };
-    assert.deepEqual(chart.measure(), [654, 500, 0, 46, 60]);
+    assert.deepEqual(await chart.measure(false), [654, 500, 0, 46, 60]);
     // A drawer over a narrow window carves out nothing.
     window.innerWidth = 900;
-    assert.deepEqual(chart.measure(), [900, 500, 0, 46, 60]);
+    assert.deepEqual(await chart.measure(false), [900, 500, 0, 46, 60]);
 });
 
-test("a panel beside the canvas, not over it, carves out nothing", () => {
+test("a panel beside the canvas, not over it, carves out nothing", async () => {
     const { chart, document } = fixture();
-    document.selectors[".pedigree-viewport"] = { getBoundingClientRect: () => rect(46, 0, 600, 500) };
+    document.selectors[CANVAS] = { getBoundingClientRect: () => rect(46, 0, 600, 500) };
     document.selectors[".ev-panel:not(.ev-panel-collapsed)"] = {
         getBoundingClientRect: () => rect(646, 0, 300, 500),
     };
-    assert.equal(chart.measure()[0], 600);
+    assert.equal((await chart.measure(false))[0], 600);
     // A panel reaching the canvas's left edge leaves a width of at least one pixel.
     document.selectors[".ev-panel:not(.ev-panel-collapsed)"] = {
         getBoundingClientRect: () => rect(46, 0, 300, 500),
     };
-    assert.equal(chart.measure()[0], 1);
+    assert.equal((await chart.measure(false))[0], 1);
+});
+
+test("a page still drawing the canvas and its panel is waited for", async () => {
+    const { chart, document, frames } = fixture();
+    document.onframe = count => {
+        if (count === 2) {
+            document.selectors[CANVAS] = { getBoundingClientRect: () => rect(46, 60, 900, 500) };
+        }
+        if (count === 3) document.selectors[".ev-panel-collapsed"] = {};
+    };
+    assert.deepEqual(await chart.measure(true), [900, 500, 0, 46, 60]);
+    assert.equal(frames.length, 3);
+});
+
+test("a canvas already drawn is measured at once", async () => {
+    const { chart, document, frames } = fixture();
+    document.selectors[CANVAS] = { getBoundingClientRect: () => rect(46, 60, 900, 500) };
+    await chart.measure(false);
+    assert.equal(frames.length, 0);
 });
 
 function press(type, fields) {

@@ -42,34 +42,25 @@ const LIFE_EVENTS: [EventType; 4] = [
     EventType::Burial,
 ];
 
-/// Restores the panel as the reader left it, once: collapsed by hand, or on
-/// a screen too narrow for it, and at the width they dragged it to. The
-/// returned signal turns true once that is done, so the first fit measures
-/// the panel at its restored width.
-pub(super) fn use_restored_event_panel(
-    mut collapsed: Signal<bool>,
-    mut last_viewport_width: Signal<f64>,
-) -> Signal<bool> {
-    let mut ready = use_signal(|| false);
-    use_hook(move || {
-        spawn(async move {
-            if let Ok(val) = PANEL.call("restore", &[panel_config()]).await {
-                let manual_collapsed = val
-                    .get(0)
-                    .and_then(|value| value.as_bool())
-                    .unwrap_or(false);
-                let width = val
-                    .get(1)
-                    .and_then(|value| value.as_f64())
-                    .unwrap_or(VIEWPORT_DEFAULT_W);
-                last_viewport_width.set(width);
-                collapsed.set(manual_collapsed || width <= EVENT_PANEL_AUTO_COLLAPSE_WIDTH);
-            }
-            let _ = PANEL.call("settle", &[]).await;
-            ready.set(true);
-        });
-    });
-    ready
+/// Restores the panel as the reader left it, at the width they dragged it
+/// to: whether it is collapsed — by hand, or on a screen too narrow for it —
+/// and the window's width. Its width transition is off until [`settle`].
+pub(super) async fn restore() -> (bool, f64) {
+    let Ok(answer) = PANEL.call("restore", &[panel_config()]).await else {
+        return (false, VIEWPORT_DEFAULT_W);
+    };
+    let by_hand = answer.get(0).and_then(Value::as_bool).unwrap_or(false);
+    let width = answer
+        .get(1)
+        .and_then(Value::as_f64)
+        .unwrap_or(VIEWPORT_DEFAULT_W);
+    (by_hand || width <= EVENT_PANEL_AUTO_COLLAPSE_WIDTH, width)
+}
+
+/// Gives the panel its width transition back, once the restored width is
+/// drawn. Nothing waits for it.
+pub(super) fn settle() {
+    let _ = PANEL.call("settle", &[]);
 }
 
 /// The events panel's width, restored, dragged and stepped by

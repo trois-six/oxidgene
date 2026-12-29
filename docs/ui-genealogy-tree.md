@@ -3,7 +3,7 @@ type: "UI Specification"
 title: "Visual & Functional Specifications — Genealogy Tree"
 description: "Pedigree canvas with person cards, connectors, navigation, the events sidebar, and the other charts it can draw."
 tags: [oxidgene, specification, ui, ux]
-generated: { by: human:maintainer, at: 2026-12-07T06:02:33Z }
+generated: { by: human:maintainer, at: 2026-12-29T09:16:41Z }
 ---
 
 
@@ -73,7 +73,9 @@ ancestors, so the pictures come from one further request and the SOSA badges
 need no ancestry of their own. The circular views (wheel, fan and their
 descendant forms) draw no portrait and ask for none.
 
-While the pedigree loads the chart's card shows the skeleton. A tree without
+While the pedigree loads the chart's card shows the chart's own frame — the
+sidebar, the canvas and the events panel, empty — then says *Loading
+the tree…* once the load lasts more than 500 ms. A tree without
 anyone answers `404`, and the page offers its first person; any other
 failure shows the load error with **Retry** and **Go Home** ([Common UI §4.20](ui-common.md#420-load-states)), never
 the empty tree.
@@ -85,16 +87,17 @@ redraws that set once the view comes within three quarters of a viewport of
 its edge, adding only the strip of cards uncovered, so drawn content always
 extends well past what can be seen. An animated move (zoom buttons, fit,
 re-centering) keeps the view it starts from as well as the one it ends on,
-since every frame of the transition lies between the two. Before the viewport
-has been measured a 3840 × 2160 screen is assumed. The layout itself is
+since every frame of the transition lies between the two. The layout itself is
 unchanged: sizes, fit, zoom limits and the exported SVG still cover the whole
 tree.
 
-Initial fitting waits until the saved pedigree theme and the right events
-sidebar state have been applied. Until a fit that jumps has landed — the one
-that opens the chart, and the one after a new root, depth, theme or view —
-the chart is hidden, so that it is never drawn for a few frames where it stood
-before (at full size in the top left corner, when the page opens). Opening,
+The canvas is measured on the empty frame, while the pedigree loads, once the
+right events sidebar is back in its saved state: measuring it after the cards
+are drawn would wait for the page to lay them all out, then draw them again.
+A fit that jumps — the one that opens the chart, and the one after a new
+root, depth, theme or view — is computed from that measure, so the chart is
+drawn once, in its place, from its first frame. The canvas is then measured
+again, and the chart moves only if the room changed. Opening,
 closing, or resizing that sidebar refits the graph against the canvas space
 that remains visible, the chart staying shown.
 
@@ -603,7 +606,7 @@ which is why zooming does not drift sideways when the panel is open.
 
 ### Focus Change
 
-**Any new focus** — a person already in the tree or one found by a search: the tree is laid out around them and fitted while hidden (§1), with no transition. The zoom buttons and the fit button animate the move (0.3 s); a drag, a pinch and the wheel follow the pointer without one.
+**Any new focus** — a person already in the tree or one found by a search: the tree is laid out around them, already fitted (§1), with no transition. The zoom buttons and the fit button animate the move (0.3 s); a drag, a pinch and the wheel follow the pointer without one.
 
 ---
 

@@ -3,7 +3,7 @@ type: "Cross-cutting Specification"
 title: "Cross-cutting Rules — Language, Errors, Logging, and Privacy"
 description: "Rules shared by all OxidGene frontends, backends, APIs, tests, and documentation."
 tags: [oxidgene, specification, i18n, errors, logging, privacy, documentation]
-generated: { by: human:maintainer, at: 2026-12-22T17:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-29T09:16:41Z }
 ---
 
 # Cross-cutting Rules — Language, Errors, Logging, and Privacy
@@ -605,7 +605,9 @@ The components named here are specified in
   of cards — chosen by the page. It takes its place at once and becomes
   visible only after 150 ms, so a load answered within that time — from the
   client's cache, or by the desktop's own backend — never flashes it and
-  nothing moves when it appears. Shared navigation (navbar, breadcrumb,
+  nothing moves when it appears. Where bars would resemble nothing of what
+  comes — the tree's chart, the homepage's trees — the load is a sentence
+  instead, visible after 500 ms. Shared navigation (navbar, breadcrumb,
   sidebar) is drawn from the start and does not wait for the load.
 - A load that runs again because what it depends on changed — a filter, a
   page number, a write — keeps the content already shown until the new

@@ -12,6 +12,10 @@ window.oxidgeneChartViewport ??= (() => {
     const NARROW_WIDTH = 900;
     // How long after the last resize event the window's size is looked at.
     const RESIZE_QUIET_MS = 120;
+    // How many frames a measure waits for the canvas to be drawn.
+    const DRAWN_FRAMES = 30;
+    // The chart's canvas, or the empty frame holding its place while it loads.
+    const CANVAS = ".pedigree-viewport, .pedigree-empty";
     const DEFAULT_SIZE = [800, 600, 0, 0, 0];
 
     return {
@@ -20,10 +24,18 @@ window.oxidgeneChartViewport ??= (() => {
         // relative to the viewport's own free area (the panel's overlap
         // already carved out), `pageLeft` and `pageTop` the viewport's own
         // position, cached by callers so the wheel zoom needs no round trip
-        // on every tick. The panel overlaps the canvas rather than shrinking
+        // on every tick. A page still drawing the canvas, or the panel open or
+        // collapsed as asked, is waited for frame by frame: a call may run
+        // before the page has applied what Rust drew just before it.
+        // The panel overlaps the canvas rather than shrinking
         // it where it is a drawer, so there the whole rectangle is free.
-        measure() {
-            const viewport = document.querySelector(".pedigree-viewport");
+        async measure(panelCollapsed) {
+            const drawn = () => document.querySelector(CANVAS)
+                && Boolean(document.querySelector(".ev-panel-collapsed")) === panelCollapsed;
+            for (let index = 0; index < DRAWN_FRAMES && !drawn(); index += 1) {
+                await new Promise(requestAnimationFrame);
+            }
+            const viewport = document.querySelector(CANVAS);
             if (!viewport) return DEFAULT_SIZE;
             const rect = viewport.getBoundingClientRect();
             const panel = document.querySelector(".ev-panel:not(.ev-panel-collapsed)");

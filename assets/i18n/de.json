@@ -9275,7 +9275,7 @@
     "tree.form.name_label": "Name",
     "tree.form.name_placeholder": "z. B. Stammbaum der Familie Martin",
     "tree.form.name_required": "Der Name ist erforderlich",
-    "tree.loading_pedigree": "Ahnentafel wird geladen…",
+    "tree.loading_pedigree": "Baum wird geladen…",
     "tree.no_persons_hint": "Importieren Sie eine GEDCOM-Datei oder fügen Sie Personen über die Personendetailseite hinzu.",
     "tree.search": "Suchen",
     "tree.search_first": "Vorname",

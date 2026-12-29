@@ -53,6 +53,15 @@
         border-radius: var(--radius);
     }
 
+    /* A sentence takes longer to show than bars: read for an instant, it
+       would only flicker. */
+    .skeleton-message {
+        align-items: center;
+        animation-delay: 0.5s;
+    }
+
+    .skeleton-label { color: var(--text-muted); }
+
     @keyframes skeleton-in {
         from { opacity: 0; }
         to { opacity: 1; }
