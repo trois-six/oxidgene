@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use oxidgene_core::enums::{ChildType, Sex, SpouseRole};
 use oxidgene_core::error::{DatabaseErrorKind, OxidGeneError};
+use oxidgene_db::migration::SCHEMA_DIGESTS;
 use oxidgene_db::repo::{
     DatabaseSettings, FamilyChildRepo, FamilyRepo, FamilySpouseRepo, PersonRepo, TreeRepo,
     begin_tree_write, connect, connect_with, refresh_statistics, run_migrations,
@@ -136,7 +137,11 @@ async fn processes_starting_together_migrate_one_after_the_other() {
         .expect("a row")
         .try_get_by_index::<i64>(0)
         .expect("a count");
-    assert_eq!(applied, 1, "the one migration, applied once");
+    assert_eq!(
+        usize::try_from(applied).expect("a count"),
+        SCHEMA_DIGESTS.len(),
+        "each migration, applied once"
+    );
 }
 
 /// SQLite takes the settings too, and keeps its single writer.

@@ -33,7 +33,9 @@ use tracing_subscriber::util::SubscriberInitExt as _;
 use uuid::Uuid;
 
 use crate::common::populated::{png, upload_page};
-use crate::common::{gql, gql_error_code, gql_ok, import_job, ok, send, setup_db};
+#[cfg(feature = "graphql")]
+use crate::common::{gql, gql_error_code, gql_ok};
+use crate::common::{import_job, ok, send, setup_db};
 use crate::query_scaling_test::StatementCounter;
 
 /// A couple, married, with a son of occurrence 2 and a daughter.
@@ -1559,19 +1561,22 @@ async fn an_account_s_tree_is_linked_to_one_tree_at_a_time() {
     .await;
     assert_eq!(step["failure"], "linked_elsewhere", "{step}");
     assert!(step["requests"].as_array().unwrap().is_empty());
-    let data = gql_ok(
-        &fixture.app,
-        "mutation($t: ID!, $i: GeneanetLinkInput!) {
+    #[cfg(feature = "graphql")]
+    {
+        let data = gql_ok(
+            &fixture.app,
+            "mutation($t: ID!, $i: GeneanetLinkInput!) {
             startGeneanetLink(treeId: $t, input: $i) { requests { id } failure }
         }",
-        json!({ "t": other, "i": {
-            "gwBase64": base64::engine::general_purpose::STANDARD.encode(FAMILY_GW),
-            "fileName": "export.gw",
-            "base": "base_a",
-        }}),
-    )
-    .await;
-    assert_eq!(data["startGeneanetLink"]["failure"], "LINKED_ELSEWHERE");
+            json!({ "t": other, "i": {
+                "gwBase64": base64::engine::general_purpose::STANDARD.encode(FAMILY_GW),
+                "fileName": "export.gw",
+                "base": "base_a",
+            }}),
+        )
+        .await;
+        assert_eq!(data["startGeneanetLink"]["failure"], "LINKED_ELSEWHERE");
+    }
     let status = ok(
         &fixture.app,
         Method::GET,
@@ -1612,22 +1617,25 @@ async fn record_writes_are_turned_on_and_off_over_rest_and_graphql() {
     assert_eq!(status["record_writes"], true);
     assert_eq!(status["linked"], true);
 
-    let data = gql_ok(
-        &fixture.app,
-        "mutation($t: ID!) {
+    #[cfg(feature = "graphql")]
+    {
+        let data = gql_ok(
+            &fixture.app,
+            "mutation($t: ID!) {
             setGeneanetRecordWrites(treeId: $t, enabled: false) { recordWrites linked }
         }",
-        json!({ "t": fixture.tree }),
-    )
-    .await;
-    assert_eq!(data["setGeneanetRecordWrites"]["recordWrites"], false);
-    let data = gql_ok(
-        &fixture.app,
-        "query($t: ID!) { geneanetSyncStatus(treeId: $t) { recordWrites } }",
-        json!({ "t": fixture.tree }),
-    )
-    .await;
-    assert_eq!(data["geneanetSyncStatus"]["recordWrites"], false);
+            json!({ "t": fixture.tree }),
+        )
+        .await;
+        assert_eq!(data["setGeneanetRecordWrites"]["recordWrites"], false);
+        let data = gql_ok(
+            &fixture.app,
+            "query($t: ID!) { geneanetSyncStatus(treeId: $t) { recordWrites } }",
+            json!({ "t": fixture.tree }),
+        )
+        .await;
+        assert_eq!(data["geneanetSyncStatus"]["recordWrites"], false);
+    }
 }
 
 /// The persons outside the tree are left out unless asked for, over REST
@@ -1653,15 +1661,18 @@ async fn the_persons_outside_the_tree_are_asked_for_over_rest_and_graphql() {
         .await;
     assert_eq!(status["outside_tree"], true);
     assert_eq!(status["record_writes"], false, "the other switch is kept");
-    let data = gql_ok(
-        &fixture.app,
-        "mutation($t: ID!) {
+    #[cfg(feature = "graphql")]
+    {
+        let data = gql_ok(
+            &fixture.app,
+            "mutation($t: ID!) {
             setGeneanetOutsideTree(treeId: $t, enabled: false) { outsideTree linked }
         }",
-        json!({ "t": fixture.tree }),
-    )
-    .await;
-    assert_eq!(data["setGeneanetOutsideTree"]["outsideTree"], false);
+            json!({ "t": fixture.tree }),
+        )
+        .await;
+        assert_eq!(data["setGeneanetOutsideTree"]["outsideTree"], false);
+    }
 }
 
 /// Person b made private in OxidGene, a sync applied: b waits for
@@ -1772,24 +1783,36 @@ async fn waiting_records_are_written_on_geneanet_one_at_a_time() {
     assert_eq!(refused["reason"], "geneanet");
     assert_eq!(refused["message"], "A reason of Geneanet's");
 
-    // Accepted at last, the next pass, started over GraphQL, clears the
-    // reason.
+    // Accepted at last, the next pass, started over GraphQL where the build
+    // has it, clears the reason.
     remote.refuse.clear();
-    let data = gql_ok(
-        &fixture.app,
-        "mutation($t: ID!) {
+    #[cfg(feature = "graphql")]
+    let step = {
+        let data = gql_ok(
+            &fixture.app,
+            "mutation($t: ID!) {
             startGeneanetWrites(treeId: $t, base: \"base_a\") {
                 phase requests { id kind url body }
             }
         }",
-        json!({ "t": fixture.tree }),
-    )
-    .await;
-    let mut step = data["startGeneanetWrites"].clone();
-    assert_eq!(step["phase"], "WRITING", "{step}");
-    for request in step["requests"].as_array_mut().unwrap() {
-        request["kind"] = json!(request["kind"].as_str().unwrap().to_lowercase());
-    }
+            json!({ "t": fixture.tree }),
+        )
+        .await;
+        let mut step = data["startGeneanetWrites"].clone();
+        assert_eq!(step["phase"], "WRITING", "{step}");
+        for request in step["requests"].as_array_mut().unwrap() {
+            request["kind"] = json!(request["kind"].as_str().unwrap().to_lowercase());
+        }
+        step
+    };
+    #[cfg(not(feature = "graphql"))]
+    let step = fixture
+        .call(
+            Method::POST,
+            "/geneanet/sync/writes",
+            Some(json!({ "base": "base_a" })),
+        )
+        .await;
     fixture.converse_writes(step, &mut remote).await;
     assert_eq!(
         remote.person_mut(KEY_C).access,
@@ -2051,6 +2074,7 @@ async fn created_records_are_created_on_geneanet_through_a_held_relative() {
     assert_eq!(status["waiting"], 1, "{status}");
 }
 
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn graphql_links_and_reads_as_rest_does() {
     let fixture = Fixture::new().await;
@@ -2319,22 +2343,25 @@ async fn persons_outside_the_tree_are_kept_local_and_keyless_ones_are_listed() {
     assert_eq!(remote_unmatched.len(), 1, "{proposal}");
     assert!(remote_unmatched[0]["key"].is_null());
     assert!(remote_unmatched[0]["person_id"].is_null());
-    // GraphQL reads the same matching.
-    let data = gql_ok(
-        &fixture.app,
-        "query($t: ID!) { geneanetLinkProposal(treeId: $t) {
+    #[cfg(feature = "graphql")]
+    {
+        // GraphQL reads the same matching.
+        let data = gql_ok(
+            &fixture.app,
+            "query($t: ID!) { geneanetLinkProposal(treeId: $t) {
             outsideTree remoteUnmatched { key label } localUnmatched { personId }
         } }",
-        json!({ "t": fixture.tree }),
-    )
-    .await;
-    let gql_proposal = &data["geneanetLinkProposal"];
-    assert_eq!(gql_proposal["outsideTree"], 1);
-    assert!(gql_proposal["remoteUnmatched"][0]["key"].is_null());
-    assert_eq!(
-        gql_proposal["localUnmatched"][0]["personId"],
-        local.as_str()
-    );
+            json!({ "t": fixture.tree }),
+        )
+        .await;
+        let gql_proposal = &data["geneanetLinkProposal"];
+        assert_eq!(gql_proposal["outsideTree"], 1);
+        assert!(gql_proposal["remoteUnmatched"][0]["key"].is_null());
+        assert_eq!(
+            gql_proposal["localUnmatched"][0]["personId"],
+            local.as_str()
+        );
+    }
 
     let status = fixture
         .call(
@@ -3016,13 +3043,16 @@ async fn a_review_applied_whole_lets_the_tree_be_replaced() {
     sync_unchanged(&fixture).await;
     let receipt = fixture.apply_all().await;
     assert_eq!(receipt["can_replace"], true, "{receipt}");
-    let data = gql_ok(
-        &fixture.app,
-        "query($t: ID!) { geneanetSyncStatus(treeId: $t) { canReplace } }",
-        json!({ "t": fixture.tree.clone() }),
-    )
-    .await;
-    assert_eq!(data["geneanetSyncStatus"]["canReplace"], true);
+    #[cfg(feature = "graphql")]
+    {
+        let data = gql_ok(
+            &fixture.app,
+            "query($t: ID!) { geneanetSyncStatus(treeId: $t) { canReplace } }",
+            json!({ "t": fixture.tree.clone() }),
+        )
+        .await;
+        assert_eq!(data["geneanetSyncStatus"]["canReplace"], true);
+    }
     let push = fixture
         .call(Method::POST, "/geneanet/sync/push", Some(json!({})))
         .await;
@@ -3067,11 +3097,13 @@ async fn a_replacement_counts_the_persons_of_both_sides() {
     assert_eq!(push["persons"], 4, "{push}");
     assert_eq!(push["persons_on_geneanet"], 4, "{push}");
 
-    fixture
-        .call(Method::DELETE, "/geneanet/sync/push", None)
-        .await;
-    sync_unchanged(&fixture).await;
-    let data = gql_ok(
+    #[cfg(feature = "graphql")]
+    {
+        fixture
+            .call(Method::DELETE, "/geneanet/sync/push", None)
+            .await;
+        sync_unchanged(&fixture).await;
+        let data = gql_ok(
         &fixture.app,
         "mutation($t: ID!, $i: GeneanetPushInput) {
             startGeneanetPush(treeId: $t, input: $i) { persons personsOnGeneanet }
@@ -3079,12 +3111,14 @@ async fn a_replacement_counts_the_persons_of_both_sides() {
         json!({ "t": fixture.tree.clone(), "i": { "backupBase64": encode(FAMILY_GW.as_bytes()) } }),
     )
     .await;
-    assert_eq!(data["startGeneanetPush"]["persons"], 4, "{data}");
-    assert_eq!(data["startGeneanetPush"]["personsOnGeneanet"], 4, "{data}");
+        assert_eq!(data["startGeneanetPush"]["persons"], 4, "{data}");
+        assert_eq!(data["startGeneanetPush"]["personsOnGeneanet"], 4, "{data}");
+    }
 }
 
 /// GraphQL replaces the Geneanet tree and cancels the replacement as REST
 /// does.
+#[cfg(feature = "graphql")]
 #[tokio::test]
 async fn graphql_replaces_and_cancels_as_rest_does() {
     let fixture = Fixture::new().await;
