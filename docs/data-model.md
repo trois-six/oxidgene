@@ -3,7 +3,7 @@ type: "Data Model Specification"
 title: "Data Model"
 description: "Canonical domain entities, enums, and relationship model used by OxidGene services and UI."
 tags: [oxidgene, specification, data-model, domain]
-generated: { by: human:maintainer, at: 2026-12-25T13:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-29T13:07:43Z }
 ---
 
 
@@ -1673,6 +1673,11 @@ rather than marked current. On PostgreSQL the rebuild holds the state row
 locked, which also keeps two rebuilds of one tree from interleaving. A
 mutation therefore pays only the trigger's one-row update; the rebuild is paid
 once, by the next read that needs the marks.
+
+A migration that ships another way of numbering moves the `generation` of every
+tree itself (`UPDATE sosa_state SET generation = generation + 1`): the rows an
+earlier build stored are then stale like any other. The exclusion unions and
+the access scopes, stamped with the same generation, are rebuilt with them.
 
 The family links move the generation once per statement and tree under
 PostgreSQL, through the statement's transition tables, as the projection

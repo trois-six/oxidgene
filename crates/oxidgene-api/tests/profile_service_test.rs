@@ -1726,6 +1726,62 @@ async fn the_trees_an_upgrade_outdated_are_rebuilt_before_their_first_read() {
     assert_eq!(service.full_rebuilds() - rebuilds, 1);
 }
 
+/// Runs `sql` on `db`.
+async fn execute(db: &DatabaseConnection, sql: &str) {
+    use oxidgene_db::sea_orm::ConnectionTrait;
+    db.execute_unprepared(sql).await.unwrap();
+}
+
+/// A migration that changes how the SOSA ancestry is numbered moves
+/// `sosa_state.generation`: the numbers an earlier build stored are not
+/// read again (docs/data-model.md §4.8).
+#[tokio::test]
+async fn a_sosa_ancestry_a_migration_outdates_is_numbered_again() {
+    let (db, service) = setup().await;
+    let tree = create_tree(&db).await;
+    let (father, _, child, _) = create_family_trio(&db, tree).await;
+    set_sosa_root(&db, tree, Some(child)).await;
+    assert_eq!(service.sosa_number(tree, father).await.unwrap(), Some(2));
+
+    execute(
+        &db,
+        "UPDATE sosa_ancestor SET sosa_number = 9 WHERE sosa_number = 2",
+    )
+    .await;
+    assert_eq!(
+        service.sosa_number(tree, father).await.unwrap(),
+        Some(9),
+        "the stored rows are what is read"
+    );
+    execute(&db, "UPDATE sosa_state SET generation = generation + 1").await;
+    assert_eq!(service.sosa_number(tree, father).await.unwrap(), Some(2));
+}
+
+/// The visibility rows another version of the rule derived are derived
+/// again, whole, before any is read (docs/privacy.md §4.5).
+#[cfg(feature = "auth")]
+#[tokio::test]
+async fn visibility_rows_of_another_rule_version_are_derived_again() {
+    use oxidgene_core::privacy::VISIBILITY_RULE_VERSION;
+
+    let (db, service) = setup().await;
+    let tree = create_tree(&db).await;
+    create_family_trio(&db, tree).await;
+    let derived = service.tree_visibility(tree).await.unwrap();
+    assert_eq!(derived.len(), 3);
+
+    for version in [VISIBILITY_RULE_VERSION - 1, VISIBILITY_RULE_VERSION + 1] {
+        execute(
+            &db,
+            &format!(
+                "UPDATE person_visibility SET latest_birth_year = 1, rule_version = {version}"
+            ),
+        )
+        .await;
+        assert_eq!(service.tree_visibility(tree).await.unwrap(), derived);
+    }
+}
+
 // ─────────────────────── Wide refreshes ──────────────────────────────
 
 /// A refresh builds the persons its mutation affects, whatever their

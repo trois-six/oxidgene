@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-12-25T16:00:00Z }
+generated: { by: human:maintainer, at: 2026-12-29T13:07:43Z }
 ---
 
 # Development Environment and Workflows
@@ -1564,28 +1564,28 @@ the README publishes, linked from each release's notes.
 ### 6.1 First Release: the Schema
 
 Schema changes are migrations that upgrade existing databases in place
-([Architecture §9](architecture.md#9-project-structure)). What the first
-release must still add, as from then on databases outlive the build that
-created them on machines nobody here can reach:
+([Architecture §9](architecture.md#9-project-structure)). From the first
+release on, databases outlive the build that created them, on machines nobody
+here can reach.
 
-1. **Test the upgrade on a populated database, on both backends.** The
-   populated migration test (§2.7) gives every table of the schema a row,
-   on the current schema only, and each migration tests the rows it
-   changes. Keep, for each released schema N, a populated fixture of
-   fictitious data — a SQLite file and a PostgreSQL dump made by release N —
-   and a test that upgrades each to N+1, checks that every row survived with
-   its constraints, and runs the functional checks of the derived rows on
-   it. It joins `just test` for SQLite and `just test-postgres` for
-   PostgreSQL.
-2. **Introduce one derived epoch.** The search rows (`person_search`, `person_search_token`),
-   the visibility rows (`person_visibility`) and the SOSA rows
-   (`sosa_ancestor`) are derived from the records, as the projections are,
-   which `PROJECTION_SCHEMA_VERSION` already rebuilds when their shape
-   changes. Rather than a data migration for each, add one integer, the
-   derived epoch, which a migration raises when the way any of them is
-   computed changes, and which a process finding it above the epoch its
-   derived rows were built at answers by rebuilding all three for every
-   tree.
+**To add with the first release: the upgrade of a populated database, on both
+backends.** The populated migration test (§2.7) gives every table of the
+schema a row, on the current schema only, and each migration tests the rows
+it changes. Keep, for each released schema N, a populated fixture of
+fictitious data — a SQLite file and a PostgreSQL dump made by release N — and
+a test that upgrades each to N+1, checks that every row survived with its
+constraints, and runs the functional checks of the derived rows on it. It
+joins `just test` for SQLite and `just test-postgres` for PostgreSQL.
+
+The rows derived from the records need no data migration of their own when
+the way they are computed changes: each kind says which computation it came
+from, and a process that finds another one rebuilds the tree's rows.
+
+| Rows | What a change to their computation raises |
+|---|---|
+| `person_denorm`, `person_search`, `person_search_token` | `PROJECTION_SCHEMA_VERSION` ([Data Model §4.1](data-model.md)) |
+| `person_visibility` | `VISIBILITY_RULE_VERSION` ([Privacy §4.5](privacy.md#45-stored-inputs)) |
+| `sosa_ancestor` | `sosa_state.generation` of every tree, by a migration ([Data Model §4.8](data-model.md)) |
 
 ## 7. Documentation Site
 
