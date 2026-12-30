@@ -190,7 +190,7 @@ zune-jpegxl = { version = "0.5", default-features = false, features = ["std"] }
 # brings the CCITT, JBIG2 and JPEG 2000 decoders scans are made of; `unsafe`
 # (flate2, SIMD) stays off: speed is not what a once-per-upload thumbnail
 # needs.
-hayro-syntax = { version = "0.8", default-features = false, features = ["std", "images"] }
+hayro-syntax = { version = "0.10", default-features = false, features = ["std", "images"] }
 # Geneanet pHash decoding. `jpeg-decoder` powers the production coarse tier
 # through reduced IDCT; zune exposes direct luminance output for the opt-in
 # decoder comparison harness.
@@ -243,7 +243,7 @@ rmcp = { version = "3.4", default-features = false, features = [
 schemars = { version = "1", default-features = false, features = ["derive", "std", "uuid1"] }
 
 # Native file dialogs
-rfd = "0.17"
+rfd = "0.18"
 
 # Authentication of the web build (`oxidgene-service`'s and `oxidgene-api`'s
 # `auth` features, which the server and the worker alone enable;
