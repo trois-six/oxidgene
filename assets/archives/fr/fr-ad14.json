@@ -14,6 +14,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.calvados.fr",
+        "transport": "browser",
         "form": "ecf01748-923d-463a-8d80-bd4142582bcd",
         "fields": {
           "locality": "controlledAccessGeographicName[]",
@@ -40,6 +41,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.calvados.fr",
+        "transport": "browser",
         "form": "2e070c6d-522f-405c-a983-a2d80dbdbb1a",
         "fields": {
           "locality": "controlledAccessGeographicName[]",

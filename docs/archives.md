@@ -3,7 +3,7 @@ type: "Integration Specification"
 title: "Archive Portals — Resolving a Cited Source to Its Image"
 description: "The oxidgene-archives crate, which resolves a cited source to the archive portal page showing its image: the per-country catalogue of national, regional, departmental, cantonal and municipal archives, one adapter per portal platform shared by every archive running it, citation recognition in any convention — the normalized form, the words of the source and citation read with vocabularies kept as data per language, repository records, the cited event and portal addresses — for acts, tables and other series (censuses, military registers, conscription lists, succession tables), the cited person's surname sent only to an index of persons searched by name and compared, unsent, with a decennial table's ranges of surnames, the "Find in the archives" dialog completing a partial citation, the resolution contract, display in the portal's own viewer for every archive — a desktop archive window or a web tab —, attaching cited views over IIIF as a remote multi-page document that can be cropped, built but not offered until the archives can be browsed freely, caching, access etiquette, testing, delivery phases, and a survey of the platforms behind French departmental portals."
 tags: [oxidgene, specification, archives, sources, integration]
-generated: { by: human:maintainer, at: 2026-12-21T11:30:00Z }
+generated: { by: human:maintainer, at: 2026-12-31T16:00:00Z }
 sources:
   - id: arkotheque
     title: "Arkothèque, publishing software for archive services (1 égal 2)"
@@ -250,10 +250,11 @@ a reuse licence (§4.5); so does an archive whose searches answer a browser
 only, whatever its terms allow: the archives on the Ligeo hosting behind its
 Anubis check (§4.5) are `portal`, those whose terms allow reuse keeping their
 `attribution` and `terms` as the record of them, for the day their searches
-answer any client again. The Indre-et-Loire archives are `iiif` under their
-reuse terms, as are the Aveyron, Haute-Garonne and Hauts-de-Seine archives,
-whose Ligeo portals answer any client, and the Loire-Atlantique archives are
-a candidate once their terms are confirmed.
+answer any client again; the Indre-et-Loire archives, whose Mnesys portal
+answers a browser only (§4.4), are `portal` in the same way. The Aveyron,
+Haute-Garonne and Hauts-de-Seine archives, whose Ligeo portals answer any
+client, are `iiif` under their reuse terms, and the Loire-Atlantique archives
+are a candidate once their terms are confirmed.
 
 The hierarchy of the user's request — country, then level, then archive — is
 the catalogue's navigation, not the crate's module tree: archives are data,
@@ -985,10 +986,21 @@ configured per collection serves them all. Some forms are reached only
 through the editorial pages' rich text (`"target":"/search/form/<uuid>"`),
 not through links. Records and images are addressed by ARK, and the portal's
 viewer shows its reuse conditions first, which the reader accepts in the
-window. No challenge or cookie is involved, except one portal (Drôme) whose
-server sends its certificate without the intermediate: its collections are
-`transport: "browser"`, which a browser and the desktop window complete
-(§6.1). The `portal` settings are:
+window. No cookie is involved.
+
+**Browser-only portals.** Since December 2026 fourteen of these portals
+answer a client that is not a browser with an empty `403`, whatever its
+`User-Agent` and its address (checked 2026-12-31 from a residential network,
+as from the runners on 2026-12-28): Calvados, Corrèze, Indre-et-Loire, Jura,
+Marne, Meuse, Nièvre, Rhône, Savoie, Somme, Territoire de Belfort, Essonne
+and Martinique, which share one address, and Nord. A browser is answered at
+once, without a challenge, the live checks' identified headless one included.
+Their collections are `transport: "browser"`, as are the Drôme's, whose
+server sends its certificate without the intermediate, which a browser and
+the desktop window complete (§6.1). The Doubs, Eure and Haut-Rhin portals
+answer any client and stay `any`.
+
+The `portal` settings are:
 
 | Setting | Content |
 |---|---|
@@ -1110,10 +1122,11 @@ sends CORS headers on the manifest, `info.json` and IIIF image, but not on
 the thumbnail and `/visualizer/api`, which plain `<img>` elements and the
 resolver need no CORS for.
 
-Indre-et-Loire is the only `display: "iiif"` Mnesys archive: its reuse terms
-allow free reuse with attribution, « Archives départementales
-d'Indre-et-Loire, cote », and the attribution template is that credit with
-the view. The terms also ask for the date of the information or its last
+No Mnesys archive is `display: "iiif"`. Indre-et-Loire was, and keeps its
+`attribution` and `terms` for the day its portal answers any client again
+(§3.1): its reuse terms allow free reuse with attribution, « Archives
+départementales d'Indre-et-Loire, cote », and the attribution template is
+that credit with the view. The terms also ask for the date of the information or its last
 update, which the template cannot hold: the reader adds it in the document
 description. The other portals serve no IIIF service (`location.iiif` is
 null in the viewer's answers, the manifest answers 404), or one under terms

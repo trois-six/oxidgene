@@ -15,6 +15,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.savoie.fr",
+        "transport": "browser",
         "form": "dd4fc308-8993-446a-877e-b2bc78bf8015",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -41,6 +42,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.savoie.fr",
+        "transport": "browser",
         "form": "262dc5f5-3872-4313-bb85-edc4281ebb1b",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -58,6 +60,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.savoie.fr",
+        "transport": "browser",
         "form": "8dbfcf3f-2d08-4d07-a157-3eb4fec2d824",
         "fields": {
           "act": "1-controlledAccessPhysicalCharacteristic[]",

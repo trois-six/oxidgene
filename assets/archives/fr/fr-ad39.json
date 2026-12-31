@@ -14,6 +14,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives39.fr",
+        "transport": "browser",
         "form": "1eb1f0a3-b7ba-4c8a-bdae-395b322800e4",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -40,6 +41,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives39.fr",
+        "transport": "browser",
         "form": "1eb1f0a3-b7ba-4c8a-bdae-395b322800e4",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -62,6 +64,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives39.fr",
+        "transport": "browser",
         "form": "0400d188-e8a7-4e0e-931f-9023104d59a0",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -79,6 +82,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives39.fr",
+        "transport": "browser",
         "form": "e9d5f8fe-3bed-4634-b4ed-be1c714f0c98",
         "fields": {
           "locality": "0-controlledAccessCorporateProducer[]",

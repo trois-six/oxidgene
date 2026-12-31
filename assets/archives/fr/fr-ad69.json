@@ -13,6 +13,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.rhone.fr",
+        "transport": "browser",
         "form": "dde23a8f-cc71-4300-9805-bda67eec1ac0",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -39,6 +40,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.rhone.fr",
+        "transport": "browser",
         "form": "e47668b4-15f2-4292-9287-9741bdf15f04",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -55,6 +57,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.rhone.fr",
+        "transport": "browser",
         "form": "f125efe6-0734-4542-9ee0-176ee4b3b464",
         "fields": {
           "locality": "1-controlledAccessTitle[]",
@@ -74,6 +77,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.rhone.fr",
+        "transport": "browser",
         "form": "13ebf113-b0f8-4522-b3cf-af00e0367822",
         "fields": {
           "locality": "0-controlledAccessCorporateName[]",

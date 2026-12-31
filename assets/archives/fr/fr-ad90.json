@@ -14,6 +14,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.territoiredebelfort.fr",
+        "transport": "browser",
         "form": "ce8c3b7f-77f9-493b-81dd-d09d11bdc431",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -37,6 +38,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.territoiredebelfort.fr",
+        "transport": "browser",
         "form": "ce8c3b7f-77f9-493b-81dd-d09d11bdc431",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -61,6 +63,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.territoiredebelfort.fr",
+        "transport": "browser",
         "form": "cc4398e1-3e4e-49b0-a079-39e1603271b9",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -77,6 +80,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.territoiredebelfort.fr",
+        "transport": "browser",
         "form": "39496876-4244-4910-b393-7fae645b7d51",
         "fields": {
           "act": "1-controlledAccessPhysicalCharacteristic[]",
@@ -95,6 +99,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.territoiredebelfort.fr",
+        "transport": "browser",
         "form": "4a39b8c2-efbf-4502-a0a4-8f10350fa0a8",
         "fields": {
           "locality": "0-title[]",

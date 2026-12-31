@@ -13,6 +13,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.essonne.fr",
+        "transport": "browser",
         "form": "f282515f-9106-4c17-a633-95f49fe7da66",
         "fields": {
           "locality": "1-controlledAccessGeographicName[]",
@@ -37,6 +38,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.essonne.fr",
+        "transport": "browser",
         "form": "3316d90f-bf0d-4609-a552-75d7a3587710",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",

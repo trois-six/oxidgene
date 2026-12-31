@@ -13,6 +13,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archivesdepartementales.lenord.fr",
+        "transport": "browser",
         "form": "dc4e871d-0b62-41fb-9921-5ded573781b8",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -38,6 +39,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archivesdepartementales.lenord.fr",
+        "transport": "browser",
         "form": "25905104-0354-4e23-aea0-e3b68cf1f881",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]"
@@ -53,6 +55,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archivesdepartementales.lenord.fr",
+        "transport": "browser",
         "form": "f0366f8a-2ef6-4cf2-b47b-6dec4a19e99f",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]"
@@ -69,6 +72,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archivesdepartementales.lenord.fr",
+        "transport": "browser",
         "form": "9d12049e-510c-4c14-ad31-0fc5487c199c",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -86,6 +90,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archivesdepartementales.lenord.fr",
+        "transport": "browser",
         "form": "0d3ab9ff-3258-4541-bf65-c3094fb024a0",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -102,6 +107,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archivesdepartementales.lenord.fr",
+        "transport": "browser",
         "form": "6eaeac65-9e1b-43ea-bc9f-902abd458466",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",

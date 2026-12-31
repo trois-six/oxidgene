@@ -13,6 +13,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.somme.fr",
+        "transport": "browser",
         "form": "cebd4a00-25b1-4b1c-a31e-8ea66d58efa2",
         "fields": {
           "locality": "1-controlledAccessGeographicName[]",
@@ -39,6 +40,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.somme.fr",
+        "transport": "browser",
         "form": "d788af02-a746-4294-adc8-8bb938915f88",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -56,6 +58,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.somme.fr",
+        "transport": "browser",
         "form": "41bd9a7a-0c7d-4ace-896b-0994849154df",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -72,6 +75,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.somme.fr",
+        "transport": "browser",
         "form": "8582fe5b-5db1-49ff-9568-edca6b6d3edf",
         "fields": {
           "locality": "1-controlledAccessGeographicName[]",

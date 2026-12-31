@@ -7,7 +7,7 @@
   "areas": ["Indre-et-Loire"],
   "citation_codes": ["AD37"],
   "website": "https://archives.touraine.fr",
-  "display": "iiif",
+  "display": "portal",
   "attribution": "Archives départementales d'Indre-et-Loire, {call_number}, vue {view}",
   "terms": "https://archives.touraine.fr/page/reutilisation",
   "collections": [
@@ -18,6 +18,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.touraine.fr",
+        "transport": "browser",
         "form": "e9414896-40cc-4ec3-936c-8acdfdb11770",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -44,6 +45,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.touraine.fr",
+        "transport": "browser",
         "form": "c1e3ff9e-0e88-4855-90f2-e744749ef1eb",
         "fields": {
           "locality": "0-title[]",
@@ -64,6 +66,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://archives.touraine.fr",
+        "transport": "browser",
         "form": "d82b82a5-797b-472f-9084-bcc7370f8135",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",

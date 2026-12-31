@@ -13,6 +13,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://www.patrimoines-martinique.org",
+        "transport": "browser",
         "form": "8ea80f22-2f9c-456b-94a0-adbd50d31e1c",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -37,6 +38,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://www.patrimoines-martinique.org",
+        "transport": "browser",
         "form": "f358b8e4-2d5b-4823-97a4-567939cc21f7",
         "fields": {
           "act": "1-controlledAccessPhysicalCharacteristic[]",

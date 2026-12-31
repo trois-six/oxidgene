@@ -14,6 +14,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://www.archives.correze.fr",
+        "transport": "browser",
         "form": "3b1ba8cc-6c08-47cd-a90e-f9b231fdc30f",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -39,6 +40,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://www.archives.correze.fr",
+        "transport": "browser",
         "form": "9cf7b6bb-c745-4ec6-b686-37bda523a292",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",
@@ -55,6 +57,7 @@
       "platform": "mnesys",
       "portal": {
         "origin": "https://www.archives.correze.fr",
+        "transport": "browser",
         "form": "85c4d2cc-6374-489a-8be0-e79d0e0755b6",
         "fields": {
           "locality": "0-controlledAccessGeographicName[]",

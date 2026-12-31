@@ -120,6 +120,34 @@ fn resolve_in(
     block_on(Mnesys.resolve(archive, collections[0], &citation, fetch))
 }
 
+/// Resolves `title` as [`resolve_in`] does, its archive taken as `display:
+/// "iiif"`: the IIIF reads of the adapter, over the Indre-et-Loire fixtures,
+/// whose archive is `portal` since its portal answers a browser only
+/// (Archive Portals §3.1).
+fn resolve_iiif(
+    registry: &ArchiveRegistry,
+    title: &str,
+    fetch: &Fixtures,
+) -> Result<ArchiveTarget, ResolveError> {
+    let citation = registry.parse(title).expect("a normalized citation");
+    let (archive, collections) = registry.candidates(&citation).expect("a catalogued act");
+    let archive = Archive {
+        display: Display::Iiif,
+        ..archive.clone()
+    };
+    block_on(Mnesys.resolve(&archive, collections[0], &citation, fetch))
+}
+
+fn embedded_iiif(
+    title: &str,
+    search: &str,
+    window: &'static str,
+) -> (Result<ArchiveTarget, ResolveError>, Fixtures) {
+    let fetch = Fixtures::new(search, window);
+    let target = resolve_iiif(ArchiveRegistry::embedded(), title, &fetch);
+    (target, fetch)
+}
+
 fn embedded(
     title: &str,
     search: &str,
@@ -146,7 +174,7 @@ fn results_matches(target: &Result<ArchiveTarget, ResolveError>) -> usize {
 
 #[test]
 fn one_register_opens_on_the_cited_image_with_its_own_ark() {
-    let (target, fetch) = embedded(
+    let (target, fetch) = embedded_iiif(
         "AD37 - Exampleville - (aucun) - N - 1850 - 6NUM8/999/050 - vue 150/315",
         AD37_ONE,
         AD37_WINDOW,
@@ -221,7 +249,7 @@ fn one_register_opens_on_the_cited_image_with_its_own_ark() {
 
 #[test]
 fn the_first_image_comes_in_an_array_and_others_in_an_object() {
-    let (target, _) = embedded(
+    let (target, fetch) = embedded(
         "AD37 - Exampleville - (aucun) - N - 1850 - vue 1/315",
         AD37_ONE,
         AD37_WINDOW,
@@ -233,11 +261,15 @@ fn the_first_image_comes_in_an_array_and_others_in_an_object() {
         views[0].url,
         format!("{AD37_ORIGIN}/ark:/99937/aaaaaaaaaaaa/{}", image_id(100))
     );
+    // A `portal` archive reads no image service: the form's locality list,
+    // the search and the viewer window only.
+    assert_eq!(views[0].image, None);
+    assert_eq!(fetch.requests().len(), 3);
 }
 
 #[test]
 fn a_range_of_views_shares_one_window() {
-    let (target, fetch) = embedded(
+    let (target, fetch) = embedded_iiif(
         "AD37 - Exampleville - (aucun) - N - 1850 - vue 150-151/315",
         AD37_ONE,
         AD37_WINDOW,
@@ -280,7 +312,7 @@ fn windows_group_neighbouring_views_up_to_the_limit() {
 fn a_manifest_gives_the_images_and_their_sizes_in_one_request() {
     let registry = with_portal("AD37", |portal| portal["image_source"] = "manifest".into());
     let fetch = Fixtures::new(AD37_ONE, AD37_WINDOW);
-    let target = resolve_in(
+    let target = resolve_iiif(
         &registry,
         "AD37 - Exampleville - (aucun) - N - 1850 - vue 2/315",
         &fetch,
@@ -311,7 +343,7 @@ fn a_manifest_gives_the_images_and_their_sizes_in_one_request() {
     // A manifest listing fewer images than the row is a changed shape.
     let mut short = Fixtures::new(AD37_ONE, AD37_WINDOW);
     short.manifest = r#"{"items": []}"#;
-    let target = resolve_in(
+    let target = resolve_iiif(
         &registry,
         "AD37 - Exampleville - (aucun) - N - 1850 - vue 2/315",
         &short,
@@ -502,7 +534,7 @@ fn a_changed_answer_is_reported_as_such() {
 
     let mut fetch = Fixtures::new(AD37_ONE, AD37_WINDOW);
     fetch.info = r#"{"width": 0, "height": 0}"#;
-    let target = resolve_in(ArchiveRegistry::embedded(), title, &fetch);
+    let target = resolve_iiif(ArchiveRegistry::embedded(), title, &fetch);
     assert!(matches!(target, Err(ResolveError::UnexpectedResponse(_))));
 }
 
@@ -673,7 +705,11 @@ fn reads_the_endpoint_and_the_search_page_of_each_collection() {
         endpoint.start,
         format!("{AD37_ORIGIN}/search/form/e9414896-40cc-4ec3-936c-8acdfdb11770")
     );
-    assert_eq!(endpoint.access, Access::Any);
+    // The portals of the vendor's shared hosting answer a browser only; one
+    // hosted elsewhere answers any client.
+    assert_eq!(endpoint.access, Access::Browser);
+    let ad68 = &registry.archive("AD68").unwrap().collections[0];
+    assert_eq!(Mnesys.endpoint(ad68).unwrap().access, Access::Any);
     assert!(endpoint.other_origins.is_empty());
 
     let citation = registry
