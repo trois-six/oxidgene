@@ -12,7 +12,7 @@ import { apiUrl, expect, test } from "./fixtures";
 
 /// A fictitious citation of a catalogued `display: "iiif"` archive, naming
 /// the right half of view 5 of 13.
-const CITATION = "AD37 - Exampleville - (aucun) - N - 1900 - 3E1/2 - vue 5d/13";
+const CITATION = "AD12 - Exampleville - (aucun) - N - 1900 - 3E1/2 - vue 5d/13";
 const ARCHIVE = "https://archives.example.invalid";
 // In WebKit, opening the register's tab and following the cited source link
 // panic the application: Dioxus finds the click handler of
@@ -27,7 +27,7 @@ const PIXEL = Buffer.from(
     "base64",
 );
 
-/// The backend's answer for `view`, as the Mnesys adapter shapes it.
+/// The backend's answer for `view`, as an adapter shapes it.
 function target(view: number) {
     return {
         kind: "view",
@@ -47,7 +47,7 @@ function target(view: number) {
         ],
         view_count: 13,
         call_number: "3E1/2",
-        attribution: `Archives départementales d'Indre-et-Loire, 3E1/2, vue ${view}`,
+        attribution: `Archives départementales de l'Aveyron, 3E1/2, vue ${view}`,
     };
 }
 

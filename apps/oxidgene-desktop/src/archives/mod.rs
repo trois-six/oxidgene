@@ -2179,7 +2179,7 @@ mod tests {
     #[test]
     fn the_offer_to_attach_follows_its_switch() {
         let messages = messages();
-        let link = link_of("AD37 - Exampleville - (aucun) - N - 1877 - 3E1/2 - vue 5/13");
+        let link = link_of("AD12 - Exampleville - (aucun) - N - 1877 - 3E1/2 - vue 5/13");
         let url = "https://archives.example.org/ark:/00000/a1/5";
         let target = ArchiveTarget::View {
             licence: None,

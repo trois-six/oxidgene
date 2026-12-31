@@ -637,7 +637,7 @@ mod tests {
     #[test]
     fn the_offer_to_attach_follows_its_switch() {
         let iiif = link(
-            "AD37 - Exampleville - (aucun) - N - 1877 - 3E1/2 - vue 5/13",
+            "AD12 - Exampleville - (aucun) - N - 1877 - 3E1/2 - vue 5/13",
             None,
         )
         .expect("a catalogued citation")

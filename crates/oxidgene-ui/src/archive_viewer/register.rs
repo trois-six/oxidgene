@@ -222,7 +222,7 @@ mod tests {
 
     #[test]
     fn anything_but_views_with_images_cannot_be_attached() {
-        let link = link("AD37 - Exampleville - (aucun) - N - 1877 - 3E1/2 - vue 5/13");
+        let link = link("AD12 - Exampleville - (aucun) - N - 1877 - 3E1/2 - vue 5/13");
         assert!(ArchiveRegister::attachable(&link, &target(&[(5, true)])));
         // An archive whose images OxidGene may not use.
         let portal =
