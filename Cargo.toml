@@ -243,7 +243,7 @@ rmcp = { version = "3.4", default-features = false, features = [
 schemars = { version = "1", default-features = false, features = ["derive", "std", "uuid1"] }
 
 # Native file dialogs
-rfd = "0.17"
+rfd = "0.18"
 
 # Authentication of the web build (`oxidgene-service`'s and `oxidgene-api`'s
 # `auth` features, which the server and the worker alone enable;

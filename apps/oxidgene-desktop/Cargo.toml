@@ -27,7 +27,7 @@ brotli = { workspace = true }
 embed-resource = "3.0"
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
+windows-sys = { version = "0.101", features = ["Win32_System_Console"] }
 
 # WebKitGTK derives a few of its own default paths (notably HSTS storage)
 # from GLib's program name instead of the WebView data directory we pass to
