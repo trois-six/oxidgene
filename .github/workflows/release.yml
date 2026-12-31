@@ -337,7 +337,7 @@ jobs:
           - platform: linux
             runner: ubuntu-latest
           - platform: macos
-            runner: macos-14
+            runner: macos-26
           - platform: windows
             runner: windows-latest
     steps:

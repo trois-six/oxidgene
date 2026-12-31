@@ -13,14 +13,17 @@ unpacks the executable and checks, without opening a window:
   empty list of a fresh database, every line of standard output a protocol
   message, and a clean exit once the input closes.
 
-The subcommand opens only a database the application created, so the script
-puts an empty one where the platform keeps it: under a temporary
+The subcommand opens only a database the application created and brought up
+to date, so the script has the `empty_database` example of `oxidgene-db`
+(built with cargo) create one with the application's own migrations where the
+platform keeps it: under a temporary
 `XDG_DATA_HOME` on Linux and a temporary `HOME` on macOS. Windows resolves
 its application data folder without reading the environment, so there the
 database goes to the real `%APPDATA%\\oxidgene`, on a disposable runner: the
 script refuses to run when one is already there, and removes it afterwards.
 
-Standard library only, so it runs on any runner's Python.
+Standard library only, so it runs on any runner's Python; the example needs
+the Rust toolchain that built the download.
 """
 
 import json
@@ -113,6 +116,18 @@ def data_directory(work: Path, env: dict[str, str]) -> Path:
     raise AssertionError
 
 
+def create_database(database: Path) -> None:
+    """The empty database the application creates at its first launch."""
+    created = subprocess.run(
+        ["cargo", "run", "--locked", "--quiet", "--package", "oxidgene-db"]
+        + ["--example", "empty_database", "--", str(database)],
+        cwd=ROOT,
+        check=False,
+    )
+    if created.returncode != 0:
+        fail(f"no database created (exit {created.returncode})")
+
+
 def check_mcp(executable: Path, work: Path) -> None:
     env = {key: value for key, value in os.environ.items() if key != "OTEL_EXPORTER_OTLP_ENDPOINT"}
     env["OXIDGENE_LOG_LEVEL"] = "info"
@@ -122,9 +137,6 @@ def check_mcp(executable: Path, work: Path) -> None:
         fail(f"a database is already at {database}: run this on a disposable machine")
     created = not data.exists()
     data.mkdir(parents=True, exist_ok=True)
-    # An empty file stands for a database the application created: the
-    # subcommand applies the migrations to it.
-    database.touch()
     messages = [
         {
             "jsonrpc": "2.0",
@@ -140,6 +152,7 @@ def check_mcp(executable: Path, work: Path) -> None:
         {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "list_trees", "arguments": {}}},
     ]
     try:
+        create_database(database)
         session = subprocess.Popen(
             [str(executable), "mcp"],
             stdin=subprocess.PIPE,

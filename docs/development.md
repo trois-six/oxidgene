@@ -3,7 +3,7 @@ type: "Development Specification"
 title: "Development Environment and Workflows"
 description: "Local development, secure coding practices, verification workflows, and just command reference for OxidGene."
 tags: [oxidgene, specification, development, rust, security, just]
-generated: { by: human:maintainer, at: 2026-12-29T13:07:43Z }
+generated: { by: human:maintainer, at: 2026-12-31T18:30:00Z }
 ---
 
 # Development Environment and Workflows
@@ -1494,8 +1494,10 @@ release's version:
   (`oxidgene-desktop mcp`, [MCP §4](mcp.md#4-transport-and-process)) must
   answer `list_trees` with the empty list of a fresh database, writing
   nothing but protocol messages to standard output and exiting cleanly when
-  its input closes. The script gives the session a database where the
-  platform keeps it: under a temporary `XDG_DATA_HOME` on Linux and a
+  its input closes. The session migrates nothing
+  ([MCP §4.2](mcp.md#42-startup)), so the script has the `empty_database`
+  example of `oxidgene-db` create the database, with the application's own
+  migrations, where the platform keeps it: under a temporary `XDG_DATA_HOME` on Linux and a
   temporary `HOME` on macOS; Windows reads its application data folder from
   no variable, so there it uses the runner's own `%APPDATA%\oxidgene`, refuses
   to run when a database is already there, and removes what it created.
