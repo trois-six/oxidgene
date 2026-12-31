@@ -1,6 +1,6 @@
 {
   "dependencies": {
-    "duplicated_crates": 77,
+    "duplicated_crates": 82,
     "direct_duplicates": {
       "base64": "the frameworks are split between 0.22 (axum, async-graphql, sqlx, dioxus-desktop, tonic, wry) and 0.23 (reqwest, hyper-util, object_store): every binary links both whichever we pick",
       "brotli-decompressor": "the embedded data is compressed with brotli 9, whose decoder is 6; jxl-oxide, the JPEG XL decoder, still depends on 5 (its latest release), with its two allocator crates",
