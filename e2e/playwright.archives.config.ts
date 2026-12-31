@@ -12,7 +12,7 @@ export default defineConfig({
     outputDir: "./test-results/archives",
     // One archive per test: its collections, each with a few requests, a
     // page load per portal and a viewer to open.
-    timeout: 300_000,
+    timeout: 420_000,
     fullyParallel: false,
     workers: 1,
     retries: 0,

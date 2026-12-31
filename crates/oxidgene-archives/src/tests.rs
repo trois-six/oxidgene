@@ -157,6 +157,16 @@ impl Platform for Scripted {
                     attribution: archive.attribution_for(None, &[]),
                     renumbering: None,
                 }),
+                // The cited call number over a register of other images.
+                "recounted" => Ok(ArchiveTarget::View {
+                    licence: None,
+                    url: format!("{url}#recounted"),
+                    views: Vec::new(),
+                    view_count: Some(51),
+                    call_number: citation.call_number.as_ref().map(|c| c.as_str().to_owned()),
+                    attribution: None,
+                    renumbering: None,
+                }),
                 "none" => Ok(ArchiveTarget::Results {
                     url,
                     matches: Some(0),
@@ -308,6 +318,49 @@ fn a_cited_view_beyond_the_chosen_register_gives_the_results() {
     assert!(
         matches!(target, Ok(ArchiveTarget::View { .. })),
         "{target:?}"
+    );
+}
+
+/// A regression: two registers of a commune, in two collections, share their
+/// call number, and the first opened although the citation counts the images
+/// of the second.
+#[test]
+fn a_register_counting_other_images_gives_way_to_one_counting_the_cited_ones() {
+    let resolve = |parish: &str, civil: &str| {
+        let registry = registry(outcome(parish), outcome(civil));
+        let transport = Counting::default();
+        let citation = citation(&registry, MARRIAGE_1792);
+        let resolver = Resolver::new(&registry);
+        let target = block_on(resolver.resolve(&citation, &transport)).unwrap();
+        // The choice is kept for the session.
+        assert_eq!(
+            block_on(resolver.resolve(&citation, &transport)).unwrap(),
+            target
+        );
+        (
+            target.url().to_owned(),
+            transport.requests.load(Ordering::SeqCst),
+        )
+    };
+    let parish = "https://archives.example.org/parish-registers?act=M";
+    let civil = "https://archives.example.org/civil-status?act=M";
+    assert_eq!(resolve("recounted", "view"), (format!("{civil}#view"), 2));
+    // None counting the cited images, or a collection that fails: the first
+    // register, whose count changed since the citation.
+    for other in ["recounted", "short", "none", "timeout"] {
+        assert_eq!(
+            resolve("recounted", other),
+            (format!("{parish}#recounted"), 2),
+            "{other}"
+        );
+    }
+    // The cited count at once: no other collection is asked.
+    assert_eq!(resolve("view", "view"), (format!("{parish}#view"), 1));
+    // A register of the cited count showing no call number does not
+    // displace the one showing the cited one.
+    assert_eq!(
+        resolve("recounted", "views"),
+        (format!("{parish}#recounted"), 2)
     );
 }
 
@@ -508,6 +561,15 @@ fn the_resolution_future_can_cross_threads() {
     let future = resolver.resolve(&citation, &transport);
     assert_send(&future);
     block_on(future).unwrap();
+}
+
+/// A rate limit is passed by waiting: it is no changed portal.
+#[test]
+fn a_rate_limit_leaves_the_portal_unreachable() {
+    assert_eq!(
+        ResolveError::from(FetchError::Status(429)),
+        ResolveError::Unreachable
+    );
 }
 
 #[test]

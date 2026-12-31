@@ -2721,16 +2721,23 @@ response content), an anti-bot challenge answering in place of the page
 (`challenged`, which an adapter reports apart from a changed shape because the
 portal did not change), a timeout (`timeout`, also a gateway's `504`: the
 portal behind it did not answer in time), and a portal that could not be
-reached, answered with another server error, or answered with a maintenance
-page in place of its own — a page whose title announces maintenance or the
-site unavailable (`Maintenance en cours`, `Site temporairement
-indisponible`), which some hosts serve with a success status at every
-address — (`unreachable`).
+reached, answered with another server error, limited the rate of its client's
+requests (a `429`), or answered with a maintenance page in place of its own —
+a page whose title announces maintenance or the site unavailable
+(`Maintenance en cours`, `Site temporairement indisponible`), which some
+hosts serve with a success status at every address — (`unreachable`).
 Each code is stable
 and the interface translates it as `archive_viewer.<code>`.
 
 The `Resolver` tries the candidate collections in order (§3.1) and returns
-the first `View`. When none finds one, it returns the first `Results` of a
+the first `View` counting the cited number of images, or whose count the
+citation or the portal does not give. A register counting another number may
+be another one under the same call number — the Catholic and the Protestant
+registers of a Tarn commune, `1 E 14/3` both, one in each collection —: the
+collections left are then tried, and a `View` counting the cited number
+replaces it, unless it shows another call number while the first shows the
+cited one; failing that, the first `View` opens, renumbered (§7). When no
+collection finds a register, it returns the first `Results` of a
 search that ran; failing that, the first error; failing that, the offline
 `Results` of a collection whose `transport` is `browser` and that the
 transport in use cannot reach.
@@ -3586,7 +3593,17 @@ manifest of the live check's browser after its searches —, and the opening
 ends `challenged`. A check that clears itself in front of the viewer (the
 Deux-Sèvres and Vienne portal's Anubis) loads the target once more: a
 server error answering that load, as one answering the first, ends the
-opening `unreachable` (`status 500`), not a drift of the viewer.
+opening `unreachable` (`status 500`), not a drift of the viewer. So does a
+rate limit: the Ligeo hosting refuses (`429`) a client's requests past some
+twenty in 5 seconds, which a check opening the registers of several
+collections in a row reaches and a reader's one click does not (sixteen at
+most, measured over the runs of 2026-12-28 and 2026-12-31); the viewer
+refused its manifest then stands on view 0. The check leaves the portal
+alone 15 seconds and opens the viewer once more, and a portal that still
+refuses ends the opening `unreachable`. The Gironde portal refuses every
+request for a manifest so, the first one included, to the runners as to a
+residential network (2026-12-31): its viewer shows no register, to a reader neither, until the
+portal lifts it.
 
 What a check of an archive behind an anti-bot measure is expected to end
 on — the runners have datacentre addresses, which some vendors score
@@ -3615,7 +3632,7 @@ collections':
 |---|---|---|
 | `ok` | Every step passed. | Pass |
 | `drift` | The portal answered, but not as the adapter or its settings expect; the failing step and the expected and received shapes are reported. | Fail |
-| `unreachable` | Timeout, network error, a `5xx` answer, or a maintenance page served in place of the portal's. | Warning |
+| `unreachable` | Timeout, network error, a `5xx` answer, a rate limit (`429`), or a maintenance page served in place of the portal's. | Warning |
 | `challenged` | An anti-bot challenge answered in place of the portal, to the headless browser or to the native client. | Warning, reported as unverified |
 
 A check never solves or works around a challenge. Reports name the archive,

@@ -276,6 +276,9 @@ impl std::error::Error for ResolveError {}
 /// in time.
 pub const GATEWAY_TIMEOUT: u16 = 504;
 
+/// The status of a portal limiting the rate of its clients' requests.
+const TOO_MANY_REQUESTS: u16 = 429;
+
 impl From<FetchError> for ResolveError {
     fn from(error: FetchError) -> Self {
         match error.plain() {
@@ -283,7 +286,10 @@ impl From<FetchError> for ResolveError {
             FetchError::Timeout | FetchError::Status(GATEWAY_TIMEOUT) => Self::Timeout,
             FetchError::Network => Self::Unreachable,
             FetchError::Challenged => Self::Challenged,
-            FetchError::Status(status) if status >= 500 => Self::Unreachable,
+            // A rate limit is passed by waiting: the portal did not change.
+            FetchError::Status(status) if status >= 500 || status == TOO_MANY_REQUESTS => {
+                Self::Unreachable
+            }
             other => Self::UnexpectedResponse(other.to_string()),
         }
     }
@@ -569,7 +575,11 @@ impl<'r> Resolver<'r> {
     }
 
     /// Tries the candidate collections in order until one finds the register.
-    /// When none does, the first search that ran gives the filtered results;
+    /// A register counting another number of images than the citation may be
+    /// another one under the same call number (a commune's Catholic and
+    /// Protestant registers): the collections left are then tried for one
+    /// counting the cited number, and the first register found opens failing
+    /// that. When none finds a register, the first search that ran gives the filtered results;
     /// failing that, the first error; failing that, the offline target of a
     /// collection the transport cannot reach.
     pub async fn resolve(
@@ -603,6 +613,7 @@ impl<'r> Resolver<'r> {
             return Ok(target);
         }
 
+        let mut recounted: Option<ArchiveTarget> = None;
         let mut searched = None;
         let mut offline = None;
         let mut failure = None;
@@ -612,8 +623,11 @@ impl<'r> Resolver<'r> {
                 .await
             {
                 Ok(target @ ArchiveTarget::View { .. }) => {
-                    self.remember(citation, &target);
-                    return Ok(target);
+                    if opens(&target, recounted.as_ref(), citation) {
+                        self.remember(citation, &target);
+                        return Ok(target);
+                    }
+                    recounted.get_or_insert(target);
                 }
                 Ok(
                     target @ ArchiveTarget::Results {
@@ -630,7 +644,7 @@ impl<'r> Resolver<'r> {
                 }
             }
         }
-        if let Some(target) = searched {
+        if let Some(target) = recounted.or(searched) {
             self.remember(citation, &target);
             return Ok(target);
         }
@@ -728,18 +742,51 @@ fn beyond_the_register(target: &ArchiveTarget, citation: &CitationParts) -> bool
     let ArchiveTarget::View {
         views,
         view_count: Some(count),
-        call_number,
         ..
     } = target
     else {
         return false;
     };
-    let cited_call_number = citation
+    views.is_empty()
+        && citation.views.iter().any(|cited| cited.view > *count)
+        && !carries_the_cited_call_number(target, citation)
+}
+
+/// Whether a register shows the cited call number.
+fn carries_the_cited_call_number(target: &ArchiveTarget, citation: &CitationParts) -> bool {
+    let ArchiveTarget::View {
+        call_number: Some(shown),
+        ..
+    } = target
+    else {
+        return false;
+    };
+    citation
         .call_number
         .as_ref()
-        .zip(call_number.as_deref())
-        .is_some_and(|(cited, shown)| cited.matches(shown));
-    views.is_empty() && citation.views.iter().any(|cited| cited.view > *count) && !cited_call_number
+        .is_some_and(|cited| cited.matches(shown))
+}
+
+/// Whether a register found is opened at once: the first one unless it counts
+/// another number of images than cited, and after such a `first` one, only a
+/// register counting the cited number, whose call number is no worse a match.
+fn opens(target: &ArchiveTarget, first: Option<&ArchiveTarget>, citation: &CitationParts) -> bool {
+    let counted = counts_as_cited(target, citation);
+    let Some(first) = first else {
+        return counted != Some(false);
+    };
+    counted == Some(true)
+        && (carries_the_cited_call_number(target, citation)
+            || !carries_the_cited_call_number(first, citation))
+}
+
+/// Whether a register counts the cited number of images; `None` when the
+/// citation or the portal gives no count.
+fn counts_as_cited(target: &ArchiveTarget, citation: &CitationParts) -> Option<bool> {
+    let ArchiveTarget::View { view_count, .. } = target else {
+        return None;
+    };
+    Some((*view_count)? == citation.view_count?)
 }
 
 #[cfg(test)]

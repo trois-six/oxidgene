@@ -233,6 +233,7 @@ fn reports_an_unanswered_portal_as_unreachable() {
         (FetchError::Timeout, Outcome::Unreachable),
         (FetchError::Network, Outcome::Unreachable),
         (FetchError::Status(502), Outcome::Unreachable),
+        (FetchError::Status(429), Outcome::Unreachable),
         (FetchError::Status(404), Outcome::Drift),
         (FetchError::Challenged, Outcome::Challenged),
     ] {

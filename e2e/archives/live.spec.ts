@@ -34,6 +34,9 @@ const only = process.env.OXIDGENE_LIVE_ARCHIVE || "";
 
 // How long a viewer may take to show its view, licence included.
 const VIEWER_TIMEOUT_MS = 30_000;
+// How long the check leaves a portal alone after it limited the viewer's
+// requests: the Ligeo hosting refuses more than some twenty in 5 seconds.
+const RATE_LIMIT_PAUSE_MS = 15_000;
 
 // The desktop window's cookie-consent script (docs/archives.md §6.1), run
 // as the window runs it: it refuses a recognized banner, never accepts, so
@@ -96,14 +99,24 @@ async function open(page: Page, opening: Opening): Promise<Failure | null> {
 // in place of its data (a manifest, a page list): an F5 script challenging
 // a request of a headless browser leaves the viewer with no view to show.
 // Also the status of the page last loaded: a check that clears itself loads
-// the target once more, which may answer a server error.
-function watchViewerRequests(page: Page): { guard: () => Signature | null; status: () => number; stop: () => void } {
+// the target once more, which may answer a server error; and whether the
+// portal limited the rate of the viewer's requests (a `429`).
+interface Watch {
+    guard: () => Signature | null;
+    status: () => number;
+    limited: () => boolean;
+    stop: () => void;
+}
+
+function watchViewerRequests(page: Page): Watch {
     let found: Signature | null = null;
     let status = 0;
+    let limited = false;
     const listener = (response: Response) => {
         const request = response.request();
         if (request.isNavigationRequest() && request.frame() === page.mainFrame()) status = response.status();
         const type = request.resourceType();
+        if (response.status() === 429) limited = true;
         if (found || (type !== "xhr" && type !== "fetch")) return;
         response
             .text()
@@ -113,15 +126,27 @@ function watchViewerRequests(page: Page): { guard: () => Signature | null; statu
             .catch(() => undefined);
     };
     page.on("response", listener);
-    return { guard: () => found, status: () => status, stop: () => page.off("response", listener) };
+    return { guard: () => found, status: () => status, limited: () => limited, stop: () => page.off("response", listener) };
 }
 
+// A viewer left without its image list by the portal's rate limit shows no
+// view, or view 0: the check opened several registers in a row, which no
+// reader does. It is opened once more after a pause; a portal that still
+// refuses is not one whose viewer changed.
 async function openViewer(page: Page, opening: Opening, viewer: Viewer): Promise<Failure | null> {
-    const requests = watchViewerRequests(page);
-    try {
-        return await showView(page, opening, viewer, requests.guard, requests.status);
-    } finally {
-        requests.stop();
+    for (let attempt = 0; ; attempt++) {
+        const requests = watchViewerRequests(page);
+        try {
+            const failure = await showView(page, opening, viewer, requests.guard, requests.status);
+            if (!failure || failure.outcome !== "drift" || !requests.limited()) return failure;
+            if (attempt > 0) return { ...failure, outcome: "unreachable", received: `${failure.received}, the portal limiting the viewer's requests (status 429)` };
+        } finally {
+            requests.stop();
+        }
+        // Away from the page first: the same address with its fragment
+        // would not load again.
+        await page.goto("about:blank").catch(() => undefined);
+        await page.waitForTimeout(RATE_LIMIT_PAUSE_MS);
     }
 }
 
